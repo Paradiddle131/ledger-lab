@@ -381,6 +381,8 @@ def ask(
     module's docstring for what is checked and what the record written to `audit.log` holds.
     """
     session = uuid.uuid4().hex
+    # The agent that takes the turn, as its records name it, the checks before it included.
+    taking = AGENT if native is None else NATIVE_AGENT
     history: tuple[Exchange, ...] = ()
     refusal: NoPersonaError | None = None
     personas: Mapping[str, Any] = {}
@@ -394,7 +396,8 @@ def ask(
             refusal = NoPersonaError(f"{persona!r} is not a persona of the catalogue")
             refusal.__cause__ = error
     if refusal is not None:
-        record(audit, None, session, question, ("refused", "no-identity"), [], [], str(refusal))
+        outcome = ("refused", "no-identity")
+        record(audit, None, session, question, outcome, [], [], str(refusal), agent=taking)
         raise refusal
     if conversation is not None:
         foreign: ForeignSession | None = None
@@ -414,7 +417,7 @@ def ask(
             # and a record line is never purged. Written outside the `except`, so an
             # `AuditWriteFailed` carries no context.
             outcome = ("refused", FOREIGN_SESSION)
-            record(audit, persona, session, question, outcome, [], [], str(foreign))
+            record(audit, persona, session, question, outcome, [], [], str(foreign), agent=taking)
             raise foreign
         session = conversation.session
     turn = history[-1].turn + 1 if history else 1
@@ -424,7 +427,9 @@ def ask(
         asked = datetime.now(UTC)
         if turns_today(_records(audit), persona, asked) >= limits.turns_per_person_per_day:
             outcome = ("stopped", TURN_CAP)
-            written = record(audit, persona, session, question, outcome, [], [], TURN_CAPPED, turn)
+            written = record(
+                audit, persona, session, question, outcome, [], [], TURN_CAPPED, turn, agent=taking
+            )
             _keep(conversation, session, persona, Exchange(turn, question, TURN_CAPPED), written)
             return Answer(persona, question, TURN_CAPPED, (), ())
         if native is not None:

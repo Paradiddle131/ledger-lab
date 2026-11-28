@@ -554,3 +554,28 @@ def test_the_chat_grant_reaches_exactly_the_personas_the_mode_shows_a_table() ->
     personas = [p["id"] for p in catalogues.access["personas"]]
     assert granted == {p for p in personas if relations(p, catalogues)}
     assert "agent-operator" not in granted
+
+
+def test_a_native_turn_refused_or_stopped_before_the_chat_is_recorded_as_the_native_agents(
+    fake: Fake, audit: Audit
+) -> None:
+    mode = native_mode(fake)
+    with pytest.raises(NoPersonaError):
+        ask("nobody-here", QUESTION, as_persona=unconnected, audit=audit, native=mode)
+    conversation = Conversation(ForeignStore(), "a1b2c3d4")  # type: ignore[arg-type]
+    with pytest.raises(ForeignSession):
+        ask(
+            CHICAGO,
+            QUESTION,
+            as_persona=unconnected,
+            audit=audit,
+            native=mode,
+            conversation=conversation,
+        )
+    limits = replace(load_limits(), turns_per_person_per_day=0)
+    ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=mode, limits=limits)
+    assert [(r["agent"], r.get("reason")) for r in records(audit)] == [
+        ("native-agent", "no-identity"),
+        ("native-agent", "foreign-session"),
+        ("native-agent", "turn-cap"),
+    ]
