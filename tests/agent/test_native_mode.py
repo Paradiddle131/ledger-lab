@@ -504,13 +504,37 @@ def test_a_native_turn_past_the_days_turns_is_stopped_before_the_chat(
     assert [(r["outcome"], r.get("reason")) for r in records(audit)][-1] == ("stopped", "turn-cap")
 
 
-def test_a_native_turn_whose_query_errored_is_not_recorded_answered(audit: Audit) -> None:
-    refused = [
-        {"systemMessage": {"data": {"generatedSql": "SELECT big FROM t"}}},
-        {"systemMessage": {"error": {"text": "Query exceeded limit for bytes billed."}}},
-        {"systemMessage": {"text": {"parts": ["I could not run it."], "textType": FINAL}}},
-    ]
-    fake = Fake(answer=refused)
+CAPPED = {"systemMessage": {"error": {"text": "Query exceeded limit for bytes billed."}}}
+CANNOT = {"systemMessage": {"text": {"parts": ["I could not run it."], "textType": FINAL}}}
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        [ANSWER[1], CAPPED, CANNOT],
+        # Rows from an earlier query do not make a later query's error an answer.
+        [*ANSWER, {"systemMessage": {"data": {"generatedSql": "SELECT big FROM t"}}}, CAPPED],
+        [*ANSWER[1:], CAPPED],
+        # A refusal: no query ran.
+        [CANNOT],
+        # Rows no generated query accounts for.
+        [ANSWER[2], ANSWER[3]],
+        # A query that returned no rows.
+        [ANSWER[1], {"systemMessage": {"data": {"result": {"schema": {"fields": []}}}}}, CANNOT],
+    ],
+    ids=[
+        "capped",
+        "earlier rows then an error",
+        "error after the answer",
+        "no query",
+        "rows, no query",
+        "no rows",
+    ],
+)
+def test_a_native_turn_is_answered_only_with_a_query_its_rows_and_no_error(
+    audit: Audit, messages: list[dict[str, Any]]
+) -> None:
+    fake = Fake(answer=messages)
     ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
     (record,) = records(audit)
     assert record["outcome"] == "abstained"
