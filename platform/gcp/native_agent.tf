@@ -12,13 +12,21 @@ resource "google_project_service" "native_agent" {
   disable_on_destroy = false
 }
 
-# The stateless chat permission (`geminidataanalytics.locations.chat`), in the predefined role that
-# holds it and one other permission; not the setup page's Gemini for Google Cloud user role, which
-# lacks that permission and holds sixteen others, a licence self-assignment among them. The
-# personas that read the warehouse only, so a persona with no data grant cannot ask.
+# The stateless chat permission (`geminidataanalytics.locations.chat`) alone, in a role of its own:
+# the predefined stateless chat role also holds the Data Engineering Agent's permission, billed per
+# token after the free window and used by nothing here, and the Gemini for Google Cloud user role
+# lacks the chat permission. The personas that read the warehouse only, so a persona with no data
+# grant cannot ask.
+resource "google_project_iam_custom_role" "native_chat" {
+  role_id     = "labNativeChat"
+  title       = "Asks the native data agent"
+  description = "Stateless chat with the conversational analytics agent; what it reads is granted per dataset."
+  permissions = ["geminidataanalytics.locations.chat"]
+}
+
 resource "google_project_iam_member" "persona_asks_native_agent" {
   for_each = local.warehouse_readers
   project  = var.project
-  role     = "roles/geminidataanalytics.dataAgentStatelessUser"
+  role     = google_project_iam_custom_role.native_chat.name
   member   = "serviceAccount:${google_service_account.persona[each.key].email}"
 }

@@ -319,8 +319,8 @@ def test_every_grant_goes_to_a_persona_the_agent_the_publisher_or_the_kill_switc
         assert "condition" not in body, (rtype, name)
 
 
-# The predefined role that holds the stateless chat permission and one other, nothing more.
-NATIVE_AGENT_USER = "roles/geminidataanalytics.dataAgentStatelessUser"
+# The custom role that holds the stateless chat permission alone.
+NATIVE_AGENT_USER = "${google_project_iam_custom_role.native_chat.name}"
 
 # Each grant of the access rules: (resource, for_each, role, member).
 ACCESS_GRANTS = {
@@ -559,7 +559,14 @@ def test_only_the_query_builder_row_publisher_and_fence_item_reader_roles_are_cu
         "row_publisher",
         "topic_reader",
         "account_reader",
+        "native_chat",
     }
+
+
+def test_the_native_chat_role_only_asks_the_native_agent() -> None:
+    permissions = custom_role("native_chat")
+    assert permissions == {"geminidataanalytics.locations.chat"}
+    assert permissions.isdisjoint(FENCE_PERMISSIONS)
 
 
 # The cost check's reads held on one resource alone, by where its READS table says they are held:

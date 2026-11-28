@@ -1,5 +1,11 @@
 """The own agent's one question-to-answer interface: `ask(persona, question, ...)`.
 
+Given `native=`, the turn is the native data agent's instead (`agent/native.py`): the checks on
+the persona, the session and the day's turns below hold, then the native agent answers, and the
+record is written as the `native-agent`'s, with no metric and no run, the SQL it generated and its
+rows sealed under `generated`; a failure is recorded `failed` with `connection-error` and raised.
+The rest of this docstring is the own agent's turn.
+
 `ask` shows the model (`agent/model.py`) the question, the verified queries and the glossary of
 the metric context (`semantics/context.json`, or what the caller passes), and the column
 descriptions the caller passes, runs each verified query the model planned and then names with
@@ -213,6 +219,7 @@ from agent.model import (
     VerifiedQuery,
     model_from_config,
 )
+from agent.native import NATIVE_AGENT, NativeAgentError, NativeAnswer
 from agent.policy.tools import Entity, authorize
 from agent.sessions import Conversation, ForeignSession
 
@@ -251,6 +258,9 @@ SCHEMA = re.compile(r"[a-z_][a-z0-9_]*")
 
 ENGINE = "duckdb"
 AGENT = "own-agent"
+# A native-mode turn: the question, the asking persona and the labels its identity check's job
+# carries, to the native agent's answer (`agent.native.ask_native` behind a closure).
+NativeMode = Callable[[str, str, Mapping[str, str]], NativeAnswer]
 # The stop reasons of a turn that reached MAX_TOOL_CALLS, or MAX_REFUSALS with no query run, and
 # the refusal reason of one whose only refusals of note were unplanned calls, from the schema's
 # fixed lists.
@@ -291,6 +301,8 @@ class Answer:
     text: str
     citations: tuple[Citation, ...]
     refusals: tuple[Refusal, ...]
+    # A native-mode turn's answer, with the SQL the native agent generated and its rows.
+    native: NativeAnswer | None = None
 
 
 @dataclass(frozen=True)
@@ -358,6 +370,7 @@ def ask(
     columns: Sequence[ColumnDescription] = (),
     conversation: Conversation | None = None,
     limits: Limits | None = None,
+    native: NativeMode | None = None,
 ) -> Answer:
     """Answer `question` for `persona`, running tools only on `as_persona(persona)`'s connection.
 
@@ -414,6 +427,8 @@ def ask(
             written = record(audit, persona, session, question, outcome, [], [], TURN_CAPPED, turn)
             _keep(conversation, session, persona, Exchange(turn, question, TURN_CAPPED), written)
             return Answer(persona, question, TURN_CAPPED, (), ())
+        if native is not None:
+            return _ask_native(native, audit, persona, session, question, turn, conversation)
         queries = load_context() if queries is None else queries
         shown = (tuple(load_glossary() if glossary is None else glossary), tuple(columns))
         model = model_from_config(os.environ, queries) if model is None else model
@@ -569,6 +584,51 @@ def ask(
         )
 
 
+def _ask_native(
+    native: NativeMode,
+    audit: Audit,
+    persona: str,
+    session: str,
+    question: str,
+    turn: int,
+    conversation: Conversation | None,
+) -> Answer:
+    """The native mode's turn, after `ask`'s identity, session and turn-cap checks: the native
+    agent answers, its record written as the `native-agent`'s, holding its own SQL and rows."""
+    raised: Exception | None = None
+    answered: NativeAnswer | None = None
+    try:
+        answered = native(persona, question, bigquery.job_labels(NATIVE_AGENT, session, turn))
+    except Exception as error:
+        raised = error
+    if raised is not None or answered is None:
+        # Written outside the `except`, so an `AuditWriteFailed` carries no context.
+        outcome: tuple[str, str | None] = ("failed", CONNECTION_ERROR)
+        record(audit, persona, session, question, outcome, [], [], None, turn, agent=NATIVE_AGENT)
+        raise raised or NativeAgentError("the native agent answered nothing")
+    generated = {
+        "sql": list(answered.sql),
+        "columns": list(answered.columns),
+        "rows": [[cell_text(v) for v in row] for row in answered.rows],
+    }
+    status = "answered" if answered.sql and answered.text else "abstained"
+    written = record(
+        audit,
+        persona,
+        session,
+        question,
+        (status, None),
+        [],
+        [],
+        answered.text,
+        turn,
+        agent=NATIVE_AGENT,
+        generated=generated,
+    )
+    _keep(conversation, session, persona, Exchange(turn, question, answered.text), written)
+    return Answer(persona, question, answered.text, (), (), native=answered)
+
+
 def _turn_held(audit: Audit, persona: str) -> contextlib.ExitStack:
     """The persona's turn lock (`AuditLog.turn`), held by the stack returned; any `Exception`
     taking it raises `AuditWriteFailed` naming only its type, with no record."""
@@ -632,6 +692,9 @@ def record(
     runs: list[Run],
     text: str | None,
     turn: int = 1,
+    *,
+    agent: str = AGENT,
+    generated: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write one turn's record to `audit.log`, each sealed value under a salt of its own; any
     `Exception` on the way is raised as `AuditWriteFailed`, raised after the failure is handled,
@@ -664,7 +727,7 @@ def record(
             "kind": "answer",
             "at": now(),
             "asker": asker,
-            "agent": AGENT,
+            "agent": agent,
             "question": sealed("question", question),
             "release": {"commit": audit.release},
             "outcome": status,
@@ -674,6 +737,8 @@ def record(
         }
         if text is not None:
             body["answer"] = sealed("answer", text)
+        if generated is not None:
+            body["generated"] = sealed("generated", dict(generated))
         if reason is not None:
             body["reason"] = reason
         return audit.log.append(body, kept)

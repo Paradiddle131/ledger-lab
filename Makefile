@@ -150,9 +150,11 @@ bigquery-agent: sync
 # The native data agent (agent/native.py) asked one golden question as its persona, on the persona's
 # own token, its rows compared with the verified query's run as that persona; refused past the free
 # window. Needs the two APIs and the role of platform/gcp/native_agent.tf applied, off the cloud
-# proxy. Run it between two `make cost-check` reads.
+# proxy. The month's cost is read before and after; a failed read stops it.
 bigquery-native: sync
-	uv run pytest -m bigquery_persona -rA tests/agent/test_native_mode.py::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; uv run pytest -m bigquery_persona -rA tests/agent/test_native_mode.py::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The container stack: the shared database always, one more service per PROFILE=<name>.
 # Each checkout is its own Compose project (containers, network, volume) and the database takes a

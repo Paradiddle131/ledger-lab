@@ -78,7 +78,7 @@ QUERY_PERMISSIONS = {"bigquery.jobs.create", "bigquery.config.get"}
 REFUSED = {*PROJECT_PERMISSIONS, *BILLING_PERMISSIONS, *KILL_SWITCH_ACCOUNT_PERMISSIONS}
 QUERY_ROLE = ("Runs BigQuery queries (custom role)", "the lab project")
 # The native data agent's stateless chat, beside every query role a persona holds.
-NATIVE_AGENT_ROLE = ("roles/geminidataanalytics.dataAgentStatelessUser", "the lab project")
+NATIVE_AGENT_ROLE = ("Asks the native data agent (custom role)", "the lab project")
 VIEWER = "roles/bigquery.dataViewer"
 CLEAR = "roles/datacatalog.categoryFineGrainedReader"
 MASKED = "roles/bigquerydatapolicy.maskedReader"

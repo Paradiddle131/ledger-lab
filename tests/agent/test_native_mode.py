@@ -4,25 +4,31 @@ off the cloud proxy, on the owner's machine (`make bigquery-native`)."""
 
 import json
 import subprocess
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from itertools import takewhile
 from typing import Any
 
 import httpx
 import pytest
 import yaml
 from gcp_project import lab_project_or_none
+from jsonschema import Draft202012Validator
 
 from access.bigquery import AGENT_VARIABLE, MAX_BYTES_BILLED, PersonaQueryError
 from access.identities import UnknownPersonaError
-from agent.ask import Audit, ask, load_context
-from agent.bigquery import BigQueryConnection, load_catalogues, relations
+from agent import native
+from agent.ask import Audit, NativeMode, NoPersonaError, ask, load_context
+from agent.audit import FileLog, read_log
+from agent.bigquery import BigQueryConnection, WrongIdentity, load_catalogues, relations
 from agent.limits import load_limits
 from agent.model import model_from_config
 from agent.native import (
     ENDPOINT,
     LAST_FREE_DAY,
     NativeAgentError,
+    NativeAnswer,
     OutsideFreeWindow,
     ask_native,
     free_window_open,
@@ -56,12 +62,19 @@ ANSWER = [
 
 
 class Fake:
-    """A fake chat endpoint at httpx's transport and a fake gcloud mint; every request is kept."""
+    """A fake chat endpoint and a fake BigQuery at httpx's transport, and a fake gcloud mint: a
+    token names the account it was minted for, and `SELECT SESSION_USER()` answers that account
+    (or `identity` when set); the chat requests and the identity checks are kept apart."""
 
-    def __init__(self, status: int = 200, answer: Any = None) -> None:
+    def __init__(
+        self, status: int = 200, answer: Any = None, identity: str | None = None, down: bool = False
+    ) -> None:
         self.status = status
         self.answer = ANSWER if answer is None else answer
+        self.identity = identity
+        self.down = down
         self.requests: list[httpx.Request] = []
+        self.checks: list[httpx.Request] = []
         self.mints: list[list[str]] = []
         self.client = httpx.Client(transport=httpx.MockTransport(self.handle))
 
@@ -71,7 +84,23 @@ class Fake:
         return subprocess.CompletedProcess(list(command), 0, f"token-for:{accounts[-1]}", "")
 
     def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host == "bigquery.googleapis.com":
+            self.checks.append(request)
+            token = request.headers["authorization"].removeprefix("Bearer token-for:")
+            who = self.identity if self.identity is not None else token
+            return httpx.Response(
+                200,
+                json={
+                    "jobComplete": True,
+                    "jobReference": {"projectId": PROJECT, "location": "US", "jobId": "j1"},
+                    "rows": [{"f": [{"v": who}]}],
+                    "totalBytesBilled": "0",
+                    "schema": {"fields": [{"name": "f0_", "type": "STRING"}]},
+                },
+            )
         self.requests.append(request)
+        if self.down:
+            raise httpx.ConnectError("refused Bearer token-for:x", request=request)
         return httpx.Response(self.status, json=self.answer)
 
     def ask(self, persona: str = CHICAGO, day: date = IN_WINDOW, **rest: Any) -> Any:
@@ -176,8 +205,13 @@ def test_the_question_and_the_glossary_go_in_and_nothing_is_kept_on_the_service(
     fake.ask()
     body = fake.body
     assert body["messages"] == [{"userMessage": {"text": QUESTION}}]
-    assert body["inlineContext"]["systemInstruction"] == system_instruction()
-    assert "Days to pay" in body["inlineContext"]["systemInstruction"]
+    instruction = body["inlineContext"]["systemInstruction"]
+    assert instruction == system_instruction()
+    assert "Days to pay" in instruction
+    # The metric definitions go in too, the golden question's among them.
+    context = json.loads((REPO / "semantics" / "context.json").read_text())
+    assert all(f"`{name}`" in instruction for name in context["metrics"])
+    assert "chicago_repeat_rows" in instruction
     # Stateless: no conversation, no data agent.
     assert set(body) == {"messages", "inlineContext"}
 
@@ -205,22 +239,130 @@ def test_a_refused_call_raises_with_its_status_and_no_token(status: int) -> None
 
 
 def test_an_unreachable_service_raises_without_its_cause() -> None:
-    def down(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refused", request=request)
-
-    client = httpx.Client(transport=httpx.MockTransport(down))
-    fake = Fake()
+    fake = Fake(down=True)
     with pytest.raises(NativeAgentError) as raised:
-        ask_native(
-            CHICAGO,
-            QUESTION,
+        fake.ask()
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__
+    assert "token-for" not in str(raised.value)
+
+
+def test_the_identity_bigquery_runs_the_token_as_is_checked_before_the_chat(fake: Fake) -> None:
+    fake.ask()
+    (check,) = fake.checks
+    assert json.loads(check.content)["query"] == "SELECT SESSION_USER()"
+    assert check.headers["authorization"] == fake.requests[0].headers["authorization"]
+
+
+def test_a_token_bigquery_runs_as_another_identity_sends_no_chat() -> None:
+    """Behind a proxy that swaps the token, the chat would answer from another identity's view."""
+    fake = Fake(identity=f"the-agent@{PROJECT}.iam.gserviceaccount.com")
+    with pytest.raises(WrongIdentity):
+        fake.ask()
+    assert len(fake.checks) == 1 and fake.requests == []
+
+
+class FrozenClock(datetime):
+    """`datetime.now` at 2026-12-31T01:00Z: in UTC past the last free day, in a timezone behind
+    UTC still the day before."""
+
+    @classmethod
+    def now(cls, tz: Any = None) -> "FrozenClock":
+        moment = cls(2026, 12, 31, 1, 0, tzinfo=UTC)
+        return moment if tz is None else moment.astimezone(tz)  # type: ignore[return-value]
+
+
+def test_the_default_clock_is_utcs_and_stops_past_the_window(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(native, "datetime", FrozenClock)
+    assert native.utc_today() == date(2026, 12, 31)
+    with pytest.raises(OutsideFreeWindow):
+        ask_native(CHICAGO, QUESTION, project=PROJECT, client=fake.client, env={}, run=fake.mint)
+    assert fake.mints == [] and fake.requests == []
+
+
+def test_a_cap_not_above_zero_is_refused_before_the_mint(fake: Fake) -> None:
+    with pytest.raises(NativeAgentError, match="above zero"):
+        fake.ask(limits=replace(load_limits(), bytes_billed_per_turn=0))
+    assert fake.mints == [] and fake.requests == []
+
+
+@pytest.mark.parametrize("tableless", ["agent-operator", "proposer"])
+def test_a_persona_that_reads_no_table_is_not_asked(fake: Fake, tableless: str) -> None:
+    assert relations(tableless, load_catalogues()) == {}
+    with pytest.raises(NativeAgentError, match="reads no table"):
+        fake.ask(persona=tableless)
+    assert fake.mints == [] and fake.requests == []
+
+
+@pytest.mark.parametrize(
+    "system",
+    [
+        {"text": {"parts": None, "textType": "FINAL_RESPONSE"}},
+        {"data": {"result": {"schema": None, "data": [{"a": 1}]}}},
+        {"data": {"result": {"schema": {"fields": None}, "data": None}}},
+    ],
+    ids=["parts", "schema", "fields and data"],
+)
+def test_an_explicit_null_reads_as_absent(system: dict[str, Any]) -> None:
+    answer = read_messages(CHICAGO, QUESTION, [{"systemMessage": system}])
+    assert (answer.text, answer.rows) == ("", ())
+
+
+def native_mode(fake: Fake) -> NativeMode:
+    def answer(persona: str, question: str, labels: Mapping[str, str]) -> NativeAnswer:
+        return ask_native(
+            persona,
+            question,
             project=PROJECT,
-            client=client,
+            client=fake.client,
             today=IN_WINDOW,
             env={},
             run=fake.mint,
+            labels=labels,
         )
-    assert raised.value.__cause__ is None and raised.value.__suppress_context__
+
+    return answer
+
+
+def records(audit: Audit) -> list[dict[str, Any]]:
+    log = audit.log
+    assert isinstance(log, FileLog)
+    return read_log(log.path.read_bytes())
+
+
+def unconnected(persona: str) -> Any:
+    raise AssertionError("the native mode opens no own-agent connection")
+
+
+def test_ask_in_native_mode_answers_and_records_the_native_agents_turn(
+    fake: Fake, audit: Audit
+) -> None:
+    answer = ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
+    assert answer.text == "A quarter repeat." and answer.citations == ()
+    assert answer.native is not None and answer.native.rows == ((0.25,),)
+    (record,) = records(audit)
+    assert (record["agent"], record["outcome"]) == ("native-agent", "answered")
+    assert record["runs"] == [] and record["metrics"] == [] and "generated" in record
+    labels = json.loads(fake.checks[0].content)["labels"]
+    assert labels == {
+        "agent": "native-agent",
+        "conversation": record["asker"]["session"],
+        "turn": "1",
+    }
+
+
+def test_ask_in_native_mode_keeps_its_identity_check_and_records_a_failure(
+    fake: Fake, audit: Audit
+) -> None:
+    with pytest.raises(NoPersonaError):
+        ask("nobody-here", QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
+    assert fake.mints == []
+    down = Fake(down=True)
+    with pytest.raises(NativeAgentError):
+        ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(down))
+    outcomes = [(r["agent"], r["outcome"], r.get("reason")) for r in records(audit)]
+    assert outcomes[-1] == ("native-agent", "failed", "connection-error")
 
 
 # The live golden question, which `make bigquery-native` runs on the owner's machine.
@@ -250,8 +392,13 @@ def test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys
     if not own.citations:
         pytest.fail("the verified query ran no query as the persona")
     with httpx.Client() as client:
-        answer = ask_native(case["persona"], case["question"], project=project, client=client)
-    if not answer.sql:
+
+        def mode(persona: str, question: str, labels: Mapping[str, str]) -> NativeAnswer:
+            return ask_native(persona, question, project=project, client=client, labels=labels)
+
+        asked = ask(case["persona"], case["question"], as_persona=maker, audit=audit, native=mode)
+    answer = asked.native
+    if answer is None or not answer.sql:
         pytest.fail("the native agent ran no query")
     if not same_figures(answer.rows, own.citations[0].rows):
         pytest.fail("the native agent's rows are not the verified query's")
@@ -287,12 +434,29 @@ def test_the_golden_case_is_in_the_golden_set_and_asks_the_verified_question() -
 
 
 def test_make_bigquery_native_runs_the_live_golden_question_under_its_marker() -> None:
+    """And reads the month's cost before and after it, stopping on a failed read."""
     lines = (REPO / "Makefile").read_text().splitlines()
     start = lines.index("bigquery-native: sync")
-    recipe = lines[start + 1].split()
-    assert recipe[:5] == ["uv", "run", "pytest", "-m", "bigquery_persona"]
-    (target,) = [word for word in recipe if word.startswith("tests/")]
+    recipe = " ".join(takewhile(lambda line: line.startswith("\t"), lines[start + 1 :]))
+    cost = "uv run --no-sync python -E platform/cost_check.py || exit 1"
+    test = "uv run pytest -m bigquery_persona"
+    assert recipe.count(cost) == 2
+    assert recipe.index(cost) < recipe.index(test) < recipe.rindex(cost)
+    assert recipe.rstrip().endswith("exit $$status")
+    (target,) = [word for word in recipe.split() if word.startswith("tests/")]
     path, name = target.split("::")
     assert (REPO / path).is_file()
     live = test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows
     assert name == live.__name__
+
+
+def test_only_a_native_agent_record_carries_its_generated_sql(fake: Fake, audit: Audit) -> None:
+    ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
+    (record,) = records(audit)
+    schema = json.loads((REPO / "agent" / "audit.schema.json").read_text())
+    validator = Draft202012Validator(schema)
+    assert not list(validator.iter_errors(record))
+    own = record | {"agent": "own-agent"}
+    assert list(validator.iter_errors(own)), "an own-agent record holds no generated SQL"
+    answered = {k: v for k, v in own.items() if k != "generated"}
+    assert list(validator.iter_errors(answered)), "an own agent's answer cites a metric and a run"

@@ -3,7 +3,9 @@ Analytics API, `geminidataanalytics.googleapis.com`) as the asking persona, on t
 token, so the warehouse's grants, row access policies and policy tags decide what its queries
 return, as they do for the own agent's BigQuery mode (`agent/bigquery.py`).
 
-`ask_native(persona, question, project=..., client=...)` makes one stateless `chat` call
+`agent.ask.ask(..., native=...)` is its question-to-answer interface: `ask`'s identity, session
+and turn-cap checks hold, and the turn's record is the `native-agent`'s (`agent/ask.py`).
+`ask_native(persona, question, project=..., client=...)` behind it makes one stateless `chat` call
 (`POST /v1beta/projects/<project>/locations/global:chat`) with the context inline, and reads the
 messages the call answers with into a `NativeAnswer`: the final text, the SQL the agent generated,
 and the rows of its results. No conversation or data agent is created, so nothing is kept on the
@@ -19,7 +21,12 @@ the date the caller passes (by default today's, in UTC), so the stop is in code,
 Each call carries:
 - the persona's token, minted for its own service account through the agent account when
   `LEDGER_LAB_AGENT_ACCOUNT` names it (`access/bigquery.py`'s `chain` and `mint`), every call; a
-  persona the catalogue does not hold is refused before the mint;
+  persona the catalogue does not hold, one that reads no table, and a cap not above zero are
+  refused before the mint;
+- before the chat, the identity BigQuery runs that token as, checked by `agent/bigquery.py`'s
+  `verify` (`SELECT SESSION_USER()`, which reads no table and bills nothing) against the persona's
+  own account: a token swapped on the way, as the cloud session's proxy does, raises
+  `WrongIdentity` and sends no chat, so no answer comes from another identity's view;
 - the tables the persona reads on BigQuery, as `datasourceReferences.bq.tableReferences`: the
   relations `agent/bigquery.py`'s `relations` gives it (its purposes' views and the aggregate views
   it reads), so the agent is shown no table the persona is not granted, and the warehouse refuses
@@ -28,8 +35,9 @@ Each call carries:
   (`agent/limits.py`), never more than the persona queries' own cap (`MAX_BYTES_BILLED`); a query
   estimated past it fails without a charge, as the cost-management page
   (https://docs.cloud.google.com/gemini/data-agents/conversational-analytics-api/manage-costs) says;
-- a system instruction holding the metric context's glossary (`semantics/context.json`), the
-  context generated from the metric definitions.
+- a system instruction holding the metric context generated from the metric definitions
+  (`semantics/context.json`): each metric's label, name, type, description and what it is built
+  from, then the glossary.
 
 Stated limits:
 - the cap is per BigQuery job, and the agent may run more than one job in a turn: a turn's jobs
@@ -38,14 +46,16 @@ Stated limits:
   pages; `ConversationOptions.datasource.bigQueryMaxBilledBytes` was read from a summary of the
   reference, not its verbatim text, and that the stateless `inlineContext` honours it is read from
   its being a `Context`, which no page says outright;
-- the answer is not checked by `agent.integrity`, nor written to the audit log: the native agent
-  writes its own text and figures, so a figure here is the agent's, not a cited cell; the rows are
-  read so a caller can compare them with the verified query's;
+- the answer is not checked by `agent.integrity`: the native agent writes its own text and
+  figures, so a figure here is the agent's, not a cited cell; its record seals the SQL it generated
+  and its rows (`generated`) but holds no run, since the chat answers no job reference this mode
+  reads, and the SQL is the agent's own, with its values in clear;
 - the call's response is read whole, as a JSON array of messages (one message alone is read as
   one), not as a stream;
 - behind the cloud session's proxy, which replaces the token on `*.googleapis.com` with the
-  session's own, the call would not run as the persona: the mode's live test runs only off that
-  proxy, on the owner's machine.
+  session's own, the identity check refuses: the mode's live test runs only off that proxy, on the
+  owner's machine; the check reads the identity of BigQuery's job, which shows whose token
+  BigQuery accepted, not the chat call's own, which is sent with the same token.
 """
 
 import json
@@ -59,10 +69,17 @@ from urllib.parse import quote
 
 import httpx
 
-from access.bigquery import MAX_BYTES_BILLED, Runner, chain, mint
+from access.bigquery import MAX_BYTES_BILLED, PersonaSession, Runner, chain, mint
 from access.bigquery import _run as run_gcloud
 from access.identities import identity
-from agent.bigquery import Catalogues, load_catalogues, relations
+from agent.bigquery import (
+    BigQueryConnection,
+    Catalogues,
+    job_labels,
+    load_catalogues,
+    relations,
+    verify,
+)
 from agent.limits import Limits, load_limits
 
 ENDPOINT = (
@@ -73,6 +90,12 @@ LAST_FREE_DAY = date(2026, 12, 30)
 CONTEXT = Path(__file__).resolve().parents[1] / "semantics" / "context.json"
 CALL_TIMEOUT_S = 120.0
 FINAL = "FINAL_RESPONSE"
+NATIVE_AGENT = "native-agent"
+
+
+def utc_today() -> date:
+    """Today's date in UTC, the clock the free window is read by."""
+    return datetime.now(UTC).date()
 
 
 class OutsideFreeWindow(RuntimeError):
@@ -103,10 +126,22 @@ def free_window_open(day: date) -> bool:
 
 
 def system_instruction(path: Path = CONTEXT) -> str:
-    """The glossary of the metric context, one term a line, for the agent's system instruction."""
-    glossary = json.loads(path.read_text(encoding="utf-8"))["glossary"]
-    lines = [f"- {term['term']}: {term['definition']}" for _, term in sorted(glossary.items())]
-    return "Answer finance questions on these tables. Terms used here:\n" + "\n".join(lines)
+    """The metric context for the agent's system instruction: each metric's definition (its label,
+    name, type, description and what it is built from, as the metric definitions give them), then
+    the glossary, one entry a line."""
+    context = json.loads(path.read_text(encoding="utf-8"))
+    metrics = [
+        f"- {m['label']} (`{name}`, {m['type']}): {m['description']} Built from: "
+        + json.dumps(m.get("type_params", {}), sort_keys=True)
+        for name, m in sorted(context["metrics"].items())
+    ]
+    terms = [f"- {t['term']}: {t['definition']}" for _, t in sorted(context["glossary"].items())]
+    return (
+        "Answer finance questions on these tables, by these metric definitions.\nMetrics:\n"
+        + "\n".join(metrics)
+        + "\nTerms used here:\n"
+        + "\n".join(terms)
+    )
 
 
 def table_references(
@@ -146,11 +181,12 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
     rows: tuple[tuple[Any, ...], ...] = ()
     for message in messages:
         system = message.get("systemMessage") if isinstance(message, Mapping) else None
+        # A field present as an explicit null is read as absent.
         if not isinstance(system, Mapping):
             continue
         text = system.get("text")
         if isinstance(text, Mapping):
-            parts = [p for p in text.get("parts", ()) if isinstance(p, str)]
+            parts = [p for p in text.get("parts") or () if isinstance(p, str)]
             (final if text.get("textType") == FINAL else texts).extend(parts)
         data = system.get("data")
         if isinstance(data, Mapping):
@@ -158,12 +194,16 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
                 sql.append(data["generatedSql"])
             result = data.get("result")
             if isinstance(result, Mapping):
-                fields = result.get("schema", {}).get("fields", ())
+                fields = (result.get("schema") or {}).get("fields") or ()
                 columns = tuple(f.get("name", "") for f in fields if isinstance(f, Mapping))
-                rows = tuple(
-                    tuple(row.get(c) for c in columns)
-                    for row in result.get("data", ())
-                    if isinstance(row, Mapping)
+                rows = (
+                    ()
+                    if not columns
+                    else tuple(
+                        tuple(row.get(c) for c in columns)
+                        for row in result.get("data") or ()
+                        if isinstance(row, Mapping)
+                    )
                 )
         error = system.get("error")
         if isinstance(error, Mapping) and isinstance(error.get("text"), str):
@@ -184,9 +224,11 @@ def ask_native(
     limits: Limits | None = None,
     instruction: str | None = None,
     run: Runner = run_gcloud,
+    labels: Mapping[str, str] | None = None,
 ) -> NativeAnswer:
-    """Ask the native agent `question` as `persona`; see the module's docstring."""
-    day = datetime.now(UTC).date() if today is None else today
+    """Ask the native agent `question` as `persona`; see the module's docstring. `labels` go on
+    the identity check's job (by default the native agent's, session `none`, turn 1)."""
+    day = utc_today() if today is None else today
     if not free_window_open(day):
         raise OutsideFreeWindow(
             f"the native data agent is free only through {LAST_FREE_DAY:%Y-%m-%d} here; "
@@ -195,15 +237,32 @@ def ask_native(
     known = load_catalogues() if catalogues is None else catalogues
     account = identity(known.access, persona).service_account(project)
     places = relations(persona, known)
+    if not places:
+        raise NativeAgentError("the persona reads no table, so the native agent is not asked")
     ceilings = load_limits() if limits is None else limits
     cap = min(ceilings.bytes_billed_per_turn, MAX_BYTES_BILLED)
+    if cap <= 0:
+        raise NativeAgentError("the turn's byte cap must be above zero")
     body = chat_body(
         question, project, places, cap, system_instruction() if instruction is None else instruction
     )
     token = mint(chain(account, project, os.environ if env is None else env), run)
     # httpx.Headers masks the Authorization value in its repr, which a traceback's locals show.
     headers = httpx.Headers({"Authorization": f"Bearer {token}"})
+    # The token BigQuery accepts must be the persona's own: behind a proxy that swaps it, the chat
+    # would run as another identity and answer from that identity's view.
+    connection = BigQueryConnection(
+        persona, project, PersonaSession(project, token, client), places
+    )
     del token
+    verify(
+        connection,
+        persona,
+        known.access,
+        job_labels(NATIVE_AGENT, "none", 1) if labels is None else labels,
+        ceilings,
+        0,
+    )
     url = ENDPOINT.format(project=quote(project, safe=""))
     try:
         response = client.post(url, json=body, headers=headers, timeout=CALL_TIMEOUT_S)
