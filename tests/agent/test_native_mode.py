@@ -18,6 +18,7 @@ from jsonschema import Draft202012Validator
 
 from access.bigquery import AGENT_VARIABLE, MAX_BYTES_BILLED, PersonaQueryError
 from access.identities import UnknownPersonaError
+from access.review import load_catalogues as load_catalogues_for_review
 from agent import native
 from agent.ask import Audit, NativeMode, NoPersonaError, ask, load_context
 from agent.audit import FileLog, read_log
@@ -26,6 +27,7 @@ from agent.limits import load_limits
 from agent.model import model_from_config
 from agent.native import (
     ENDPOINT,
+    FINAL,
     LAST_FREE_DAY,
     NativeAgentError,
     NativeAnswer,
@@ -35,6 +37,7 @@ from agent.native import (
     read_messages,
     system_instruction,
 )
+from agent.sessions import Conversation, ForeignSession
 from tests.conftest import REPO
 
 PROJECT = "the-lab"
@@ -262,13 +265,15 @@ def test_a_token_bigquery_runs_as_another_identity_sends_no_chat() -> None:
 
 
 class FrozenClock(datetime):
-    """`datetime.now` at 2026-12-31T01:00Z: in UTC past the last free day, in a timezone behind
-    UTC still the day before."""
+    """`datetime.now` at 2026-12-31T01:00Z, on a machine whose local time is five hours behind
+    UTC: in UTC past the last free day, in local time still the day before."""
 
     @classmethod
     def now(cls, tz: Any = None) -> "FrozenClock":
         moment = cls(2026, 12, 31, 1, 0, tzinfo=UTC)
-        return moment if tz is None else moment.astimezone(tz)  # type: ignore[return-value]
+        if tz is None:  # naive local time
+            return (moment - timedelta(hours=5)).replace(tzinfo=None)  # type: ignore[return-value]
+        return moment.astimezone(tz)  # type: ignore[return-value]
 
 
 def test_the_default_clock_is_utcs_and_stops_past_the_window(
@@ -460,3 +465,68 @@ def test_only_a_native_agent_record_carries_its_generated_sql(fake: Fake, audit:
     assert list(validator.iter_errors(own)), "an own-agent record holds no generated SQL"
     answered = {k: v for k, v in own.items() if k != "generated"}
     assert list(validator.iter_errors(answered)), "an own agent's answer cites a metric and a run"
+
+
+class ForeignStore:
+    """A session store that holds the asked session for another persona."""
+
+    def history(self, session: str, persona: str) -> Any:
+        raise ForeignSession("no session of that id belongs to the asking persona")
+
+    def add(self, *args: Any) -> None:
+        raise AssertionError("nothing is kept for a foreign session")
+
+
+def test_a_native_turn_in_another_personas_session_is_refused(fake: Fake, audit: Audit) -> None:
+    conversation = Conversation(ForeignStore(), "a1b2c3d4")  # type: ignore[arg-type]
+    with pytest.raises(ForeignSession):
+        ask(
+            CHICAGO,
+            QUESTION,
+            as_persona=unconnected,
+            audit=audit,
+            native=native_mode(fake),
+            conversation=conversation,
+        )
+    assert fake.mints == [] and fake.requests == []
+    (record,) = records(audit)
+    assert (record["outcome"], record["reason"]) == ("refused", "foreign-session")
+
+
+def test_a_native_turn_past_the_days_turns_is_stopped_before_the_chat(
+    fake: Fake, audit: Audit
+) -> None:
+    limits = replace(load_limits(), turns_per_person_per_day=1)
+    mode = native_mode(fake)
+    ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=mode, limits=limits)
+    second = ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=mode, limits=limits)
+    assert second.native is None and len(fake.requests) == 1
+    assert [(r["outcome"], r.get("reason")) for r in records(audit)][-1] == ("stopped", "turn-cap")
+
+
+def test_a_native_turn_whose_query_errored_is_not_recorded_answered(audit: Audit) -> None:
+    refused = [
+        {"systemMessage": {"data": {"generatedSql": "SELECT big FROM t"}}},
+        {"systemMessage": {"error": {"text": "Query exceeded limit for bytes billed."}}},
+        {"systemMessage": {"text": {"parts": ["I could not run it."], "textType": FINAL}}},
+    ]
+    fake = Fake(answer=refused)
+    ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
+    (record,) = records(audit)
+    assert record["outcome"] == "abstained"
+
+
+def test_the_chat_grant_reaches_exactly_the_personas_the_mode_shows_a_table() -> None:
+    """The personas `platform/gcp/native_agent.tf` grants the chat, as the access review reads
+    them, are those whose `relations` the mode asks with: none is granted a chat it cannot use."""
+    from access.review import load_config, review
+
+    granted = {
+        r.id
+        for r in review(load_catalogues_for_review(), load_config())
+        if any(c.role == "Asks the native data agent (custom role)" for c in r.cloud)
+    }
+    catalogues = load_catalogues()
+    personas = [p["id"] for p in catalogues.access["personas"]]
+    assert granted == {p for p in personas if relations(p, catalogues)}
+    assert "agent-operator" not in granted

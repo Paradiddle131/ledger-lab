@@ -611,7 +611,10 @@ def _ask_native(
         "columns": list(answered.columns),
         "rows": [[cell_text(v) for v in row] for row in answered.rows],
     }
-    status = "answered" if answered.sql and answered.text else "abstained"
+    # Answered only when the agent ran a query, returned rows and reported no error: a query refused
+    # at the cap, or any error message, leaves the turn abstained.
+    answered_ok = answered.sql and answered.rows and answered.text and not answered.errors
+    status = "answered" if answered_ok else "abstained"
     written = record(
         audit,
         persona,

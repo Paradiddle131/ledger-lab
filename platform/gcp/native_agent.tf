@@ -15,8 +15,16 @@ resource "google_project_service" "native_agent" {
 # The stateless chat permission (`geminidataanalytics.locations.chat`) alone, in a role of its own:
 # the predefined stateless chat role also holds the Data Engineering Agent's permission, billed per
 # token after the free window and used by nothing here, and the Gemini for Google Cloud user role
-# lacks the chat permission. The personas that read the warehouse only, so a persona with no data
-# grant cannot ask.
+# lacks the chat permission. Only the personas that read a table the agent is shown: those with a
+# purpose's views or an aggregate view (agent/bigquery.py's `relations`), not one whose grants
+# reach only datasets without tables.
+locals {
+  native_askers = toset(concat(
+    [for g in local.purpose_grants : g.persona],
+    [for g in local.aggregate_grants : g.persona],
+  ))
+}
+
 resource "google_project_iam_custom_role" "native_chat" {
   role_id     = "labNativeChat"
   title       = "Asks the native data agent"
@@ -25,7 +33,7 @@ resource "google_project_iam_custom_role" "native_chat" {
 }
 
 resource "google_project_iam_member" "persona_asks_native_agent" {
-  for_each = local.warehouse_readers
+  for_each = local.native_askers
   project  = var.project
   role     = google_project_iam_custom_role.native_chat.name
   member   = "serviceAccount:${google_service_account.persona[each.key].email}"

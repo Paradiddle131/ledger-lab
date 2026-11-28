@@ -347,7 +347,7 @@ ACCESS_GRANTS = {
     ),
     ("google_project_iam_member", "publisher_runs_queries"): (None, QUERY_RUNNER, PUBLISHER),
     ("google_project_iam_member", "persona_asks_native_agent"): (
-        "${local.warehouse_readers}",
+        "${local.native_askers}",
         NATIVE_AGENT_USER,
         PERSONA_IN_SET,
     ),

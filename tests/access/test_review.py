@@ -146,7 +146,12 @@ def expected_roles(persona: str) -> set[tuple[str, str]]:
     grants |= {
         (VIEWER, f"warehouse dataset {d}") for p, d in expected_purpose_grants() if p == persona
     }
-    query = {QUERY_ROLE, NATIVE_AGENT_ROLE} if grants else set()
+    query: set[tuple[str, str]] = {QUERY_ROLE} if grants else set()
+    # The native agent's chat goes only to a persona shown a table: one with a purpose's views or
+    # an aggregate view.
+    shown = {p for p, _ in expected_aggregate_grants()} | {p for p, _ in expected_purpose_grants()}
+    if persona in shown:
+        query.add(NATIVE_AGENT_ROLE)
     clear = {(CLEAR, f"policy tag {t}") for t, p in expected_readers("clear") if p == persona}
     masked = {(MASKED, f"masking rule {t}") for t, p in expected_readers("masked") if p == persona}
     return grants | query | clear | masked
