@@ -315,6 +315,16 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> Generator[
         raise stop from None
 
 
+def trusted_failure(error: BaseException) -> bool:
+    """An error whose text a persona-token failure may report: the test's own verdict, or one of
+    the errors worded to name no token, account or project (the matrix's and the native mode's)."""
+    from agent.native import NativeAgentError, OutsideFreeWindow
+
+    return isinstance(
+        error, PersonaQueryError | NativeAgentError | OutsideFreeWindow | pytest.fail.Exception
+    )
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[None]
@@ -329,11 +339,10 @@ def pytest_runtest_makereport(
     report = yield
     if holds_a_persona_token(item) and report.failed and call.excinfo:
         error = call.excinfo.value
-        from agent.native import NativeAgentError, OutsideFreeWindow
-
-        trusted = isinstance(
-            error, PersonaQueryError | NativeAgentError | OutsideFreeWindow | pytest.fail.Exception
+        said = (
+            str(error)
+            if trusted_failure(error)
+            else f"{type(error).__name__}, its message left out"
         )
-        said = str(error) if trusted else f"{type(error).__name__}, its message left out"
         report.longrepr = f"{persona_test_id(item)}: {said}"
     return report

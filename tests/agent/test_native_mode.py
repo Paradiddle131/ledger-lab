@@ -39,7 +39,7 @@ from agent.native import (
     system_instruction,
 )
 from agent.sessions import Conversation, ForeignSession
-from tests.conftest import REPO
+from tests.conftest import REPO, trusted_failure
 
 PROJECT = "the-lab"
 AGENT_ID = "the-agent"
@@ -411,12 +411,14 @@ def test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys
 
 
 def shapes(answer: NativeAnswer, own: Any) -> str:
-    """The two answers' shapes, and no value: the column names (the agent's generated aliases and
-    the verified query's), the row counts, how many queries the agent generated, how many error
-    messages it sent and whether its last query settled."""
+    """The two answers' shapes, and no value: the verified query's column names, the native
+    agent's column count and whether its names (aliases the model writes, so never printed) are
+    the same, the row counts, how many queries the agent generated, how many error messages it
+    sent and whether its last query settled."""
     cited = own.citations[0]
+    names = "same names" if tuple(answer.columns) == tuple(cited.columns) else "other names"
     return (
-        f"native columns {list(answer.columns)}, {len(answer.rows)} rows, "
+        f"native {len(answer.columns)} columns ({names}), {len(answer.rows)} rows, "
         f"{len(answer.sql)} queries, {len(answer.errors)} errors, settled {answer.settled}; "
         f"verified columns {list(cited.columns)}, {len(cited.rows)} rows; "
         f"cells {cell_differences(answer.rows, cited.rows)}"
@@ -425,9 +427,10 @@ def shapes(answer: NativeAnswer, own: Any) -> str:
 
 def cell_differences(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> str:
     """How each cell the two answers share differs, in row order, by kind and never by value:
-    `equal`, `x100` or `/100` (a percent against a fraction), `<n> digits` (the two agree to n
-    significant digits, as a rounded answer would), `null` (one side has none), `text` (not
-    both numbers, and unequal) or `sign` (opposite signs); `none` when they share no cell."""
+    `equal`, `x100` or `/100` (a percent against a fraction, with `, <n> digits` when it is also
+    rounded), `<n> digits` (the two agree to n significant digits, as a rounded answer would),
+    `null` (one side has none), `non-finite` (an infinity or NaN), `text` (not both numbers, and
+    unequal) or `sign` (opposite signs); `none` when they share no cell."""
     kinds: list[str] = []
     for g_row, w_row in zip(got, want, strict=False):
         for g, w in zip(g_row, w_row, strict=False):
@@ -440,32 +443,48 @@ def cell_difference(got: Any, want: Any) -> str:
         return "equal" if got is None and want is None else "null"
     try:
         g, w = float(got), float(want)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return "equal" if got == want else "text"
+    if not (math.isfinite(g) and math.isfinite(w)):
+        return "equal" if g == w else "non-finite"
     if abs(g - w) <= 1e-9:
         return "equal"
-    for kind, factor in (("x100", 100.0), ("/100", 0.01)):
-        if abs(g - w * factor) <= 1e-9 * max(1.0, abs(w * factor)):
-            return kind
     if g * w < 0:
         return "sign"
+    direct = agreement(g, w)
+    for kind, factor in (("x100", 100.0), ("/100", 0.01)):
+        scaled = agreement(g, w * factor)
+        if scaled >= 2 and scaled > direct:
+            return kind if scaled >= 9 else f"{kind}, {scaled} digits"
+    return f"{direct} digits"
+
+
+def agreement(g: float, w: float) -> int:
+    """How many significant digits two finite numbers agree to, from 0 to 15."""
     scale = max(abs(g), abs(w))
-    digits = math.floor(1e-9 - math.log10(abs(g - w) / scale)) if scale else 0
-    return f"{max(digits, 0)} digits"
+    if not scale or g == w:
+        return 15
+    return min(max(math.floor(1e-9 - math.log10(abs(g - w) / scale)), 0), 15)
 
 
 def same_figures(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> bool:
-    """Equal shapes and, cell by cell, equal numbers to 1e-9 or equal text; the native agent's
-    rows come back as JSON, so a number may arrive as text."""
+    """Equal shapes and, cell by cell, equal finite numbers to 1e-9, the same infinity, or equal
+    text; a NaN equals nothing. The native agent's rows come back as JSON, so a number may arrive
+    as text."""
     if [len(r) for r in got] != [len(r) for r in want]:
         return False
     for g, w in zip((c for r in got for c in r), (c for r in want for c in r), strict=True):
         try:
-            if abs(float(g) - float(w)) > 1e-9:
-                return False
-        except (TypeError, ValueError):
+            gf, wf = float(g), float(w)
+        except (TypeError, ValueError, OverflowError):
             if g != w:
                 return False
+            continue
+        if not (math.isfinite(gf) and math.isfinite(wf)):
+            if gf != wf:
+                return False
+        elif abs(gf - wf) > 1e-9:
+            return False
     return True
 
 
@@ -667,7 +686,7 @@ def test_the_live_failure_names_shapes_and_no_value() -> None:
     own = Answer(CHICAGO, QUESTION, "text", (cited,), ())
     said = shapes(native_answer, own)
     assert "0.25" not in said and "0.0405" not in said
-    assert "native columns ['rate'], 1 rows, 1 queries, 0 errors, settled True" in said
+    assert "native 1 columns (same names), 1 rows, 1 queries, 0 errors, settled True" in said
     assert "verified columns ['rate'], 1 rows" in said
     assert said.endswith("cells 0 digits")
 
@@ -685,6 +704,12 @@ def test_the_live_failure_names_shapes_and_no_value() -> None:
         (None, 0.04054054054054054, "null"),
         (None, None, "equal"),
         ("served", "repeat", "text"),
+        (4.05, 0.04054054054054054, "x100, 3 digits"),
+        (0.000405, 0.04054054054054054, "/100, 3 digits"),
+        ("NaN", 0.04054054054054054, "non-finite"),
+        (float("inf"), 0.04054054054054054, "non-finite"),
+        ("Infinity", "Infinity", "equal"),
+        (10**400, 0.04054054054054054, "text"),
     ],
 )
 def test_a_cell_difference_names_its_kind_and_no_value(got: Any, want: Any, kind: str) -> None:
@@ -693,6 +718,42 @@ def test_a_cell_difference_names_its_kind_and_no_value(got: Any, want: Any, kind
     assert "0.04" not in said and "4.05" not in said
 
 
+def test_a_nan_matches_no_figure_and_an_infinity_only_itself() -> None:
+    assert not same_figures([["NaN"]], [[0.04054054054054054]])
+    assert not same_figures([[float("nan")]], [[float("nan")]])
+    assert not same_figures([[float("inf")]], [[0.04]])
+    assert same_figures([["Infinity"]], [[float("inf")]])
+
+
+def test_the_live_failure_prints_no_column_alias_of_the_agent() -> None:
+    planted = "share_for_payee_ZEDDO_QUIMBY"
+    messages = [
+        {"systemMessage": {"data": {"generatedSql": "SELECT 1"}}},
+        {
+            "systemMessage": {
+                "data": {
+                    "result": {
+                        "schema": {"fields": [{"name": planted}]},
+                        "data": [{planted: 0.5}],
+                    }
+                }
+            }
+        },
+    ]
+    native_answer = read_messages(CHICAGO, QUESTION, messages)
+    cited = Citation("q", "m", 1, "select 1", ("rate",), ((0.0405,),), None)
+    said = shapes(native_answer, Answer(CHICAGO, QUESTION, "text", (cited,), ()))
+    assert "ZEDDO" not in said and "0.5" not in said
+    assert "native 1 columns (other names)" in said
+
+
 def test_cell_differences_follow_the_shared_cells_in_order() -> None:
     assert cell_differences([[0.0405, None]], [[0.04054054054054054, 1]]) == "3 digits, null"
     assert cell_differences([], [[0.25]]) == "none"
+
+
+def test_a_persona_token_failure_reports_the_native_mode_s_own_error_text() -> None:
+    assert trusted_failure(native.NativeAgentError("the native agent's chat call did not complete"))
+    assert trusted_failure(native.OutsideFreeWindow("past the free window"))
+    assert not trusted_failure(RuntimeError("a message that may name the project"))
+    assert not trusted_failure(httpx.ConnectError("cannot reach the endpoint"))
