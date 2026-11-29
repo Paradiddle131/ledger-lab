@@ -70,6 +70,7 @@ GRANTS_NOTHING = {
     "google_data_catalog_taxonomy",
     "google_eventarc_trigger",
     "google_project_iam_custom_role",
+    "google_project_service",
     "google_pubsub_topic",
     "google_service_account",
     "google_service_usage_consumer_quota_override",
@@ -320,6 +321,11 @@ def instances(
             p["id"].replace("-", "_") for p in access["data_products"]
         }
         return [{"each.key": d} for d in sorted(built)]
+    if for_each == "${local.native_askers}":
+        # The personas with a purpose's views or an aggregate view, as platform/gcp/native_agent.tf
+        # reads them.
+        askers = {p for p, _ in aggregate_grants} | {p for p, _ in purpose_grants}
+        return [{"each.key": p} for p in sorted(askers)]
     if for_each == "${local.dataset_grants}" or for_each == "${local.warehouse_readers}":
         roles = local_map(config, "dataset_roles")
         # A product the models build tables of takes no dataset role: it is read through purposes.

@@ -315,20 +315,34 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> Generator[
         raise stop from None
 
 
+def trusted_failure(error: BaseException) -> bool:
+    """An error whose text a persona-token failure may report: the test's own verdict, or one of
+    the errors worded to name no token, account or project (the matrix's and the native mode's)."""
+    from agent.native import NativeAgentError, OutsideFreeWindow
+
+    return isinstance(
+        error, PersonaQueryError | NativeAgentError | OutsideFreeWindow | pytest.fail.Exception
+    )
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[None]
 ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
     """A failure of a test holding a persona's token, in any phase, reports one line: the test's
-    parameters and either its own verdict (a `pytest.fail`), a `PersonaQueryError`'s text, both
-    worded to name no account or project, or only the type of any other error. pytest would
+    parameters and either its own verdict (a `pytest.fail`), a `PersonaQueryError`'s or the native
+    mode's own error's text (`agent/native.py`), all worded to name no token, account or project,
+    or only the type of any other error. pytest would
     otherwise render a traceback whose frames, locals and chained errors name the project, the
     accounts, the token and paths under the login's home, under any `--tb`, `-l` or
     `--full-trace`."""
     report = yield
     if holds_a_persona_token(item) and report.failed and call.excinfo:
         error = call.excinfo.value
-        trusted = isinstance(error, PersonaQueryError | pytest.fail.Exception)
-        said = str(error) if trusted else f"{type(error).__name__}, its message left out"
+        said = (
+            str(error)
+            if trusted_failure(error)
+            else f"{type(error).__name__}, its message left out"
+        )
         report.longrepr = f"{persona_test_id(item)}: {said}"
     return report

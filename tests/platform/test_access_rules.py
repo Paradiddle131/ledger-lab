@@ -319,6 +319,9 @@ def test_every_grant_goes_to_a_persona_the_agent_the_publisher_or_the_kill_switc
         assert "condition" not in body, (rtype, name)
 
 
+# The custom role that holds the stateless chat permission alone.
+NATIVE_AGENT_USER = "${google_project_iam_custom_role.native_chat.name}"
+
 # Each grant of the access rules: (resource, for_each, role, member).
 ACCESS_GRANTS = {
     ("google_data_catalog_taxonomy_iam_member", "agent_reads_taxonomy"): (None, VIEWER, AGENT),
@@ -343,6 +346,11 @@ ACCESS_GRANTS = {
         PERSONA_IN_SET,
     ),
     ("google_project_iam_member", "publisher_runs_queries"): (None, QUERY_RUNNER, PUBLISHER),
+    ("google_project_iam_member", "persona_asks_native_agent"): (
+        "${local.native_askers}",
+        NATIVE_AGENT_USER,
+        PERSONA_IN_SET,
+    ),
 }
 
 
@@ -513,7 +521,7 @@ def test_grants_land_on_the_resource_their_map_names() -> None:
     assert masked["location"] == "${var.region}"
 
 
-def test_project_roles_reach_only_the_kill_switch_and_the_personas_query_role() -> None:
+def test_project_roles_reach_only_the_kill_switch_and_the_personas_query_and_agent_roles() -> None:
     project = {
         name: (unquote(b["role"]), unquote(b["member"]))
         for (t, name), b in blocks("resource").items()
@@ -525,7 +533,17 @@ def test_project_roles_reach_only_the_kill_switch_and_the_personas_query_role() 
         "kill_switch_invokes_workflows": ("roles/workflows.invoker", KILL_SWITCH),
         "persona_runs_queries": (QUERY_RUNNER, PERSONA_IN_SET),
         "publisher_runs_queries": (QUERY_RUNNER, PUBLISHER),
+        "persona_asks_native_agent": (NATIVE_AGENT_USER, PERSONA_IN_SET),
     }
+
+
+def test_the_native_agent_turns_on_its_two_apis_and_keeps_them_on_a_destroy() -> None:
+    service = blocks("resource")[("google_project_service", "native_agent")]
+    assert service["for_each"] == (
+        '${toset(["geminidataanalytics.googleapis.com", "cloudaicompanion.googleapis.com"])}'
+    )
+    assert service["disable_on_destroy"] is False
+    assert [n for t, n in blocks("resource") if t == "google_project_service"] == ["native_agent"]
 
 
 def custom_role(name: str) -> set[str]:
@@ -541,7 +559,14 @@ def test_only_the_query_builder_row_publisher_and_fence_item_reader_roles_are_cu
         "row_publisher",
         "topic_reader",
         "account_reader",
+        "native_chat",
     }
+
+
+def test_the_native_chat_role_only_asks_the_native_agent() -> None:
+    permissions = custom_role("native_chat")
+    assert permissions == {"geminidataanalytics.locations.chat"}
+    assert permissions.isdisjoint(FENCE_PERMISSIONS)
 
 
 # The cost check's reads held on one resource alone, by where its READS table says they are held:
@@ -604,6 +629,29 @@ def expected_governed() -> set[str]:
     from access.row_policies import entity_tables
 
     return {dataset for dataset, _ in entity_tables(catalogue("personas.yaml"))}
+
+
+# The personas shown a table by the native mode (agent/bigquery.py's `relations`): those with a
+# purpose's views or an aggregate view, as platform/gcp/native_agent.tf writes them.
+NATIVE_ASKERS_FROM_FILE = (
+    "${toset(concat([for g in local.purpose_grants : g.persona], "
+    "[for g in local.aggregate_grants : g.persona]))}"
+)
+
+
+def test_the_native_chat_goes_to_the_purpose_and_aggregate_readers_only() -> None:
+    assert squash(local("native_askers")) == NATIVE_ASKERS_FROM_FILE
+
+
+@pytest.mark.tofu
+def test_tofu_generates_the_native_askers_as_the_personas_the_mode_shows_a_table() -> None:
+    from agent.bigquery import load_catalogues as agent_catalogues
+    from agent.bigquery import relations
+
+    catalogues = agent_catalogues()
+    shown = {p["id"] for p in catalogues.access["personas"] if relations(p["id"], catalogues)}
+    assert set(tofu_eval("local.native_askers")) == shown
+    assert "agent-operator" not in shown
 
 
 def test_the_publisher_writes_the_governed_datasets_only() -> None:

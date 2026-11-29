@@ -183,7 +183,8 @@
         "data": {"$ref": "#/$defs/data"},
         "metrics": {"type": "array", "items": {"$ref": "#/$defs/metric"}},
         "runs": {"type": "array", "items": {"$ref": "#/$defs/run"}},
-        "answer": {"description": "The seal of the text the turn showed; absent exactly when the turn failed.", "$ref": "#/$defs/sealed"}
+        "answer": {"description": "The seal of the text the turn showed; absent exactly when the turn failed.", "$ref": "#/$defs/sealed"},
+        "generated": {"description": "A native-agent turn only: the seal of the SQL the native agent generated and the columns and rows of its last result, each cell as agent/audit.py's cell_text writes it.", "$ref": "#/$defs/sealed"}
       },
       "allOf": [
         {
@@ -192,8 +193,12 @@
           "else": {"required": ["answer"]}
         },
         {
-          "if": {"properties": {"outcome": {"const": "answered"}}},
+          "if": {"properties": {"outcome": {"const": "answered"}, "agent": {"const": "own-agent"}}},
           "then": {"properties": {"metrics": {"minItems": 1}, "runs": {"minItems": 1}}}
+        },
+        {
+          "if": {"properties": {"agent": {"const": "own-agent"}}},
+          "then": {"not": {"required": ["generated"]}}
         },
         {
           "if": {"properties": {"outcome": {"const": "refused"}}},

@@ -309,6 +309,8 @@ def sealed_paths(record: Mapping[str, Any]) -> set[str]:
     kind = record.get("kind")
     if kind == "answer":
         paths = {"question"} | ({"answer"} if record.get("outcome") != "failed" else set())
+        if "generated" in record:
+            paths.add("generated")
         for index, run in enumerate(record.get("runs", [])):
             paths.add(f"runs/{index}/result")
             if "parameters" in run.get("query", {}):
