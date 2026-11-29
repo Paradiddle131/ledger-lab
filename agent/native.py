@@ -129,6 +129,14 @@ def free_window_open(day: date) -> bool:
     return day <= LAST_FREE_DAY
 
 
+# How the agent states a figure: a ratio metric's share is a fraction, as its verified query
+# returns it, so an answer is compared with the verified figure as given and never rescaled.
+UNITS = (
+    "A ratio metric is a fraction between 0 and 1, never a percent. Give every figure as the "
+    "query returns it, unrounded."
+)
+
+
 def system_instruction(path: Path = CONTEXT) -> str:
     """The metric context for the agent's system instruction: each metric's definition (its label,
     name, type, description and what it is built from, as the metric definitions give them), then
@@ -141,7 +149,9 @@ def system_instruction(path: Path = CONTEXT) -> str:
     ]
     terms = [f"- {t['term']}: {t['definition']}" for _, t in sorted(context["glossary"].items())]
     return (
-        "Answer finance questions on these tables, by these metric definitions.\nMetrics:\n"
+        "Answer finance questions on these tables, by these metric definitions.\n"
+        + UNITS
+        + "\nMetrics:\n"
         + "\n".join(metrics)
         + "\nTerms used here:\n"
         + "\n".join(terms)

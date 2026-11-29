@@ -216,6 +216,10 @@ def test_the_question_and_the_glossary_go_in_and_nothing_is_kept_on_the_service(
     context = json.loads((REPO / "semantics" / "context.json").read_text())
     assert all(f"`{name}`" in instruction for name in context["metrics"])
     assert "chicago_repeat_rows" in instruction
+    # A ratio's unit and precision are stated, so a share comes back as the verified fraction.
+    assert "A ratio metric is a fraction between 0 and 1, never a percent." in instruction
+    assert "Give every figure as the query returns it, unrounded." in instruction
+    assert instruction.index("never a percent") < instruction.index("Metrics:")
     # Stateless: no conversation, no data agent.
     assert set(body) == {"messages", "inlineContext"}
 
