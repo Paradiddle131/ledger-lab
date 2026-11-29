@@ -406,7 +406,7 @@ def test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys
     answer = asked.native
     if answer is None or not answer.sql:
         pytest.fail("the native agent ran no query")
-    if not same_figures(answer.rows, own.citations[0].rows):
+    if not figures_found(answer.rows, own.citations[0].rows):
         pytest.fail(f"the native agent's rows are not the verified query's: {shapes(answer, own)}")
 
 
@@ -421,8 +421,31 @@ def shapes(answer: NativeAnswer, own: Any) -> str:
         f"native {len(answer.columns)} columns ({names}), {len(answer.rows)} rows, "
         f"{len(answer.sql)} queries, {len(answer.errors)} errors, settled {answer.settled}; "
         f"verified columns {list(cited.columns)}, {len(cited.rows)} rows; "
-        f"cells {cell_differences(answer.rows, cited.rows)}"
+        f"cells {cell_differences(answer.rows, cited.rows)}; "
+        f"nearest native column to each verified one: {nearest_columns(answer.rows, cited.rows)}"
     )
+
+
+def nearest_columns(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> str:
+    """For each verified column, the native column whose first cell differs least from it, by
+    `cell_difference`'s kinds (its position, never its name or value); `none` with no rows."""
+    if not got or not want:
+        return "none"
+
+    def score(kind: str) -> int:
+        if kind == "equal":
+            return 100
+        digits = [int(w) for w in kind.replace(",", " ").split() if w.isdigit()]
+        return digits[0] if digits else -1
+
+    found = []
+    for j, w in enumerate(want[0]):
+        kinds = [
+            (score(cell_difference(g, w)), i, cell_difference(g, w)) for i, g in enumerate(got[0])
+        ]
+        best = max(kinds) if kinds else None
+        found.append(f"{j}->{best[1]} ({best[2]})" if best else f"{j}->none")
+    return ", ".join(found)
 
 
 def cell_differences(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> str:
@@ -465,6 +488,36 @@ def agreement(g: float, w: float) -> int:
     if not scale or g == w:
         return 15
     return min(max(math.floor(1e-9 - math.log10(abs(g - w) / scale)), 0), 15)
+
+
+def columns_of(rows: Sequence[Sequence[Any]]) -> list[list[list[Any]]]:
+    """Each column of `rows` as rows of one cell, so `same_figures` compares a column at a time."""
+    width = len(rows[0]) if rows else 0
+    return [[[row[i]] for row in rows] for i in range(width)]
+
+
+def found_columns(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> list[int] | None:
+    """For each column of `want`, the index of a distinct column of `got` with the same figures
+    row by row, or None when the row counts differ or a column has no match. The native agent
+    may show its working beside the figure asked for (the counts beside a rate), and names its
+    columns itself, so a column is matched by its figures, never by its name."""
+    if len(got) != len(want) or any(len(r) != len(got[0]) for r in got):
+        return None
+    mine, theirs = columns_of(got), columns_of(want)
+    taken: list[int] = []
+    for column in theirs:
+        match = next(
+            (i for i, c in enumerate(mine) if i not in taken and same_figures(c, column)), None
+        )
+        if match is None:
+            return None
+        taken.append(match)
+    return taken
+
+
+def figures_found(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> bool:
+    """The verified query's figures, each in a column of the native answer, row by row."""
+    return bool(want) and found_columns(got, want) is not None
 
 
 def same_figures(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> bool:
@@ -688,7 +741,9 @@ def test_the_live_failure_names_shapes_and_no_value() -> None:
     assert "0.25" not in said and "0.0405" not in said
     assert "native 1 columns (same names), 1 rows, 1 queries, 0 errors, settled True" in said
     assert "verified columns ['rate'], 1 rows" in said
-    assert said.endswith("cells 0 digits")
+    assert said.endswith(
+        "cells 0 digits; nearest native column to each verified one: 0->0 (0 digits)"
+    )
 
 
 @pytest.mark.parametrize(
@@ -757,3 +812,17 @@ def test_a_persona_token_failure_reports_the_native_mode_s_own_error_text() -> N
     assert trusted_failure(native.OutsideFreeWindow("past the free window"))
     assert not trusted_failure(RuntimeError("a message that may name the project"))
     assert not trusted_failure(httpx.ConnectError("cannot reach the endpoint"))
+
+
+def test_the_verified_figure_is_found_among_the_native_agents_columns() -> None:
+    rate = 0.04054054054054054
+    # The working beside the rate, in any column order, passes; the rate missing fails.
+    assert figures_found([[3, 74, rate, "chicago"]], [[rate]])
+    assert figures_found([[rate]], [[rate]])
+    assert not figures_found([[3, 74, 0.05, "chicago"]], [[rate]])
+    assert not figures_found([[rate], [rate]], [[rate]])
+    assert not figures_found([], [[rate]]) and not figures_found([[rate]], [])
+    # Two verified columns need two distinct native columns.
+    assert not figures_found([[1.0, 9]], [[1.0, 1.0]])
+    assert figures_found([[1.0, 9, 1.0]], [[1.0, 1.0]])
+    assert nearest_columns([[3, 74, rate]], [[rate]]) == "0->2 (equal)"
