@@ -521,6 +521,10 @@ CANNOT = {"systemMessage": {"text": {"parts": ["I could not run it."], "textType
         [ANSWER[2], ANSWER[3]],
         # A query that returned no rows.
         [ANSWER[1], {"systemMessage": {"data": {"result": {"schema": {"fields": []}}}}}, CANNOT],
+        # A last query with no result: an earlier query's rows are not its answer.
+        [*ANSWER[:3], {"systemMessage": {"data": {"generatedSql": "SELECT other"}}}, ANSWER[3]],
+        # A query and its rows, but no final text.
+        ANSWER[:3],
     ],
     ids=[
         "capped",
@@ -529,15 +533,30 @@ CANNOT = {"systemMessage": {"text": {"parts": ["I could not run it."], "textType
         "no query",
         "rows, no query",
         "no rows",
+        "last query without a result",
+        "no final text",
     ],
 )
-def test_a_native_turn_is_answered_only_with_a_query_its_rows_and_no_error(
+def test_a_native_turn_is_answered_only_when_its_last_query_returned_rows_and_it_replied(
     audit: Audit, messages: list[dict[str, Any]]
 ) -> None:
     fake = Fake(answer=messages)
     ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
     (record,) = records(audit)
     assert record["outcome"] == "abstained"
+
+
+def test_a_failed_attempt_then_a_good_query_is_answered(audit: Audit) -> None:
+    retried = [{"systemMessage": {"data": {"generatedSql": "SELECT bad"}}}, CAPPED, *ANSWER]
+    ask(
+        CHICAGO,
+        QUESTION,
+        as_persona=unconnected,
+        audit=audit,
+        native=native_mode(Fake(answer=retried)),
+    )
+    (record,) = records(audit)
+    assert record["outcome"] == "answered"
 
 
 def test_the_chat_grant_reaches_exactly_the_personas_the_mode_shows_a_table() -> None:

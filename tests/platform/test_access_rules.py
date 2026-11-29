@@ -631,6 +631,29 @@ def expected_governed() -> set[str]:
     return {dataset for dataset, _ in entity_tables(catalogue("personas.yaml"))}
 
 
+# The personas shown a table by the native mode (agent/bigquery.py's `relations`): those with a
+# purpose's views or an aggregate view, as platform/gcp/native_agent.tf writes them.
+NATIVE_ASKERS_FROM_FILE = (
+    "${toset(concat([for g in local.purpose_grants : g.persona], "
+    "[for g in local.aggregate_grants : g.persona]))}"
+)
+
+
+def test_the_native_chat_goes_to_the_purpose_and_aggregate_readers_only() -> None:
+    assert squash(local("native_askers")) == NATIVE_ASKERS_FROM_FILE
+
+
+@pytest.mark.tofu
+def test_tofu_generates_the_native_askers_as_the_personas_the_mode_shows_a_table() -> None:
+    from agent.bigquery import load_catalogues as agent_catalogues
+    from agent.bigquery import relations
+
+    catalogues = agent_catalogues()
+    shown = {p["id"] for p in catalogues.access["personas"] if relations(p["id"], catalogues)}
+    assert set(tofu_eval("local.native_askers")) == shown
+    assert "agent-operator" not in shown
+
+
 def test_the_publisher_writes_the_governed_datasets_only() -> None:
     assert squash(local("governed")) == GOVERNED_FROM_FILE
     assert expected_governed() == {"payments"}

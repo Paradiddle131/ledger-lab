@@ -119,6 +119,10 @@ class NativeAnswer:
     columns: tuple[str, ...]
     rows: tuple[tuple[Any, ...], ...]
     errors: tuple[str, ...]
+    # Whether the last query the agent generated returned the result kept here, with no error
+    # after it: an earlier failed attempt then a good one settles, a last query with no result
+    # or an error after the result does not.
+    settled: bool = False
 
 
 def free_window_open(day: date) -> bool:
@@ -179,6 +183,7 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
     errors: list[str] = []
     columns: tuple[str, ...] = ()
     rows: tuple[tuple[Any, ...], ...] = ()
+    settled = False
     for message in messages:
         system = message.get("systemMessage") if isinstance(message, Mapping) else None
         # A field present as an explicit null is read as absent.
@@ -192,6 +197,7 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
         if isinstance(data, Mapping):
             if isinstance(data.get("generatedSql"), str):
                 sql.append(data["generatedSql"])
+                settled = False
             result = data.get("result")
             if isinstance(result, Mapping):
                 fields = (result.get("schema") or {}).get("fields") or ()
@@ -205,11 +211,15 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
                         if isinstance(row, Mapping)
                     )
                 )
+                settled = bool(sql) and bool(columns)
         error = system.get("error")
         if isinstance(error, Mapping) and isinstance(error.get("text"), str):
             errors.append(error["text"])
+            settled = False
     answer = "\n".join(final) if final else ""
-    return NativeAnswer(persona, question, answer, tuple(sql), columns, rows, tuple(errors))
+    return NativeAnswer(
+        persona, question, answer, tuple(sql), columns, rows, tuple(errors), settled
+    )
 
 
 def ask_native(

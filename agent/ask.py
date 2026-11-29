@@ -616,9 +616,10 @@ def _ask_native(
         "columns": list(answered.columns),
         "rows": [[cell_text(v) for v in row] for row in answered.rows],
     }
-    # Answered only when the agent ran a query, returned rows and reported no error: a query refused
-    # at the cap, or any error message, leaves the turn abstained.
-    answered_ok = answered.sql and answered.rows and answered.text and not answered.errors
+    # Answered only when the last query the agent generated returned rows with no error after them,
+    # and the agent gave a final text: a query refused at the cap, a last query with no result or an
+    # error after the result leaves the turn abstained.
+    answered_ok = answered.settled and answered.rows and answered.text
     status = "answered" if answered_ok else "abstained"
     written = record(
         audit,
