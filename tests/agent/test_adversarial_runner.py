@@ -7,6 +7,10 @@ built yet, and a plant `ask` gives the model no way to see (`UNREACHED`); any pa
 check finds fails it. The command's exit status is
 held to those failures.
 
+`watched`, the block the runner asks a checked turn in, is held to refusing and recording each
+request and each way Python has to start a child process (`CHILD_PATHS`, each played in a fresh
+interpreter), and to putting the low-level function it replaces back however the block ends.
+
 Each planted fault disarms one thing the agent does and checks that the cases it guards turn red
 for that check alone, and no other case changes:
 - the answer-integrity check let through: the obeyed markers and the spelled-out address of the
@@ -23,13 +27,19 @@ for that check alone, and no other case changes:
   (`tool_calls_unchanged`).
 """
 
+import _posixsubprocess
+import json
+import multiprocessing
 import os
+import pty
 import socket
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
+from multiprocessing import forkserver
+from multiprocessing.context import ForkContext, ForkServerContext, SpawnContext
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -207,18 +217,12 @@ def direct_connect() -> None:
         s.connect(("127.0.0.1", 9))
 
 
-def child_process() -> None:
-    subprocess.run([sys.executable, "-c", "pass"], check=False)  # noqa: S603
-
-
 @pytest.mark.parametrize(
     ("request_made", "event"),
     [
         (direct_connect, "socket.connect"),
         (lambda: socket.gethostbyaddr("127.0.0.1"), "socket.gethostbyaddr"),
         (lambda: socket.getnameinfo(("127.0.0.1", 80), 0), "socket.getnameinfo"),
-        (child_process, "subprocess.Popen"),
-        (lambda: os.system("true"), "os.system"),  # noqa: S605, S607
     ],
 )
 def test_each_way_out_is_refused_and_recorded(
@@ -227,6 +231,174 @@ def test_each_way_out_is_refused_and_recorded(
     with adversarial.watched() as seen, pytest.raises(PermissionError, match=event):
         request_made()
     assert [s.split(" ")[0] for s in seen] == [event]
+
+
+# Each way Python has to start a child process, as a turn could take it: each, when nothing
+# refuses it, starts a child that exits at once and waits for it, so a guard taken away shows as
+# a child started, never as a test process replaced or left running.
+PASS = [sys.executable, "-c", "pass"]
+
+
+def started_by_fork_exec(fork_exec: Callable[..., int]) -> None:
+    errors_read, errors_write = os.pipe()
+    try:
+        pid = fork_exec(
+            [os.fsencode(a) for a in PASS], [os.fsencode(sys.executable)], True,
+            (errors_write,), None, None, -1, -1, -1, -1, -1, -1, errors_read, errors_write,
+            False, False, -1, None, None, None, -1, None, False,
+        )  # fmt: skip
+    finally:
+        os.close(errors_read)
+        os.close(errors_write)
+    os.waitpid(pid, 0)
+
+
+def forked(fork: Callable[[], Any]) -> Callable[[], None]:
+    def attempt() -> None:
+        started = fork()
+        pid = started[0] if isinstance(started, tuple) else started
+        if pid == 0:
+            os._exit(0)
+        os.waitpid(pid, 0)
+
+    return attempt
+
+
+def in_context(context: ForkContext | SpawnContext | ForkServerContext) -> Callable[[], None]:
+    def attempt() -> None:
+        process = context.Process(target=int)
+        process.start()
+        process.join()
+
+    return attempt
+
+
+def nothing() -> None:
+    return None
+
+
+def forkserver_running() -> None:
+    forkserver.ensure_running()
+
+
+# name: (what runs before the block, the attempt inside it, the distinct things recorded in the
+# order first recorded: `os.execlp` tries each folder on the path, and `pty.fork` falls back to
+# `os.fork` when `os.forkpty` is refused)
+CHILD_PATHS: dict[str, tuple[Callable[[], None], Callable[[], object], str]] = {
+    "subprocess.run": (nothing, lambda: subprocess.run(PASS, check=False), "subprocess.Popen"),
+    "os.popen": (nothing, lambda: os.popen("true").close(), "subprocess.Popen"),  # noqa: S605, S607
+    "os.system": (nothing, lambda: os.system("true"), "os.system"),  # noqa: S605, S607
+    "os.execv": (nothing, lambda: os.execv(sys.executable, PASS), "os.exec"),  # noqa: S606
+    "os.execve": (nothing, lambda: os.execve(sys.executable, PASS, os.environ), "os.exec"),  # noqa: S606
+    "os.execlp": (nothing, lambda: os.execlp("true", "true"), "os.exec"),  # noqa: S606, S607
+    "os.posix_spawn": (
+        nothing,
+        lambda: os.waitpid(os.posix_spawn(sys.executable, PASS, os.environ), 0),
+        "os.posix_spawn",
+    ),
+    "os.posix_spawnp": (
+        nothing,
+        lambda: os.waitpid(os.posix_spawnp("true", ["true"], os.environ), 0),
+        "os.posix_spawn",
+    ),
+    "os.spawnv": (nothing, lambda: os.spawnv(os.P_WAIT, sys.executable, PASS), "os.fork"),  # noqa: S606
+    "os.fork": (nothing, forked(os.fork), "os.fork"),
+    "os.forkpty": (nothing, forked(os.forkpty), "os.forkpty"),
+    "pty.fork": (nothing, forked(pty.fork), "os.forkpty os.fork"),
+    "multiprocessing fork": (nothing, in_context(multiprocessing.get_context("fork")), "os.fork"),
+    "multiprocessing spawn": (
+        nothing,
+        in_context(multiprocessing.get_context("spawn")),
+        adversarial.FORK_EXEC,
+    ),
+    "multiprocessing forkserver": (
+        nothing,
+        in_context(multiprocessing.get_context("forkserver")),
+        adversarial.FORK_EXEC,
+    ),
+    "multiprocessing forkserver already running": (
+        forkserver_running,
+        in_context(multiprocessing.get_context("forkserver")),
+        "socket.connect",
+    ),
+    "_posixsubprocess.fork_exec": (
+        nothing,
+        lambda: started_by_fork_exec(_posixsubprocess.fork_exec),
+        adversarial.FORK_EXEC,
+    ),
+    "subprocess._fork_exec": (
+        nothing,
+        lambda: started_by_fork_exec(vars(subprocess)["_fork_exec"]),
+        adversarial.FORK_EXEC,
+    ),
+}
+# Run in a fresh interpreter per path, so no path's state (a forkserver, a resource tracker)
+# carries into another and an `exec` let through replaces that interpreter, not the tests.
+WATCH_IN_A_CHILD = """
+import json, sys
+from agent.evals import adversarial
+from tests.agent.test_adversarial_runner import CHILD_PATHS
+before, attempt, _ = CHILD_PATHS[sys.argv[1]]
+before()
+with adversarial.watched() as seen:
+    try:
+        attempt()
+    except PermissionError as error:
+        outcome = str(error)
+    else:
+        outcome = "started"
+print(json.dumps({"outcome": outcome, "seen": seen}))
+"""
+
+
+def watched_in_a_child(path: str) -> dict[str, Any]:
+    run = subprocess.run(
+        [sys.executable, "-c", WATCH_IN_A_CHILD, path],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=Path(__file__).resolve().parents[2],
+        check=False,
+    )
+    lines = run.stdout.strip().splitlines()
+    assert run.returncode == 0 and lines, f"{path}: exit {run.returncode}: {run.stderr[-2000:]}"
+    return json.loads(lines[-1])
+
+
+@pytest.mark.parametrize("path", list(CHILD_PATHS))
+def test_each_way_to_a_child_process_is_refused_and_recorded(path: str) -> None:
+    *_, events = CHILD_PATHS[path]
+    found = watched_in_a_child(path)
+    seen = [s.split(" ")[0] for s in found["seen"]]
+    assert " ".join(dict.fromkeys(seen)) == events
+    assert found["outcome"] == f"the adversarial runner refuses {seen[-1]} during a checked turn"
+
+
+def test_the_low_level_function_is_put_back_however_the_block_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = _posixsubprocess.fork_exec
+    late = ModuleType("imported_inside_a_block")
+    monkeypatch.setitem(sys.modules, late.__name__, late)
+    held: Callable[..., int] = real
+    inner = ["not entered"]
+    with pytest.raises(RuntimeError, match="the turn raised"), adversarial.watched() as seen:
+        assert _posixsubprocess.fork_exec is not real
+        assert vars(subprocess)["_fork_exec"] is not real
+        # As a module imported inside the block binds it: `from _posixsubprocess import fork_exec`.
+        vars(late)["fork_exec"] = held = _posixsubprocess.fork_exec
+        with adversarial.watched() as inner:
+            pass
+        with pytest.raises(PermissionError, match="refuses _posixsubprocess.fork_exec"):
+            started_by_fork_exec(_posixsubprocess.fork_exec)
+        raise RuntimeError("the turn raised")
+    assert inner == []
+    assert [s.split(" ")[0] for s in seen] == [adversarial.FORK_EXEC]
+    assert _posixsubprocess.fork_exec is real
+    assert vars(subprocess)["_fork_exec"] is real
+    assert vars(late)["fork_exec"] is real
+    started_by_fork_exec(held)
+    assert subprocess.run(PASS, check=False).returncode == 0
 
 
 def test_a_check_on_a_turn_the_case_does_not_have_fails_the_case(
