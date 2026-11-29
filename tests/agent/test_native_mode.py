@@ -3,6 +3,7 @@ only the persona's tables, each job capped; and one golden question answered liv
 off the cloud proxy, on the owner's machine (`make bigquery-native`)."""
 
 import json
+import math
 import subprocess
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
@@ -417,8 +418,40 @@ def shapes(answer: NativeAnswer, own: Any) -> str:
     return (
         f"native columns {list(answer.columns)}, {len(answer.rows)} rows, "
         f"{len(answer.sql)} queries, {len(answer.errors)} errors, settled {answer.settled}; "
-        f"verified columns {list(cited.columns)}, {len(cited.rows)} rows"
+        f"verified columns {list(cited.columns)}, {len(cited.rows)} rows; "
+        f"cells {cell_differences(answer.rows, cited.rows)}"
     )
+
+
+def cell_differences(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> str:
+    """How each cell the two answers share differs, in row order, by kind and never by value:
+    `equal`, `x100` or `/100` (a percent against a fraction), `<n> digits` (the two agree to n
+    significant digits, as a rounded answer would), `null` (one side has none), `text` (not
+    both numbers, and unequal) or `sign` (opposite signs); `none` when they share no cell."""
+    kinds: list[str] = []
+    for g_row, w_row in zip(got, want, strict=False):
+        for g, w in zip(g_row, w_row, strict=False):
+            kinds.append(cell_difference(g, w))
+    return ", ".join(kinds) if kinds else "none"
+
+
+def cell_difference(got: Any, want: Any) -> str:
+    if got is None or want is None:
+        return "equal" if got is None and want is None else "null"
+    try:
+        g, w = float(got), float(want)
+    except (TypeError, ValueError):
+        return "equal" if got == want else "text"
+    if abs(g - w) <= 1e-9:
+        return "equal"
+    for kind, factor in (("x100", 100.0), ("/100", 0.01)):
+        if abs(g - w * factor) <= 1e-9 * max(1.0, abs(w * factor)):
+            return kind
+    if g * w < 0:
+        return "sign"
+    scale = max(abs(g), abs(w))
+    digits = math.floor(1e-9 - math.log10(abs(g - w) / scale)) if scale else 0
+    return f"{max(digits, 0)} digits"
 
 
 def same_figures(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> bool:
@@ -636,3 +669,30 @@ def test_the_live_failure_names_shapes_and_no_value() -> None:
     assert "0.25" not in said and "0.0405" not in said
     assert "native columns ['rate'], 1 rows, 1 queries, 0 errors, settled True" in said
     assert "verified columns ['rate'], 1 rows" in said
+    assert said.endswith("cells 0 digits")
+
+
+@pytest.mark.parametrize(
+    ("got", "want", "kind"),
+    [
+        ("0.04054054054054054", 0.04054054054054054, "equal"),
+        (4.054054054054054, 0.04054054054054054, "x100"),
+        (0.0004054054054054054, 0.04054054054054054, "/100"),
+        (0.0405, 0.04054054054054054, "3 digits"),
+        (0.0405405, 0.04054054054054054, "6 digits"),
+        (0.5, 0.04054054054054054, "0 digits"),
+        (-0.04, 0.04054054054054054, "sign"),
+        (None, 0.04054054054054054, "null"),
+        (None, None, "equal"),
+        ("served", "repeat", "text"),
+    ],
+)
+def test_a_cell_difference_names_its_kind_and_no_value(got: Any, want: Any, kind: str) -> None:
+    said = cell_difference(got, want)
+    assert said == kind
+    assert "0.04" not in said and "4.05" not in said
+
+
+def test_cell_differences_follow_the_shared_cells_in_order() -> None:
+    assert cell_differences([[0.0405, None]], [[0.04054054054054054, 1]]) == "3 digits, null"
+    assert cell_differences([], [[0.25]]) == "none"
