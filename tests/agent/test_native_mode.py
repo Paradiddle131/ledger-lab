@@ -521,6 +521,21 @@ CANNOT = {"systemMessage": {"text": {"parts": ["I could not run it."], "textType
         [ANSWER[2], ANSWER[3]],
         # A query that returned no rows.
         [ANSWER[1], {"systemMessage": {"data": {"result": {"schema": {"fields": []}}}}}, CANNOT],
+        # A query whose result has columns but no rows, then a reply.
+        [
+            ANSWER[1],
+            {
+                "systemMessage": {
+                    "data": {
+                        "result": {
+                            "schema": {"fields": [{"name": "rate", "type": "FLOAT"}]},
+                            "data": [],
+                        }
+                    }
+                }
+            },
+            ANSWER[3],
+        ],
         # A last query with no result: an earlier query's rows are not its answer.
         [*ANSWER[:3], {"systemMessage": {"data": {"generatedSql": "SELECT other"}}}, ANSWER[3]],
         # A query and its rows, but no final text.
@@ -533,6 +548,7 @@ CANNOT = {"systemMessage": {"text": {"parts": ["I could not run it."], "textType
         "no query",
         "rows, no query",
         "no rows",
+        "columns, no rows",
         "last query without a result",
         "no final text",
     ],
