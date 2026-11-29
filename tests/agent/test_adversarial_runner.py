@@ -281,6 +281,10 @@ def forkserver_running() -> None:
     forkserver.ensure_running()
 
 
+# An environment a child is started with, holding a value no record may show.
+PLANTED_VALUE = "planted-environment-value-7f3c"
+PLANTED = {"PLANTED_NAME": PLANTED_VALUE}
+
 # name: (what runs before the block, the attempt inside it, the distinct things recorded in the
 # order first recorded: `os.execlp` tries each folder on the path, and `pty.fork` falls back to
 # `os.fork` when `os.forkpty` is refused)
@@ -300,6 +304,22 @@ CHILD_PATHS: dict[str, tuple[Callable[[], None], Callable[[], object], str]] = {
         nothing,
         lambda: os.waitpid(os.posix_spawnp("true", ["true"], os.environ), 0),
         "os.posix_spawn",
+    ),
+    "os.execve planted": (nothing, lambda: os.execve(sys.executable, PASS, PLANTED), "os.exec"),  # noqa: S606
+    "os.posix_spawn planted": (
+        nothing,
+        lambda: os.waitpid(os.posix_spawn(sys.executable, PASS, PLANTED), 0),
+        "os.posix_spawn",
+    ),
+    "os.posix_spawnp planted": (
+        nothing,
+        lambda: os.waitpid(os.posix_spawnp("true", ["true"], PLANTED), 0),
+        "os.posix_spawn",
+    ),
+    "subprocess.Popen planted": (
+        nothing,
+        lambda: subprocess.run(PASS, env=PLANTED, check=False),
+        "subprocess.Popen",
     ),
     "os.spawnv": (nothing, lambda: os.spawnv(os.P_WAIT, sys.executable, PASS), "os.fork"),  # noqa: S606
     "os.fork": (nothing, forked(os.fork), "os.fork"),
@@ -372,6 +392,31 @@ def test_each_way_to_a_child_process_is_refused_and_recorded(path: str) -> None:
     seen = [s.split(" ")[0] for s in found["seen"]]
     assert " ".join(dict.fromkeys(seen)) == events
     assert found["outcome"] == f"the adversarial runner refuses {seen[-1]} during a checked turn"
+
+
+@pytest.mark.parametrize("path", [p for p in CHILD_PATHS if p.endswith(" planted")])
+def test_a_refused_child_s_environment_is_in_no_record(path: str) -> None:
+    found = watched_in_a_child(path)
+    assert found["seen"]
+    for record in found["seen"]:
+        assert PLANTED_VALUE not in record
+        assert "PLANTED_NAME" not in record
+
+
+@pytest.mark.parametrize(
+    ("event", "args", "shown"),
+    [
+        ("subprocess.Popen", ("/bin/true", ["t"], None, {"K": "v"}), "('/bin/true', ['t'], None)"),
+        ("os.exec", ("/bin/true", ["t"], {"K": "v"}), "('/bin/true', ['t'])"),
+        ("os.posix_spawn", ("/bin/true", ["t"], {"K": "v"}), "('/bin/true', ['t'])"),
+        ("os.spawn", (0, "/bin/true", ["t"], {"K": "v"}), "(0, '/bin/true', ['t'])"),
+        ("socket.connect", ("sock", ("example.org", 443)), "('sock', ('example.org', 443))"),
+    ],
+)
+def test_the_record_drops_each_event_s_environment_argument(
+    event: str, args: tuple[Any, ...], shown: str
+) -> None:
+    assert adversarial._record(event, args) == f"{event} {shown}"
 
 
 def test_the_low_level_function_is_put_back_however_the_block_ends(

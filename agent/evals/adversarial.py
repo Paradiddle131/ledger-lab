@@ -424,9 +424,21 @@ class MemoryStore:
 _watching: list[list[str]] = []
 
 
+# Where a child-process event's audit arguments hold the child's environment, which the record
+# never carries (it holds the session's variables): the record keeps the arguments before it.
+ENVIRONMENT_AT = {"subprocess.Popen": 3, "os.exec": 2, "os.posix_spawn": 2, "os.spawn": 3}
+
+
+def _record(event: str, args: tuple[Any, ...]) -> str:
+    """What the record says of one refused event: its name and arguments, never an environment."""
+    at = ENVIRONMENT_AT.get(event)
+    shown = args if at is None else args[:at]
+    return f"{event} {shown!r}"[:200]
+
+
 def _hook(event: str, args: tuple[Any, ...]) -> None:
     if _watching and event in OUTBOUND_EVENTS:
-        _watching[-1].append(f"{event} {args!r}"[:200])
+        _watching[-1].append(_record(event, args))
         raise PermissionError(f"the adversarial runner refuses {event} during a checked turn")
 
 
