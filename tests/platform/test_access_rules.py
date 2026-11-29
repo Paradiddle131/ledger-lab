@@ -316,7 +316,9 @@ def test_every_grant_goes_to_a_persona_the_agent_the_publisher_or_the_kill_switc
             rtype,
             name,
         )
-        assert "condition" not in body, (rtype, name)
+        # The one time-bounded grant: the native agent's chat, which ends with its free window.
+        if (rtype, name) != ("google_project_iam_member", "persona_asks_native_agent"):
+            assert "condition" not in body, (rtype, name)
 
 
 # The custom role that holds the stateless chat permission alone.
@@ -637,6 +639,25 @@ NATIVE_ASKERS_FROM_FILE = (
     "${toset(concat([for g in local.purpose_grants : g.persona], "
     "[for g in local.aggregate_grants : g.persona]))}"
 )
+
+
+def test_the_native_chat_grant_ends_the_day_after_the_modes_last_free_day() -> None:
+    from datetime import UTC, datetime, time, timedelta
+
+    from agent.native import LAST_FREE_DAY
+
+    body = blocks("resource")[("google_project_iam_member", "persona_asks_native_agent")]
+    (condition,) = body["condition"]
+    end = datetime.combine(LAST_FREE_DAY + timedelta(days=1), time(), UTC)
+    stamp = end.strftime("%Y-%m-%dT%H:%M:%SZ")
+    expression = unquote(condition["expression"]).replace('\\"', '"')
+    assert expression == f'request.time < timestamp("{stamp}")'
+    assert unquote(condition["title"]) == "native-agent-free-window"
+
+
+def test_no_other_grant_is_time_bounded() -> None:
+    bounded = {(t, n) for t, n, b in iam_members() if "condition" in b}
+    assert bounded == {("google_project_iam_member", "persona_asks_native_agent")}
 
 
 def test_the_native_chat_goes_to_the_purpose_and_aggregate_readers_only() -> None:
