@@ -35,7 +35,8 @@ resource "google_project_iam_custom_role" "native_chat" {
 
 # The grant itself ends with the free window, so after it no caller holding a persona's token
 # can ask the agent, whatever code it runs: IAM stops honouring the binding at the start of the
-# pricing page's first billed day, one day after the mode's own last day (agent/native.py).
+# trial's last day, 2026-12-31 in UTC, the day after the mode's own last day (agent/native.py),
+# a day before the pricing page's billing starts.
 resource "google_project_iam_member" "persona_asks_native_agent" {
   for_each = local.native_askers
   project  = var.project
@@ -43,7 +44,7 @@ resource "google_project_iam_member" "persona_asks_native_agent" {
   member   = "serviceAccount:${google_service_account.persona[each.key].email}"
   condition {
     title       = "native-agent-free-window"
-    description = "The native data agent's free window: no chat from the first billed day on."
+    description = "The native data agent's free window: no chat after the mode's last free day (UTC)."
     expression  = "request.time < timestamp(\"2026-12-31T00:00:00Z\")"
   }
 }
