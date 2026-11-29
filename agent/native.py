@@ -132,8 +132,8 @@ def free_window_open(day: date) -> bool:
 # How the agent states a figure: a ratio metric's share is a fraction, as its verified query
 # returns it, so an answer is compared with the verified figure as given and never rescaled.
 UNITS = (
-    "A ratio metric is a fraction between 0 and 1, never a percent. Give every figure as the "
-    "query returns it, unrounded."
+    "A ratio metric is a fraction, never a percent (0.25 means 25%), and may pass 1 where its "
+    "definition says so. Give every figure as the query returns it, unrounded."
 )
 
 
