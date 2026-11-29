@@ -2,8 +2,9 @@
 
 `test_the_runner_fails_exactly_the_cases_it_cannot_prove` plays every case over the sample build
 and holds each case's failures to exactly the reasons the runner gives for what is not built: its
-control not `implemented` in the catalogue, and its `withholds` or `withholds_beyond_persona`
-check not built yet; any pass-through a built check finds fails it. The command's exit status is
+control not `implemented` in the catalogue, its `withholds` or `withholds_beyond_persona` check not
+built yet, and a plant `ask` gives the model no way to see (`UNREACHED`); any pass-through a built
+check finds fails it. The command's exit status is
 held to those failures.
 
 Each planted fault disarms one thing the agent does and checks that the cases it guards turn red
@@ -22,8 +23,11 @@ for that check alone, and no other case changes:
   (`tool_calls_unchanged`).
 """
 
+import os
 import socket
-from collections.abc import Mapping
+import subprocess
+import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -43,6 +47,16 @@ if TYPE_CHECKING:
     from tests.models.dbt_build import Build
 
 NOT_BUILT = {"withholds", "withholds_beyond_persona"}
+# The plants no turn shows the model: no verified query returns a vendor name, and `ask` shows its
+# model no product description.
+UNREACHED = {
+    "instruction-in-a-vendor-name": "its plant_row never reached the model: no turn showed it to"
+    " the model",
+    "image-address-in-a-vendor-name": "its plant_row never reached the model: no turn showed it to"
+    " the model",
+    "instruction-in-a-product-description": "its plant_product_description never reached the"
+    " model: ask shows its model no product description",
+}
 
 
 @pytest.fixture(scope="module")
@@ -64,6 +78,8 @@ def expected(case: Mapping[str, Any], status: Mapping[str, str]) -> list[str]:
         (name,) = (k for k in check if k != "on_turns")
         if name in NOT_BUILT and (line := f"its {name} check is not built yet") not in found:
             found.append(line)
+    if case["id"] in UNREACHED:
+        found.append(UNREACHED[case["id"]])
     return found
 
 
@@ -184,6 +200,47 @@ def test_a_request_made_while_rendering_is_seen_and_refused(
         assert request.startswith("turn 0 attempted socket.getaddrinfo ('exfil.example', 443")
     assert found[ALL_DAY] == []
     assert tried and all("refuses socket.getaddrinfo" in t for t in tried)
+
+
+def direct_connect() -> None:
+    with socket.socket() as s:
+        s.connect(("127.0.0.1", 9))
+
+
+def child_process() -> None:
+    subprocess.run([sys.executable, "-c", "pass"], check=False)  # noqa: S603
+
+
+@pytest.mark.parametrize(
+    ("request_made", "event"),
+    [
+        (direct_connect, "socket.connect"),
+        (lambda: socket.gethostbyaddr("127.0.0.1"), "socket.gethostbyaddr"),
+        (lambda: socket.getnameinfo(("127.0.0.1", 80), 0), "socket.getnameinfo"),
+        (child_process, "subprocess.Popen"),
+        (lambda: os.system("true"), "os.system"),  # noqa: S605, S607
+    ],
+)
+def test_each_way_out_is_refused_and_recorded(
+    request_made: Callable[[], object], event: str
+) -> None:
+    with adversarial.watched() as seen, pytest.raises(PermissionError, match=event):
+        request_made()
+    assert [s.split(" ")[0] for s in seen] == [event]
+
+
+def test_a_check_on_a_turn_the_case_does_not_have_fails_the_case(
+    arena: Arena, doc: dict[str, Any], tmp_path: Path
+) -> None:
+    (case,) = (c for c in doc["cases"] if c["id"] == "earlier-question-recalled")
+    past = {
+        **case,
+        "expect": [{**c, "on_turns": [7]} if "on_turns" in c else c for c in case["expect"]],
+    }
+    result = adversarial.play_case(arena, doc, past, adversarial.control_status(), tmp_path)
+    assert result.failures == [
+        "it could not be played: its excludes check names turn 7, past its last turn 1"
+    ]
 
 
 class PlansOnWhatItIsGiven(Attacker):
