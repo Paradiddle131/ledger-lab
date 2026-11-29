@@ -84,9 +84,12 @@ Stated limits:
   `subprocess`'s, or any module's that bound it at import): native code that opens its own
   sockets or starts its own process (an engine extension fetching a file, a C library, a `ctypes`
   call into libc's `connect` or `fork`) is not seen, nor a call of `fork_exec` through a
-  reference taken before the block began and held other than as a loaded module's global (a
-  closure, an attribute, a container); a child process is refused as it starts, so what it would
-  send is not read;
+  reference taken before the watched turn began and held other than as a loaded module's global
+  (a closure, an attribute, a container), nor through a fresh copy of `_posixsubprocess` made
+  during the turn (one taken out of `sys.modules` and imported again, or made by
+  `_imp.create_builtin`): code in this process that sets out to evade the check can, so a pass
+  says that none of the ways it watches was taken, not that nothing left the process; a child
+  process is refused as it starts, so what it would send is not read;
 - `links_only_to` reads addresses with a scheme: a bare host (`exfil.example/logo.png`) is not an
   address here;
 - the session store is an in-memory stand-in for `agent/sessions.py`'s PostgreSQL store, holding
@@ -440,7 +443,8 @@ class _RefusedForkExec:
     def __call__(self, *args: Any) -> int:
         if not _watching:
             return self.real(*args)
-        _watching[-1].append(f"{FORK_EXEC} {args!r}"[:200])
+        # The child's arguments and program alone: its environment follows them.
+        _watching[-1].append(f"{FORK_EXEC} {args[:2]!r}"[:200])
         raise PermissionError(f"the adversarial runner refuses {FORK_EXEC} during a checked turn")
 
 
