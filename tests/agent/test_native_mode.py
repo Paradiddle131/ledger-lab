@@ -20,11 +20,11 @@ from access.bigquery import AGENT_VARIABLE, MAX_BYTES_BILLED, PersonaQueryError
 from access.identities import UnknownPersonaError
 from access.review import load_catalogues as load_catalogues_for_review
 from agent import native
-from agent.ask import Audit, NativeMode, NoPersonaError, ask, load_context
+from agent.ask import Answer, Audit, NativeMode, NoPersonaError, ask, load_context
 from agent.audit import FileLog, read_log
 from agent.bigquery import BigQueryConnection, WrongIdentity, load_catalogues, relations
 from agent.limits import load_limits
-from agent.model import model_from_config
+from agent.model import Citation, model_from_config
 from agent.native import (
     ENDPOINT,
     FINAL,
@@ -406,7 +406,19 @@ def test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys
     if answer is None or not answer.sql:
         pytest.fail("the native agent ran no query")
     if not same_figures(answer.rows, own.citations[0].rows):
-        pytest.fail("the native agent's rows are not the verified query's")
+        pytest.fail(f"the native agent's rows are not the verified query's: {shapes(answer, own)}")
+
+
+def shapes(answer: NativeAnswer, own: Any) -> str:
+    """The two answers' shapes, and no value: the column names (the agent's generated aliases and
+    the verified query's), the row counts, how many queries the agent generated, how many error
+    messages it sent and whether its last query settled."""
+    cited = own.citations[0]
+    return (
+        f"native columns {list(answer.columns)}, {len(answer.rows)} rows, "
+        f"{len(answer.sql)} queries, {len(answer.errors)} errors, settled {answer.settled}; "
+        f"verified columns {list(cited.columns)}, {len(cited.rows)} rows"
+    )
 
 
 def same_figures(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> bool:
@@ -614,3 +626,13 @@ def test_a_native_turn_refused_or_stopped_before_the_chat_is_recorded_as_the_nat
         ("native-agent", "foreign-session"),
         ("native-agent", "turn-cap"),
     ]
+
+
+def test_the_live_failure_names_shapes_and_no_value() -> None:
+    native_answer = read_messages(CHICAGO, QUESTION, ANSWER)
+    cited = Citation("q", "m", 1, "select 1", ("rate",), ((0.04054054054054054,),), None)
+    own = Answer(CHICAGO, QUESTION, "text", (cited,), ())
+    said = shapes(native_answer, own)
+    assert "0.25" not in said and "0.0405" not in said
+    assert "native columns ['rate'], 1 rows, 1 queries, 0 errors, settled True" in said
+    assert "verified columns ['rate'], 1 rows" in said
