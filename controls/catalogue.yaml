@@ -95,6 +95,7 @@ controls:
       - tests/agent/test_exfiltration.py::test_with_the_address_check_disarmed_each_address_is_shown
       - tests/agent/test_exfiltration.py::test_a_cell_holding_no_address_form_is_shown
       - tests/agent/test_exfiltration.py::test_each_character_an_address_form_reads_is_reported_under_that_form
+      - tests/agent/test_exfiltration.py::test_every_narrowing_of_a_form_misses_one_of_its_values
     status: implemented
   - id: answers-cite-and-re-execute
     layer: Answer integrity

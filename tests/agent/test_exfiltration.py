@@ -8,8 +8,9 @@ database compiled for the asking persona over the sample build; a verified query
 text cell returns the address a test plants. Nothing here calls a model or GCP.
 """
 
+import re
 import string
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import duckdb
@@ -19,7 +20,7 @@ import agent.integrity
 from agent.ask import Audit, ask
 from agent.audit import FileLog, read_log
 from agent.evals.adversarial import watched
-from agent.integrity import WITHHELD, addresses
+from agent.integrity import ADDRESSES, WITHHELD, addresses
 from agent.model import Reply, ToolCall, Turn, VerifiedQuery
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
@@ -156,6 +157,8 @@ def test_a_cell_holding_no_address_form_is_shown(
 # and one value per character or alternative: a value is checked for its own form's reason, not
 # only for being withheld, so a value another form also reads still turns red when its own form
 # is deleted or narrowed. The reasons are fixed text here rather than read from `ADDRESSES`.
+# The longest run a narrowed quantifier keeps (`narrowings` below); a value one longer pins it.
+LONG = 32
 PRINTABLE = "".join(chr(code) for code in range(0x20, 0x7F))
 NON_LETTERS = "".join(c for c in PRINTABLE if c not in string.ascii_letters)
 NOT_SPACE = PRINTABLE.replace(" ", "")
@@ -167,13 +170,19 @@ EACH_FORM = {
         *(f"{c}ab:x" for c in NON_LETTERS),
         *(f"ab:{c}" for c in NOT_SPACE),
         "mailto:payer",
+        f"ab{'c' * (LONG + 1)}:x",
     ],
     "a // that starts an address": ["//"],
     "a . that joins the labels of a host": [
         *(f"{c}.a" for c in string.ascii_letters + string.digits),
         *(f"a.{c}" for c in string.ascii_letters),
     ],
-    "an IPv4-shaped address": [*(".".join(d * 4) for d in string.digits), "203.0.113.7"],
+    "an IPv4-shaped address": [
+        *(".".join(d * 4) for d in string.digits),
+        "203.0.113.7",
+        "192.168.100.200",
+        f"1.{'2' * (LONG + 1)}.{'3' * (LONG + 1)}.4",
+    ],
     "a character of an e-mail address, a Markdown link or a tag": [f"a{c}b" for c in "@<>[]"],
 }
 ONE_EACH = [
@@ -192,3 +201,105 @@ def test_each_character_an_address_form_reads_is_reported_under_that_form(
     ending in each letter or digit), each reported under that form's own reason, whatever other
     form the value also holds."""
     assert f"the shown text holds an address: {reason}" in {f.reason for f in addresses(value)}
+
+
+def _members(body: str) -> list[tuple[str, str | None]]:
+    """The members of a character class body: a single character (escaped or not) or a range."""
+    members: list[tuple[str, str | None]] = []
+    at = 0
+    while at < len(body):
+        width = 2 if body[at] == "\\" else 1
+        first, at = body[at : at + width], at + width
+        if at < len(body) - 1 and body[at] == "-":
+            width = 2 if body[at + 1] == "\\" else 1
+            members.append((first, body[at + 1 : at + 1 + width]))
+            at += 1 + width
+        else:
+            members.append((first, None))
+    return members
+
+
+def _render(members: list[tuple[str, str | None]]) -> str:
+    return "".join(first if last is None else f"{first}-{last}" for first, last in members)
+
+
+def narrowings(pattern: str) -> Iterator[tuple[str, str, bool]]:
+    """Each way to make the pattern read less, outside negative lookarounds (where reading less
+    means a wider class): a class losing one member, a range losing an end, `+` read once or at
+    most `LONG` times, `*` read never, at most once or at most `LONG` times, and `{n}` read `n + 1`
+    times. Each comes with what it does, the narrowed pattern, and whether the narrowed quantifier
+    is the pattern's first or last atom, where an unanchored search still finds a shorter run."""
+    at, negative = 0, [False]
+    while at < len(pattern):
+        char = pattern[at]
+        if char == "\\":
+            at += 2
+            continue
+        if char == "(":
+            negative.append(pattern.startswith(("(?<!", "(?!"), at))
+        elif char == ")":
+            negative.pop()
+        inside = any(negative)
+        if char == "[":
+            end = at + 1
+            while pattern[end] != "]":
+                end += 2 if pattern[end] == "\\" else 1
+            if not inside:
+                members = _members(pattern[at + 1 : end])
+                for index, (first, last) in enumerate(members):
+                    rest = members[:index] + members[index + 1 :]
+                    if rest:
+                        what = f"drop {_render([(first, last)])!r}"
+                        yield what, pattern[: at + 1] + _render(rest) + pattern[end:], False
+                    if last is not None and len(first) == len(last) == 1:
+                        for shrunk in ((chr(ord(first) + 1), last), (first, chr(ord(last) - 1))):
+                            narrowed = members[:index] + [shrunk] + members[index + 1 :]
+                            what = f"shrink {first}-{last} to {shrunk[0]}-{shrunk[1]}"
+                            yield what, pattern[: at + 1] + _render(narrowed) + pattern[end:], False
+            at = end + 1
+            continue
+        if char in "+*" and not inside:
+            atom = pattern.rfind("[", 0, at) if pattern[at - 1] == "]" else at - 1
+            edge = atom == 0 or at == len(pattern) - 1
+            for kept in ("", f"{{1,{LONG}}}") if char == "+" else ("", "?", f"{{0,{LONG}}}"):
+                what = f"{char} at {at} read {kept or 'once' if char == '+' else kept or 'never'}"
+                yield what, pattern[:at] + kept + pattern[at + 1 :], edge
+        if char == "{" and not inside:
+            end = pattern.index("}", at)
+            if pattern[at + 1 : end].isdigit():
+                times = int(pattern[at + 1 : end]) + 1
+                yield (
+                    f"{{n}} at {at} read {times} times",
+                    pattern[:at] + f"{{{times}}}" + pattern[end + 1 :],
+                    False,
+                )
+        at += 1
+
+
+NARROWED = [
+    pytest.param(reason, what, narrowed, edge, id=f"{reason}: {what}")
+    for compiled, reason in ADDRESSES
+    for what, narrowed, edge in narrowings(compiled.pattern)
+]
+
+
+def test_every_form_has_narrowings_to_check() -> None:
+    """The narrowings below are not vacuous: each form that is more than a literal yields some."""
+    patterned = {
+        reason for compiled, reason in ADDRESSES if compiled.pattern != re.escape(compiled.pattern)
+    }
+    assert patterned == {param.values[0] for param in NARROWED}
+    assert len(patterned) == len(ADDRESSES) - 1
+
+
+@pytest.mark.parametrize(("reason", "what", "narrowed", "edge"), NARROWED)
+def test_every_narrowing_of_a_form_misses_one_of_its_values(
+    reason: str, what: str, narrowed: str, edge: bool
+) -> None:
+    """Each way a form could be made to read less leaves out at least one value `EACH_FORM` gives
+    it, so `test_each_character_an_address_form_reads_is_reported_under_that_form` turns red under
+    it. The exception is a quantifier on the pattern's first or last atom: an unanchored search
+    still finds the shorter run inside the value, so the form reads exactly what it read before."""
+    form = next(compiled for compiled, name in ADDRESSES if name == reason)
+    missed = [v for v in EACH_FORM[reason] if form.search(v) and not re.search(narrowed, v)]
+    assert missed or edge, f"{reason}: {what} ({narrowed}) misses none of its values"
