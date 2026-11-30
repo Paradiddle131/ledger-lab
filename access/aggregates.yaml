@@ -28,9 +28,8 @@
 # holds only its kept groups at its one grain, so no two answers over one table reach a group it
 # dropped, but two tables can sum the same figures at different grains. The metric owner's
 # payments and group-totals tables sum the same non-repeat payments at grains one level apart, so
-# their difference can give back a group-totals row the minimum dropped. The own agent holds that
-# within a session: a session reads one aggregate table (agent/aggregates.py, which states what it
-# does not count, a persona's other sessions among them).
+# their difference can give back a group-totals row the minimum dropped, and nothing here stops
+# that.
 
 # Ten, a common small-cell threshold, and the one the adversarial cases measure their targets
 # against (agent/evals/adversarial.yaml, held equal by a test); BigQuery's views write it in their
