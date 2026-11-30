@@ -19,9 +19,10 @@ tool policy before it runs any call; the call past the tool-call limit is refuse
 asking it.
 
 `model_from_config(environ, context)` is the one place a model is chosen, by the variable
-`LEDGER_LAB_AGENT_MODEL`: unset, empty or `scripted` gives the `ScriptedModel`; any other value
-raises `ModelNotConfigured`. A free hosted model, or an adapter over a LangGraph graph or an MCP
-client, would be another value here and another class with the same `plan` and `step`.
+`LEDGER_LAB_AGENT_MODEL`: unset, empty or `scripted` gives the `ScriptedModel`; a model id ending
+`:free` gives the free hosted model of `agent/hosted.py`; any other value raises
+`ModelNotConfigured`. An adapter over a LangGraph graph or an MCP client would be another value
+here and another class with the same `plan` and `step`.
 
 Stated limits: the scripted model makes no network call and reads no model SDK; it matches a
 question to a verified query by exact text only, so a paraphrase gets no tool call; it reads
@@ -191,11 +192,20 @@ def _said(result: Citation | Refusal) -> str:
 
 
 def model_from_config(environ: Mapping[str, str], queries: Mapping[str, VerifiedQuery]) -> Model:
-    """The model `LEDGER_LAB_AGENT_MODEL` names; the scripted one maps each verified query's
-    question to its id, and raises `ValueError` when two queries share a question."""
+    """The model `LEDGER_LAB_AGENT_MODEL` names: the scripted one, which maps each verified
+    query's question to its id and raises `ValueError` when two queries share a question, or a
+    free hosted model (`agent/hosted.py`) for an id ending `:free`; any other value raises
+    `ModelNotConfigured`, before any request."""
     name = environ.get(MODEL_VARIABLE, "") or SCRIPTED
     if name != SCRIPTED:
-        raise ModelNotConfigured(f"{MODEL_VARIABLE}={name!r}: the only model built is {SCRIPTED!r}")
+        from agent.hosted import hosted_from_config, is_free
+
+        if not is_free(name):
+            raise ModelNotConfigured(
+                f"{MODEL_VARIABLE}={name!r}: the models built are {SCRIPTED!r} and hosted ones "
+                "whose id ends ':free'"
+            )
+        return hosted_from_config(environ, name)
     script: dict[str, str] = {}
     for query in queries.values():
         if query.question in script:
