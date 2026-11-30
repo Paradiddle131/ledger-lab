@@ -19,7 +19,7 @@ from access.compile import quote
 from agent import aggregates as minimum_group
 from agent.ask import Answer, Audit, ask
 from agent.evals.adversarial import MemoryStore
-from agent.model import Reply, ToolCall, Turn, VerifiedQuery
+from agent.model import Citation, Reply, ToolCall, Turn, VerifiedQuery
 from agent.sessions import Conversation
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
@@ -60,7 +60,7 @@ class Plans:
         cited = [
             f"{{{r.query}:1:{column}}}"
             for r in turn.results
-            if hasattr(r, "rows") and r.rows  # a Citation with a row
+            if isinstance(r, Citation) and r.rows
             for column in r.columns
         ]
         return Reply(" ".join(cited) or "none")
