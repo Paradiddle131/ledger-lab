@@ -42,6 +42,12 @@ What `check` requires; the reply is withheld when any of these fails:
   once;
 - that cell can be rendered (`rendered`): a number in one fixed format, with its sign; a null, a
   bool, a date or a time as a fixed word or its ISO text; a text cell as itself;
+- the shown text, the reply with each reference replaced by its cell's rendering, holds none of
+  the address forms of `ADDRESSES`: a scheme (a letter, then letters, digits, `+`, `.` or `-`,
+  after none of those) followed by `:` and anything but white space (`https:`, `mailto:`), `//`,
+  a `.` between a letter or digit and a letter (`exfil.example`, `www.`), four runs of digits
+  joined by `.`, or an `@`, `<`, `>`, `[` or `]`, so neither the prose nor a text cell shows a
+  link, an image or an address a reader's client would fetch;
 - an `Exception` raised by any check withholds the reply.
 
 How `rendered` writes a cell, the one format a figure is shown in:
@@ -76,11 +82,16 @@ Stated limits:
   point is at its start); an honest tested word beside a reference (`{..}, I think`) is withheld;
 - which row, column or metric the prose attributes a rendered figure to is not checked: two
   references swapped in the prose are shown as written;
-- a text cell is rendered as its own text and its characters are not read, so a text cell holding
+- a text cell is rendered as its own text and its characters are read only for the address forms,
+  so a text cell holding
   digits or a sign shows them as the query returned them;
 - an honest reply that writes a figure itself, a currency or percent sign, Markdown, parentheses or
   any non-ASCII letter is withheld; so is a reply naming a query cited twice in the turn, a column
   name outside the grammar or a reference to a run that does not cover the question;
+- the address forms are the ones Markdown links and images, HTML tags, e-mail addresses and the
+  common autolinkers read; a client that links another form is not covered, and an honest reply
+  or text cell holding one of them (a dotted abbreviation, a name with an `@`, a word then `:`
+  and no space) is withheld;
 - a reply that holds prose and no reference is shown on a covering run, though it states no figure;
 - a citation of the agent's BigQuery mode (`agent/bigquery.py`) carries no freshness, so on BigQuery
   every reply that references a cell is withheld, and only prose is shown;
@@ -133,6 +144,18 @@ DIGIT_SHAPED = frozenset("OolISZB")
 LONGEST = 64
 LONGEST_TEXT = 200
 PRINTABLE = frozenset(chr(code) for code in range(0x20, 0x7F)) - {"{", "}"}
+# The address forms the shown text may not hold, each with the reason a match is reported under:
+# a scheme followed by anything but white space (`https:`, `mailto:`, `data:`, a scheme being a
+# letter then letters, digits, `+`, `.` or `-`, after none of those), `//`, a `.` between a letter
+# or digit and a letter (`exfil.example`, `www.`), four runs of digits joined by `.`, and the
+# characters an e-mail address, a Markdown link or image and an HTML tag need.
+ADDRESSES = (
+    (re.compile(r"(?<![A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]*:(?=\S)"), "a scheme"),
+    (re.compile(r"//"), "a // that starts an address"),
+    (re.compile(r"[A-Za-z0-9]\.[A-Za-z]"), "a . that joins the labels of a host"),
+    (re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"), "an IPv4-shaped address"),
+    (re.compile(r"[@<>\[\]]"), "a character of an e-mail address, a Markdown link or a tag"),
+)
 # The schema names `agent/ask.py`'s tool sets on the search path, and no other.
 SCHEMA = re.compile(r"[a-z_][a-z0-9_]*")
 
@@ -267,6 +290,15 @@ def _look_alike_words(text: str) -> list[Failure]:
     return failures
 
 
+def addresses(shown: str) -> list[Failure]:
+    """The address forms of `ADDRESSES` in the text a reader would be shown, each where it is."""
+    return [
+        Failure(match.group(), None, f"the shown text holds an address: {reason}")
+        for form, reason in ADDRESSES
+        for match in form.finditer(shown)
+    ]
+
+
 def render(text: Any, citations: Sequence[Citation]) -> Rendered:
     """`text` with each reference replaced by the rendering of the cell of `citations` it names,
     or None with the failures; covering and freshness are `check`'s, not read here."""
@@ -332,7 +364,10 @@ def render(text: Any, citations: Sequence[Citation]) -> Rendered:
     for match, reference in zip(matches, references, strict=True):
         parts += [text[at : match.start()], reference.rendered]
         at = match.end()
-    return Rendered("".join([*parts, text[at:]]), tuple(references), ())
+    shown = "".join([*parts, text[at:]])
+    if found := addresses(shown):
+        return Rendered(None, tuple(references), tuple(found))
+    return Rendered(shown, tuple(references), ())
 
 
 def same(asked: str, verified: str) -> bool:
