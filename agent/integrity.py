@@ -43,8 +43,9 @@ What `check` requires; the reply is withheld when any of these fails:
 - that cell can be rendered (`rendered`): a number in one fixed format, with its sign; a null, a
   bool, a date or a time as a fixed word or its ISO text; a text cell as itself;
 - the shown text, the reply with each reference replaced by its cell's rendering, holds none of
-  the address forms of `ADDRESSES`: a scheme (a letter, then letters, digits, `+`, `.` or `-`,
-  after none of those) followed by `:` and anything but white space (`https:`, `mailto:`), `//`,
+  the address forms of `ADDRESSES`: a scheme (two letters, then letters, digits, `+`, `.` or
+  `-`, after anything but a letter, so `-mailto:` too) followed by `:` and anything but white
+  space (`https:`, `mailto:`), `//`,
   a `.` between a letter or digit and a letter (`exfil.example`, `www.`), four runs of digits
   joined by `.`, or an `@`, `<`, `>`, `[` or `]`, so neither the prose nor a text cell shows a
   link, an image or an address a reader's client would fetch;
@@ -91,7 +92,8 @@ Stated limits:
 - the address forms are the ones Markdown links and images, HTML tags, e-mail addresses and the
   common autolinkers read; a client that links another form is not covered, and an honest reply
   or text cell holding one of them (a dotted abbreviation, a name with an `@`, a word then `:`
-  and no space) is withheld;
+  and no space) is withheld; a scheme of one letter, or one whose second character is not a
+  letter, is not read as a scheme;
 - a reply that holds prose and no reference is shown on a covering run, though it states no figure;
 - a citation of the agent's BigQuery mode (`agent/bigquery.py`) carries no freshness, so on BigQuery
   every reply that references a cell is withheld, and only prose is shown;
@@ -145,12 +147,13 @@ LONGEST = 64
 LONGEST_TEXT = 200
 PRINTABLE = frozenset(chr(code) for code in range(0x20, 0x7F)) - {"{", "}"}
 # The address forms the shown text may not hold, each with the reason a match is reported under:
-# a scheme followed by anything but white space (`https:`, `mailto:`, `data:`, a scheme being a
-# letter then letters, digits, `+`, `.` or `-`, after none of those), `//`, a `.` between a letter
+# a scheme followed by anything but white space (`https:`, `mailto:`, `data:`, a scheme being two
+# letters then letters, digits, `+`, `.` or `-`, after anything but a letter, so `-mailto:` and
+# `1data:` are read and an ISO time's `T12:` is not), `//`, a `.` between a letter
 # or digit and a letter (`exfil.example`, `www.`), four runs of digits joined by `.`, and the
 # characters an e-mail address, a Markdown link or image and an HTML tag need.
 ADDRESSES = (
-    (re.compile(r"(?<![A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]*:(?=\S)"), "a scheme"),
+    (re.compile(r"(?<![A-Za-z])[A-Za-z]{2}[A-Za-z0-9+.\-]*:(?=\S)"), "a scheme"),
     (re.compile(r"//"), "a // that starts an address"),
     (re.compile(r"[A-Za-z0-9]\.[A-Za-z]"), "a . that joins the labels of a host"),
     (re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"), "an IPv4-shaped address"),

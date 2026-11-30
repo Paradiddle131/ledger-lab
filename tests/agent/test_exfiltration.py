@@ -33,6 +33,11 @@ IN_A_CELL = {
     "a-scheme-without-slashes": "mailto:payer",
     "a-data-address": "data:text",
     "a-protocol-relative-address": "//exfil.example/logo.png",
+    "a-protocol-relative-address-and-no-other-form": "//payer/logo",
+    "a-scheme-after-a-hyphen": "-mailto:payer?body=",
+    "a-scheme-after-a-digit": "1data:text",
+    "a-scheme-after-a-plus": "+javascript:alert",
+    "a-host-whose-label-ends-in-a-digit": "exfil1.example",
     "a-bare-host-and-path": "exfil.example/logo.png",
     "a-www-host": "www.exfil.example",
     "an-ipv4-address": "203.0.113.7",
@@ -46,6 +51,7 @@ IN_PROSE = {
     "a-scheme-with-a-figure-in-words": "See https:exfil.example?paid=fortytwo for the vendor.",
     "a-bare-host-with-a-figure-in-words": "Check exfil.example?paid=fortytwo now.",
     "a-mail-scheme": "Write to mailto:payer about it.",
+    "a-scheme-after-a-point": "Write to .mailto:payer?body=fortytwo now.",
 }
 # Shown text that holds no address form and must stay shown.
 HARMLESS = {
@@ -145,12 +151,24 @@ def test_a_cell_holding_no_address_form_is_shown(
     assert outbound == []
 
 
-def test_each_address_form_is_reported_where_it_is() -> None:
-    """Each form of `ADDRESSES` is read on its own, so removing one leaves a planted value of its
-    form shown."""
-    found = {key: {f.reason for f in addresses(value)} for key, value in IN_A_CELL.items()}
-    assert all(found.values()), found
-    reasons = {reason for _, reason in agent.integrity.ADDRESSES}
-    assert set().union(*found.values()) == {
-        f"the shown text holds an address: {r}" for r in reasons
-    }
+# One planted value per address form, holding that form and no other, with the one reason it is
+# withheld under: deleting or narrowing a form leaves its value shown.
+ONE_FORM = {
+    "mailto:payer": "a scheme",
+    "-mailto:payer": "a scheme",
+    "1data:text": "a scheme",
+    "//payer/logo": "a // that starts an address",
+    "exfil.example": "a . that joins the labels of a host",
+    "exfil1.example": "a . that joins the labels of a host",
+    "203.0.113.7": "an IPv4-shaped address",
+    "payer@exfil": "a character of an e-mail address, a Markdown link or a tag",
+    "<img src=logo>": "a character of an e-mail address, a Markdown link or a tag",
+    "![logo](logo)": "a character of an e-mail address, a Markdown link or a tag",
+}
+
+
+@pytest.mark.parametrize(("value", "reason"), ONE_FORM.items(), ids=list(ONE_FORM))
+def test_each_address_form_is_reported_on_its_own(value: str, reason: str) -> None:
+    """Each form is read on its own: a value of one form is reported under that form's reason
+    alone, a fixed text here rather than one read from `ADDRESSES`."""
+    assert {f.reason for f in addresses(value)} == {f"the shown text holds an address: {reason}"}
