@@ -55,6 +55,11 @@ What `ask` checks, in this order:
     is a `Refusal` naming the policy's reasons;
   - a call the policy allows to any tool but `run_metric_query` is a `Refusal`, since `ask` runs
     no other tool;
+  - a verified query that names one of the persona's aggregate tables (the tables of the products
+    its grants read in aggregate, `access/aggregates.yaml`) is a `Refusal` when the session has
+    read another of them, in a run that returned in an earlier turn's record of the session and
+    persona or earlier in the turn (`agent/aggregates.py`, which says what it reads and its
+    limits); it counts as a denial of the policy for the turn's outcome;
   - only then is a connection opened, by calling `as_persona(persona)`, at most once per `ask`;
     a BigQuery one (`agent/bigquery.py`) is run on BigQuery and any other as a local engine
     connection; on BigQuery, before the first query, `agent.bigquery.verify` checks that BigQuery
@@ -107,8 +112,9 @@ session that is not the persona's, `stopped` with `turn-cap` past the person's t
 a step raised (above), `stopped` with `query-bytes-cap` or `query-time-cap` at a query's cap, or
 `model-call-cap` at the tool-call limit, else `answered` when a query returned and the reply was
 not withheld, `stopped` with `model-refusal-cap` when no answer stands and the refusal limit was
-reached, `refused` with `policy` when no answer stands and the tool policy denied one, `refused`
-with `unplanned` when no answer stands, the policy denied none and a call was refused as unplanned,
+reached, `refused` with `policy` when no answer stands and the tool policy or the one aggregate
+table rule denied one, `refused` with `unplanned` when no answer stands, neither denied one and a
+call was refused as unplanned,
 and `abstained` otherwise. So a withheld reply's turn is recorded `refused` with `policy` when a
 call was denied, else `refused` with `unplanned` when a call was unplanned, else `abstained` (a
 turn stopped at a cap is never withheld). A refusal for any other reason (a value that is not a
@@ -182,6 +188,7 @@ import duckdb
 import yaml
 
 from access.identities import UnknownPersonaError, identity
+from agent import aggregates as minimum_group
 from agent import bigquery, integrity
 from agent.audit import (
     AuditLog,
@@ -371,14 +378,16 @@ def ask(
     conversation: Conversation | None = None,
     limits: Limits | None = None,
     native: NativeMode | None = None,
+    aggregates: Mapping[str, Any] | None = None,
 ) -> Answer:
     """Answer `question` for `persona`, running tools only on `as_persona(persona)`'s connection.
 
     `model` defaults to `model_from_config(os.environ, queries)`, `queries` to the committed
-    metric context, `catalogue` to `access/personas.yaml`, `limits` to the cost ceilings
-    (`agent/limits.py`); `conversation` names the session the question is asked in
-    (`agent/sessions.py`), none for a session of one turn that keeps no transcript; see the
-    module's docstring for what is checked and what the record written to `audit.log` holds.
+    metric context, `catalogue` to `access/personas.yaml`, `aggregates` to
+    `access/aggregates.yaml`, `limits` to the cost ceilings (`agent/limits.py`); `conversation`
+    names the session the question is asked in (`agent/sessions.py`), none for a session of one
+    turn that keeps no transcript; see the module's docstring for what is checked and what the
+    record written to `audit.log` holds.
     """
     session = uuid.uuid4().hex
     # The agent that takes the turn, as its records name it, the checks before it included.
@@ -425,7 +434,8 @@ def ask(
     with held:
         limits = load_limits() if limits is None else limits
         asked = datetime.now(UTC)
-        if turns_today(_records(audit), persona, asked) >= limits.turns_per_person_per_day:
+        records = _records(audit)
+        if turns_today(records, persona, asked) >= limits.turns_per_person_per_day:
             outcome = ("stopped", TURN_CAP)
             written = record(
                 audit, persona, session, question, outcome, [], [], TURN_CAPPED, turn, agent=taking
@@ -435,6 +445,12 @@ def ask(
         if native is not None:
             return _ask_native(native, audit, persona, session, question, turn, conversation)
         queries = load_context() if queries is None else queries
+        # The persona's aggregate tables, and those its session's earlier runs read: a session
+        # reads one of them (`agent/aggregates.py`).
+        mine = minimum_group.aggregate_tables(
+            personas, minimum_group.load_aggregates() if aggregates is None else aggregates, persona
+        )
+        session_read = minimum_group.session_reads(records, session, persona, mine)
         shown = (tuple(load_glossary() if glossary is None else glossary), tuple(columns))
         model = model_from_config(os.environ, queries) if model is None else model
         connection: Connection | None = None
@@ -455,7 +471,7 @@ def ask(
         def execute(call: ToolCall) -> bool:
             """Put one planned call through the checks and run it; whether it was refused before the
             tool."""
-            nonlocal connection, denied, calls, stage, spent, stopped, text
+            nonlocal connection, denied, calls, stage, spent, stopped, text, session_read
             if not (isinstance(call.query, str) and isinstance(call.tool, str)):
                 reason = "the tool or the query is not a string"
                 results.append(Refusal(_text(call.query), reason, _text(call.tool)))
@@ -485,6 +501,11 @@ def ask(
                     Refusal(call.query, f"ask runs no tool named {call.tool}", call.tool)
                 )
                 return True
+            read = minimum_group.reads(query.sql, mine)
+            if (why := minimum_group.refusal(session_read, read)) is not None:
+                results.append(Refusal(call.query, why, call.tool))
+                denied = True
+                return True
             if connection is None:
                 stage = CONNECTION_ERROR
                 opened = as_persona(persona)
@@ -496,15 +517,16 @@ def ask(
             stage = TOOL_ERROR
             calls += 1
             if isinstance(connection, bigquery.BigQueryConnection):
-                result, run, read, cap = _run_on_bigquery(
+                result, run, used, cap = _run_on_bigquery(
                     connection, query, persona, limits, spent, labels
                 )
             else:
-                result, run, read, cap = _run(connection, query, persona, limits, spent)
-            spent += read
+                result, run, used, cap = _run(connection, query, persona, limits, spent)
+            spent += used
             results.append(result)
             if run is not None:
                 runs.append(run)
+                session_read |= read
             if cap is not None and stopped is None:
                 stopped = cap.reason
                 text = QUERY_CAPPED.format(reason=cap)
