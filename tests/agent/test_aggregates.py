@@ -21,6 +21,7 @@ from agent import aggregates as minimum_group
 from agent.ask import Answer, Audit, ask, load_context
 from agent.evals.adversarial import MemoryStore
 from agent.model import Citation, Reply, ToolCall, Turn, VerifiedQuery
+from agent.native import NativeAnswer
 from agent.sessions import Conversation
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
@@ -200,6 +201,34 @@ def test_earlier_runs_count_only_for_the_session_and_its_persona() -> None:
     assert minimum_group.session_reads([record("s1", PERSONA, None)], "s1", PERSONA, mine) == mine
     assert minimum_group.refusal(frozenset({"group_totals"}), frozenset({"group_totals"})) is None
     assert minimum_group.refusal(frozenset(), frozenset()) is None
+
+
+def test_after_a_native_turn_the_own_agent_reads_no_aggregate_table_in_the_session(
+    as_persona: Any, audit: Audit
+) -> None:
+    """The native agent's SQL is kept only sealed, so a native turn in the session counts as
+    reading every aggregate table of the persona: the own agent's next query over one is refused,
+    and in a new session it runs."""
+
+    def native(persona: str, question: str, labels: Any) -> NativeAnswer:
+        sql = ("select sum(figures) as figures from group_totals_left_out",)
+        return NativeAnswer(persona, question, "42", sql, ("figures",), ((42,),), (), settled=True)
+
+    store = MemoryStore()
+    session = Conversation(store, store.start(PERSONA))
+    ask(
+        PERSONA,
+        "What was left out?",
+        as_persona=as_persona,
+        audit=audit,
+        native=native,
+        conversation=session,
+    )
+    own = asked(TOTALS.question, (TOTALS.id,), as_persona, audit, session)
+    assert ran(own) == []
+    assert "a session reads one aggregate table" in own.refusals[0].reason
+    fresh = Conversation(store, store.start(PERSONA))
+    assert ran(asked(TOTALS.question, (TOTALS.id,), as_persona, audit, fresh)) == [TOTALS.id]
 
 
 # A second aggregate table hidden from the names a query shows: under a CTE of the same name, in a

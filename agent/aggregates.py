@@ -30,7 +30,9 @@ Stated limits:
 - a session is what `ask` is given: a persona's two sessions are not counted together, and a turn
   asked without a conversation is a session of its own, so a persona that starts a new session
   reads the other table;
-- the native agent's SQL (`agent/native.py`) is not checked;
+- the native agent's SQL (`agent/native.py`) is not checked, so a native answer can still read
+  two aggregate tables; a native turn in the session does count, as naming every aggregate table
+  of the persona, so the own agent reads none of them after it;
 - a table of figures across all entities (`entity_rows: false`, none in the catalogue today) is
   held by the local engine's minimum entities rule, not here;
 - two aggregate tables that share no figures are refused together all the same;
@@ -46,6 +48,8 @@ import sqlglot
 import yaml
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
+
+from agent.native import NATIVE_AGENT
 
 AGGREGATES = Path(__file__).resolve().parents[1] / "access" / "aggregates.yaml"
 AGGREGATE = "aggregate"
@@ -101,7 +105,8 @@ def session_reads(
     records: Iterable[Mapping[str, Any]], session: str, persona: str, mine: frozenset[str]
 ) -> frozenset[str]:
     """The persona's aggregate tables named by the runs of the log's records of `session` asked by
-    `persona`."""
+    `persona`; a record of the native agent's, whose SQL the log keeps only sealed, counts as
+    naming all of them, whatever its outcome."""
     found: set[str] = set()
     if not mine:
         return frozenset()
@@ -109,6 +114,8 @@ def session_reads(
         asker = record.get("asker") or {}
         if asker.get("session") != session or asker.get("persona") != persona:
             continue
+        if record.get("agent") == NATIVE_AGENT:
+            return mine
         for run in record.get("runs") or []:
             text = (run.get("query") or {}).get("text")
             dialect = "bigquery" if run.get("engine") == "bigquery" else "duckdb"

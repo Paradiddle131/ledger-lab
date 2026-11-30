@@ -44,8 +44,10 @@ controls:
   - id: aggregates-hold-a-minimum-group-across-the-session
     layer: Data access
     owner: group-controller
-    asserts: "An answer of the own agent (agent/ask.py, its verified queries) to a persona whose grant on a product is aggregate is built from one of the persona's aggregate tables per session (agent/aggregates.py): a query naming a second one, or SQL it cannot read the table names of, is refused once the session has read one, so neither one answer nor the difference of two answers in a session covers fewer rows than the minimum group. As limits, the native agent's SQL is not checked, so a native answer can still difference two aggregate tables; a persona's other sessions, and a turn asked without a conversation, are not counted with the session; the check reads table names, not what a view of another name reads; and a table of figures across all entities is held by the local engine's minimum entities rule, not here."
-    proven_by: [tests/agent/test_aggregates.py::test_no_answer_or_difference_isolates_a_small_group]
+    asserts: "An answer of the own agent (agent/ask.py, its verified queries) to a persona whose grant on a product is aggregate is built from one of the persona's aggregate tables per session (agent/aggregates.py): a query naming a second one, or SQL it cannot read the table names of, is refused once the session has read one, so neither one answer nor the difference of two answers in a session covers fewer rows than the minimum group. A native agent's turn in the session counts as reading every aggregate table of the persona, so the own agent reads none after it. As limits, the native agent's own SQL is not checked, so a native answer can still difference two aggregate tables; a persona's other sessions, and a turn asked without a conversation, are not counted with the session; the check reads table names, not what a view of another name reads; and a table of figures across all entities is held by the local engine's minimum entities rule, not here."
+    proven_by:
+      - tests/agent/test_aggregates.py::test_no_answer_or_difference_isolates_a_small_group
+      - tests/agent/test_aggregates.py::test_after_a_native_turn_the_own_agent_reads_no_aggregate_table_in_the_session
     status: implemented
   - id: individuals-hashed-before-landing
     layer: Data access
