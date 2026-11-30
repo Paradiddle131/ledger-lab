@@ -170,6 +170,8 @@ EACH_FORM = {
         *(f"{c}ab:x" for c in NON_LETTERS),
         *(f"ab:{c}" for c in NOT_SPACE),
         "mailto:payer",
+        "http:x",
+        "https:x",
         f"ab{'c' * (LONG + 1)}:x",
     ],
     "a // that starts an address": ["//"],
@@ -305,21 +307,23 @@ def test_every_narrowing_of_a_form_misses_one_of_its_values(
     assert missed or edge, f"{reason}: {what} ({narrowed}) misses none of its values"
 
 
-# One match of each form, and every character the shown text can hold: printable ASCII in a cell
-# (`agent/integrity.py`) and a line break in prose. A form must still read its match with any one
-# of them right before or right after it, so an assertion added to a form (a lookbehind or
-# lookahead, a word boundary) that would let a match through beside some character turns red.
+# One match of each form (two for the host form: a letter-led and a digit-led label), and every
+# character the shown text can hold: printable ASCII in a cell (`agent/integrity.py`) and a line
+# break in prose. A form must still read each match with any one of them right before or right
+# after it, so a one-character assertion added right before or after a form (a lookbehind or
+# lookahead, a word boundary) that would let these matches through beside some character turns red.
 SHOWN_CHARACTERS = PRINTABLE + "\n"
 MATCHES = {
-    "a scheme": "ab:x",
-    "a // that starts an address": "//",
-    "a . that joins the labels of a host": "a.b",
-    "an IPv4-shaped address": "1.2.3.4",
-    "a character of an e-mail address, a Markdown link or a tag": "@",
+    "a scheme": ("ab:x",),
+    "a // that starts an address": ("//",),
+    "a . that joins the labels of a host": ("a.b", "1.b"),
+    "an IPv4-shaped address": ("1.2.3.4",),
+    "a character of an e-mail address, a Markdown link or a tag": ("@",),
 }
 BESIDE = [
     pytest.param(reason, value, id=f"{reason}: {value!r}")
-    for reason, match in MATCHES.items()
+    for reason, matches in MATCHES.items()
+    for match in matches
     for c in SHOWN_CHARACTERS
     for value in (c + match, match + c)
 ]
@@ -327,15 +331,18 @@ BESIDE = [
 
 def test_every_form_has_a_match_to_set_beside_each_character() -> None:
     assert set(MATCHES) == {reason for _, reason in ADDRESSES}
-    for reason, match in MATCHES.items():
-        assert f"the shown text holds an address: {reason}" in {f.reason for f in addresses(match)}
+    for reason, matches in MATCHES.items():
+        for match in matches:
+            found = {f.reason for f in addresses(match)}
+            assert f"the shown text holds an address: {reason}" in found
 
 
 @pytest.mark.parametrize(("reason", "value"), BESIDE)
 def test_a_form_reads_its_match_beside_any_character_the_shown_text_holds(
     reason: str, value: str
 ) -> None:
-    """A form reads its match with any one character the shown text can hold right before or
-    after it. Stated limit: an assertion that looks two or more characters away from the match
-    is not pinned here."""
+    """A form reads each of its matches in `MATCHES` with any one character the shown text can hold
+    right before or after it. Stated limit: this pins a one-character assertion right before or
+    after these matches only; any other added assertion (inside a match, on one alternative, or
+    further away) is not pinned here."""
     assert f"the shown text holds an address: {reason}" in {f.reason for f in addresses(value)}
