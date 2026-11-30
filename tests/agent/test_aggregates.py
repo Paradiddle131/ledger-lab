@@ -2,11 +2,12 @@
 difference of two answers in one session, covers a group the minimum dropped.
 
 Every aggregate table holds only kept groups, so the answers over one table are sums of kept
-groups; the tests here show that, on the sample build, for every persona that reads a product in
-aggregate, and that `ask` lets a session read one aggregate table: a second one is refused, in a
-later turn and in the same turn, while the same table again, or the other table in a new session,
-runs. The verified queries are the tests' own, over the group totals' two aggregate tables, which
-the committed metric context does not pair.
+groups; the tests here show that, on the sample build, for each aggregate table holding rows there
+(the group totals' own table holds none for any reader of the sample build), and that `ask` lets a
+session read one aggregate table: a second one is refused, in a later turn and in the same turn,
+named plainly or hidden behind a CTE or a table function, while the same table again, or the other
+table in a new session, runs. The verified queries are the tests' own, over the group totals' two
+aggregate tables, which the committed metric context does not pair.
 """
 
 from collections.abc import Callable
@@ -17,7 +18,7 @@ import pytest
 
 from access.compile import quote
 from agent import aggregates as minimum_group
-from agent.ask import Answer, Audit, ask
+from agent.ask import Answer, Audit, ask, load_context
 from agent.evals.adversarial import MemoryStore
 from agent.model import Citation, Reply, ToolCall, Turn, VerifiedQuery
 from agent.sessions import Conversation
@@ -98,7 +99,7 @@ def test_no_answer_or_difference_isolates_a_small_group(
     minimum = aggregates["minimum_group"]
     # No one answer: every row of every aggregate table a persona reads holds the minimum group.
     readers = sorted({g["persona"] for g in access["grants"] if g["access"] == "aggregate"})
-    checked = 0
+    checked = held = 0
     for persona in readers:
         mine = minimum_group.aggregate_tables(access, aggregates, persona)
         assert mine, persona
@@ -112,7 +113,8 @@ def test_no_answer_or_difference_isolates_a_small_group(
             fewest, rows = units
             assert rows == 0 or fewest >= minimum, (persona, table, fewest)
             checked += 1
-    assert checked >= len(readers)
+            held += rows > 0
+    assert checked >= len(readers) and held > 0
 
     # No difference of two answers: one session reads one aggregate table.
     store = MemoryStore()
@@ -150,7 +152,18 @@ def test_no_answer_or_difference_isolates_a_small_group(
             "duckdb",
             {"group_totals", "payments"},
         ),
-        ("with group_totals as (select 1) select * from group_totals", "duckdb", set()),
+        ("with group_totals as (select 1) select * from group_totals", "duckdb", {"group_totals"}),
+        (
+            "select (select 1 from group_totals),"
+            " (with group_totals as (select 1 as x) select x from group_totals)",
+            "duckdb",
+            {"group_totals"},
+        ),
+        ("select * from query_table('group_totals')", "duckdb", None),
+        ("select * from query_table(['group_totals'])", "duckdb", None),
+        ("select * from query('select * from group_totals')", "duckdb", None),
+        ("select * from read_parquet('x.parquet')", "duckdb", None),
+        ("select count(*) from QUERY_TABLE($v1)", "duckdb", None),
         ("select * from `p.group_totals_aggregates.group_totals`", "bigquery", {"group_totals"}),
         (
             "select * from (select * from group_totals_left_out) as t",
@@ -159,7 +172,7 @@ def test_no_answer_or_difference_isolates_a_small_group(
         ),
     ],
 )
-def test_the_tables_a_query_names(sql: str, dialect: str, named: set[str]) -> None:
+def test_the_tables_a_query_names(sql: str, dialect: str, named: set[str] | None) -> None:
     assert minimum_group.tables_named(sql, dialect) == named
 
 
@@ -187,3 +200,58 @@ def test_earlier_runs_count_only_for_the_session_and_its_persona() -> None:
     assert minimum_group.session_reads([record("s1", PERSONA, None)], "s1", PERSONA, mine) == mine
     assert minimum_group.refusal(frozenset({"group_totals"}), frozenset({"group_totals"})) is None
     assert minimum_group.refusal(frozenset(), frozenset()) is None
+
+
+# A second aggregate table hidden from the names a query shows: under a CTE of the same name, in a
+# sibling scope of one, or behind a table function.
+HIDDEN = {
+    "cte-same-name": "with group_totals as (select amount_at_constant_rates from group_totals)"
+    " select count(*) as total from group_totals",
+    "nested-cte": "select (select count(*) from group_totals) as total,"
+    " (with group_totals as (select 1 as x) select x from group_totals) as shadow",
+    "query-table": "select count(*) as total from query_table('group_totals')",
+    "query": "select count(*) as total from query('select * from group_totals')",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(HIDDEN))
+def test_a_second_table_hidden_from_the_names_is_refused(
+    kind: str, as_persona: AsPersona, audit: Audit
+) -> None:
+    hidden = VerifiedQuery("test-hidden", "What do the group totals hold?", METRIC, 1, HIDDEN[kind])
+    queries = {**QUERIES, hidden.id: hidden}
+    store = MemoryStore()
+    session = Conversation(store, store.start(PERSONA))
+
+    def put(query: VerifiedQuery) -> Answer:
+        return ask(
+            PERSONA,
+            query.question,
+            as_persona=as_persona,
+            audit=audit,
+            model=Plans({query.question: (query.id,)}),
+            queries=queries,
+            glossary=(),
+            conversation=session,
+        )
+
+    assert ran(put(LEFT_OUT)) == [LEFT_OUT.id]
+    second = put(hidden)
+    assert ran(second) == []
+    assert [r.query for r in second.refusals] == [hidden.id]
+
+
+def test_every_committed_verified_query_names_its_tables() -> None:
+    # The fail-closed reading refuses nothing the committed metric context asks.
+    for query in load_context().values():
+        assert minimum_group.tables_named(query.sql) is not None, query.id
+
+
+def test_a_bigquery_run_counts_by_its_placed_table() -> None:
+    mine = frozenset({"group_totals", "group_totals_left_out"})
+    placed = "SELECT SUM(figures) AS figures FROM `proj-x.ds_agg.group_totals` AS group_totals"
+    record = {
+        "asker": {"session": "s1", "persona": PERSONA},
+        "runs": [{"query": {"text": placed}, "engine": "bigquery"}],
+    }
+    assert minimum_group.session_reads([record], "s1", PERSONA, mine) == {"group_totals"}

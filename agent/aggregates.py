@@ -12,17 +12,19 @@ is built from the payments, so `ask` (`agent/ask.py`) lets one session read one 
 What is checked, before a verified query is run:
 - the aggregate tables of the asking persona are the tables of every product its grants read in
   aggregate (`aggregate_tables`);
-- the tables a query names (`tables_named`) are its unqualified table references, CTE names left
-  out, by sqlglot in the engine's dialect, casefolded; for a table named with a dataset or a
-  project, as a BigQuery run's SQL places it, the table's own name;
+- the tables a query names (`tables_named`) are its table references, by sqlglot in the engine's
+  dialect, casefolded; for a table named with a dataset or a project, as a BigQuery run's SQL
+  places it, the table's own name; a CTE's name is counted like a table's, so a query whose CTE
+  takes an aggregate table's name counts as naming that table, whether or not it reads it;
 - the session's earlier reads (`session_reads`) are those names, among the persona's aggregate
   tables, in the SQL of every run that returned in the audit log's records of that session and
   persona, whatever the turn's outcome;
 - a query naming one of the persona's aggregate tables is refused (`refusal`) when, with the
   session's earlier reads and the turn's earlier runs, the session would have read two of them;
   a query over the table the session already read runs;
-- SQL that does not parse, in a query or in an earlier run, is taken as naming every aggregate
-  table of the persona, so a persona with two of them is refused.
+- SQL that does not parse, and SQL that reads from a table function (DuckDB's `query_table` or
+  `query`, a file reader, any function in a `FROM`), in a query or in an earlier run, is taken as
+  naming every aggregate table of the persona, so a persona with two of them is refused it.
 
 Stated limits:
 - a session is what `ask` is given: a persona's two sessions are not counted together, and a turn
@@ -71,8 +73,8 @@ def aggregate_tables(
 
 
 def tables_named(sql: str, dialect: str = "duckdb") -> frozenset[str] | None:
-    """The table names `sql` references, casefolded, CTE names left out; None when it does not
-    parse."""
+    """The table names `sql` references, casefolded, CTE names counted as tables; None when it
+    does not parse or reads from a table function, whose argument may name any table."""
     try:
         trees = sqlglot.parse(sql, read=dialect)
     except SqlglotError:
@@ -81,19 +83,16 @@ def tables_named(sql: str, dialect: str = "duckdb") -> frozenset[str] | None:
     for tree in trees:
         if tree is None:
             continue
-        ctes = {cte.alias.casefold() for cte in tree.find_all(exp.CTE)}
         for table in tree.find_all(exp.Table):
-            name = table.name.casefold()
-            if not table.db and not table.catalog and name in ctes:
-                continue
-            if name:
-                names.add(name)
+            if not isinstance(table.this, exp.Identifier):
+                return None
+            names.add(table.name.casefold())
     return frozenset(names)
 
 
 def reads(sql: str, mine: frozenset[str], dialect: str = "duckdb") -> frozenset[str]:
-    """The persona's aggregate tables (`mine`) that `sql` names; all of them when it does not
-    parse."""
+    """The persona's aggregate tables (`mine`) that `sql` names; all of them when `tables_named`
+    gives None."""
     named = tables_named(sql, dialect)
     return mine if named is None else named & mine
 
