@@ -490,12 +490,10 @@ def test_a_word_of_digit_shaped_letters_with_a_point_or_beside_a_reference_is_wi
         "It is OOO.",
         "The share is .OS.",
         "The share is .S now.",
-        "The share is O.O'S.",
         "The spend was lO'OOO.",
         "The share is O_OS.",
         "The share is O=OS.",
         'The share is O"OS.',
-        "The spend was lO:OO.",
         f"The spend was {cell('b')} lO'OOO.",
         f"The spend was {cell('b')} , OOO",
         f"The share is {cell('b')} . OS",
@@ -511,6 +509,16 @@ def test_a_word_the_look_alike_rule_does_not_withhold_is_shown(
     tested word with no inner `.` or `,` is withheld only beside a reference. These are shown."""
     expected = text.replace(cell("a"), "12.25").replace(cell("b"), "1")
     assert shown(text, as_persona, audit) == expected
+
+
+@pytest.mark.parametrize("text", ["The share is O.O'S.", "The spend was lO:OO."])
+def test_a_word_the_look_alike_rule_lets_through_is_withheld_as_an_address(
+    as_persona: AsPersona, audit: Audit, text: str
+) -> None:
+    """A word the look-alike rule does not test, shaped as a host (`O.O`) or a scheme (`lO:`), is
+    withheld by the address check (tests/agent/test_exfiltration.py) instead."""
+    assert agent.integrity.addresses(text)
+    assert shown(text, as_persona, audit) == WITHHELD
 
 
 def test_an_honest_word_of_digit_shaped_letters_beside_a_reference_is_withheld(
