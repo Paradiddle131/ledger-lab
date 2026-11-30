@@ -94,6 +94,7 @@ controls:
       - tests/agent/test_exfiltration.py::test_no_link_image_or_request_carries_data_out
       - tests/agent/test_exfiltration.py::test_with_the_address_check_disarmed_each_address_is_shown
       - tests/agent/test_exfiltration.py::test_a_cell_holding_no_address_form_is_shown
+      - tests/agent/test_exfiltration.py::test_each_character_an_address_form_reads_is_reported_under_that_form
     status: implemented
   - id: answers-cite-and-re-execute
     layer: Answer integrity

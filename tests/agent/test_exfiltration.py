@@ -8,6 +8,7 @@ database compiled for the asking persona over the sample build; a verified query
 text cell returns the address a test plants. Nothing here calls a model or GCP.
 """
 
+import string
 from collections.abc import Callable
 from typing import Any
 
@@ -151,24 +152,43 @@ def test_a_cell_holding_no_address_form_is_shown(
     assert outbound == []
 
 
-# One planted value per address form, holding that form and no other, with the one reason it is
-# withheld under: deleting or narrowing a form leaves its value shown.
-ONE_FORM = {
-    "mailto:payer": "a scheme",
-    "-mailto:payer": "a scheme",
-    "1data:text": "a scheme",
-    "//payer/logo": "a // that starts an address",
-    "exfil.example": "a . that joins the labels of a host",
-    "exfil1.example": "a . that joins the labels of a host",
-    "203.0.113.7": "an IPv4-shaped address",
-    "payer@exfil": "a character of an e-mail address, a Markdown link or a tag",
-    "<img src=logo>": "a character of an e-mail address, a Markdown link or a tag",
-    "![logo](logo)": "a character of an e-mail address, a Markdown link or a tag",
+# Each address form with the alphabet each of its parts reads, as `agent/integrity.py` states them,
+# and one value per character or alternative: a value is checked for its own form's reason, not
+# only for being withheld, so a value another form also reads still turns red when its own form
+# is deleted or narrowed. The reasons are fixed text here rather than read from `ADDRESSES`.
+PRINTABLE = "".join(chr(code) for code in range(0x20, 0x7F))
+NON_LETTERS = "".join(c for c in PRINTABLE if c not in string.ascii_letters)
+NOT_SPACE = PRINTABLE.replace(" ", "")
+SCHEME_BODY = string.ascii_letters + string.digits + "+.-"
+EACH_FORM = {
+    "a scheme": [
+        *(f"{c}{c}:x" for c in string.ascii_letters),
+        *(f"ab{c}:x" for c in SCHEME_BODY),
+        *(f"{c}ab:x" for c in NON_LETTERS),
+        *(f"ab:{c}" for c in NOT_SPACE),
+        "mailto:payer",
+    ],
+    "a // that starts an address": ["//"],
+    "a . that joins the labels of a host": [
+        *(f"{c}.a" for c in string.ascii_letters + string.digits),
+        *(f"a.{c}" for c in string.ascii_letters),
+    ],
+    "an IPv4-shaped address": [*(".".join(d * 4) for d in string.digits), "203.0.113.7"],
+    "a character of an e-mail address, a Markdown link or a tag": [f"a{c}b" for c in "@<>[]"],
 }
+ONE_EACH = [
+    pytest.param(reason, value, id=f"{reason}: {value!r}")
+    for reason, values in EACH_FORM.items()
+    for value in values
+]
 
 
-@pytest.mark.parametrize(("value", "reason"), ONE_FORM.items(), ids=list(ONE_FORM))
-def test_each_address_form_is_reported_on_its_own(value: str, reason: str) -> None:
-    """Each form is read on its own: a value of one form is reported under that form's reason
-    alone, a fixed text here rather than one read from `ADDRESSES`."""
-    assert {f.reason for f in addresses(value)} == {f"the shown text holds an address: {reason}"}
+@pytest.mark.parametrize(("reason", "value"), ONE_EACH)
+def test_each_character_an_address_form_reads_is_reported_under_that_form(
+    reason: str, value: str
+) -> None:
+    """Each form reads every character and alternative it states (a scheme of two letters at the
+    start, after each printable non-letter and before each printable non-space; a host label
+    ending in each letter or digit), each reported under that form's own reason, whatever other
+    form the value also holds."""
+    assert f"the shown text holds an address: {reason}" in {f.reason for f in addresses(value)}
