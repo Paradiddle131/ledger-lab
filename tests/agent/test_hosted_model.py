@@ -160,6 +160,36 @@ def timed_out(request: httpx.Request) -> httpx.Response:
         httpx.Response(200, json={"model": FREE, "choices": [], "usage": {"cost": 0}}),
         ok(None),
         ok("   "),
+        httpx.Response(
+            200,
+            json={
+                "model": FREE,
+                "choices": [
+                    {
+                        "message": {"content": "partial"},
+                        "finish_reason": "error",
+                        "error": {"code": 502, "message": "upstream"},
+                    }
+                ],
+                "usage": {"cost": 0},
+            },
+        ),
+        httpx.Response(
+            200,
+            json={
+                "model": FREE,
+                "choices": [{"message": {"content": "partial"}, "finish_reason": "error"}],
+                "usage": {"cost": 0},
+            },
+        ),
+        httpx.Response(
+            200,
+            json={
+                "model": FREE,
+                "choices": [{"message": {"content": "partial"}, "error": {"code": 502}}],
+                "usage": {"cost": 0},
+            },
+        ),
     ],
     ids=[
         "refused",
@@ -172,6 +202,9 @@ def timed_out(request: httpx.Request) -> httpx.Response:
         "no-choice",
         "no-content",
         "blank-content",
+        "choice-error-and-finish-reason",
+        "choice-finish-reason-error",
+        "choice-error",
     ],
 )
 def test_each_infrastructure_failure_raises_model_unavailable(answer: Any) -> None:

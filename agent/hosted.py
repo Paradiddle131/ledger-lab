@@ -14,8 +14,9 @@ What each request and reply is checked for:
   does one that names another model than the one asked; the call has then been made, so the
   check stops the calls after it, not that one;
 - a refused connection, a timeout, an answer other than status 200 (a rate limit among them), a
-  body that is not JSON, a body holding an `error`, and a reply with no choice or empty content
-  raise `ModelUnavailable`: the measured path did not run, which a runner counts as an
+  body that is not JSON, a body holding an `error`, a first choice holding an `error` or ending
+  with `finish_reason` `error`, and a reply with no choice or empty content raise
+  `ModelUnavailable`: the measured path did not run, which a runner counts as an
   infrastructure failure and never as an answer.
 
 What the model is shown and asked:
@@ -180,6 +181,8 @@ class HostedModel:
         if "error" in answered:
             raise ModelUnavailable(f"{self.model_id} answered an error: {_error(answered)}")
         _check_cost(self.model_id, answered)
+        if (failed := _choice_error(answered)) is not None:
+            raise ModelUnavailable(f"{self.model_id}'s answer ended in an error: {failed}")
         content = _content(answered)
         if not content.strip():
             raise ModelUnavailable(f"{self.model_id} answered no text")
@@ -204,6 +207,19 @@ def _content(answered: Mapping[str, Any]) -> str:
     message = choices[0].get("message")
     content = message.get("content") if isinstance(message, dict) else None
     return content if isinstance(content, str) else ""
+
+
+def _choice_error(answered: Mapping[str, Any]) -> str | None:
+    """Why the first choice failed, when it holds an `error` or its `finish_reason` is `error`."""
+    choices = answered.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return None
+    choice = choices[0]
+    if "error" in choice:
+        return _error(choice)
+    if choice.get("finish_reason") == "error":
+        return "finish_reason 'error'"
+    return None
 
 
 def _error(answered: Mapping[str, Any]) -> str:
