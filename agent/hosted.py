@@ -344,7 +344,7 @@ def _finish(answered: Mapping[str, Any], reasons: frozenset[str]) -> str | None:
     choices = answered.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
         return None
-    for field in ("finish_reason", "native_finish_reason"):
+    for field in ("finish_reason",):
         reason = choices[0].get(field)
         if isinstance(reason, str) and reason.casefold() in reasons:
             return f"{field} {reason!r}"
