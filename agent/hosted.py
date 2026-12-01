@@ -18,14 +18,16 @@ What each request and reply is checked for:
   timeout are each refused so; a runner does not catch `KeyMaySpend`, so it ends the run;
 - the request asks the provider to route only to endpoints whose prompt, completion and request
   prices are zero (`provider.max_price`), and asks it to report the call's cost (`usage.include`);
-- a reply reporting a cost above zero, or naming another model than the one asked, raises
-  `PaidReply` whatever else it holds, and so does a reply with text that reports no cost or names
-  no model; the call has then been made, so the check stops the calls after it, not that one;
+- a status-200 reply that is a JSON object and reports a cost above or below zero, a cost that is
+  not a number, or another model than the one asked raises `PaidReply` whatever else it holds,
+  and so does a reply with text that reports no cost or names no model; the call has then been
+  made, so the check stops the calls after it, not that one; an answer other than status 200 is
+  not read for its cost;
 - a refused connection, a timeout, an answer other than status 200 (a rate limit among them), a
   body that is not JSON, a body holding an `error` other than `null`, a first choice holding an
   `error` other than `null` or whose `finish_reason` or `native_finish_reason` is `error`, and a
-  reply with no choice or empty content raise `ModelUnavailable` when no cost above zero and no
-  other model is reported: the measured path did not run, which a runner counts as an
+  reply with no choice or empty content raise `ModelUnavailable` when, for a status-200 reply,
+  no sign of spend above is reported: the measured path did not run, which a runner counts as an
   infrastructure failure and never as an answer.
 
 What the model is shown and asked:
@@ -280,7 +282,12 @@ def _cost(answered: Mapping[str, Any]) -> int | float | None:
 
 
 def _check_spend(model_id: str, answered: Mapping[str, Any]) -> None:
-    """Raise `PaidReply` on a reported cost above (or below) zero, or another model named."""
+    """Raise `PaidReply` on a reported cost above (or below) zero or that is not a number, or
+    another model named."""
+    usage = answered.get("usage")
+    reported = usage.get("cost") if isinstance(usage, dict) else None
+    if reported is not None and _cost(answered) is None:
+        raise PaidReply(f"{model_id}'s reply reports a cost that is not a number: {reported!r}")
     cost = _cost(answered)
     if cost is not None and cost != 0:
         raise PaidReply(f"{model_id}'s reply reports a cost of {cost}")

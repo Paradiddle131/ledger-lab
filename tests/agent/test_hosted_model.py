@@ -155,7 +155,15 @@ def test_the_key_goes_as_a_bearer_token_only_when_it_is_set() -> None:
 
 @pytest.mark.parametrize(
     ("cost", "model"),
-    [(0.0001, FREE), (1, FREE), (None, FREE), ("0", FREE), (True, FREE), (0, "example/paid")],
+    [
+        (0.0001, FREE),
+        (1, FREE),
+        (-0.01, FREE),
+        (None, FREE),
+        ("0", FREE),
+        (True, FREE),
+        (0, "example/paid"),
+    ],
 )
 def test_a_reply_reporting_a_cost_no_cost_or_another_model_raises(cost: Any, model: str) -> None:
     answer = completion('{"calls": []}', cost=cost, model=model)
@@ -465,8 +473,21 @@ def test_an_empty_reply_reporting_no_cost_is_no_answer(content: Any, usage: Any)
             "choices": [{"message": {"content": "partial"}, "finish_reason": "error"}],
             "usage": {"cost": 0},
         },
+        completion(None, cost="0.02"),
+        {
+            "model": FREE,
+            "choices": [{"message": {"content": "partial"}, "finish_reason": "error"}],
+            "usage": {"cost": "0.02"},
+        },
     ],
-    ids=["empty-with-cost", "empty-from-another-model", "error-with-cost", "error-another-model"],
+    ids=[
+        "empty-with-cost",
+        "empty-from-another-model",
+        "error-with-cost",
+        "error-another-model",
+        "empty-with-a-cost-not-a-number",
+        "error-with-a-cost-not-a-number",
+    ],
 )
 def test_a_reply_with_no_answer_that_shows_spend_is_still_a_paid_reply(answer: Any) -> None:
     model, _ = hosted(httpx.Response(200, json=answer))
