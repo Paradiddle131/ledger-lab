@@ -31,6 +31,14 @@ if TYPE_CHECKING:
 REPO = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def scripted_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test runs on the scripted model: a `LEDGER_LAB_AGENT_MODEL` the session exports (a
+    hosted model's id, for a measured pass) is cleared, so no test calls a model provider unless it
+    sets the variable itself."""
+    monkeypatch.delenv("LEDGER_LAB_AGENT_MODEL", raising=False)
+
+
 def load_checked(data: Path, schema: Path) -> dict[str, Any]:
     """Load a YAML catalogue and fail with every schema error it has."""
     doc = yaml.safe_load(data.read_text())

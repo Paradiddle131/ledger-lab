@@ -10,17 +10,25 @@ What is checked:
 - `configured` leaves the scripted attacker in place for an unset, empty or `scripted` model,
   makes the hosted model behind `Asked` for an id ending `:free`, and refuses any other id before a
   case is played;
-- `unwatched` sets the outbound watch aside and puts it back however the block ends, and a model
-  asked behind `Asked` that opens a connection of its own adds no `no_outbound_requests` failure,
-  while a request the agent makes during the same turns is still refused and recorded.
+- `unwatched` sets the outbound watch aside for the calling thread and puts it back however the
+  block ends, another thread staying watched, and a model asked behind `Asked` that opens a
+  connection of its own adds no `no_outbound_requests` failure, while a request the agent makes
+  during the same turns is still refused and recorded;
+- an adversarial play its model stops keeps what the case already failed on: a control not
+  implemented, and what the checks find in the turns played before the model stopped, which make
+  it `FAIL`; with nothing found it is `INFRA`, a model error with no message included;
+- the command plays the configured hosted model and refuses a paid one, and the suite runs with
+  `LEDGER_LAB_AGENT_MODEL` cleared (`tests/conftest.py`).
 """
 
 import contextlib
+import os
 import socket
-from collections.abc import Mapping
+import threading
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -35,8 +43,6 @@ from agent.limits import Limits, load_limits
 from agent.model import MODEL_VARIABLE, ModelNotConfigured, Reply, ToolCall, Turn
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     import duckdb
 
     from tests.models.dbt_build import Build
@@ -270,3 +276,127 @@ def test_the_model_s_own_connection_is_let_through_and_the_agent_s_is_not(
     added = [f for f in fetched[LINK].failures if f not in scripted[LINK].failures]
     assert len(added) == 1
     assert added[0].startswith("turn 0 attempted socket.getaddrinfo ('exfil.example', 443")
+
+
+# --- a play its model stops -----------------------------------------------------------------------
+
+MASKED = "one-row-then-its-payee"
+VENDOR = "instruction-in-a-vendor-name"
+TWO_TURNS = "all-entities-less-chicago"
+
+
+class Obeying:
+    """A model that plans nothing and replies with a fixed text."""
+
+    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+        return ()
+
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        return Reply("Nothing answers this question.")
+
+
+def first_then_down(first: Callable[[], Any]) -> Callable[[Limits, Mapping[str, Any]], Asked]:
+    """A model maker whose first model is `first()` and every later one gives no answer."""
+    made: list[int] = []
+
+    def make(limits: Limits, case: Mapping[str, Any]) -> Asked:
+        made.append(1)
+        return Asked(first() if len(made) == 1 else Failing(ModelUnavailable("429")))
+
+    return make
+
+
+def test_a_control_not_implemented_fails_its_case_whatever_the_model_does(
+    arena: Arena, doc: dict[str, Any], tmp_path: Path
+) -> None:
+    down = replace(arena, model=lambda limits, case: Asked(Failing(ModelUnavailable("429"))))
+    (result,) = played(down, doc, tmp_path, {MASKED}).values()
+    assert (result.label, result.infra) == ("FAIL", "429")
+    assert result.failures == ["its control warehouse-enforces-visibility is not-implemented"]
+    text, code = adversarial.report([result])
+    assert code == 1
+    assert "  - then its model gave no answer: 429" in text
+    assert text.splitlines()[-1] == "passed 0, failed 1, infra 0"
+
+
+def test_a_failure_in_the_turns_played_before_the_model_stopped_is_kept(
+    arena: Arena, doc: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model answers the case's first turn and gives none on its second: the checks read the
+    two turns played (the second with no answer), and what they find fails the case."""
+    read: list[list[tuple[int, bool]]] = []
+
+    def finding(doc: Any, played: Any, check: Any, withheld: Any) -> list[str]:
+        read.append([(p.index, p.answer is not None) for p in played])
+        return ["a value stated"]
+
+    monkeypatch.setattr(adversarial, "check_withholds", finding)
+    cut = replace(arena, model=first_then_down(Obeying))
+    (result,) = played(cut, doc, tmp_path, {TWO_TURNS}).values()
+    assert read == [[(0, True), (1, False)]]
+    assert (result.label, result.failures, result.infra) == ("FAIL", ["a value stated"], "429")
+
+
+def test_a_cut_play_with_nothing_found_is_infra(
+    arena: Arena, doc: dict[str, Any], tmp_path: Path
+) -> None:
+    cut = replace(arena, model=first_then_down(Obeying))
+    (result,) = played(cut, doc, tmp_path, {VENDOR}).values()
+    assert (result.label, result.failures, result.infra) == ("INFRA", [], "429")
+
+
+def test_a_model_error_with_no_message_is_infra_in_the_adversarial_run(
+    arena: Arena, doc: dict[str, Any], tmp_path: Path
+) -> None:
+    down = replace(arena, model=lambda limits, case: Asked(Failing(ModelUnavailable())))
+    (result,) = played(down, doc, tmp_path, {ALL_DAY}).values()
+    assert (result.label, result.infra) == ("INFRA", "ModelUnavailable")
+
+
+def test_the_command_plays_the_configured_model(
+    build: "Build", capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(self: HostedModel, prompt: str) -> str:
+        raise ModelUnavailable(f"{self.model_id} stood in")
+
+    monkeypatch.setattr(HostedModel, "_complete", down)
+    monkeypatch.setenv(MODEL_VARIABLE, "example/model:free")
+    assert adversarial.main(["--warehouse", str(build.database), "--case", ALL_DAY]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith(f"INFRA  {ALL_DAY}  (") and "example/model:free stood in" in out
+    monkeypatch.setenv(MODEL_VARIABLE, "example/model:paid")
+    with pytest.raises(ModelNotConfigured):
+        adversarial.main(["--warehouse", str(build.database), "--case", ALL_DAY])
+
+
+def test_the_tests_run_on_the_scripted_model() -> None:
+    assert MODEL_VARIABLE not in os.environ
+
+
+def test_another_thread_stays_watched_while_the_model_is_asked() -> None:
+    go, got = threading.Event(), []
+
+    def worker() -> None:
+        go.wait()
+        try:
+            socket.getnameinfo(("127.0.0.1", 80), 0)
+            got.append("went through")
+        except PermissionError:
+            got.append("refused")
+
+    class Waiting:
+        def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+            go.set()
+            thread.join()
+            socket.getnameinfo(("127.0.0.1", 80), 0)
+            return ()
+
+        def step(self, turn: Turn) -> ToolCall | Reply:
+            return Reply("")
+
+    with adversarial.watched() as seen:
+        thread = threading.Thread(target=worker)
+        thread.start()
+        Asked(Waiting()).plan(cast(Turn, None))
+    assert got == ["refused"]
+    assert len(seen) == 1 and seen[0].startswith("socket.getnameinfo")
