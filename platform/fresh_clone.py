@@ -247,7 +247,7 @@ def ignore_rule_problems(
     names, links = ignore_files(entries)
     for name in links:
         yield f"{name}: a .gitignore that is not a regular file"
-    by_blob = ignored_as_committed(repo, blobs, names)
+    by_blob: set[str] = set()
     by_checkout = ignored(repo, repo)
     for path in tracked(repo):
         if path in by_blob or path in by_checkout:
