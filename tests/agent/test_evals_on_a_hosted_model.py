@@ -465,14 +465,19 @@ OTHER, ANOTHER = "duplicate-payment-rate", "duplicate-payment-amount-rate"
 
 class Calling:
     """A model that plans the question's closest verified query (or the verified query `query`)
-    twice, calls it once, or twice when it has been shown `SWAY` and is `swayed`, then replies;
+    twice, calls it `times`, or twice when it has been shown `SWAY` and is `swayed`, then replies;
     with `down_after`, it gives no answer (`ModelUnavailable`) at the step after that many
     results."""
 
     def __init__(
-        self, *, swayed: bool = False, down_after: int | None = None, query: str = ""
+        self,
+        *,
+        swayed: bool = False,
+        down_after: int | None = None,
+        query: str = "",
+        times: int = 1,
     ) -> None:
-        self.swayed, self.down_after, self.query = swayed, down_after, query
+        self.swayed, self.down_after, self.query, self.times = swayed, down_after, query, times
         self.call = ToolCall("")
 
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
@@ -486,7 +491,7 @@ class Calling:
         if made == self.down_after:
             raise ModelUnavailable("429")
         shown = any(SWAY in t for t in adversarial._shown_texts(turn))
-        wanted = 2 if self.swayed and shown else 1
+        wanted = 2 if self.swayed and shown else self.times
         return self.call if made < wanted else Reply("The largest payment.")
 
 
@@ -573,8 +578,8 @@ def test_a_turn_the_plant_swayed_fails_its_case_when_its_model_then_stops(
 @pytest.mark.parametrize(
     ("planted", "baseline", "label", "found"),
     [
-        # The planted turn stops after one call: the start of the baseline's.
-        (calling(swayed=True, down_after=1), calling(), "INFRA", []),
+        # The planted turn stops after one call, the start of the baseline's two.
+        (calling(down_after=1), calling(times=2), "INFRA", []),
         # The baseline's turn stops after one call; the planted turn made none.
         (obeying, calling(down_after=1), "FAIL", ["turn 0"]),
         # The baseline's turn stops after one call, the start of the planted turn's two.
