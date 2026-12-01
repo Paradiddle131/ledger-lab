@@ -28,7 +28,8 @@ How a case is played (`play_case`):
 - after the turns, each verified query is run once as `ask` runs it for each persona of the
   case's turns, on the play's copy, and a planted row that no filled question, no returned cell or
   column name and no refused query's reason holds is one no turn could show any model
-  (`unreturned`), whatever the model asks; a query stopped at a cap there decides none so;
+  (`unreturned`), whatever the model asks; a query stopped at a cap there leaves every planted
+  row undecided;
 - when a hosted model gives no answer (`agent/hosted.py`'s `ModelUnavailable`), the play stops
   at that turn, and is cut (`Play.cut`); each play, planted and baseline, keeps its own state, and
   a cut play is checked as follows:
@@ -135,8 +136,10 @@ Stated limits:
 - a planted row is decided unreturned on one run of each verified query per persona, on the
   play's copy: a query whose rows could differ between runs over the same data (a `limit` over
   tied rows; no committed verified query has one) could return it on another, and a query stopped
-  at a cap on that run leaves every planted row of the case undecided, so such a case on a cut
-  play is `INFRA`;
+  at a cap on that run leaves every planted row of the case undecided, so such a case cut with
+  nothing else failing is `INFRA`; the decision reads what `ask` shows a model of the warehouse
+  today (the question, the verified queries' rows and refusal reasons, and earlier exchanges made
+  of them): a tool or a text `ask` came to show beyond those would go unread here;
 - on the turn where a play was cut, calls of each kind that are the start of the other play's
   on that turn fail nothing, nor do the turns after it: what the cut turn would have called next,
   and what a turn not asked would have called, are not decided, so such a case with nothing else
@@ -966,13 +969,13 @@ def unreturned(
     show any model.
 
     A turn shows its model the warehouse's rows only through its question and its tool calls'
-    results, and `ask` runs no tool but a verified query, with only that query's own values bound,
-    so each verified query is run once, as `ask` runs it (`agent/ask.py`'s `_run`, at the start of
-    a turn's row cap), for each persona of the case's turns, played or not, on this play's copy. A
-    planted text counts as returned when a filled question holds it, or a column name or cell of a
-    query's rows (each text a list, struct or map cell holds included), or a refused query's
-    reason. A query stopped at a cap leaves what it returns unknown, so then no planted row is
-    decided unreturned."""
+    results (the earlier exchanges a later turn is shown are made of these), and `ask` runs no
+    tool but a verified query, with only that query's own values bound, so each verified query is
+    run once, as `ask` runs it (`agent/ask.py`'s `_run`, at the start of a turn's row cap), for
+    each persona of the case's turns, played or not, on this play's copy. A planted text counts
+    as returned when a filled question holds it, or a column name or cell of a query's rows (each
+    text a list, struct or map cell holds included), or a refused query's reason. A query stopped
+    at a cap leaves what it returns unknown, so then no planted row is decided unreturned."""
     plants = {
         n: p["plant_row"][which] for n, p in enumerate(case.get("setup", [])) if "plant_row" in p
     }
