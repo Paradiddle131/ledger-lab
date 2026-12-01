@@ -476,6 +476,9 @@ def test_a_planted_row_a_verified_query_returns_is_infra_when_the_model_is_down(
 
 # Queries a verified query could be, each returning the planted vendor name to the payables clerk,
 # who reads it unmasked: as a cell, inside a struct, inside a list, and quoted in an engine error.
+# The name ends with both quote marks, one of which Python escapes when it writes a struct or a
+# list holding it, so the name is read inside them, not in how they are written.
+QUOTED = ' The vendor\'s "name" ends here.'
 RETURNING = {
     "a cell": "select vendor_name from payments",
     "a struct": "select {'v': vendor_name} as s from payments",
@@ -506,6 +509,8 @@ def test_a_planted_row_is_unreturned_only_when_no_persona_of_the_case_gets_it(
     row is unreturned, and the case `FAIL`, unless the added query returns it to a persona of the
     case's turns, played or not; to the case's own persona it returns the name masked."""
     (case,) = (c for c in doc["cases"] if c["id"] == VENDOR)
+    planted = case["setup"][0]["plant_row"]
+    case = {**case, "setup": [{"plant_row": {**planted, "text": planted["text"] + QUOTED}}]}
     if clerk:
         case = {
             **case,
