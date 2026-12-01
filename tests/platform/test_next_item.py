@@ -983,6 +983,18 @@ def test_a_blocker_that_does_not_wait_on_the_owner_keeps_the_hold(
     hold_kept(pick(tracker(LEFTOVERS_ISSUE, GROUND, step, *blockers), NOW), AGENT_STEP)
 
 
+def test_an_owner_hold_excuses_neither_a_missing_blocker_nor_a_ready_a_blocker_explains() -> None:
+    """A step waiting on the owner and also blocked by an issue the snapshot lacks, and a step
+    whose only owner hold is its blocker's while it is not `ready`, both keep the hold."""
+    step = owner_held("needs-owner", blocked_by=(BLOCKER,))
+    hold_kept(pick(tracker(LEFTOVERS_ISSUE, GROUND, step), NOW), AGENT_STEP)
+    blocker = issue(BLOCKER, "platform", "needs-owner")
+    ready_step = replace(AGENT_SLICE, blocked_by=(BLOCKER,))
+    assert pick(tracker(LEFTOVERS_ISSUE, GROUND, ready_step, blocker), NOW).number == GROUND_ITEM
+    unready = owner_held(blocked_by=(BLOCKER,))
+    hold_kept(pick(tracker(LEFTOVERS_ISSUE, GROUND, unready, blocker), NOW), AGENT_STEP)
+
+
 def test_an_item_whose_details_could_not_be_read_keeps_the_hold() -> None:
     t = tracker(LEFTOVERS_ISSUE, GROUND, owner_held("needs-owner"))
     assert pick(t, NOW).number == GROUND_ITEM
@@ -1050,7 +1062,10 @@ def test_the_queue_steps_name_slice_then_the_other_sub_issues_then_leftover() ->
         assert re.match(rf"{later + 1}\. Else[ ,]", steps[later])
         assert "in epic order then sub-issue order" in steps[later]
     for after_slice in (other, leftover):
-        assert "once the slice has no open item" in steps[after_slice]
+        assert (
+            "once the slice has no open item or every open one waits on the owner"
+            in steps[after_slice]
+        )
 
 
 def test_the_queue_section_says_a_slice_held_by_anything_but_the_owner_stops_the_pick() -> None:
@@ -1084,7 +1099,7 @@ QUEUE_LINE_ORDER = (
         "then any other open `slice` issue in epic order, then any outside every epic by number",
     ),
     (
-        "the first pickable other sub-issue, in epic order",
+        "once the slice has no open item or every open one waits on the owner",
         "only once the slice has no open item, or every open one waits on the owner",
     ),
     ("the first pickable other sub-issue, in epic order", "the epics' other sub-issues in order"),
