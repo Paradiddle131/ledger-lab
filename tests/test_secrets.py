@@ -4,7 +4,8 @@ The scan is detect-secrets' pre-commit hook, pinned in the lock, so a plain clon
 nothing outside `uv sync`. A false positive takes `# pragma: allowlist secret` on its line.
 The `make scan` recipe itself runs on a scratch repository with this repository's Makefile and
 environment (its `sync` step skipped), so a recipe that stops feeding the tracked files to the
-scan, or stops failing on a finding, fails a test here.
+scan, or stops failing on a finding, fails a test here; so does one that passes by scanning
+nothing, run outside any repository or on a repository that tracks no file.
 Not checked here: a tracked file that is not valid UTF-8, which detect-secrets skips silently;
 `make fresh-clone` refuses one (`tests/test_fresh_clone.py`).
 """
@@ -49,20 +50,29 @@ def test_a_clean_file_passes_the_scan(tmp_path: Path) -> None:
     assert scan(clean).returncode == 0
 
 
-def make_scan(tmp_path: Path, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    """`make scan` with this repository's Makefile on a scratch repository tracking `files`."""
+def make_scan(
+    tmp_path: Path, files: dict[str, str], *, repository: bool = True, track: bool = True
+) -> subprocess.CompletedProcess[str]:
+    """`make scan` with this repository's Makefile in a scratch folder holding `files`: a git
+    repository tracking them, unless `repository` or `track` is false."""
     if MAKE is None:
         pytest.skip("no make: the `make scan` recipe did not run")
     repo = tmp_path / "scratch"
     repo.mkdir()
-    subprocess.run([GIT, "-C", str(repo), "init", "--quiet"], check=True)
+    if repository:
+        subprocess.run([GIT, "-C", str(repo), "init", "--quiet"], check=True)
     for name, text in files.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         (repo / name).write_text(text)
-    subprocess.run([GIT, "-C", str(repo), "add", "--", *files], check=True)
+    if repository and track and files:
+        subprocess.run([GIT, "-C", str(repo), "add", "--", *files], check=True)
     # The recipe's `uv run` finds this repository's environment, already synced for this run.
     env = {k: v for k, v in os.environ.items() if not k.startswith("MAKE") and k != "MFLAGS"}
     env |= {"UV_PROJECT": str(REPO), "UV_NO_SYNC": "1"}
+    # git looks for a repository no higher than the scratch folder, whatever holds tmp_path.
+    env |= {"GIT_CEILING_DIRECTORIES": str(tmp_path)}
+    env.pop("GIT_DIR", None)
+    env.pop("GIT_WORK_TREE", None)
     return subprocess.run(
         [MAKE, "--no-print-directory", "-f", str(REPO / "Makefile"), "-C", str(repo)]
         + ["-o", "sync", "scan"],
@@ -90,3 +100,19 @@ def test_make_scan_passes_tracked_files_with_no_key(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "scan: 2 tracked files, no secret" in result.stdout, result.stdout
+
+
+def test_make_scan_fails_outside_a_repository(tmp_path: Path) -> None:
+    # A planted key the scan would catch, in a folder git does not see as a repository.
+    result = make_scan(tmp_path, {"settings.py": f'aws_key = "{key()}"\n'}, repository=False)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "git ls-files failed or lists no file" in result.stderr, result.stderr
+    assert "no secret" not in result.stdout, result.stdout
+
+
+def test_make_scan_fails_on_a_repository_that_tracks_no_file(tmp_path: Path) -> None:
+    # The key is in the folder but not tracked: there is nothing for the scan to read.
+    result = make_scan(tmp_path, {"settings.py": f'aws_key = "{key()}"\n'}, track=False)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "git ls-files failed or lists no file" in result.stderr, result.stderr
+    assert "no secret" not in result.stdout, result.stdout
