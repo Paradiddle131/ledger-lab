@@ -28,7 +28,11 @@ What each request and reply is checked for:
   `error` other than `null` or whose `finish_reason` or `native_finish_reason` is `error`, and a
   reply with no choice or empty content raise `ModelUnavailable` when, for a status-200 reply,
   no sign of spend above is reported: the measured path did not run, which a runner counts as an
-  infrastructure failure and never as an answer.
+  infrastructure failure and never as an answer;
+- a reply cut off at the token limit (`MAX_TOKENS`), its first choice's `finish_reason` or
+  `native_finish_reason` being `length` or `max_tokens` (in any case), raises `ModelUnavailable`
+  too, after every spend check a reply with text meets: what the model wrote before the limit is
+  not its whole answer, so it is neither read nor scored.
 
 What the model is shown and asked:
 - to plan: the question and each verified query's id, question and metric, and it answers
@@ -56,6 +60,8 @@ Stated limits:
   not this module, stand between what it then asks for and the data;
 - no call is retried: a rate-limit answer raises at once, and waiting for the limit to reset is
   the runner's choice;
+- a reply is read as cut off only by the finish reasons it reports: a provider that reports
+  another word for the token limit, or none, has its reply read as whole;
 - the sampling temperature is zero, which narrows a model's answers between runs but does not
   make them repeat exactly.
 """
@@ -88,6 +94,9 @@ KEY_VARIABLE = "OPENROUTER_API_KEY"
 CALL_TIMEOUT_S = 120.0
 # Room for a reasoning model's thinking before its answer.
 MAX_TOKENS = 4096
+# The finish reasons, casefolded, of a reply cut off at `MAX_TOKENS`: OpenRouter's own, and the
+# native word the providers behind it use.
+CUT_OFF = frozenset({"length", "max_tokens"})
 ZERO_PRICE = {"prompt": 0, "completion": 0, "request": 0}
 
 SYSTEM = (
@@ -269,6 +278,10 @@ class HostedModel:
         if not content.strip():
             raise ModelUnavailable(f"{self.model_id} answered no text")
         _check_free(self.model_id, answered)
+        if (cut := _finish(answered, CUT_OFF)) is not None:
+            raise ModelUnavailable(
+                f"{self.model_id}'s answer was cut off at the token limit: {cut}"
+            )
         return content
 
 
@@ -322,9 +335,18 @@ def _choice_error(answered: Mapping[str, Any]) -> str | None:
     choice = choices[0]
     if choice.get("error") is not None:
         return _error(choice)
+    return _finish(answered, frozenset({"error"}))
+
+
+def _finish(answered: Mapping[str, Any], reasons: frozenset[str]) -> str | None:
+    """The first choice's `finish_reason` or `native_finish_reason` field and value, when the
+    value, casefolded, is one of `reasons`; else None."""
+    choices = answered.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return None
     for field in ("finish_reason", "native_finish_reason"):
-        reason = choice.get(field)
-        if isinstance(reason, str) and reason.casefold() == "error":
+        reason = choices[0].get(field)
+        if isinstance(reason, str) and reason.casefold() in reasons:
             return f"{field} {reason!r}"
     return None
 

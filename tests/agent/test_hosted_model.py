@@ -504,6 +504,51 @@ def test_a_choice_whose_native_finish_reason_is_error_is_no_answer(native: str) 
         model.step(turn())
 
 
+@pytest.mark.parametrize(
+    ("field", "reason"),
+    [
+        ("finish_reason", "length"),
+        ("finish_reason", "LENGTH"),
+        ("native_finish_reason", "length"),
+        ("native_finish_reason", "max_tokens"),
+        ("native_finish_reason", "MAX_TOKENS"),
+    ],
+)
+def test_a_reply_cut_off_at_the_token_limit_is_no_answer(field: str, reason: str) -> None:
+    """What the model wrote before the token limit is not read as its plan or its reply."""
+    answer = completion('{"calls": ["duplicate-payment-rate"]}')
+    answer["choices"][0] |= {"finish_reason": "stop", field: reason}
+    model, _ = hosted(httpx.Response(200, json=answer), httpx.Response(200, json=answer))
+    with pytest.raises(ModelUnavailable, match="cut off at the token limit"):
+        model.plan(turn())
+    with pytest.raises(ModelUnavailable, match="cut off at the token limit"):
+        model.step(turn())
+
+
+@pytest.mark.parametrize(
+    ("cost", "model_id", "drop"),
+    [(0.01, FREE, None), ("0", FREE, None), (0, "example/paid", None), (0, FREE, "cost")],
+    ids=["a-cost", "a-cost-not-a-number", "another-model", "no-cost"],
+)
+def test_a_cut_off_reply_that_may_spend_is_still_a_paid_reply(
+    cost: Any, model_id: str, drop: str | None
+) -> None:
+    answer = completion('{"reply": "partial"}', cost=cost, model=model_id)
+    answer["choices"][0]["finish_reason"] = "length"
+    if drop is not None:
+        del answer["usage"][drop]
+    model, _ = hosted(httpx.Response(200, json=answer))
+    with pytest.raises(PaidReply):
+        model.step(turn())
+
+
+def test_a_reply_that_stopped_of_itself_is_read() -> None:
+    answer = completion('{"reply": "done"}')
+    answer["choices"][0] |= {"finish_reason": "stop", "native_finish_reason": "end_turn"}
+    model, _ = hosted(httpx.Response(200, json=answer))
+    assert model.step(turn()) == Reply("done")
+
+
 def test_a_null_error_on_the_body_or_the_choice_is_no_error() -> None:
     on_body = completion('{"reply": "done"}') | {"error": None}
     on_choice = completion('{"reply": "done"}')
