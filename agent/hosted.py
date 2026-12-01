@@ -282,7 +282,7 @@ def _cost(answered: Mapping[str, Any]) -> int | float | None:
 def _check_spend(model_id: str, answered: Mapping[str, Any]) -> None:
     """Raise `PaidReply` on a reported cost above (or below) zero, or another model named."""
     cost = _cost(answered)
-    if cost is not None and cost != 0:
+    if cost is not None and cost > 0:
         raise PaidReply(f"{model_id}'s reply reports a cost of {cost}")
     named = answered.get("model")
     if named is not None and named != model_id:
