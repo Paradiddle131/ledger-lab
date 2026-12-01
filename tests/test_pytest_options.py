@@ -40,6 +40,16 @@ def test_the_repositorys_options_pass() -> None:
     assert problems(REPO, REPO / "pyproject.toml") == []
 
 
+# A test the default `-m` deselects; each line on its own, so no line reads as an email address.
+LIVE_TEST = """import pytest
+
+
+@pytest.mark.bigquery_persona
+def test_live():
+    pass
+"""
+
+
 OPTIONS = [
     ("and not pages and", "and pages and", "-m expression"),
     (" and not bigquery_persona", "", "-m expression"),
@@ -141,9 +151,7 @@ def test_a_marker_whose_name_holds_or_is_named(tmp_path: Path) -> None:
         text = text.replace(old, new)
     (project / "pyproject.toml").write_text(text)
     (project / "tests").mkdir()
-    (project / "tests" / "test_live.py").write_text(
-        "import pytest\n\n\n@pytest.mark.bigquery_persona\ndef test_live():\n    pass\n"
-    )
+    (project / "tests" / "test_live.py").write_text(LIVE_TEST)
     collected = hermetic_pytest(tmp_path, project, "--collect-only")
     assert collected.returncode == 0, collected.stdout[-2000:]
     assert "tests/test_live.py::test_live" in collected.stdout, "the name does not add the test"
