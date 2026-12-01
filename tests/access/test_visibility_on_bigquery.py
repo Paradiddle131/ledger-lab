@@ -87,6 +87,7 @@ def run_over_stub(
         "PATH": str(bin_dir),
         "CLOUDSDK_CONFIG": str(config),
         "LEDGER_LAB_GCP_PROJECT": PROJECT,
+        "LEDGER_LAB_LIVE_GCP_TESTS": "1",
         "LEDGER_LAB_AGENT_ACCOUNT": "the-agent",
         "STUB_WAREHOUSE": str(warehouse),
         "STUB_PROVEN": json.dumps(proven),
