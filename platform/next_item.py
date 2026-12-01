@@ -8,26 +8,15 @@ that chose it, or no item and the reason. The order:
    (the path is owner input; a step without the label is warned);
 3. else the first pickable other issue labelled `slice` (one off the path, such as a leftover
    that blocks a step), in epic order then sub-issue order, then any outside every epic by number;
-4. else, once the slice has no open item or every open one waits on the owner, the first
-   pickable other sub-issue not labelled `leftover`, in epic order then sub-issue order;
-5. else, on the same condition, the first pickable issue labelled `leftover`, in epic order then
-   sub-issue order.
+4. else, once the slice has no open item, the first pickable other sub-issue not labelled
+   `leftover`, in epic order then sub-issue order;
+5. else, once the slice has no open item, the first pickable issue labelled `leftover`, in epic
+   order then sub-issue order.
 The slice's items (`slice_items`) are the open steps of its path and every other open issue
 labelled `slice`, an epic and the slice issue itself aside: steps 2 and 3 take only these, and the
-slice has an open item exactly while one of them is open. While it has one and none is pickable,
-the pick turns to steps 4 and 5 only when every open slice item waits on the owner
-(`waits_on_owner`), naming them with what each waits on; while any waits on something else (a live
-claim, `needs-gcp`, `blocked`, a missing `ready`, an open PR not held, a blocker that does not wait
-on the owner), the pick is no item, naming them.
-
-An item waits on the owner when it has at least one owner hold and nothing else keeps it from
-being pickable. Owner holds: a label in OWNER_LABELS; an open PR that closes it and is held (one
-carrying a label in HOLD_LABELS, not speculative); an open blocker in this repository that itself
-waits on the owner, read transitively. A missing `ready` is excused only by the item's own owner
-label or held PR, since the profile swaps `ready` for `needs-owner`; a blocker that is closed, or
-open with a held PR to stack on, holds nothing. Read as not waiting on the owner: a blocker in
-another repository, one the snapshot lacks, one met again on the walk (a cycle), and an item whose
-comments or blocked-by relation the live snapshot could not read (`Tracker.unread`).
+slice has an open item exactly while one of them is open; while it has one and none is pickable,
+the pick is no item, naming them, so a wake never turns to off-slice work or leftovers while the
+slice waits on the owner or on GCP.
 The epics are the sub-issues of the open issue titled `Roadmap`, in order. An epic (label `epic`)
 and the slice issue itself are never picked.
 
@@ -85,7 +74,6 @@ EPIC = "epic"
 SLICE = "slice"
 LEFTOVER = "leftover"
 SKIP_LABELS = ("needs-gcp", "needs-owner", "blocked", "owner-machine")
-OWNER_LABELS = ("needs-owner", "owner-machine")
 HOLD_LABELS = ("owner-merges", "needs-local-verify")
 OWNER_INPUT = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 CLAIM_LIFE = timedelta(hours=3)
@@ -94,13 +82,11 @@ GH_TIMEOUT_S = 60
 RULE_NAMED = "named by the prompt"
 RULE_SLICE = "the first pickable step of the slice's path, in path order"
 RULE_SLICE_OFF_PATH = "no step of the path pickable: the first pickable slice item off the path"
-SLICE_EMPTY = "the slice has no open item"
-FIRST_EPIC_ITEM = "the first pickable other sub-issue in epic order"
-FIRST_LEFTOVER = "nor any other sub-issue pickable: the first leftovers issue"
-RULE_EPIC = f"{SLICE_EMPTY}: {FIRST_EPIC_ITEM}"
-RULE_LEFTOVER = f"{SLICE_EMPTY}, {FIRST_LEFTOVER}"
+RULE_EPIC = "the slice has no open item: the first pickable other sub-issue in epic order"
+RULE_LEFTOVER = (
+    "the slice has no open item, nor any other sub-issue pickable: the first leftovers issue"
+)
 SLICE_WAITS = "the slice has open items and none is pickable; off-slice work waits for the slice"
-SLICE_ON_OWNER = "the slice waits on the owner"
 
 _CLAIM = re.compile(r"(?:🤖 )?(?:claimed|still on it) ([0-9T:Z-]+) [0-9a-f]+")
 _HANDOFF = re.compile(r"(?:🤖 |## )?handoff", re.IGNORECASE)
@@ -161,9 +147,6 @@ class Tracker:
     issues: Mapping[int, Issue]
     pulls: tuple[PullRequest, ...] = ()
     owner_lane: str | None = None
-    # Issues whose comments or blocked-by relation the live snapshot could not read; none is
-    # read as waiting on the owner.
-    unread: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -394,63 +377,6 @@ def unpickable(
     return None, tuple(stack)
 
 
-def _owner_held_prs(number: int, tracker: Tracker) -> tuple[list[int], list[int]]:
-    """The counted open PRs that close the issue: the held ones and the others, by number."""
-    held_prs: list[int] = []
-    others: list[int] = []
-    for pr in tracker.pulls:
-        if counted(pr, tracker.repo) and number in closes(pr, tracker.repo):
-            (held_prs if held(pr) else others).append(pr.number)
-    return held_prs, others
-
-
-def waits_on_owner(
-    number: int,
-    tracker: Tracker,
-    now: datetime,
-    slice_number: int | None,
-    seen: frozenset[int] = frozenset(),
-) -> str | None:
-    """What the open issue waits on when it waits on the owner alone, or None: see the module's
-    docstring. `seen` holds the issues above it on the blocker walk; meeting one again is a cycle,
-    read as not waiting on the owner."""
-    issue = tracker.issues.get(number)
-    if (
-        issue is None
-        or issue.state != "open"
-        or EPIC in issue.labels
-        or number == slice_number
-        or number in tracker.unread
-    ):
-        return None
-    owner_labels = sorted(issue.labels & set(OWNER_LABELS))
-    other_label = _skip_label(issue.labels - set(OWNER_LABELS))
-    if other_label or live_claim(issue, now):
-        return None
-    held_prs, other_prs = _owner_held_prs(number, tracker)
-    if other_prs:
-        return None
-    if READY not in issue.labels and not (owner_labels or held_prs):
-        return None
-    in_body, foreign_in_body = blocked_by_section(issue.body, tracker.repo)
-    if foreign_in_body or issue.foreign_blocked_by:
-        return None
-    holds = [f"labelled `{label}`" for label in owner_labels]
-    holds += [f"PR #{n} is held" for n in held_prs]
-    for blocker in dict.fromkeys((*in_body, *issue.blocked_by)):
-        if blocker == number:
-            continue
-        known = tracker.issues.get(blocker)
-        if known is None or blocker in seen:
-            return None
-        if known.state != "open" or _owner_held_prs(blocker, tracker)[0]:
-            continue  # closed, or a held PR to stack on: no hold
-        if waits_on_owner(blocker, tracker, now, slice_number, seen | {number}) is None:
-            return None
-        holds.append(f"blocked by #{blocker}, which waits on the owner")
-    return ", ".join(holds) or None
-
-
 def _sub_issues(tracker: Tracker) -> Iterator[int]:
     for epic in tracker.epics:
         yield from tracker.sub_issues.get(epic, ())
@@ -507,8 +433,6 @@ def pick(tracker: Tracker, now: datetime, named: int | None = None) -> Pick:
     for n in labelled:
         if n not in path:
             warnings.append(f"#{n} is labelled `{SLICE}` but not on the slice path")
-    for n in sorted(tracker.unread):
-        warnings.append(f"#{n}'s comments or blockers could not be read: not read as owner-held")
     skipped: dict[int, str] = {}
 
     def first(candidates: Iterable[int], wanted: Callable[[Issue], bool], rule: str) -> Pick | None:
@@ -540,25 +464,17 @@ def pick(tracker: Tracker, now: datetime, named: int | None = None) -> Pick:
     if chosen:
         return chosen
     open_items = sorted({*on_path, *off_path})
-    rule_epic, rule_leftover, nothing = RULE_EPIC, RULE_LEFTOVER, "nothing pickable"
     if open_items:
-        waits = {n: waits_on_owner(n, tracker, now, slice_number) for n in open_items}
-        if any(why is None for why in waits.values()):
-            listed = ", ".join(f"#{n}" for n in open_items)
-            return Pick(
-                None, f"{SLICE_WAITS} (open: {listed})", (), tuple(skipped.items()), tuple(warnings)
-            )
-        held_items = "; ".join(f"#{n}: {why}" for n, why in waits.items())
-        on_owner = f"{SLICE_ON_OWNER} ({held_items})"
-        rule_epic = f"{on_owner}: {FIRST_EPIC_ITEM}"
-        rule_leftover = f"{on_owner}, {FIRST_LEFTOVER}"
-        nothing = f"{on_owner}, and nothing off the slice is pickable"
+        listed = ", ".join(f"#{n}" for n in open_items)
+        return Pick(
+            None, f"{SLICE_WAITS} (open: {listed})", (), tuple(skipped.items()), tuple(warnings)
+        )
     chosen = first(
-        _sub_issues(tracker), lambda issue: LEFTOVER not in issue.labels, rule_epic
-    ) or first(_sub_issues(tracker), lambda issue: LEFTOVER in issue.labels, rule_leftover)
+        _sub_issues(tracker), lambda issue: LEFTOVER not in issue.labels, RULE_EPIC
+    ) or first(_sub_issues(tracker), lambda issue: LEFTOVER in issue.labels, RULE_LEFTOVER)
     if chosen:
         return chosen
-    return Pick(None, nothing, (), tuple(skipped.items()), tuple(warnings))
+    return Pick(None, "nothing pickable", (), tuple(skipped.items()), tuple(warnings))
 
 
 # The live snapshot, through `gh api` REST calls only.
@@ -630,10 +546,7 @@ def _time(text: str) -> datetime:
 def build_tracker(repo: str, get: Get, named: int | None = None) -> Tracker:
     """The snapshot `pick` reads, read live: every open issue, the Roadmap's epics and their
     sub-issues in order, the open PRs, the Digest's Owner lane, and, for each candidate that
-    labels alone leave pickable, its comments, its blocked-by relation and its blockers' states;
-    then the same for every open slice item and, transitively, its open blockers in this
-    repository, which `waits_on_owner` reads. One of those last it cannot read is put in
-    `unread` rather than failing the pick."""
+    labels alone leave pickable, its comments, its blocked-by relation and its blockers' states."""
     base = f"repos/{repo}"
     issues: dict[int, Issue] = {}
     for raw in pages(get, f"{base}/issues?state=open"):
@@ -715,60 +628,22 @@ def build_tracker(repo: str, get: Get, named: int | None = None) -> Tracker:
         )
         return detailed, blockers
 
-    read: set[int] = set()
-    unread: set[int] = set()
-
-    def read_details(numbers: Iterable[int], strict: bool) -> None:
-        todo = [issues[n] for n in dict.fromkeys(numbers) if n not in read | unread]
-
-        def attempt(issue: Issue) -> tuple[Issue, list[Issue]] | int:
-            if strict:
-                return details(issue)
-            try:
-                return details(issue)
-            except TrackerError:
-                return issue.number
-
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            for answer in pool.map(attempt, todo):
-                if isinstance(answer, int):
-                    unread.add(answer)
-                    continue
-                detailed, blockers = answer
-                issues[detailed.number] = detailed
-                read.add(detailed.number)
-                for blocker in blockers:
-                    issues.setdefault(blocker.number, blocker)
-
-    def read_missing(numbers: Iterable[int]) -> None:
-        for blocker in sorted(set(numbers) - set(issues)):
-            # One that cannot be read is left out: its candidate is then unpickable, saying so.
-            with suppress(TrackerError):
-                issues[blocker] = _issue(get(f"{base}/issues/{blocker}"))
-
-    read_details(candidates, strict=True)
-    read_missing(b for n in candidates for b in blocked_by_section(issues[n].body, repo)[0])
-    # What `waits_on_owner` reads: the open slice items and their open blockers, transitively.
-    frontier = [
-        n
-        for n in chain(*slice_items(labels_only, path, the_slice.number if the_slice else None))
-        if issues[n].state == "open"
-    ]
-    while frontier:
-        read_details(frontier, strict=False)
-        blockers = [
-            b
-            for n in frontier
-            if n in read
-            for b in (*blocked_by_section(issues[n].body, repo)[0], *issues[n].blocked_by)
-        ]
-        read_missing(blockers)
-        frontier = [
-            b
-            for b in dict.fromkeys(blockers)
-            if b in issues and issues[b].state == "open" and b not in read | unread
-        ]
-    return Tracker(repo, epics, sub_issues, issues, pulls, lane, frozenset(unread))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for detailed, blockers in pool.map(details, [issues[n] for n in candidates]):
+            issues[detailed.number] = detailed
+            for blocker in blockers:
+                issues.setdefault(blocker.number, blocker)
+    missing = {
+        blocker
+        for n in candidates
+        for blocker in blocked_by_section(issues[n].body, repo)[0]
+        if blocker not in issues
+    }
+    for blocker in sorted(missing):
+        # One that cannot be read is left out: its candidate is then unpickable, saying so.
+        with suppress(TrackerError):
+            issues[blocker] = _issue(get(f"{base}/issues/{blocker}"))
+    return Tracker(repo, epics, sub_issues, issues, pulls, lane)
 
 
 def main(argv: Sequence[str] | None = None, get: Get = gh_get) -> int:
