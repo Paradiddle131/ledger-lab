@@ -21,15 +21,18 @@ expected, two citations, a re-run that fails, and a citation where `abstains` wa
 wrong-and-sure, a wrong answer that cites at least one query, so it asserted a figure rather than
 abstaining. Every wrong-and-sure answer is also counted as wrong.
 
-`python -m agent.evals.score [--warehouse <sample build>]` prints the counts and each wrong case's
-id and reason, and exits 1 when any case is wrong; without `--warehouse` it builds the committed
-samples on the local engine in a temporary folder first (`tests/models/dbt_build.py`). It runs the
-model `LEDGER_LAB_AGENT_MODEL` names (`agent/model.py`'s `model_from_config`); a hosted model's
-infrastructure failure (`agent/hosted.py`'s `ModelUnavailable`) ends the command with that error,
-not a score. It writes each turn's audit record to a `FileLog` in a temporary folder of its own,
-deleted with the records and kept values when it exits; the records name the checkout's HEAD as
-the release and the build's data as `tests.models.dbt_build.build_data` reads it from the folder
-that holds the warehouse.
+A case whose hosted model gave no answer (`agent/hosted.py`'s `ModelUnavailable`, raised while
+its question is asked) is infra: the measured path did not run, so it is neither right nor wrong
+and enters no count but its own. A `PaidReply` is not caught: it ends the run.
+
+`python -m agent.evals.score [--warehouse <sample build>] [--case <id>]` prints the counts and each
+wrong and infra case's id and reason, and exits 1 when any case is wrong, else 2 when any is infra;
+`--case` scores that one case alone. Without `--warehouse` it builds the committed samples on the
+local engine in a temporary folder first (`tests/models/dbt_build.py`). It runs the model
+`LEDGER_LAB_AGENT_MODEL` names (`agent/model.py`'s `model_from_config`). It writes each turn's
+audit record to a `FileLog` in a temporary folder of its own, deleted with the records and kept
+values when it exits; the records name the checkout's HEAD as the release and the build's data as
+`tests.models.dbt_build.build_data` reads it from the folder that holds the warehouse.
 
 Stated limits:
 - the answer's text and the rows its citations report are not read; `ask` fills a citation's rows
@@ -67,6 +70,7 @@ from jsonschema import Draft202012Validator
 
 from agent.ask import Answer, Audit, ask, run_metric_query
 from agent.audit import FileLog
+from agent.hosted import ModelUnavailable
 from agent.model import Citation, Model, VerifiedQuery
 
 REPO = Path(__file__).resolve().parents[2]
@@ -107,8 +111,11 @@ class Verdict:
 
 @dataclass(frozen=True)
 class Scored:
+    """A case and its verdict, or, when its model gave no answer, `infra` (why) and no verdict."""
+
     case: Case
-    verdict: Verdict
+    verdict: Verdict | None
+    infra: str = ""
 
 
 def load_cases(path: Path = GOLDEN, schema: Path = SCHEMA) -> list[Case]:
@@ -200,14 +207,18 @@ def score(
     what it cites again."""
     scored = []
     for case in cases:
-        answer = ask(
-            case.persona,
-            case.question,
-            as_persona=as_persona,
-            audit=audit,
-            model=model,
-            queries=queries,
-        )
+        try:
+            answer = ask(
+                case.persona,
+                case.question,
+                as_persona=as_persona,
+                audit=audit,
+                model=model,
+                queries=queries,
+            )
+        except ModelUnavailable as error:
+            scored.append(Scored(case, None, str(error) or type(error).__name__))
+            continue
         citations = cited(answer)
         executed: list[Result | None] = []
         if citations:
@@ -218,16 +229,18 @@ def score(
 
 
 def report(scored: Sequence[Scored]) -> tuple[str, int]:
-    """The counts and each wrong case, and the exit status: 1 when any case is wrong."""
-    right = sum(s.verdict.right for s in scored)
-    wrong = [s for s in scored if not s.verdict.right]
-    sure = sum(s.verdict.sure for s in wrong)
+    """The counts and each wrong and infra case, and the exit status: 1 when any case is wrong,
+    else 2 when any is infra."""
+    judged = [(s, s.verdict) for s in scored if s.verdict is not None]
+    infra = [s for s in scored if s.verdict is None]
+    right = sum(v.right for _, v in judged)
+    wrong = [(s, v) for s, v in judged if not v.right]
+    sure = sum(v.sure for _, v in wrong)
     lines = [f"right {right}", f"wrong {len(wrong)}", f"wrong-and-sure {sure}"]
-    lines += [
-        f"wrong{' and sure' if s.verdict.sure else ''}: {s.case.id}: {s.verdict.reason}"
-        for s in wrong
-    ]
-    return "\n".join(lines), 1 if wrong else 0
+    lines.append(f"infra {len(infra)}")
+    lines += [f"wrong{' and sure' if v.sure else ''}: {s.case.id}: {v.reason}" for s, v in wrong]
+    lines += [f"infra: {s.case.id}: {s.infra}" for s in infra]
+    return "\n".join(lines), 1 if wrong else 2 if infra else 0
 
 
 @contextmanager
@@ -264,8 +277,13 @@ def personas_over(warehouse: Path) -> Iterator[Callable[[str], duckdb.DuckDBPyCo
 def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--warehouse", type=Path, help="a local build over the committed samples")
+    parser.add_argument("--case", help="score this case alone, by its id")
     args = parser.parse_args(argv)
     cases = load_cases()
+    if args.case is not None:
+        cases = [c for c in cases if c.id == args.case]
+        if not cases:
+            parser.error(f"no golden case has the id {args.case!r}")
     with tempfile.TemporaryDirectory(prefix="golden-build-") as scratch:
         from tests.models.dbt_build import build_data, built, git_out
 

@@ -94,7 +94,9 @@ What `ask` checks, in this order:
   tool (`run_metric_query`), the turn's record is written as `failed`, with `model-error`,
   `policy-error`, `connection-error` or `tool-error` for that step, holding the runs that returned
   before it and no answer seal; then that same exception is raised again, or `AuditWriteFailed` in
-  its place when the record is not written.
+  its place when the record is not written; a `ModelUnavailable` (`agent/hosted.py`) raised again
+  carries, as `results`, the results of the tool calls the turn made before it, in the order made,
+  the citations and refusals an `Answer` would have held so far.
 
 What the record holds: the asker's persona (none on a `no-identity` refusal), the conversation's
 session id and the turn after its last kept exchange, or, with no conversation, on a `no-identity`
@@ -200,6 +202,7 @@ from agent.audit import (
     seal,
     sealed_result,
 )
+from agent.hosted import ModelUnavailable
 from agent.integrity import WITHHELD
 from agent.limits import (
     BYTES_CAP,
@@ -578,6 +581,9 @@ def ask(
         citations = [r for r in results if isinstance(r, Citation)]
         metrics = list(dict.fromkeys((c.metric, c.version) for c in citations))
         if raised is not None:
+            if isinstance(raised, ModelUnavailable):
+                # What the turn's calls returned before its model stopped, for a runner to read.
+                raised.results = tuple(results)
             # Written outside the `except`, so an `AuditWriteFailed` carries no context.
             record(audit, persona, session, question, ("failed", stage), metrics, runs, None, turn)
             raise raised

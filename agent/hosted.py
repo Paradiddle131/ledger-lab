@@ -90,7 +90,15 @@ STEP = (
 
 
 class ModelUnavailable(RuntimeError):
-    """The hosted model gave no answer: the measured path did not run, an infrastructure failure."""
+    """The hosted model gave no answer: the measured path did not run, an infrastructure failure.
+
+    `results` holds the results of the tool calls the turn made before the model stopped, in the
+    order made, as `agent/ask.py` sets them when it raises the error again; it is empty when the
+    model stopped before any call, and on an error `ask` has not raised."""
+
+    def __init__(self, *args: object, results: tuple[Citation | Refusal, ...] = ()) -> None:
+        super().__init__(*args)
+        self.results = results
 
 
 class PaidReply(RuntimeError):
