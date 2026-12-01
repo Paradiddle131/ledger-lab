@@ -5,6 +5,8 @@ stops the run on any problem; under pytest-xdist the run's summary no longer cou
 `-m` expression deselects, so this is where that expression is held. A plain run must read its
 options from the repository's `pyproject.toml` (a `pytest.ini`, `tox.ini` or `setup.cfg` that pytest
 would prefer is refused), and those options must hold:
+- markers declared by bare names (a Python identifier that is no keyword), so no name can hold
+  `or`, `and`, `not` or a parenthesis that the `-m` expression would read as an operator;
 - one marker expression that leaves out exactly the declared markers, each as a `not <marker>`
   term, in any order, and no other option that selects or drops tests (`-k`, `--deselect`,
   `--ignore`, a second `-m`);
@@ -20,12 +22,13 @@ is no attribute.
 What it leaves out: a test skipped by `skipif` (it is still collected, and `-ra` names it); code
 that changes what is collected while the run goes, which only a reading of the code shows: a
 conftest's or plugin's collection hooks (`pytest_ignore_collect`, `pytest_collection_modifyitems`,
-a module `pytest_plugins` names), a conftest that sets the attribute during collection and deletes
-it again before collection ends, or one that unregisters this plugin; and options given on the
+a module `pytest_plugins` names), a conftest that sets the attribute during collection and removes
+it before collection ends, or one that unregisters the check; and options given on the
 command line or in `PYTEST_ADDOPTS` (`-m`, `-k`, `-o`, `--ignore`, `-p no:tests.options_check`),
 the caller's choice. A `-c` naming another file is refused like any other options file.
 """
 
+import keyword
 import tomllib
 from pathlib import Path
 
@@ -57,7 +60,9 @@ def problems(repo: Path, inipath: Path | None) -> list[str]:
     else:
         declared = sorted(m.split(":", 1)[0].strip() for m in options.get("markers", []))
         terms = sorted(addopts[-1].split(" and "))
-        if terms != [f"not {m}" for m in declared]:
+        if odd := [m for m in declared if not m.isidentifier() or keyword.iskeyword(m)]:
+            found.append(f"markers not declared by a bare name: {odd}")
+        elif terms != [f"not {m}" for m in declared]:
             found.append("the -m expression does not leave out exactly the declared markers")
     if unknown := sorted(set(options) - SETTINGS):
         found.append(f"settings that may change what is collected: {', '.join(unknown)}")
