@@ -739,13 +739,64 @@ PERMISSIONS = [
 ]
 
 
+HELD_ON = {
+    "project permissions": "the project",
+    "billing permissions": "the billing account",
+    "account permissions": "the kill switch account",
+}
+
+
 @pytest.mark.parametrize(("read", "permission"), PERMISSIONS)
 def test_a_permission_the_agent_should_not_hold_fails(read: str, permission: str) -> None:
     code, out = check(ENV, FakeGCP(changes={read: {"permissions": [permission]}}))
     assert code != 0
     line = line_for(out, "agent permissions")
-    assert line.startswith("cost-check: FAIL ")
-    assert permission in line
+    assert line == (
+        "cost-check: FAIL agent permissions: loose: this account could move a fence; "
+        f"it holds on {HELD_ON[read]}: {permission}"
+    ), line
+
+
+def test_a_permission_held_on_two_resources_is_named_once_under_each() -> None:
+    both = "iam.serviceAccounts.delete"
+    assert both in PROJECT_PERMISSIONS and both in KILL_SWITCH_ACCOUNT_PERMISSIONS
+    gcp = FakeGCP(
+        changes={
+            # Unsorted and repeated, as an answer could come.
+            "project permissions": {"permissions": ["serviceusage.services.enable", both, both]},
+            "account permissions": {"permissions": [both, "iam.serviceAccounts.actAs"]},
+            "billing permissions": {"permissions": ["billing.budgets.update"]},
+        }
+    )
+    code, out = check(ENV, gcp)
+    assert code != 0
+    line = line_for(out, "agent permissions")
+    assert line == (
+        "cost-check: FAIL agent permissions: loose: this account could move a fence; it holds "
+        f"on the project: {both}, serviceusage.services.enable; "
+        f"on the kill switch account: iam.serviceAccounts.actAs, {both}; "
+        "on the billing account: billing.budgets.update"
+    ), line
+    assert line.count(both) == 2
+    for identifier in (PROJECT, "the-account", "billingAccounts", KILL_SWITCH_ACCOUNT, "123"):
+        assert identifier not in out
+
+
+@pytest.mark.parametrize(
+    "named",
+    ["billing.budgets.update", f"{P}/serviceAccounts/{KILL_SWITCH_ACCOUNT}"],
+    ids=["another-resources-permission", "a-name-carrying-identifiers"],
+)
+def test_an_answer_naming_a_permission_not_asked_fails_without_printing_it(named: str) -> None:
+    gcp = FakeGCP(changes={"project permissions": {"permissions": [named]}})
+    code, out = check(ENV, gcp)
+    assert code != 0
+    line = line_for(out, "agent permissions")
+    assert line.startswith("cost-check: FAIL agent permissions: loose: an answer of unexpected"), (
+        line
+    )
+    assert named not in out
+    assert PROJECT not in out
 
 
 def test_the_fence_moving_permissions_include_every_known_route() -> None:
