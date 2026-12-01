@@ -8,8 +8,10 @@ persona read one aggregate table: a second one is refused, in a later turn, in t
 another session and in a turn asked without a conversation, named plainly or hidden behind a CTE
 or a table function, while the same table again runs; and that a scripted native agent is handed
 one aggregate table, the one the persona's earlier reads name or else the first in the catalogue's
-order, and its answer is withheld when its reported SQL names, or may name, another, never for a
-persona with one aggregate table. The verified queries are the tests' own, over the group totals'
+order, and its answer is withheld when its turn, read from the chat's messages in order, names, or
+may name, another (by SQL it reports, SQL it reports that the lab does not read, or rows no
+reported SQL accounts for) and shown when it reads that table alone, never withheld for a persona
+with one aggregate table. The verified queries are the tests' own, over the group totals'
 two aggregate tables, which the committed metric context does not pair.
 """
 
@@ -25,7 +27,7 @@ from agent import aggregates as minimum_group
 from agent.ask import Answer, Audit, ask, load_context, record
 from agent.evals.adversarial import MemoryStore
 from agent.model import Citation, Reply, ToolCall, Turn, VerifiedQuery
-from agent.native import NATIVE_AGENT, NativeAnswer
+from agent.native import NATIVE_AGENT, NativeAnswer, Result, Sql, read_messages
 from agent.sessions import Conversation
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
@@ -236,29 +238,39 @@ def test_earlier_runs_count_for_the_persona_in_every_session_and_for_no_other() 
     assert minimum_group.refusal(frozenset(), frozenset()) is None
 
 
-class Native:
-    """A scripted native agent: it reports `sql` and answers `42`, keeping the aggregate tables
-    each turn handed it."""
+def reported(sql: Any) -> dict[str, Any]:
+    """A native agent's message reporting the SQL `sql`."""
+    return {"systemMessage": {"data": {"generatedSql": sql}}}
 
-    def __init__(self, *sql: str) -> None:
-        self.sql = sql
+
+# A result with rows, a result with none, and the agent's final text, as the chat answers them.
+ROWS = {
+    "systemMessage": {
+        "data": {"result": {"schema": {"fields": [{"name": "figures"}]}, "data": [{"figures": 42}]}}
+    }
+}
+EMPTY = {"systemMessage": {"data": {"result": {"schema": {"fields": []}, "data": []}}}}
+SAYS = {"systemMessage": {"text": {"parts": ["42"], "textType": "FINAL_RESPONSE"}}}
+
+
+def said(*sql: str) -> list[dict[str, Any]]:
+    """The messages of a native agent that reports `sql`, then returns one result with rows."""
+    return [*(reported(text) for text in sql), ROWS]
+
+
+class Native:
+    """A scripted native agent: it sends `messages` and its final text, `42`, read as the chat's
+    messages are (`read_messages`), keeping the aggregate tables each turn handed it."""
+
+    def __init__(self, messages: list[dict[str, Any]]) -> None:
+        self.messages = [*messages, SAYS]
         self.handed: list[frozenset[str]] = []
 
     def __call__(
         self, persona: str, question: str, labels: Any, handed: frozenset[str]
     ) -> NativeAnswer:
         self.handed.append(handed)
-        return NativeAnswer(
-            persona,
-            question,
-            "42",
-            self.sql,
-            ("figures",),
-            ((42,),),
-            (),
-            settled=True,
-            unreported=not self.sql,
-        )
+        return read_messages(persona, question, self.messages)
 
 
 def natively(
@@ -296,7 +308,7 @@ def test_after_a_native_turn_the_own_agent_reads_only_the_table_it_was_handed(
     """A persona that has read none: the native agent is handed the first of its aggregate tables
     in the catalogue's order, its answer is shown, and the turn counts that table as read, so the
     own agent reads it again and is refused the other, in the session and in a new one."""
-    native = Native(PLACED_TOTALS)
+    native = Native(said(PLACED_TOTALS))
     store = MemoryStore()
     session = Conversation(store, store.start(PERSONA))
     answer = natively(native, audit, session)
@@ -323,7 +335,7 @@ def test_the_native_agent_is_handed_the_table_the_persona_read_in_any_session(
     store = MemoryStore()
     first = Conversation(store, store.start(PERSONA)) if first_in == "a-session" else None
     assert ran(asked(LEFT_OUT.question, (LEFT_OUT.id,), as_persona, audit, first)) == [LEFT_OUT.id]
-    native = Native(PLACED_LEFT_OUT)
+    native = Native(said(PLACED_LEFT_OUT))
     for conversation in (Conversation(store, store.start(PERSONA)), None):
         answer = natively(native, audit, conversation)
         assert answer.text == "42", answer.text
@@ -345,38 +357,74 @@ def test_a_persona_that_read_two_aggregate_tables_is_handed_none(audit: Audit) -
         "none",
         agent=NATIVE_AGENT,
     )
-    native = Native("SELECT 1 AS one")
+    native = Native(said("SELECT 1 AS one"))
     natively(native, audit)
     assert native.handed == [frozenset()]
 
 
-# The reported SQL of a native agent handed the group totals that also names, or may name, their
-# left-out counts.
-SECOND = {
-    "plainly": PLACED_LEFT_OUT,
-    "by its bare name": "select sum(figures) as figures from group_totals_left_out",
-    "as a cte's name": "with group_totals_left_out as (select 1 as figures)"
-    " select figures from group_totals_left_out",
-    "in a later query": (PLACED_TOTALS, PLACED_LEFT_OUT),
-    "behind a table function": "SELECT * FROM APPENDS(TABLE"
-    " `p.group_totals_aggregates.group_totals`, NULL, NULL)",
-    "as a wildcard table": "SELECT COUNT(*) AS n FROM `p.group_totals_aggregates.group_totals*`",
-    "in sql that does not parse": "SELECT FROM FROM (",
-    "in a script block": f"BEGIN {PLACED_TOTALS}; END",
-    "in dynamic sql": f"EXECUTE IMMEDIATE '{PLACED_TOTALS}'",
-    "in a procedure call": "CALL `p.group_totals_aggregates.totals`()",
-    "behind a result with no sql reported": (),
-    "behind blank sql": "",
-    "behind sql that is only a comment": "-- nothing",
+# What a native agent handed the group totals sends before its final text when its turn names, or
+# may name, their left-out counts: SQL naming them, SQL the lab does not read (no statement, a
+# statement root off `READ_ROOTS`, a part sqlglot leaves as a command, a table function, a wildcard
+# table, text that does not parse, SQL that is not text) and results with rows no reported SQL
+# accounts for (none since the previous result, or since the turn began).
+SECOND: dict[str, list[dict[str, Any]]] = {
+    "plainly": said(PLACED_LEFT_OUT),
+    "by its bare name": said("select sum(figures) as figures from group_totals_left_out"),
+    "as a cte's name": said(
+        "with group_totals_left_out as (select 1 as figures)"
+        " select figures from group_totals_left_out"
+    ),
+    "in a later query": said(PLACED_TOTALS, PLACED_LEFT_OUT),
+    "in a later statement of one sql": said(f"{PLACED_TOTALS}; {PLACED_LEFT_OUT}"),
+    "behind a table function": said(
+        "SELECT * FROM ML.PREDICT(MODEL `p.m.m`, TABLE `p.group_totals_aggregates.group_totals`)"
+    ),
+    "behind a table function sqlglot does not parse": said(
+        "SELECT * FROM APPENDS(TABLE `p.group_totals_aggregates.group_totals`, NULL, NULL)"
+    ),
+    "as a wildcard table": said(
+        "SELECT COUNT(*) AS n FROM `p.group_totals_aggregates.group_totals*`"
+    ),
+    "in sql that does not parse": said("SELECT FROM FROM ("),
+    "in a script block": said(f"BEGIN {PLACED_TOTALS}; END"),
+    "in dynamic sql": said(f"EXECUTE IMMEDIATE '{PLACED_TOTALS}'"),
+    "in a procedure call": said("CALL `p.group_totals_aggregates.totals`()"),
+    "in a statement part sqlglot leaves as a command": said(
+        "ALTER TABLE `p.group_totals_aggregates.group_totals` DROP ROW ACCESS POLICY p"
+    ),
+    "behind a bare table statement": said("TABLE `p.group_totals_aggregates.group_totals`"),
+    "behind return": said("RETURN"),
+    "behind an assertion": said(f"ASSERT ({PLACED_TOTALS}) > 0 AS 'x'"),
+    "behind an expression": said("1 + 1"),
+    "behind blank sql": said(""),
+    "behind sql that is only a comment": said("-- nothing"),
+    "behind sql that is only a semicolon": said(";"),
+    "behind sql that is not text": said(cast(Any, 7)),
+    "behind data the mode cannot read": [
+        reported(PLACED_TOTALS),
+        {"systemMessage": {"data": "x"}},
+        ROWS,
+    ],
+    "behind a result with no sql reported": [ROWS],
+    "behind a result the mode cannot read": [
+        reported(PLACED_TOTALS),
+        EMPTY,
+        {"systemMessage": {"data": {"result": ["x"]}}},
+    ],
+    "behind rows with no schema": [{"systemMessage": {"data": {"result": {"data": [{"a": 1}]}}}}],
+    "behind rows before any sql, then sql": [ROWS, reported(PLACED_TOTALS), ROWS],
+    "behind rows then an empty result": [ROWS, EMPTY],
+    "behind rows then sql and an empty result": [ROWS, reported(PLACED_TOTALS), EMPTY],
+    "behind a second result for one query": [reported(PLACED_TOTALS), ROWS, ROWS],
+    "behind an empty result then rows for one query": [reported(PLACED_TOTALS), EMPTY, ROWS],
 }
 
 
 @pytest.mark.parametrize("kind", sorted(SECOND))
-def test_a_native_answer_whose_sql_names_a_second_aggregate_table_is_withheld(
+def test_a_native_answer_whose_turn_names_a_second_aggregate_table_is_withheld(
     kind: str, as_persona: AsPersona, audit: Audit
 ) -> None:
-    reported = SECOND[kind]
-    native = Native(*((reported,) if isinstance(reported, str) else reported))
+    native = Native(SECOND[kind])
     answer = natively(native, audit)
     assert native.handed == [frozenset({"group_totals"})]
     assert answer.native is None and "42" not in answer.text
@@ -387,36 +435,63 @@ def test_a_native_answer_whose_sql_names_a_second_aggregate_table_is_withheld(
     assert last["aggregate_tables"] == ["group_totals", "group_totals_left_out"]
     # The turn's queries ran: the persona reads neither table after it, on either agent.
     assert ran(asked(TOTALS.question, (TOTALS.id,), as_persona, audit, None)) == []
-    later = Native(PLACED_TOTALS)
+    later = Native(said(PLACED_TOTALS))
     natively(later, audit)
     assert later.handed == [frozenset()]
 
 
-@pytest.mark.parametrize(
-    "sql",
-    [
-        PLACED_TOTALS,
-        "with group_totals_left_out as (select 1 as figures)"
-        " select figures from group_totals_left_out",
-        "SELECT * FROM APPENDS(TABLE `p.group_totals_aggregates.group_totals`, NULL, NULL)",
-        "SELECT FROM FROM (",
-        f"EXECUTE IMMEDIATE '{PLACED_TOTALS}'",
+# What a native agent handed the group totals sends when its turn reads that table alone, by
+# statements of each root `READ_ROOTS` holds, every result with rows after SQL reported since the
+# previous result.
+SHOWN: dict[str, list[dict[str, Any]]] = {
+    "a query": said(PLACED_TOTALS),
+    "a set operation": said(f"{PLACED_TOTALS} UNION ALL {PLACED_TOTALS}"),
+    "a parenthesised query": said(f"({PLACED_TOTALS})"),
+    "a temporary table": said(f"CREATE TEMP TABLE t AS {PLACED_TOTALS}", "SELECT * FROM t"),
+    "dml": said(
+        f"INSERT INTO t {PLACED_TOTALS}",
+        "UPDATE t SET a = 1 WHERE true",
+        "DELETE FROM t WHERE true",
+        "MERGE t USING u ON true WHEN MATCHED THEN DELETE",
+    ),
+    "ddl": said("DROP TABLE t", "ALTER TABLE t ADD COLUMN c INT64", "TRUNCATE TABLE t"),
+    "declare and set": said(
+        f"DECLARE x FLOAT64 DEFAULT ({PLACED_TOTALS}); SET x = ({PLACED_TOTALS}); SELECT x"
+    ),
+    "a transaction": said(
+        f"BEGIN TRANSACTION; {PLACED_TOTALS}; COMMIT TRANSACTION", "ROLLBACK TRANSACTION"
+    ),
+    "an export": said(f"EXPORT DATA OPTIONS(uri='gs://b/*.csv', format='CSV') AS {PLACED_TOTALS}"),
+    "two queries, each with its rows": [*said(PLACED_TOTALS), *said(PLACED_TOTALS)],
+    "an empty result, then a query and its rows": [
+        reported(PLACED_TOTALS),
+        EMPTY,
+        *said(PLACED_TOTALS),
     ],
-    ids=[
-        "plainly",
-        "a cte of another table's name",
-        "a table function",
-        "sql that does not parse",
-        "dynamic sql",
-    ],
-)
+    "an empty result with no sql": [EMPTY, *said(PLACED_TOTALS)],
+}
+
+
+@pytest.mark.parametrize("kind", sorted(SHOWN))
+def test_a_native_answer_whose_turn_reads_the_handed_table_alone_is_shown(
+    kind: str, audit: Audit
+) -> None:
+    native = Native(SHOWN[kind])
+    answer = natively(native, audit)
+    assert native.handed == [frozenset({"group_totals"})]
+    assert answer.text == "42" and answer.native is not None
+    last = audit.log.records()[-1]
+    assert (last["outcome"], last["aggregate_tables"]) == ("answered", ["group_totals"])
+
+
+@pytest.mark.parametrize("kind", sorted(SECOND))
 def test_a_persona_with_one_aggregate_table_is_never_withheld_its_answer(
-    sql: str, audit: Audit, aggregates: dict[str, Any]
+    kind: str, audit: Audit, aggregates: dict[str, Any]
 ) -> None:
     one = copy.deepcopy(aggregates)
     totals = one["products"]["group-totals"]
     totals["tables"] = [t for t in totals["tables"] if t["name"] == "group_totals"]
-    native = Native(sql)
+    native = Native(SECOND[kind])
     for _ in range(2):
         answer = natively(native, audit, aggregates=one)
         assert answer.text == "42" and answer.native is not None
@@ -435,11 +510,14 @@ def test_the_native_agent_is_handed_one_table_by_the_earlier_reads() -> None:
     assert minimum_group.native_withheld(frozenset({"group_totals"}), frozenset()) is None
     assert minimum_group.native_withheld(mine, mine) is None
     assert minimum_group.native_withheld(frozenset(), frozenset({"group_totals"})) is not None
-    # SQL that is not text names every table; no SQL names none, unless a result came back.
-    assert minimum_group.native_named(cast(Any, [None]), mine) == mine
+    # SQL that is not text names every table; no step names none, and neither does a result
+    # without rows; a result with rows names every table unless SQL came since the previous one.
+    assert minimum_group.native_named((Sql(None),), mine) == mine
     assert minimum_group.native_named((), mine) == frozenset()
-    assert minimum_group.native_named((), mine, unreported=True) == mine
-    assert minimum_group.native_named(("SELECT 1 AS one",), mine, unreported=True) == mine
+    assert minimum_group.native_named((Result(False),), mine) == frozenset()
+    assert minimum_group.native_named((Result(True),), mine) == mine
+    assert minimum_group.native_named((Sql("SELECT 1 AS one"), Result(True)), mine) == frozenset()
+    assert minimum_group.native_named((Sql("SELECT 1"), Result(True), Result(True)), mine) == mine
 
 
 def test_a_native_record_counts_the_tables_it_lists_and_all_when_it_lists_none() -> None:

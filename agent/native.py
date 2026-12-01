@@ -7,8 +7,9 @@ return, as they do for the own agent's BigQuery mode (`agent/bigquery.py`).
 and turn-cap checks hold, and the turn's record is the `native-agent`'s (`agent/ask.py`).
 `ask_native(persona, question, project=..., client=...)` behind it makes one stateless `chat` call
 (`POST /v1beta/projects/<project>/locations/global:chat`) with the context inline, and reads the
-messages the call answers with into a `NativeAnswer`: the final text, the SQL the agent generated,
-and the rows of its results. No conversation or data agent is created, so nothing is kept on the
+messages the call answers with into a `NativeAnswer`: the final text, the SQL the agent generated
+and the results it returned in the order the messages report them, and the rows of its last
+result. No conversation or data agent is created, so nothing is kept on the
 service between calls.
 
 Fenced to the free window. Google's Data Agents pricing page
@@ -53,7 +54,8 @@ Stated limits:
   reads, and the SQL is the agent's own, with its values in clear;
 - an aggregate view left out of the table references is still one the persona's token reads: the
   references say what the agent is shown, not what the warehouse lets its jobs read, so `ask`
-  also withholds an answer whose reported SQL names one (`agent/aggregates.py`);
+  also withholds an answer whose turn names one, by the SQL it reports or by rows no reported
+  SQL accounts for, read from the messages' steps in order (`agent/aggregates.py`);
 - the call's response is read whole, as a JSON array of messages (one message alone is read as
   one), not as a stream;
 - behind the cloud session's proxy, which replaces the token on `*.googleapis.com` with the
@@ -113,14 +115,35 @@ class NativeAgentError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class Sql:
+    """SQL the agent reported, as its text; None for a `generatedSql` that is not text, or a
+    message's `data` this mode cannot read, which may stand for any SQL."""
+
+    text: str | None
+
+
+@dataclass(frozen=True)
+class Result:
+    """A result the agent returned, and whether it held rows: a `data` that is not empty, or a
+    result this mode cannot read, holds them, whether or not its schema names their columns."""
+
+    rows: bool
+
+
+# One step of the agent's work, in the order its messages report them.
+Step = Sql | Result
+
+
+@dataclass(frozen=True)
 class NativeAnswer:
-    """What the native agent answered: its final text, the SQL it generated, the columns and rows
-    of its last result, and the text of any error message it sent."""
+    """What the native agent answered: its final text, the SQL it reported and the results it
+    returned in the order its messages report them (`steps`), the columns and rows of its last
+    result, and the text of any error message it sent."""
 
     persona: str
     question: str
     text: str
-    sql: tuple[str, ...]
+    steps: tuple[Step, ...]
     columns: tuple[str, ...]
     rows: tuple[tuple[Any, ...], ...]
     errors: tuple[str, ...]
@@ -128,9 +151,11 @@ class NativeAnswer:
     # after it: an earlier failed attempt then a good one settles, a last query with no result
     # or an error after the result does not.
     settled: bool = False
-    # Whether a result with rows arrived with no SQL reported since the previous result (or since
-    # the turn began): rows that no reported query accounts for, which may come from any table.
-    unreported: bool = False
+
+    @property
+    def sql(self) -> tuple[str, ...]:
+        """The text of every SQL the agent reported, in order."""
+        return tuple(s.text for s in self.steps if isinstance(s, Sql) and s.text is not None)
 
 
 def free_window_open(day: date) -> bool:
@@ -211,17 +236,15 @@ def chat_body(
 
 
 def read_messages(persona: str, question: str, messages: Sequence[Any]) -> NativeAnswer:
-    """The final text, the generated SQL, the last result and the errors of the messages."""
+    """The final text, the reported SQL and returned results in order, the last result and the
+    errors of the messages."""
     texts: list[str] = []
     final: list[str] = []
-    sql: list[str] = []
+    steps: list[Step] = []
     errors: list[str] = []
     columns: tuple[str, ...] = ()
     rows: tuple[tuple[Any, ...], ...] = ()
     settled = False
-    unreported = False
-    # Whether SQL was reported since the last result.
-    awaiting = False
     for message in messages:
         system = message.get("systemMessage") if isinstance(message, Mapping) else None
         # A field present as an explicit null is read as absent.
@@ -232,13 +255,20 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
             parts = [p for p in text.get("parts") or () if isinstance(p, str)]
             (final if text.get("textType") == FINAL else texts).extend(parts)
         data = system.get("data")
+        if data is not None and not isinstance(data, Mapping):
+            steps.append(Sql(None))
+            settled = False
         if isinstance(data, Mapping):
-            if isinstance(data.get("generatedSql"), str):
-                sql.append(data["generatedSql"])
+            generated = data.get("generatedSql")
+            if generated is not None:
+                steps.append(Sql(generated if isinstance(generated, str) else None))
                 settled = False
-                awaiting = True
             result = data.get("result")
+            if result is not None and not isinstance(result, Mapping):
+                steps.append(Result(True))
+                settled = False
             if isinstance(result, Mapping):
+                steps.append(Result(bool(result.get("data"))))
                 fields = (result.get("schema") or {}).get("fields") or ()
                 columns = tuple(f.get("name", "") for f in fields if isinstance(f, Mapping))
                 rows = (
@@ -250,16 +280,14 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
                         if isinstance(row, Mapping)
                     )
                 )
-                settled = bool(sql) and bool(columns)
-                unreported = unreported or (bool(rows) and not awaiting)
-                awaiting = False
+                settled = any(isinstance(s, Sql) for s in steps) and bool(columns)
         error = system.get("error")
         if isinstance(error, Mapping) and isinstance(error.get("text"), str):
             errors.append(error["text"])
             settled = False
     answer = "\n".join(final) if final else ""
     return NativeAnswer(
-        persona, question, answer, tuple(sql), columns, rows, tuple(errors), settled, unreported
+        persona, question, answer, tuple(steps), columns, rows, tuple(errors), settled
     )
 
 
