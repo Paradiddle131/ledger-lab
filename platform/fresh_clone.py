@@ -137,7 +137,15 @@ def committed_blobs(repo: Path) -> dict[str, bytes]:
     return blobs
 
 
-def ignored_but_tracked(repo: Path) -> list[str]:
+def ignored_but_tracked(repo: Path, blobs: dict[str, bytes]) -> list[str]:
+    """The tracked files the committed `.gitignore` rules exclude. git reads the rules from the
+    working tree, which a tracked `.gitattributes` can re-encode until git reads none, so each
+    `.gitignore` of the throwaway clone `repo` is first replaced by its committed blob."""
+    for name, data in blobs.items():
+        if Path(name).name == ".gitignore":
+            target = repo / name
+            target.unlink(missing_ok=True)
+            target.write_bytes(data)
     out = git(repo, "ls-files", "-z", "--cached", "--ignored", "--exclude-standard")
     return [p for p in out.split("\0") if p]
 
@@ -244,7 +252,12 @@ def secret_scan(blobs: dict[str, bytes]) -> list[str]:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         result = subprocess.run(  # noqa: S603
-            [str(DETECT_SECRETS), *blobs], capture_output=True, text=True, check=False, cwd=tmp
+            # `--` first: a tracked file named like an option would otherwise silence the scan.
+            [str(DETECT_SECRETS), "--", *blobs],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=tmp,
         )
     if result.returncode == 0:
         return []
@@ -253,11 +266,13 @@ def secret_scan(blobs: dict[str, bytes]) -> list[str]:
 
 
 def problems(repo: Path) -> list[str]:
-    """Everything in the repo's tracked files that a public clone must not hold."""
+    """Everything in the tracked files of `repo`, a throwaway clone whose `.gitignore` files it
+    rewrites, that a public clone must not hold."""
     files = tracked(repo)
     blobs = committed_blobs(repo)
     found = [
-        f"{name}: tracked although .gitignore excludes it" for name in ignored_but_tracked(repo)
+        f"{name}: tracked although .gitignore excludes it"
+        for name in ignored_but_tracked(repo, blobs)
     ]
     found.extend(data_files(files))
     found.extend(widened_ignores(blobs))

@@ -248,3 +248,27 @@ def test_the_secret_scan_reads_the_committed_blob(tmp_path: Path) -> None:
     git(repo, "commit", "--quiet", "-m", "encode the checkout")
     found = check_clone(repo)
     assert any(line.startswith("secret scan:") and "settings.py" in line for line in found), found
+
+
+@pytest.mark.parametrize("encoding", ["UTF-7", "UTF-16LE"])
+def test_a_working_tree_encoding_hides_no_ignore_rule(tmp_path: Path, encoding: str) -> None:
+    """A re-encoded `.gitignore` checkout leaves git no rules to read; the committed rules hold."""
+    # A rule with `*`, which UTF-7 shifts (`+ACo-`), so neither encoding leaves it readable.
+    star = lambda text: text + "*.vault\n"  # noqa: E731
+    repo = repo_with(tmp_path, "a.vault", "TOKEN=placeholder\n", force=True, rules=star)
+    (repo / ".gitattributes").write_text(f".gitignore working-tree-encoding={encoding}\n")
+    git(repo, "add", ".gitattributes")
+    git(repo, "commit", "--quiet", "-m", "encode the rules")
+    found = check_clone(repo)
+    assert "a.vault: tracked although .gitignore excludes it" in found, found
+
+
+@pytest.mark.parametrize("name", ["--version", "--exclude-lines=.", "--exclude-files=.*"])
+def test_a_file_named_like_an_option_leaves_the_secret_scan_on(tmp_path: Path, name: str) -> None:
+    plant = 'k = "' + "AK" + "IA" + "Z7Q3M9XK2PL8V4RT" + '"\n'
+    repo = repo_with(tmp_path, "settings.py", plant)
+    (repo / name).write_text("x\n")
+    git(repo, "add", "--", name)
+    git(repo, "commit", "--quiet", "-m", "a file named like an option")
+    found = check_clone(repo)
+    assert any(line.startswith("secret scan:") and "settings.py" in line for line in found), found
