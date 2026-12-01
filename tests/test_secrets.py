@@ -140,10 +140,16 @@ def sparse(repo: Path) -> object:
     return subprocess.run(command, check=True, capture_output=True, env=env)
 
 
-# Each leaves settings.py, which holds a key, tracked but not in the working tree.
+def folder(repo: Path) -> None:
+    (repo / "settings.py").unlink()
+    (repo / "settings.py").mkdir()
+
+
+# Each leaves settings.py, which holds a key, tracked but not a file in the working tree.
 MISSING: dict[str, Callable[[Path], object]] = {
     "deleted": lambda repo: (repo / "settings.py").unlink(),
     "left out by a sparse checkout": sparse,
+    "replaced by a folder": folder,
 }
 
 
