@@ -340,7 +340,7 @@ def test_metric_change_shows_as_drift(as_persona: AsPersona, audit: Audit, tmp_p
     text, code = report(drifted)
     assert code == 1
     lines = text.splitlines()
-    assert lines[:3] == [
+    assert lines[:4] == [
         f"right {len(cases) - len(MOVED)}",
         f"wrong {len(MOVED)}",
         f"wrong-and-sure {len(MOVED)}",
