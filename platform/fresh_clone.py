@@ -11,7 +11,11 @@ A clone sees only what is committed, so this checks what a stranger would get. I
 - a GCP project id written as a value (a `project` setting, a `projects/<id>` path, a service
   account's domain), other than the documented placeholders;
 - a service-account key or any private key;
-- anything the secret scan (detect-secrets, pinned in the lock) reports.
+- a tracked file that is not valid UTF-8, since the email, project id and key checks read UTF-8
+  text only (and the secret scan skips such a file silently), so a file in another encoding
+  (Windows-1252, UTF-16) or a binary one is refused rather than left unread;
+- anything the secret scan (detect-secrets, pinned in the lock) reports, and a scan that fails
+  without reporting a finding.
 """
 
 import re
@@ -105,16 +109,28 @@ def widened_ignores(repo: Path, files: list[str]) -> Iterable[str]:
         if Path(name).name != ".gitignore":
             continue
         allowed = ALLOWED_EXCEPTIONS if name == ".gitignore" else set()
-        for number, line in enumerate((repo / name).read_text().splitlines(), 1):
+        rules = (repo / name).read_text(encoding="utf-8", errors="replace")
+        for number, line in enumerate(rules.splitlines(), 1):
             if line.startswith("!") and line.strip() not in allowed:
                 yield f"{name}:{number}: exception {line.strip()!r} beyond the listed seeds"
 
 
-def text_of(path: Path) -> str | None:
+def text_of(path: Path) -> str:
+    """The file's text; raises `UnicodeDecodeError` when it is not valid UTF-8."""
+    return path.read_bytes().decode("utf-8")
+
+
+def text_problems(repo: Path, name: str) -> Iterable[str]:
+    """The line checks over one tracked file, or why they cannot read it."""
     try:
-        return path.read_text(encoding="utf-8")
-    except (UnicodeDecodeError, OSError):
-        return None
+        text = text_of(repo / name)
+    except UnicodeDecodeError as error:
+        yield f"{name}: not valid UTF-8 (byte {error.start}), which the line checks cannot read"
+        return
+    except OSError as error:
+        yield f"{name}: unreadable ({error.strerror})"
+        return
+    yield from line_problems(name, text)
 
 
 def line_problems(name: str, text: str) -> Iterable[str]:
@@ -139,7 +155,8 @@ def secret_scan(repo: Path, files: list[str]) -> list[str]:
     )
     if result.returncode == 0:
         return []
-    return [f"secret scan: {line}" for line in result.stdout.splitlines() if line.strip()]
+    found = [f"secret scan: {line}" for line in result.stdout.splitlines() if line.strip()]
+    return found or [f"secret scan: failed with exit code {result.returncode} and no finding"]
 
 
 def problems(repo: Path) -> list[str]:
@@ -151,9 +168,7 @@ def problems(repo: Path) -> list[str]:
     found.extend(data_files(files))
     found.extend(widened_ignores(repo, files))
     for name in files:
-        text = text_of(repo / name)
-        if text is not None:
-            found.extend(line_problems(name, text))
+        found.extend(text_problems(repo, name))
     found.extend(secret_scan(repo, files))
     return found
 
