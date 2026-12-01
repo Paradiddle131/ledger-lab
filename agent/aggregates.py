@@ -173,7 +173,7 @@ def tables_named(sql: str, dialect: str = "duckdb") -> frozenset[str] | None:
         return None
     names: set[str] = set()
     for tree in trees:
-        if not isinstance(tree, READ_ROOTS) or tree.find(exp.Command) is not None:
+        if tree.find(exp.Command) is not None:
             return None
         for table in tree.find_all(exp.Table):
             if not isinstance(table.this, exp.Identifier) or "*" in table.name:
