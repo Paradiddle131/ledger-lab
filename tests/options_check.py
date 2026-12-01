@@ -22,7 +22,7 @@ is no attribute.
 What it leaves out: a test skipped by `skipif` (it is still collected, and `-ra` names it); code
 that changes what is collected while the run goes, which only a reading of the code shows: a
 conftest's or plugin's collection hooks (`pytest_ignore_collect`, `pytest_collection_modifyitems`,
-a module `pytest_plugins` names), a conftest that sets the attribute during collection and removes
+a module `pytest_plugins` names), a conftest that sets the attribute during collection and deletes
 it before collection ends, or one that unregisters the check; and options given on the
 command line or in `PYTEST_ADDOPTS` (`-m`, `-k`, `-o`, `--ignore`, `-p no:tests.options_check`),
 the caller's choice. A `-c` naming another file is refused like any other options file.
