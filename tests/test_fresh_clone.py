@@ -5,6 +5,7 @@ Each planted kind is caught by one check alone, so removing or narrowing that ch
 for the project id patterns a test removes each pattern in turn and finds a plant no other catches.
 """
 
+import contextlib
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -250,17 +251,145 @@ def test_the_secret_scan_reads_the_committed_blob(tmp_path: Path) -> None:
     assert any(line.startswith("secret scan:") and "settings.py" in line for line in found), found
 
 
+# Rules of an even byte count, so git can read them as UTF-16LE when the attribute comes first.
+RULES = {
+    "ignored file": ("*.vault\n", "a.vault", "tracked although .gitignore excludes it"),
+    "exception": ("!ab.key\n", None, "exception '!ab.key' beyond the listed seeds"),
+}
+
+
+@pytest.mark.parametrize("folder", ["", "sub/"], ids=["root", "nested"])
+@pytest.mark.parametrize("order", ["attributes first", "attributes after"])
 @pytest.mark.parametrize("encoding", ["UTF-7", "UTF-16LE"])
-def test_a_working_tree_encoding_hides_no_ignore_rule(tmp_path: Path, encoding: str) -> None:
-    """A re-encoded `.gitignore` checkout leaves git no rules to read; the committed rules hold."""
-    # A rule with `*`, which UTF-7 shifts (`+ACo-`), so neither encoding leaves it readable.
-    star = lambda text: text + "*.vault\n"  # noqa: E731
-    repo = repo_with(tmp_path, "a.vault", "TOKEN=placeholder\n", force=True, rules=star)
-    (repo / ".gitattributes").write_text(f".gitignore working-tree-encoding={encoding}\n")
-    git(repo, "add", ".gitattributes")
-    git(repo, "commit", "--quiet", "-m", "encode the rules")
+@pytest.mark.parametrize("kind", RULES)
+def test_ignore_rules_hold_as_committed_and_as_checked_out(
+    tmp_path: Path, kind: str, encoding: str, order: str, folder: str
+) -> None:
+    """A tracked `.gitattributes` re-encodes the `.gitignore` checkout. Committed after the rules,
+    it leaves the blob plain and the checkout garbled; committed first, git reads the author's
+    plain rules as that encoding, so a UTF-16LE blob holds them garbled while every clone checks
+    out plain rules. The rules are refused in whichever form holds them."""
+    rules, planted, expected = RULES[kind]
+    repo = tmp_path / "planted"
+    repo.mkdir()
+    git(repo, "init", "--quiet")
+    (repo / "README.md").write_text("A clean file.\n")
+    attributes = f".gitignore working-tree-encoding={encoding}\n"
+    if order == "attributes first":
+        (repo / ".gitattributes").write_text(attributes)
+        git(repo, "add", ".gitattributes", "README.md")
+        git(repo, "commit", "--quiet", "-m", "encode the rules")
+    (repo / folder).mkdir(exist_ok=True)
+    (repo / folder / ".gitignore").write_bytes(rules.encode())
+    git(repo, "add", "-A")
+    if planted:
+        (repo / folder / planted).write_text("TOKEN=placeholder\n")
+        git(repo, "add", "-f", folder + planted)
+    git(repo, "commit", "--quiet", "-m", "rules")
+    if order == "attributes after":
+        (repo / ".gitattributes").write_text(attributes)
+        git(repo, "add", ".gitattributes")
+        git(repo, "commit", "--quiet", "-m", "encode the rules")
+    shown = f"{folder}{planted}" if planted else f"{folder}.gitignore"
     found = check_clone(repo)
-    assert "a.vault: tracked although .gitignore excludes it" in found, found
+    assert any(line.startswith(shown + ":") and expected in line for line in found), found
+
+
+def test_an_exception_after_a_byte_order_mark_fails_the_check(tmp_path: Path) -> None:
+    """git skips a UTF-8 byte-order mark before a `.gitignore`'s first rule."""
+    repo = repo_with(tmp_path, "doc.md", "clean\n", rules=lambda text: "\ufeff!ab.key\n" + text)
+    found = check_clone(repo)
+    assert ".gitignore:1: exception '!ab.key' beyond the listed seeds" in found, found
+
+
+def files_under(folder: Path) -> dict[str, bytes]:
+    return {str(path): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
+def test_a_symlinked_gitignore_is_refused_and_never_written_through(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / ".gitignore").write_text("left alone\n")
+    before = files_under(outside)
+    repo = repo_with(tmp_path, "doc.md", "clean\n")
+    (repo / "sub").mkdir()
+    (repo / "sub" / ".gitignore").symlink_to(outside / ".gitignore")
+    git(repo, "add", "sub/.gitignore")
+    git(repo, "commit", "--quiet", "-m", "a linked rules file")
+    found = check_clone(repo)
+    assert "sub/.gitignore: a .gitignore that is not a regular file" in found, found
+    assert files_under(outside) == before
+
+
+def test_a_symlinked_parent_in_a_malformed_tree_is_never_written_through(tmp_path: Path) -> None:
+    """A tree naming `sub` twice, as a folder holding a `.gitignore` and then as a link to a folder
+    outside, checks out `sub` as the link; the check writes nothing there."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / ".gitignore").write_text("left alone\n")
+    before = files_under(outside)
+    repo = tmp_path / "malformed"
+    repo.mkdir()
+    git(repo, "init", "--quiet")
+
+    def store(data: bytes, kind: str = "blob") -> bytes:
+        oid = subprocess.run(
+            [GIT, "-C", str(repo), "hash-object", "-t", kind, "--literally", "-w", "--stdin"],
+            input=data,
+            capture_output=True,
+            check=True,
+        ).stdout.strip()
+        return bytes.fromhex(oid.decode())
+
+    def entry(mode: bytes, name: bytes, oid: bytes) -> bytes:
+        return mode + b" " + name + b"\0" + oid
+
+    sub = store(entry(b"100644", b".gitignore", store(b"*.vault\n")), "tree")
+    link = store(str(outside).encode())
+    readme = store(b"A clean file.\n")
+    root = entry(b"100644", b"README.md", readme) + entry(b"40000", b"sub", sub)
+    root += entry(b"120000", b"sub", link)
+    commit = subprocess.run(
+        [GIT, "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        + ["commit-tree", store(root, "tree").hex(), "-m", "malformed"],
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.strip()
+    git(repo, "update-ref", "HEAD", commit)
+    with contextlib.suppress(OSError):
+        check_clone(repo)
+    assert files_under(outside) == before
+
+
+@pytest.mark.parametrize("where", ["parent folder", "absolute path", "linked folder"])
+def test_a_blob_is_never_written_outside_its_folder(tmp_path: Path, where: str) -> None:
+    escaped = tmp_path / "escaped"
+    escaped.mkdir()
+    root = tmp_path / "fresh"
+    root.mkdir()
+    (root / "link").symlink_to(escaped)
+    name = {
+        "parent folder": "../escaped/.gitignore",
+        "absolute path": f"{escaped}/.gitignore",
+        "linked folder": "link/.gitignore",
+    }[where]
+    with pytest.raises(RuntimeError):
+        fresh_clone.write_inside(root, name, b"*\n")
+    assert files_under(escaped) == {}
+
+
+def test_only_the_trees_own_ignore_rules_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The machine's `core.excludesFile` is not the tree's: a clean tree passes whatever it says."""
+    excludes = tmp_path / "excludes"
+    excludes.write_text("README.md\n")
+    config = tmp_path / "gitconfig"
+    config.write_text(f"[core]\n\texcludesFile = {excludes}\n")
+    repo = repo_with(tmp_path, "doc.md", "clean\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    assert check_clone(repo) == []
 
 
 @pytest.mark.parametrize("name", ["--version", "--exclude-lines=.", "--exclude-files=.*"])
