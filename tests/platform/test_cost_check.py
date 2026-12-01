@@ -243,13 +243,21 @@ def stubs(directory: Path) -> Path:
     return log
 
 
+# What a parent make hands its recipes and a child make reads: MAKEFLAGS carries the variables
+# given on the parent's command line, GNUMAKEFLAGS folds into it, MAKEFILES names makefiles to read
+# first, and the rest change how the child runs.
+PARENT_MAKE = ("MAKEFLAGS", "GNUMAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "MAKEFILES")
+
+
 def cost_check(tmp_path: Path, **env: str) -> tuple[int, str, str]:
+    """`make -s cost-check` over the stub tools, with none of the lab's variables, the foreign
+    ones, the injected token or a parent make's, plus `env`."""
     log = stubs(tmp_path)
     base = {
         k: v
         for k, v in os.environ.items()
         if not k.startswith("LEDGER_LAB_")
-        and k not in ("GCP_PROJECT", "CLOUDSDK_AUTH_ACCESS_TOKEN")
+        and k not in ("GCP_PROJECT", "CLOUDSDK_AUTH_ACCESS_TOKEN", *PARENT_MAKE)
     }
     base["PATH"] = f"{tmp_path}{os.pathsep}{base['PATH']}"
     make = shutil.which("make")
@@ -294,6 +302,34 @@ def test_a_lab_project_without_an_export_table_fails_before_any_call(tmp_path: P
     code, out, calls = cost_check(tmp_path, LEDGER_LAB_GCP_PROJECT=PROJECT)
     assert code != 0
     assert "LEDGER_LAB_BILLING_EXPORT" in out
+    assert calls == ""
+
+
+PARENT_ROUTES = {
+    "makeflags": ("MAKEFLAGS", "LEDGER_LAB_GCP_PROJECT=x"),
+    "makeflags-as-a-parent-sets-it": (
+        "MAKEFLAGS",
+        "s -- LEDGER_LAB_BILLING_EXPORT=x LEDGER_LAB_GCP_PROJECT=x",
+    ),
+    "gnumakeflags": ("GNUMAKEFLAGS", "LEDGER_LAB_GCP_PROJECT=x"),
+    "makefiles": ("MAKEFILES", "@FILE@"),
+}
+
+
+@pytest.mark.parametrize(("variable", "value"), PARENT_ROUTES.values(), ids=PARENT_ROUTES.keys())
+def test_a_lab_variable_from_a_parent_make_does_not_reach_the_helpers_make(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    """`make check LEDGER_LAB_...=x` hands the assignment to its recipes in MAKEFLAGS, and the
+    helper's make would read it from there: the helper's make sees no lab project."""
+    if value == "@FILE@":
+        parent = tmp_path / "parent.mk"
+        parent.write_text("export LEDGER_LAB_GCP_PROJECT = x\n")
+        value = str(parent)
+    monkeypatch.setenv(variable, value)
+    code, out, calls = cost_check(tmp_path)
+    assert code == 0, out
+    assert "no GCP project" in out
     assert calls == ""
 
 
