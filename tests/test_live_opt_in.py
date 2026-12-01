@@ -108,3 +108,16 @@ def test_each_live_make_target_sets_the_opt_in() -> None:
     }
     assert live, "no live target found"
     assert live <= targets, live - targets
+
+
+def test_make_ingest_live_reads_the_cost_before_and_after_its_tests() -> None:
+    """The $0.00 guardrail reads the cost around a GCP step: the recipe runs the cost check, then
+    the live tests, then the cost check again, and a failed read stops it."""
+    lines = (REPO / "Makefile").read_text().splitlines()
+    start = lines.index("ingest-live: sync")
+    recipe = " ".join(line for line in lines[start + 1 : start + 5] if line.startswith("\t"))
+    check = "python -E platform/cost_check.py || exit 1"
+    tests = 'uv run pytest -m "warehouse or bucket" tests/ingest'
+    assert recipe.count(check) == 2, recipe
+    first = recipe.index(check)
+    assert first < recipe.index(tests) < recipe.index(check, first + 1), recipe

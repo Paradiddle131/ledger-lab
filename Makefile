@@ -108,8 +108,11 @@ warehouse-parity: sync
 bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native ingest-live: export LEDGER_LAB_LIVE_GCP_TESTS := 1
 
 # The live landing-bucket and warehouse tests, against the local landing (LEDGER_LAB_LANDING).
+# The month's cost is read before and after; a failed read stops it.
 ingest-live: sync
-	uv run pytest -m "warehouse or bucket" tests/ingest
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; uv run pytest -m "warehouse or bucket" tests/ingest || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 bigquery-personas: sync
 	uv run pytest -m bigquery_persona tests/access/test_bigquery_personas.py
