@@ -81,6 +81,9 @@ venv = ".venv"
 # (`make bigquery-personas`), so a plain run leaves all seven out; `-m <marker>` on the command
 # line selects them, as an offline test in tests/access/test_bigquery_personas.py does in a child
 # pytest that runs the bigquery_persona test over stubs, so `make check` runs it with no GCP call.
+# A `-m` given on the command line replaces this default, so the bucket, warehouse and
+# bigquery_persona tests also need LEDGER_LAB_LIVE_GCP_TESTS=1 (tests/conftest.py), which the live
+# make targets set (`make ingest-live`, `make bigquery-*`); without it each is skipped.
 addopts = [
   "-q", "--strict-markers", "--strict-config", "-ra", "-m",
   "not stack and not landed and not pages and not tofu and not bucket and not warehouse and not bigquery_persona",
