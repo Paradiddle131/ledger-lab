@@ -14,8 +14,12 @@ check: lint typecheck test ids portable scan contract metric-versions
 # Contract CLI's DuckDB engine (`contract`), so the engine tests and `make contract-test` run
 # offline; offline with no cache, they say so. And dbt-bigquery (`bigquery`), whose offline parse
 # the metric versions gate reads; without it, the gate fails and says so.
+# A file the sync removed from under a wheel that also ships it (`dbt/__init__.py`, after a sync with
+# the `bigquery` group) is restored by reinstalling that wheel from the lock, which fails, naming the
+# file, when it cannot be (platform/installed_files.py).
 sync:
 	uv sync --locked
+	@uv run --no-sync python platform/installed_files.py --repair
 	@uv run --no-sync python platform/group_env.py contract datacontract 2>/dev/null \
 		|| echo "sync: the contract engine is not cached and could not be fetched; its tests skip"
 	@uv run --no-sync python platform/group_env.py bigquery dbt.adapters.bigquery \
