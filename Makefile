@@ -4,7 +4,7 @@
 LOADOUT ?= $(or $(shell sed -n 's/^The collection .* is cloned at `\([^`]*\)`.*/\1/p' $(HOME)/.claude/CLAUDE.md 2>/dev/null),../loadout)
 GUARDS := $(LOADOUT)/cloud/githooks
 
-.PHONY: check sync lint typecheck test ids portable scan contract metric-versions contract-test warehouse-parity bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fresh-clone reconcile-landed reconcile-accept tofu fences-validate
+.PHONY: check sync lint typecheck test ids portable scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fresh-clone reconcile-landed reconcile-accept tofu fences-validate
 
 check: lint typecheck test ids portable scan contract metric-versions
 	@echo "make check: all passed"
@@ -108,6 +108,16 @@ warehouse-parity: sync
 # impersonation from this machine's login through the agent account (`LEDGER_LAB_AGENT_ACCOUNT`,
 # access/bigquery.py); off the cloud proxy, which replaces the token, so `make check` runs it only over
 # stubs, under the report options that add most, to hold that a failure names the persona alone.
+# The live targets opt in to the tests that call GCP; without it conftest.py skips them.
+bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native ingest-live: export LEDGER_LAB_LIVE_GCP_TESTS := 1
+
+# The live landing-bucket and warehouse tests, against the local landing (LEDGER_LAB_LANDING).
+# The month's cost is read before and after; a failed read stops it.
+ingest-live: sync
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; uv run pytest -m "warehouse or bucket" tests/ingest || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
+
 bigquery-personas: sync
 	uv run pytest -m bigquery_persona tests/access/test_bigquery_personas.py
 

@@ -90,6 +90,25 @@ def pytest_configure(config: pytest.Config) -> None:
         config.pluginmanager.register(options_check, "tests.options_check")
 
 
+LIVE_GCP_MARKERS = ("bucket", "warehouse", "bigquery_persona")
+LIVE_GCP_OPT_IN = "LEDGER_LAB_LIVE_GCP_TESTS"
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """A test carrying a marker whose test calls GCP (`LIVE_GCP_MARKERS`) runs only when
+    `LEDGER_LAB_LIVE_GCP_TESTS` is `1`, which the live `make` targets set; without it each is
+    skipped with a reason naming the opt-in, so a widened `-m` cannot start one. The default
+    `-m` in `pyproject.toml` already leaves them out of a plain run."""
+    if os.environ.get(LIVE_GCP_OPT_IN) == "1":
+        return
+    skip = pytest.mark.skip(
+        reason=f"a live GCP test: runs only with {LIVE_GCP_OPT_IN}=1 (the live make targets set it)"
+    )
+    for item in items:
+        if any(item.get_closest_marker(name) for name in LIVE_GCP_MARKERS):
+            item.add_marker(skip)
+
+
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """A test taking `persona` runs once per persona, `human` once per persona of kind human and
     `agent` once per persona of kind agent."""
