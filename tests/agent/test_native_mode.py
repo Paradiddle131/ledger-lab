@@ -695,8 +695,6 @@ CANNOT = {"systemMessage": {"text": {"parts": ["I could not run it."], "textType
         [*ANSWER[1:], CAPPED],
         # A refusal: no query ran.
         [CANNOT],
-        # Rows no generated query accounts for.
-        [ANSWER[2], ANSWER[3]],
         # A query that returned no rows.
         [ANSWER[1], {"systemMessage": {"data": {"result": {"schema": {"fields": []}}}}}, CANNOT],
         # A query whose result has columns but no rows, then a reply.
@@ -724,7 +722,6 @@ CANNOT = {"systemMessage": {"text": {"parts": ["I could not run it."], "textType
         "earlier rows then an error",
         "error after the answer",
         "no query",
-        "rows, no query",
         "no rows",
         "columns, no rows",
         "last query without a result",
@@ -738,6 +735,17 @@ def test_a_native_turn_is_answered_only_when_its_last_query_returned_rows_and_it
     ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
     (record,) = records(audit)
     assert record["outcome"] == "abstained"
+
+
+def test_rows_no_reported_query_accounts_for_are_withheld(audit: Audit) -> None:
+    """A result with no reported SQL may come from any table: for a persona with two aggregate
+    tables the turn is withheld and counts every one of them as read."""
+    fake = Fake(answer=[ANSWER[2], ANSWER[3]])
+    answer = ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
+    (record,) = records(audit)
+    assert (record["outcome"], record["reason"]) == ("refused", "policy")
+    assert answer.native is None and answer.text.startswith("The native agent's answer is withheld")
+    assert len(record["aggregate_tables"]) >= 2
 
 
 def test_a_failed_attempt_then_a_good_query_is_answered(audit: Audit) -> None:

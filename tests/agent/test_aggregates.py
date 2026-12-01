@@ -15,7 +15,7 @@ two aggregate tables, which the committed metric context does not pair.
 
 import copy
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import duckdb
 import pytest
@@ -354,6 +354,10 @@ SECOND = {
     " `p.group_totals_aggregates.group_totals`, NULL, NULL)",
     "as a wildcard table": "SELECT COUNT(*) AS n FROM `p.group_totals_aggregates.group_totals*`",
     "in sql that does not parse": "SELECT FROM FROM (",
+    "in a script block": f"BEGIN {PLACED_TOTALS}; END",
+    "in dynamic sql": f"EXECUTE IMMEDIATE '{PLACED_TOTALS}'",
+    "in a procedure call": "CALL `p.group_totals_aggregates.totals`()",
+    "behind a result with no sql reported": (),
 }
 
 
@@ -386,8 +390,15 @@ def test_a_native_answer_whose_sql_names_a_second_aggregate_table_is_withheld(
         " select figures from group_totals_left_out",
         "SELECT * FROM APPENDS(TABLE `p.group_totals_aggregates.group_totals`, NULL, NULL)",
         "SELECT FROM FROM (",
+        f"EXECUTE IMMEDIATE '{PLACED_TOTALS}'",
     ],
-    ids=["plainly", "a cte of another table's name", "a table function", "sql that does not parse"],
+    ids=[
+        "plainly",
+        "a cte of another table's name",
+        "a table function",
+        "sql that does not parse",
+        "dynamic sql",
+    ],
 )
 def test_a_persona_with_one_aggregate_table_is_never_withheld_its_answer(
     sql: str, audit: Audit, aggregates: dict[str, Any]
@@ -414,6 +425,10 @@ def test_the_native_agent_is_handed_one_table_by_the_earlier_reads() -> None:
     assert minimum_group.native_withheld(frozenset({"group_totals"}), frozenset()) is None
     assert minimum_group.native_withheld(mine, mine) is None
     assert minimum_group.native_withheld(frozenset(), frozenset({"group_totals"})) is not None
+    # SQL that is not text names every table; no SQL names none, unless a result came back.
+    assert minimum_group.native_named(cast(Any, [None]), mine) == mine
+    assert minimum_group.native_named((), mine) == frozenset()
+    assert minimum_group.native_named((), mine, returned=True) == mine
 
 
 def test_a_native_record_counts_the_tables_it_lists_and_all_when_it_lists_none() -> None:
