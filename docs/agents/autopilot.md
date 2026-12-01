@@ -74,6 +74,8 @@ Any other issue keeps `needs-gcp`, one parked because the lab's own project is m
 `cloud` (every wake runs them through the gate stamp; counts in the handoff):
 - `make check`: ruff lint and format, pyright, pytest, the process-id audit, the owner check, the secret scan over tracked files and the contract gate against `origin/main`.
 
+**Running the gate:** `make check` outlasts a foreground call in a cloud session (cut off at 10 minutes), so a wake starts the gate stamp (`gate_stamp.sh -- make check`) with `run_in_background` and a timeout of up to two hours, waits in the same turn for its completion notice, and does not end the turn while it runs; a cut-off foreground run is never read as a result.
+
 No `local` gates: wakes run only the `cloud` gates; a session on the owner's computer runs the same `make check` and the live runs its `owner-machine` item names.
 
 ## Never
