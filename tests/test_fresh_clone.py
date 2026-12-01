@@ -122,6 +122,14 @@ PLANTS: dict[str, tuple[str, str | bytes, bool, str]] = {
         False,
         "not valid UTF-8",
     ),
+    # UTF-7 as iconv writes it: plain ASCII, with the characters the patterns need shifted.
+    "UTF-7 email": ("notes7.txt", "Ask person+AE" + "A-lab-mail.net.\n", False, "email address"),
+    "UTF-7 project variable": (
+        "d.sh",
+        "export GCP+AF" + "8-PROJECT+AD" + "0-acme-ledger-prod\n",
+        False,
+        PROJECT,
+    ),
     # No byte-order mark: ASCII plus NUL bytes, which is valid UTF-8 the patterns never match.
     **{
         f"{codec.upper()} text, no byte-order mark": (
@@ -177,6 +185,8 @@ def test_a_silent_secret_scan_failure_fails_the_check(
         'project: "the-lab"\n',
         "bq --project_id=" + "another-lab query\n",
         'project: "${LEDGER_LAB_GCP_PROJECT}"\n',
+        "Write to someone+AE" + "A-example.com.\n",
+        "Build with C++ and a+b-c, or x+ACE- (a shift that decodes to no pattern's text).\n",
     ],
 )
 def test_placeholders_pass(tmp_path: Path, content: str) -> None:
@@ -216,3 +226,25 @@ def test_only_committed_files_are_checked(tmp_path: Path) -> None:
     repo = repo_with(tmp_path, "doc.md", "clean\n")
     (repo / "loose.md").write_text("Ask person" + AT + "lab-mail.net.\n")
     assert check_clone(repo) == []
+
+
+@pytest.mark.parametrize("encoding", ["UTF-7", "UTF-16LE"])
+def test_a_working_tree_encoding_hides_nothing_committed(tmp_path: Path, encoding: str) -> None:
+    """A tracked `.gitattributes` re-encodes the checkout; the check reads the committed blob."""
+    repo = repo_with(tmp_path, "notes.txt", "Ask person" + AT + "lab-mail.net.\n")
+    (repo / ".gitattributes").write_text(f"notes.txt working-tree-encoding={encoding}\n")
+    git(repo, "add", ".gitattributes")
+    git(repo, "commit", "--quiet", "-m", "encode the checkout")
+    found = check_clone(repo)
+    assert any("notes.txt" in line and "email address" in line for line in found), found
+
+
+def test_the_secret_scan_reads_the_committed_blob(tmp_path: Path) -> None:
+    """detect-secrets skips a UTF-16 checkout silently, so it must read the UTF-8 blob."""
+    plant = 'k = "' + "AK" + "IA" + "Z7Q3M9XK2PL8V4RT" + '"\n'
+    repo = repo_with(tmp_path, "settings.py", plant)
+    (repo / ".gitattributes").write_text("settings.py working-tree-encoding=UTF-16LE\n")
+    git(repo, "add", ".gitattributes")
+    git(repo, "commit", "--quiet", "-m", "encode the checkout")
+    found = check_clone(repo)
+    assert any(line.startswith("secret scan:") and "settings.py" in line for line in found), found
