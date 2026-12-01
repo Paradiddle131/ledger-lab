@@ -84,7 +84,7 @@ portable:
 scan: sync
 	@list=$$(git ls-files) && test -n "$$list" || { echo "scan: git ls-files failed or lists no file; nothing to scan" >&2; exit 1; }
 	@gone=$$(git ls-files --deleted && git ls-files -t | sed -n 's/^S //p') && test -z "$$gone" || { echo "scan: a tracked file is missing from the working tree, so it would not be scanned: $$gone" >&2; exit 1; }
-	git ls-files -z | xargs -0 uv run detect-secrets-hook
+	git ls-files -z | xargs -0 uv run detect-secrets-hook --
 	@echo "scan: $$(git ls-files | wc -l) tracked files, no secret"
 
 # The contracts against the ones on origin/main, read from this clone: fails on a change that

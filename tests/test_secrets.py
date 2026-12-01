@@ -66,17 +66,9 @@ def make_scan(
         pytest.skip("no make: the `make scan` recipe did not run")
     repo = tmp_path / "scratch"
     repo.mkdir()
-    if repository:
-        subprocess.run([GIT, "-C", str(repo), "init", "--quiet"], check=True)
-    for name, text in files.items():
-        (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text(text)
-    if repository and track and files:
-        subprocess.run([GIT, "-C", str(repo), "add", "--", *files], check=True)
-    if then is not None:
-        then(repo)
     # The recipe's `uv run` finds this repository's environment, already synced for this run.
-    # No parent make's flags and no parent git's repository, index or object store reach it.
+    # No parent make's flags and no parent git's repository, index or object store reach the
+    # scratch repository's own git calls or the make under test.
     env = {
         k: v
         for k, v in os.environ.items()
@@ -85,6 +77,15 @@ def make_scan(
     env |= {"UV_PROJECT": str(REPO), "UV_NO_SYNC": "1"}
     # git looks for a repository no higher than the scratch folder, whatever holds tmp_path.
     env |= {"GIT_CEILING_DIRECTORIES": str(tmp_path)}
+    if repository:
+        subprocess.run([GIT, "-C", str(repo), "init", "--quiet"], check=True, env=env)
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+    if repository and track and files:
+        subprocess.run([GIT, "-C", str(repo), "add", "--", *files], check=True, env=env)
+    if then is not None:
+        then(repo)
     return subprocess.run(
         [MAKE, "--no-print-directory", "-f", str(REPO / "Makefile"), "-C", str(repo)]
         + ["-o", "sync", "scan"],
@@ -135,7 +136,8 @@ KEYED = {"README.md": "Public records.\n", "settings.py": f'aws_key = "{key()}"\
 
 def sparse(repo: Path) -> object:
     command = [GIT, "-C", str(repo), "sparse-checkout", "set", "--no-cone", "/README.md"]
-    return subprocess.run(command, check=True, capture_output=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return subprocess.run(command, check=True, capture_output=True, env=env)
 
 
 # Each leaves settings.py, which holds a key, tracked but not in the working tree.
@@ -151,3 +153,12 @@ def test_make_scan_fails_when_a_tracked_file_is_missing(tmp_path: Path, how: str
     assert result.returncode != 0, result.stdout + result.stderr
     assert "missing from the working tree" in result.stderr, result.stderr
     assert "no secret" not in result.stdout, result.stdout
+
+
+def test_make_scan_reads_a_tracked_file_named_like_an_option(tmp_path: Path) -> None:
+    # A tracked file named like detect-secrets' own option would silence every finding if the
+    # recipe passed the paths without `--` before them.
+    files = {"--exclude-lines=.": "x\n", "settings.py": f'aws_key = "{key()}"\n'}
+    result = make_scan(tmp_path, files)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "AWS Access Key" in result.stdout, result.stdout + result.stderr
