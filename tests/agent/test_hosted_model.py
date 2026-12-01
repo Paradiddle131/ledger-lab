@@ -1,8 +1,10 @@
 """The free hosted model of `agent/hosted.py`, over a fake transport: no request leaves the process.
 
 Each test hands `HostedModel` an `httpx.Client` on an `httpx.MockTransport` that records the
-requests it is sent and answers as the test says, so the checks on the model id, the request, the
-reported cost and the infrastructure failures run without a network or a key.
+requests it is sent and answers as the test says, so the checks on the model id, the key's credit
+limit, the request, the reported cost and the infrastructure failures run without a network or a
+key. The transport answers the key endpoint with a credit limit of 0 unless a test says otherwise;
+the test of a model built with no client replaces `httpx.Client` with one on such a transport.
 """
 
 import json
@@ -13,11 +15,13 @@ from typing import Any
 import httpx
 import pytest
 
-from agent.ask import load_context
+from agent.ask import Audit, ask, load_context
 from agent.hosted import (
     ENDPOINT,
+    KEY_ENDPOINT,
     KEY_VARIABLE,
     HostedModel,
+    KeyMaySpend,
     ModelUnavailable,
     PaidReply,
 )
@@ -39,6 +43,8 @@ from agent.model import (
 FREE = "example/small-model:free"
 QUESTION = "What share of the City of Chicago's served payment rows repeat another served row?"
 QUERY = "duplicate-payment-rate"
+# A persona whose rows answer `QUESTION`.
+CHICAGO = "accountant-chicago"
 
 
 def completion(content: str | None, *, cost: Any = 0, model: str = FREE) -> dict[str, Any]:
@@ -50,24 +56,45 @@ def completion(content: str | None, *, cost: Any = 0, model: str = FREE) -> dict
     }
 
 
-class Fake:
-    """A transport that records each request and answers with the next of `answers`."""
+Answer = httpx.Response | Callable[[httpx.Request], httpx.Response]
 
-    def __init__(self, *answers: httpx.Response | Callable[[httpx.Request], httpx.Response]):
+
+def key_limit(limit: Any) -> httpx.Response:
+    """The key endpoint's answer for a key whose credit limit is `limit`."""
+    return httpx.Response(
+        200, json={"data": {"label": "example", "limit": limit, "usage": 0, "is_free_tier": False}}
+    )
+
+
+class Fake:
+    """A transport that records each request: one to the key endpoint is answered with `key`, any
+    other with the next of `answers`; `seen` holds every request in order, `requests` the others."""
+
+    def __init__(self, *answers: Answer, key: Answer | None = None):
         self.answers = list(answers)
+        self.key = key_limit(0) if key is None else key
+        self.seen: list[httpx.Request] = []
         self.requests: list[httpx.Request] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        self.requests.append(request)
-        answer = self.answers.pop(0)
+        self.seen.append(request)
+        if str(request.url) == KEY_ENDPOINT:
+            answer = self.key
+        else:
+            self.requests.append(request)
+            answer = self.answers.pop(0)
         return answer(request) if callable(answer) else answer
+
+    @property
+    def key_reads(self) -> list[httpx.Request]:
+        return [r for r in self.seen if str(r.url) == KEY_ENDPOINT]
 
     def body(self, number: int = 0) -> dict[str, Any]:
         return json.loads(self.requests[number].content)
 
 
-def hosted(*answers: httpx.Response | Callable[[httpx.Request], httpx.Response], key=None):
-    fake = Fake(*answers)
+def hosted(*answers: Answer, key=None, key_answer: Answer | None = None):
+    fake = Fake(*answers, key=key_answer)
     model = HostedModel(FREE, client=httpx.Client(transport=httpx.MockTransport(fake)), key=key)
     return model, fake
 
@@ -118,7 +145,7 @@ def test_a_request_asks_for_zero_priced_routing_and_the_reported_cost() -> None:
 def test_the_key_goes_as_a_bearer_token_only_when_it_is_set() -> None:
     model, fake = hosted(ok('{"calls": []}'), key="sk-example-not-a-key")
     model.plan(turn())
-    assert fake.requests[0].headers["authorization"] == "Bearer sk-example-not-a-key"
+    assert [r.headers["authorization"] for r in fake.seen] == ["Bearer sk-example-not-a-key"] * 2
     built = model_from_config(
         {MODEL_VARIABLE: FREE, KEY_VARIABLE: "sk-example-not-a-key"}, load_context()
     )
@@ -286,3 +313,201 @@ def test_a_step_shows_everything_the_turn_holds() -> None:
         "the tool policy denied it",
     ):
         assert expected in shown
+
+
+# --- the key's credit limit -----------------------------------------------------------------------
+
+
+def test_the_key_endpoint_shares_the_chat_endpoint_s_base() -> None:
+    assert ENDPOINT == "https://openrouter.ai/api/v1/chat/completions"
+    assert KEY_ENDPOINT == "https://openrouter.ai/api/v1/key"
+
+
+def test_the_key_is_read_once_with_a_bodiless_get_before_the_first_call() -> None:
+    model, fake = hosted(ok('{"calls": []}'), ok('{"reply": "done"}'))
+    model.plan(turn())
+    model.step(turn())
+    assert [(r.method, str(r.url)) for r in fake.seen] == [
+        ("GET", KEY_ENDPOINT),
+        ("POST", ENDPOINT),
+        ("POST", ENDPOINT),
+    ]
+    assert fake.seen[0].content == b""
+    assert "authorization" not in fake.seen[0].headers
+
+
+@pytest.mark.parametrize("limit", [0, 0.0])
+def test_a_key_whose_credit_limit_is_zero_lets_the_calls_go(limit: Any) -> None:
+    model, fake = hosted(ok('{"calls": []}'), key_answer=key_limit(limit))
+    assert model.plan(turn()) == ()
+    assert len(fake.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        key_limit(50),
+        key_limit(0.0001),
+        key_limit(-1),
+        key_limit(None),
+        key_limit("0"),
+        key_limit(False),
+        key_limit(True),
+        key_limit([0]),
+        httpx.Response(200, json={"data": {"label": "example", "usage": 0}}),
+        httpx.Response(200, json={"limit": 0}),
+        httpx.Response(200, json={"data": None}),
+        httpx.Response(200, json={"data": [0]}),
+        httpx.Response(200, json=[{"data": {"limit": 0}}]),
+        httpx.Response(200, text="not json"),
+        httpx.Response(200, content=b'{"data": {"limit": NaN}}'),
+        httpx.Response(401, json={"data": {"limit": 0}}),
+        httpx.Response(429, json={"data": {"limit": 0}}),
+        httpx.Response(500, json={"data": {"limit": 0}}),
+        httpx.Response(302, headers={"location": KEY_ENDPOINT}),
+        refused,
+        timed_out,
+    ],
+    ids=[
+        "positive-limit",
+        "small-positive-limit",
+        "negative-limit",
+        "null-limit",
+        "text-limit",
+        "false-limit",
+        "true-limit",
+        "list-limit",
+        "missing-limit",
+        "limit-outside-data",
+        "null-data",
+        "list-data",
+        "not-an-object",
+        "not-json",
+        "nan-limit",
+        "unauthorised",
+        "rate-limit",
+        "server-error",
+        "redirect",
+        "refused",
+        "timeout",
+    ],
+)
+def test_a_key_not_shown_to_have_a_zero_limit_refuses_every_call_unsent(answer: Any) -> None:
+    model, fake = hosted(ok('{"calls": []}'), ok('{"reply": "done"}'), key_answer=answer)
+    with pytest.raises(KeyMaySpend):
+        model.plan(turn())
+    with pytest.raises(KeyMaySpend):
+        model.step(turn())
+    assert fake.requests == []
+    assert len(fake.key_reads) == 1
+
+
+def test_a_redirect_from_the_key_endpoint_is_not_followed_even_by_a_client_that_follows() -> None:
+    seen: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if str(request.url) == KEY_ENDPOINT:
+            return httpx.Response(302, headers={"location": "https://openrouter.ai/elsewhere"})
+        return key_limit(0)
+
+    client = httpx.Client(transport=httpx.MockTransport(answer), follow_redirects=True)
+    with pytest.raises(KeyMaySpend):
+        HostedModel(FREE, client=client).plan(turn())
+    assert seen == [KEY_ENDPOINT]
+
+
+def test_each_model_reads_the_key_itself_on_a_shared_client() -> None:
+    fake = Fake(ok('{"reply": "done"}'), ok('{"reply": "done"}'))
+    client = httpx.Client(transport=httpx.MockTransport(fake))
+    HostedModel(FREE, client=client).step(turn())
+    fake.key = key_limit(50)
+    with pytest.raises(KeyMaySpend):
+        HostedModel(FREE, client=client).step(turn())
+    assert [r.method for r in fake.seen] == ["GET", "POST", "GET"]
+
+
+def test_a_refused_key_is_its_own_error_neither_no_answer_nor_a_paid_reply() -> None:
+    assert not issubclass(KeyMaySpend, ModelUnavailable | PaidReply)
+
+
+def test_ask_raises_a_refused_key_with_no_call_sent(as_persona: Any, audit: Audit) -> None:
+    model, fake = hosted(ok('{"calls": []}'), key_answer=key_limit(50))
+    with pytest.raises(KeyMaySpend):
+        ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=model)
+    assert fake.requests == [] and len(fake.key_reads) == 1
+
+
+# --- reading a reply ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("content", [None, "", "   "])
+@pytest.mark.parametrize("usage", [{}, None], ids=["no-cost", "no-usage"])
+def test_an_empty_reply_reporting_no_cost_is_no_answer(content: Any, usage: Any) -> None:
+    answer = completion(content)
+    if usage is None:
+        del answer["usage"]
+    else:
+        answer["usage"] = usage
+    model, _ = hosted(httpx.Response(200, json=answer))
+    with pytest.raises(ModelUnavailable):
+        model.plan(turn())
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        completion(None, cost=0.01),
+        completion("", model="example/paid"),
+        {"error": {"code": 502, "message": "upstream"}, "usage": {"cost": 0.01}},
+        {
+            "model": "example/paid",
+            "choices": [{"message": {"content": "partial"}, "finish_reason": "error"}],
+            "usage": {"cost": 0},
+        },
+    ],
+    ids=["empty-with-cost", "empty-from-another-model", "error-with-cost", "error-another-model"],
+)
+def test_a_reply_with_no_answer_that_shows_spend_is_still_a_paid_reply(answer: Any) -> None:
+    model, _ = hosted(httpx.Response(200, json=answer))
+    with pytest.raises(PaidReply):
+        model.plan(turn())
+
+
+@pytest.mark.parametrize("native", ["error", "ERROR"])
+def test_a_choice_whose_native_finish_reason_is_error_is_no_answer(native: str) -> None:
+    answer = completion('{"reply": "partial"}')
+    answer["choices"][0] |= {"finish_reason": "stop", "native_finish_reason": native}
+    model, _ = hosted(httpx.Response(200, json=answer))
+    with pytest.raises(ModelUnavailable):
+        model.step(turn())
+
+
+def test_a_null_error_on_the_body_or_the_choice_is_no_error() -> None:
+    on_body = completion('{"reply": "done"}') | {"error": None}
+    on_choice = completion('{"reply": "done"}')
+    on_choice["choices"][0]["error"] = None
+    model, _ = hosted(httpx.Response(200, json=on_body), httpx.Response(200, json=on_choice))
+    assert model.step(turn()) == Reply("done")
+    assert model.step(turn()) == Reply("done")
+
+
+def test_ask_leaves_no_client_of_the_hosted_model_open(
+    monkeypatch: pytest.MonkeyPatch, as_persona: Any, audit: Audit
+) -> None:
+    fake = Fake(
+        ok(f'{{"calls": ["{QUERY}"]}}'), ok(f'{{"call": "{QUERY}"}}'), ok('{"reply": "done"}')
+    )
+    real = httpx.Client
+    opened: list[httpx.Client] = []
+
+    def client(*args: Any, **kwargs: Any) -> httpx.Client:
+        made = real(transport=httpx.MockTransport(fake))
+        opened.append(made)
+        return made
+
+    monkeypatch.setattr(httpx, "Client", client)
+    monkeypatch.setenv(MODEL_VARIABLE, FREE)
+    ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit)
+    assert [r.method for r in fake.seen] == ["GET", "POST", "POST", "POST"]
+    assert opened and all(made.is_closed for made in opened)
