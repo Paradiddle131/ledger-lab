@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -51,10 +52,16 @@ def test_a_clean_file_passes_the_scan(tmp_path: Path) -> None:
 
 
 def make_scan(
-    tmp_path: Path, files: dict[str, str], *, repository: bool = True, track: bool = True
+    tmp_path: Path,
+    files: dict[str, str],
+    *,
+    repository: bool = True,
+    track: bool = True,
+    then: Callable[[Path], object] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """`make scan` with this repository's Makefile in a scratch folder holding `files`: a git
-    repository tracking them, unless `repository` or `track` is false."""
+    repository tracking them, unless `repository` or `track` is false; `then` is called on it after
+    they are tracked."""
     if MAKE is None:
         pytest.skip("no make: the `make scan` recipe did not run")
     repo = tmp_path / "scratch"
@@ -66,13 +73,18 @@ def make_scan(
         (repo / name).write_text(text)
     if repository and track and files:
         subprocess.run([GIT, "-C", str(repo), "add", "--", *files], check=True)
+    if then is not None:
+        then(repo)
     # The recipe's `uv run` finds this repository's environment, already synced for this run.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("MAKE") and k != "MFLAGS"}
+    # No parent make's flags and no parent git's repository, index or object store reach it.
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("MAKE", "GIT_")) and k not in ("MFLAGS", "GNUMAKEFLAGS")
+    }
     env |= {"UV_PROJECT": str(REPO), "UV_NO_SYNC": "1"}
     # git looks for a repository no higher than the scratch folder, whatever holds tmp_path.
     env |= {"GIT_CEILING_DIRECTORIES": str(tmp_path)}
-    env.pop("GIT_DIR", None)
-    env.pop("GIT_WORK_TREE", None)
     return subprocess.run(
         [MAKE, "--no-print-directory", "-f", str(REPO / "Makefile"), "-C", str(repo)]
         + ["-o", "sync", "scan"],
@@ -115,4 +127,27 @@ def test_make_scan_fails_on_a_repository_that_tracks_no_file(tmp_path: Path) -> 
     result = make_scan(tmp_path, {"settings.py": f'aws_key = "{key()}"\n'}, track=False)
     assert result.returncode != 0, result.stdout + result.stderr
     assert "git ls-files failed or lists no file" in result.stderr, result.stderr
+    assert "no secret" not in result.stdout, result.stdout
+
+
+KEYED = {"README.md": "Public records.\n", "settings.py": f'aws_key = "{key()}"\n'}
+
+
+def sparse(repo: Path) -> object:
+    command = [GIT, "-C", str(repo), "sparse-checkout", "set", "--no-cone", "/README.md"]
+    return subprocess.run(command, check=True, capture_output=True)
+
+
+# Each leaves settings.py, which holds a key, tracked but not in the working tree.
+MISSING: dict[str, Callable[[Path], object]] = {
+    "deleted": lambda repo: (repo / "settings.py").unlink(),
+    "left out by a sparse checkout": sparse,
+}
+
+
+@pytest.mark.parametrize("how", MISSING)
+def test_make_scan_fails_when_a_tracked_file_is_missing(tmp_path: Path, how: str) -> None:
+    result = make_scan(tmp_path, KEYED, then=MISSING[how])
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "missing from the working tree" in result.stderr, result.stderr
     assert "no secret" not in result.stdout, result.stdout

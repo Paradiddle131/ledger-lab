@@ -77,10 +77,13 @@ portable:
 	@test -f $(GUARDS)/check-portable.sh || { echo "portable: no rules collection at $(LOADOUT); pass LOADOUT=<clone>" >&2; exit 1; }
 	bash $(GUARDS)/check-portable.sh --all .
 
-# The first line fails when `git ls-files` fails (outside a repository) or lists no file, so the
-# pipe below, whose status is xargs's alone, never passes by scanning nothing (tests/test_secrets.py).
+# The first line fails when `git ls-files` fails (outside a repository) or lists no file, and the
+# second when a tracked file is missing from the working tree (deleted, or left out by a sparse
+# checkout), which detect-secrets skips silently: so the pipe below, whose status is xargs's alone,
+# never passes by scanning nothing or less than is tracked (tests/test_secrets.py).
 scan: sync
 	@list=$$(git ls-files) && test -n "$$list" || { echo "scan: git ls-files failed or lists no file; nothing to scan" >&2; exit 1; }
+	@gone=$$(git ls-files --deleted && git ls-files -t | sed -n 's/^S //p') && test -z "$$gone" || { echo "scan: a tracked file is missing from the working tree, so it would not be scanned: $$gone" >&2; exit 1; }
 	git ls-files -z | xargs -0 uv run detect-secrets-hook
 	@echo "scan: $$(git ls-files | wc -l) tracked files, no secret"
 
