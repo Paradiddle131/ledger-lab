@@ -77,7 +77,10 @@ portable:
 	@test -f $(GUARDS)/check-portable.sh || { echo "portable: no rules collection at $(LOADOUT); pass LOADOUT=<clone>" >&2; exit 1; }
 	bash $(GUARDS)/check-portable.sh --all .
 
+# The first line fails when `git ls-files` fails (outside a repository) or lists no file, so the
+# pipe below, whose status is xargs's alone, never passes by scanning nothing (tests/test_secrets.py).
 scan: sync
+	@list=$$(git ls-files) && test -n "$$list" || { echo "scan: git ls-files failed or lists no file; nothing to scan" >&2; exit 1; }
 	git ls-files -z | xargs -0 uv run detect-secrets-hook
 	@echo "scan: $$(git ls-files | wc -l) tracked files, no secret"
 

@@ -19,6 +19,9 @@ whether it sees the lab's project, and logs the answer. What is checked:
   for the `test` target, by `--eval` or a `MAKEFILES` file, fails make before any read or pytest;
   under `.POSIX` a failed pytest is still read after; the `test` recipe's command lines hold no
   make variable, and run each Python script with `-E`;
+- a lab variable a parent make hands down (in MAKEFLAGS or GNUMAKEFLAGS, or exported by a file in
+  MAKEFILES) does not reach the make under test: elsewhere, pytest still runs alone; and none of
+  the variables in PARENT_MAKE reaches it;
 - the invented project id is not in make's output, in each of these runs.
 
 No GCP call and no real test suite runs: the stub stands in for every `uv` command, and only
@@ -33,6 +36,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from tests.platform.test_cost_check import PARENT_MAKE
 
 REPO = Path(__file__).resolve().parents[2]
 PROJECT = "example-lab-project"
@@ -99,8 +104,7 @@ def environment(tmp_path: Path, lab: dict[str, str], **fake: str) -> dict[str, s
     base = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith("LEDGER_LAB_")
-        and k not in ("GCP_PROJECT", "MAKEFLAGS", "MFLAGS", "MAKELEVEL")
+        if not k.startswith("LEDGER_LAB_") and k not in ("GCP_PROJECT", "MAKEFLAGS", "MFLAGS", "MAKELEVEL")
     }
     base["PATH"] = f"{stubs}{os.pathsep}{base['PATH']}"
     base["FAKE_LOG"] = str(tmp_path / "uv.log")
@@ -157,6 +161,37 @@ def test_elsewhere_pytest_runs_alone(
     result, events = run(tmp_path, lab, *target)
     assert result.returncode == 0, result.stdout + result.stderr
     assert events == ["pytest:elsewhere"]
+
+
+# Each way a parent make (or the shell running this suite) hands the make under test a lab
+# variable: (variable, value), `@FILE@` replaced by a makefile that exports it.
+PARENT_ROUTES = {
+    "makeflags": ("MAKEFLAGS", f"LEDGER_LAB_GCP_PROJECT={PROJECT}"),
+    "gnumakeflags": ("GNUMAKEFLAGS", f"LEDGER_LAB_GCP_PROJECT={PROJECT}"),
+    "makefiles": ("MAKEFILES", "@FILE@"),
+}
+
+
+@pytest.mark.parametrize(("variable", "value"), PARENT_ROUTES.values(), ids=PARENT_ROUTES.keys())
+def test_a_lab_variable_from_a_parent_make_does_not_reach_the_make_under_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    if value == "@FILE@":
+        parent = tmp_path / "parent.mk"
+        parent.write_text(f"export LEDGER_LAB_GCP_PROJECT = {PROJECT}\n")
+        value = str(parent)
+    monkeypatch.setenv(variable, value)
+    result, events = run(tmp_path, {}, "test")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert events == ["pytest:elsewhere"]
+
+
+def test_no_parent_make_variable_reaches_the_make_under_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for variable in PARENT_MAKE:
+        monkeypatch.setenv(variable, "parent")
+    assert not set(PARENT_MAKE) & set(environment(tmp_path, {}))
 
 
 @pytest.mark.parametrize("target", INVOCATIONS, ids=INVOCATION_IDS)
