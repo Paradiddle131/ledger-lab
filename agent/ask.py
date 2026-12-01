@@ -1,10 +1,14 @@
 """The own agent's one question-to-answer interface: `ask(persona, question, ...)`.
 
 Given `native=`, the turn is the native data agent's instead (`agent/native.py`): the checks on
-the persona, the session and the day's turns below hold, then the native agent answers, and the
-record is written as the `native-agent`'s, with no metric and no run, the SQL it generated and its
-rows sealed under `generated`; a failure is recorded `failed` with `connection-error` and raised.
-The rest of this docstring is the own agent's turn.
+the persona, the session and the day's turns below hold, then the native agent answers, handed at
+most one of the persona's aggregate tables when it has two or more, the one its earlier reads in
+the audit log, own or native, in any session, decide (`agent/aggregates.py`); its answer is
+withheld, and the turn recorded `refused` with `policy`, when the SQL it reports names an aggregate
+table of the persona's it was not handed. The record is written as the `native-agent`'s, with no
+metric and no run, the SQL it generated and its rows sealed under `generated`, and the aggregate
+tables the turn counts as read in clear under `aggregate_tables`; a failure is recorded `failed`
+with `connection-error` and raised. The rest of this docstring is the own agent's turn.
 
 `ask` shows the model (`agent/model.py`) the question, the verified queries and the glossary of
 the metric context (`semantics/context.json`, or what the caller passes), and the column
@@ -58,8 +62,9 @@ What `ask` checks, in this order:
   - a verified query that names one of the persona's aggregate tables (the tables of the products
     its grants read in aggregate, `access/aggregates.yaml`) is a `Refusal` when the persona has
     read another of them, in a run that returned in an earlier record of the persona's in the
-    audit log, in any session or none, or earlier in the turn (`agent/aggregates.py`, which says
-    what it reads and its limits); it counts as a denial of the policy for the turn's outcome;
+    audit log or in an earlier native turn's record of the persona's, in any session or none, or
+    earlier in the turn (`agent/aggregates.py`, which says what it reads and its limits); it
+    counts as a denial of the policy for the turn's outcome;
   - only then is a connection opened, by calling `as_persona(persona)`, at most once per `ask`;
     a BigQuery one (`agent/bigquery.py`) is run on BigQuery and any other as a local engine
     connection; on BigQuery, before the first query, `agent.bigquery.verify` checks that BigQuery
@@ -268,9 +273,13 @@ SCHEMA = re.compile(r"[a-z_][a-z0-9_]*")
 
 ENGINE = "duckdb"
 AGENT = "own-agent"
-# A native-mode turn: the question, the asking persona and the labels its identity check's job
-# carries, to the native agent's answer (`agent.native.ask_native` behind a closure).
-NativeMode = Callable[[str, str, Mapping[str, str]], NativeAnswer]
+# A native-mode turn: the asking persona, the question, the labels its identity check's job carries
+# and the persona's aggregate tables the agent may be handed (`agent/aggregates.py`), to the native
+# agent's answer (`agent.native.ask_native` behind a closure, passing the last as its
+# `aggregate_tables`).
+NativeMode = Callable[[str, str, Mapping[str, str], frozenset[str]], NativeAnswer]
+# The text a native turn shows when its answer is withheld for naming a second aggregate table.
+NATIVE_WITHHELD = "The native agent's answer is withheld: {reason}."
 # The stop reasons of a turn that reached MAX_TOOL_CALLS, or MAX_REFUSALS with no query run, and
 # the refusal reason of one whose only refusals of note were unplanned calls, from the schema's
 # fixed lists.
@@ -393,8 +402,10 @@ def ask(
     record written to `audit.log` holds.
     """
     session = uuid.uuid4().hex
-    # The agent that takes the turn, as its records name it, the checks before it included.
+    # The agent that takes the turn, as its records name it, the checks before it included; a
+    # native turn refused or stopped before the agent is asked counts no aggregate table as read.
     taking = AGENT if native is None else NATIVE_AGENT
+    unread: tuple[str, ...] | None = None if native is None else ()
     history: tuple[Exchange, ...] = ()
     refusal: NoPersonaError | None = None
     personas: Mapping[str, Any] = {}
@@ -409,7 +420,18 @@ def ask(
             refusal.__cause__ = error
     if refusal is not None:
         outcome = ("refused", "no-identity")
-        record(audit, None, session, question, outcome, [], [], str(refusal), agent=taking)
+        record(
+            audit,
+            None,
+            session,
+            question,
+            outcome,
+            [],
+            [],
+            str(refusal),
+            agent=taking,
+            aggregate_tables=unread,
+        )
         raise refusal
     if conversation is not None:
         foreign: ForeignSession | None = None
@@ -429,7 +451,18 @@ def ask(
             # and a record line is never purged. Written outside the `except`, so an
             # `AuditWriteFailed` carries no context.
             outcome = ("refused", FOREIGN_SESSION)
-            record(audit, persona, session, question, outcome, [], [], str(foreign), agent=taking)
+            record(
+                audit,
+                persona,
+                session,
+                question,
+                outcome,
+                [],
+                [],
+                str(foreign),
+                agent=taking,
+                aggregate_tables=unread,
+            )
             raise foreign
         session = conversation.session
     turn = history[-1].turn + 1 if history else 1
@@ -441,19 +474,31 @@ def ask(
         if turns_today(records, persona, asked) >= limits.turns_per_person_per_day:
             outcome = ("stopped", TURN_CAP)
             written = record(
-                audit, persona, session, question, outcome, [], [], TURN_CAPPED, turn, agent=taking
+                audit,
+                persona,
+                session,
+                question,
+                outcome,
+                [],
+                [],
+                TURN_CAPPED,
+                turn,
+                agent=taking,
+                aggregate_tables=unread,
             )
             _keep(conversation, session, persona, Exchange(turn, question, TURN_CAPPED), written)
             return Answer(persona, question, TURN_CAPPED, (), ())
-        if native is not None:
-            return _ask_native(native, audit, persona, session, question, turn, conversation)
-        queries = load_context() if queries is None else queries
-        # The persona's aggregate tables, and those its earlier runs read, in any session: a
-        # persona reads one of them (`agent/aggregates.py`).
-        mine = minimum_group.aggregate_tables(
-            personas, minimum_group.load_aggregates() if aggregates is None else aggregates, persona
-        )
+        # The persona's aggregate tables, and those its earlier turns read, own or native, in any
+        # session: a persona reads one of them (`agent/aggregates.py`).
+        aggregates = minimum_group.load_aggregates() if aggregates is None else aggregates
+        mine = minimum_group.aggregate_tables(personas, aggregates, persona)
         persona_read = minimum_group.persona_reads(records, persona, mine)
+        if native is not None:
+            ordered = minimum_group.in_catalogue_order(aggregates, mine)
+            handed = minimum_group.native_handed(ordered, persona_read)
+            asking = (persona, session, question, turn)
+            return _ask_native(native, audit, asking, conversation, mine, handed)
+        queries = load_context() if queries is None else queries
         shown = (tuple(load_glossary() if glossary is None else glossary), tuple(columns))
         model = model_from_config(os.environ, queries) if model is None else model
         connection: Connection | None = None
@@ -620,24 +665,42 @@ def ask(
 def _ask_native(
     native: NativeMode,
     audit: Audit,
-    persona: str,
-    session: str,
-    question: str,
-    turn: int,
+    asking: tuple[str, str, str, int],
     conversation: Conversation | None,
+    mine: frozenset[str],
+    handed: frozenset[str],
 ) -> Answer:
     """The native mode's turn, after `ask`'s identity, session and turn-cap checks: the native
-    agent answers, its record written as the `native-agent`'s, holding its own SQL and rows."""
+    agent answers, handed the aggregate tables `handed` of the persona's `mine`, its record written
+    as the `native-agent`'s, holding its own SQL and rows sealed and the aggregate tables the turn
+    counts as read in clear; an answer whose SQL names one of `mine` it was not handed is
+    withheld."""
+    persona, session, question, turn = asking
     raised: Exception | None = None
     answered: NativeAnswer | None = None
+    labels = bigquery.job_labels(NATIVE_AGENT, session, turn)
     try:
-        answered = native(persona, question, bigquery.job_labels(NATIVE_AGENT, session, turn))
+        answered = native(persona, question, labels, handed)
     except Exception as error:
         raised = error
     if raised is not None or answered is None:
-        # Written outside the `except`, so an `AuditWriteFailed` carries no context.
+        # Written outside the `except`, so an `AuditWriteFailed` carries no context. The agent may
+        # have read the tables it was handed before it failed.
         outcome: tuple[str, str | None] = ("failed", CONNECTION_ERROR)
-        record(audit, persona, session, question, outcome, [], [], None, turn, agent=NATIVE_AGENT)
+        read = sorted(handed)
+        record(
+            audit,
+            persona,
+            session,
+            question,
+            outcome,
+            [],
+            [],
+            None,
+            turn,
+            agent=NATIVE_AGENT,
+            aggregate_tables=read,
+        )
         raise raised or NativeAgentError("the native agent answered nothing")
     generated = {
         "sql": list(answered.sql),
@@ -648,22 +711,29 @@ def _ask_native(
     # and the agent gave a final text: a query refused at the cap, a last query with no result or an
     # error after the result leaves the turn abstained.
     answered_ok = answered.settled and answered.rows and answered.text
-    status = "answered" if answered_ok else "abstained"
+    outcome = ("answered", None) if answered_ok else ("abstained", None)
+    named = minimum_group.native_named(answered.sql, mine)
+    text = answered.text
+    shown: NativeAnswer | None = answered
+    if (why := minimum_group.native_withheld(handed, named)) is not None:
+        # Its queries ran: the turn counts every table they name, and shows none of their rows.
+        outcome, text, shown = ("refused", "policy"), NATIVE_WITHHELD.format(reason=why), None
     written = record(
         audit,
         persona,
         session,
         question,
-        (status, None),
+        outcome,
         [],
         [],
-        answered.text,
+        text,
         turn,
         agent=NATIVE_AGENT,
         generated=generated,
+        aggregate_tables=sorted(handed | named),
     )
-    _keep(conversation, session, persona, Exchange(turn, question, answered.text), written)
-    return Answer(persona, question, answered.text, (), (), native=answered)
+    _keep(conversation, session, persona, Exchange(turn, question, text), written)
+    return Answer(persona, question, text, (), (), native=shown)
 
 
 def _turn_held(audit: Audit, persona: str) -> contextlib.ExitStack:
@@ -732,6 +802,7 @@ def record(
     *,
     agent: str = AGENT,
     generated: Mapping[str, Any] | None = None,
+    aggregate_tables: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Write one turn's record to `audit.log`, each sealed value under a salt of its own; any
     `Exception` on the way is raised as `AuditWriteFailed`, raised after the failure is handled,
@@ -776,6 +847,8 @@ def record(
             body["answer"] = sealed("answer", text)
         if generated is not None:
             body["generated"] = sealed("generated", dict(generated))
+        if aggregate_tables is not None:
+            body[minimum_group.NATIVE_READS] = list(aggregate_tables)
         if reason is not None:
             body["reason"] = reason
         return audit.log.append(body, kept)

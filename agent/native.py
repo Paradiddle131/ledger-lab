@@ -29,8 +29,9 @@ Each call carries:
   `WrongIdentity` and sends no chat, so no answer comes from another identity's view;
 - the tables the persona reads on BigQuery, as `datasourceReferences.bq.tableReferences`: the
   relations `agent/bigquery.py`'s `relations` gives it (its purposes' views and the aggregate views
-  it reads), so the agent is shown no table the persona is not granted, and the warehouse refuses
-  the rest;
+  it reads), less each aggregate view whose name `aggregate_tables` does not hold (it holds none
+  by default; `ask` hands at most one to a persona with two or more, `agent/aggregates.py`), so
+  the agent is shown no table the persona is not granted, and the warehouse refuses the rest;
 - `options.datasource.bigQueryMaxBilledBytes`, the per-job cap: the turn's `bytes_billed_per_turn`
   (`agent/limits.py`), never more than the persona queries' own cap (`MAX_BYTES_BILLED`); a query
   estimated past it fails without a charge, as the cost-management page
@@ -50,6 +51,9 @@ Stated limits:
   figures, so a figure here is the agent's, not a cited cell; its record seals the SQL it generated
   and its rows (`generated`) but holds no run, since the chat answers no job reference this mode
   reads, and the SQL is the agent's own, with its values in clear;
+- an aggregate view left out of the table references is still one the persona's token reads: the
+  references say what the agent is shown, not what the warehouse lets its jobs read, so `ask`
+  also withholds an answer whose reported SQL names one (`agent/aggregates.py`);
 - the call's response is read whole, as a JSON array of messages (one message alone is read as
   one), not as a stream;
 - behind the cloud session's proxy, which replaces the token on `*.googleapis.com` with the
@@ -60,7 +64,7 @@ Stated limits:
 
 import json
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -69,6 +73,7 @@ from urllib.parse import quote
 
 import httpx
 
+from access import thresholds
 from access.bigquery import MAX_BYTES_BILLED, PersonaSession, Runner, chain, mint
 from access.bigquery import _run as run_gcloud
 from access.identities import identity
@@ -168,6 +173,23 @@ def table_references(
     ]
 
 
+def handed(
+    places: Mapping[str, tuple[tuple[str, str], ...]],
+    catalogues: Catalogues,
+    aggregate_tables: Collection[str],
+) -> dict[str, tuple[tuple[str, str], ...]]:
+    """The relations `places`, less each aggregate view (a view of a product's aggregates dataset)
+    whose name, casefolded, `aggregate_tables` does not hold."""
+    datasets = {thresholds.aggregates_dataset(p) for p in catalogues.aggregates["products"]}
+    allowed = {name.casefold() for name in aggregate_tables}
+    kept: dict[str, tuple[tuple[str, str], ...]] = {}
+    for name, found in places.items():
+        left = tuple(p for p in found if p[0] not in datasets or name.casefold() in allowed)
+        if left:
+            kept[name] = left
+    return kept
+
+
 def chat_body(
     question: str,
     project: str,
@@ -245,9 +267,11 @@ def ask_native(
     instruction: str | None = None,
     run: Runner = run_gcloud,
     labels: Mapping[str, str] | None = None,
+    aggregate_tables: Collection[str] = (),
 ) -> NativeAnswer:
     """Ask the native agent `question` as `persona`; see the module's docstring. `labels` go on
-    the identity check's job (by default the native agent's, session `none`, turn 1)."""
+    the identity check's job (by default the native agent's, session `none`, turn 1);
+    `aggregate_tables` names the persona's aggregate views the agent is shown (by default none)."""
     day = utc_today() if today is None else today
     if not free_window_open(day):
         raise OutsideFreeWindow(
@@ -256,9 +280,11 @@ def ask_native(
         )
     known = load_catalogues() if catalogues is None else catalogues
     account = identity(known.access, persona).service_account(project)
-    places = relations(persona, known)
+    places = handed(relations(persona, known), known, aggregate_tables)
     if not places:
-        raise NativeAgentError("the persona reads no table, so the native agent is not asked")
+        raise NativeAgentError(
+            "the persona reads no table the native agent may be shown, so it is not asked"
+        )
     ceilings = load_limits() if limits is None else limits
     cap = min(ceilings.bytes_billed_per_turn, MAX_BYTES_BILLED)
     if cap <= 0:

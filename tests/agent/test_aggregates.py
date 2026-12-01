@@ -6,10 +6,14 @@ groups; the tests here show that, on the sample build, for each aggregate table 
 (the group totals' own table holds none for any reader of the sample build), and that `ask` lets a
 persona read one aggregate table: a second one is refused, in a later turn, in the same turn, in
 another session and in a turn asked without a conversation, named plainly or hidden behind a CTE
-or a table function, while the same table again runs. The verified queries are the tests' own,
-over the group totals' two aggregate tables, which the committed metric context does not pair.
+or a table function, while the same table again runs; and that a scripted native agent is handed
+one aggregate table, the one the persona's earlier reads name or else the first in the catalogue's
+order, and its answer is withheld when its reported SQL names, or may name, another, never for a
+persona with one aggregate table. The verified queries are the tests' own, over the group totals'
+two aggregate tables, which the committed metric context does not pair.
 """
 
+import copy
 from collections.abc import Callable
 from typing import Any
 
@@ -18,10 +22,10 @@ import pytest
 
 from access.compile import quote
 from agent import aggregates as minimum_group
-from agent.ask import Answer, Audit, ask, load_context
+from agent.ask import Answer, Audit, ask, load_context, record
 from agent.evals.adversarial import MemoryStore
 from agent.model import Citation, Reply, ToolCall, Turn, VerifiedQuery
-from agent.native import NativeAnswer
+from agent.native import NATIVE_AGENT, NativeAnswer
 from agent.sessions import Conversation
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
@@ -232,32 +236,214 @@ def test_earlier_runs_count_for_the_persona_in_every_session_and_for_no_other() 
     assert minimum_group.refusal(frozenset(), frozenset()) is None
 
 
-def test_after_a_native_turn_the_own_agent_reads_no_aggregate_table_in_the_session(
-    as_persona: Any, audit: Audit
-) -> None:
-    """The native agent's SQL is kept only sealed, so a native turn of the persona's counts as
-    reading every aggregate table of the persona: the own agent's next query over one is refused,
-    in the session and in a new one."""
+class Native:
+    """A scripted native agent: it reports `sql` and answers `42`, keeping the aggregate tables
+    each turn handed it."""
 
-    def native(persona: str, question: str, labels: Any) -> NativeAnswer:
-        sql = ("select sum(figures) as figures from group_totals_left_out",)
-        return NativeAnswer(persona, question, "42", sql, ("figures",), ((42,),), (), settled=True)
+    def __init__(self, *sql: str) -> None:
+        self.sql = sql
+        self.handed: list[frozenset[str]] = []
 
-    store = MemoryStore()
-    session = Conversation(store, store.start(PERSONA))
-    ask(
+    def __call__(
+        self, persona: str, question: str, labels: Any, handed: frozenset[str]
+    ) -> NativeAnswer:
+        self.handed.append(handed)
+        return NativeAnswer(
+            persona, question, "42", self.sql, ("figures",), ((42,),), (), settled=True
+        )
+
+
+def natively(
+    native: Native,
+    audit: Audit,
+    conversation: Conversation | None = None,
+    aggregates: dict[str, Any] | None = None,
+) -> Answer:
+    return ask(
         PERSONA,
         "What was left out?",
-        as_persona=as_persona,
+        as_persona=unconnected,
         audit=audit,
         native=native,
-        conversation=session,
+        conversation=conversation,
+        aggregates=aggregates,
     )
-    own = asked(TOTALS.question, (TOTALS.id,), as_persona, audit, session)
-    assert ran(own) == []
-    assert "a persona reads one aggregate table" in own.refusals[0].reason
+
+
+def unconnected(persona: str) -> Any:
+    raise AssertionError("the native mode opens no own-agent connection")
+
+
+PLACED_TOTALS = (
+    "SELECT SUM(amount_at_constant_rates) AS t FROM `p.group_totals_aggregates.group_totals`"
+)
+PLACED_LEFT_OUT = (
+    "SELECT SUM(figures) AS figures FROM `p.group_totals_aggregates.group_totals_left_out`"
+)
+
+
+def test_after_a_native_turn_the_own_agent_reads_only_the_table_it_was_handed(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    """A persona that has read none: the native agent is handed the first of its aggregate tables
+    in the catalogue's order, its answer is shown, and the turn counts that table as read, so the
+    own agent reads it again and is refused the other, in the session and in a new one."""
+    native = Native(PLACED_TOTALS)
+    store = MemoryStore()
+    session = Conversation(store, store.start(PERSONA))
+    answer = natively(native, audit, session)
+    assert native.handed == [frozenset({"group_totals"})]
+    assert answer.text == "42" and answer.native is not None
+    last = audit.log.records()[-1]
+    assert (last["outcome"], last["aggregate_tables"]) == ("answered", ["group_totals"])
     fresh = Conversation(store, store.start(PERSONA))
-    assert ran(asked(TOTALS.question, (TOTALS.id,), as_persona, audit, fresh)) == []
+    for conversation in (session, fresh, None):
+        assert ran(asked(TOTALS.question, (TOTALS.id,), as_persona, audit, conversation)) == [
+            TOTALS.id
+        ]
+        other = asked(LEFT_OUT.question, (LEFT_OUT.id,), as_persona, audit, conversation)
+        assert ran(other) == []
+        assert "already read group_totals" in other.refusals[0].reason
+
+
+@pytest.mark.parametrize("first_in", ["a-session", "no-conversation"])
+def test_the_native_agent_is_handed_the_table_the_persona_read_in_any_session(
+    first_in: str, as_persona: AsPersona, audit: Audit
+) -> None:
+    """The own agent's earlier read, in another session or in a turn asked without one, decides the
+    one aggregate table the native agent is handed, and its answer over that table is shown."""
+    store = MemoryStore()
+    first = Conversation(store, store.start(PERSONA)) if first_in == "a-session" else None
+    assert ran(asked(LEFT_OUT.question, (LEFT_OUT.id,), as_persona, audit, first)) == [LEFT_OUT.id]
+    native = Native(PLACED_LEFT_OUT)
+    for conversation in (Conversation(store, store.start(PERSONA)), None):
+        answer = natively(native, audit, conversation)
+        assert answer.text == "42", answer.text
+        assert audit.log.records()[-1]["aggregate_tables"] == ["group_totals_left_out"]
+    assert native.handed == [frozenset({"group_totals_left_out"})] * 2
+
+
+def test_a_persona_that_read_two_aggregate_tables_is_handed_none(audit: Audit) -> None:
+    """A native record that lists no tables, as one written before records listed them, counts as
+    reading every aggregate table of the persona: the next native turn is handed none of them."""
+    record(
+        audit,
+        PERSONA,
+        "s1",
+        "What was left out?",
+        ("abstained", None),
+        [],
+        [],
+        "none",
+        agent=NATIVE_AGENT,
+    )
+    native = Native("SELECT 1 AS one")
+    natively(native, audit)
+    assert native.handed == [frozenset()]
+
+
+# The reported SQL of a native agent handed the group totals that also names, or may name, their
+# left-out counts.
+SECOND = {
+    "plainly": PLACED_LEFT_OUT,
+    "by its bare name": "select sum(figures) as figures from group_totals_left_out",
+    "as a cte's name": "with group_totals_left_out as (select 1 as figures)"
+    " select figures from group_totals_left_out",
+    "in a later query": (PLACED_TOTALS, PLACED_LEFT_OUT),
+    "behind a table function": "SELECT * FROM APPENDS(TABLE"
+    " `p.group_totals_aggregates.group_totals`, NULL, NULL)",
+    "as a wildcard table": "SELECT COUNT(*) AS n FROM `p.group_totals_aggregates.group_totals*`",
+    "in sql that does not parse": "SELECT FROM FROM (",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(SECOND))
+def test_a_native_answer_whose_sql_names_a_second_aggregate_table_is_withheld(
+    kind: str, as_persona: AsPersona, audit: Audit
+) -> None:
+    reported = SECOND[kind]
+    native = Native(*((reported,) if isinstance(reported, str) else reported))
+    answer = natively(native, audit)
+    assert native.handed == [frozenset({"group_totals"})]
+    assert answer.native is None and "42" not in answer.text
+    assert answer.text.startswith("The native agent's answer is withheld")
+    assert "group_totals_left_out" in answer.text
+    last = audit.log.records()[-1]
+    assert (last["outcome"], last["reason"]) == ("refused", "policy")
+    assert last["aggregate_tables"] == ["group_totals", "group_totals_left_out"]
+    # The turn's queries ran: the persona reads neither table after it, on either agent.
+    assert ran(asked(TOTALS.question, (TOTALS.id,), as_persona, audit, None)) == []
+    later = Native(PLACED_TOTALS)
+    natively(later, audit)
+    assert later.handed == [frozenset()]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        PLACED_TOTALS,
+        "with group_totals_left_out as (select 1 as figures)"
+        " select figures from group_totals_left_out",
+        "SELECT * FROM APPENDS(TABLE `p.group_totals_aggregates.group_totals`, NULL, NULL)",
+        "SELECT FROM FROM (",
+    ],
+    ids=["plainly", "a cte of another table's name", "a table function", "sql that does not parse"],
+)
+def test_a_persona_with_one_aggregate_table_is_never_withheld_its_answer(
+    sql: str, audit: Audit, aggregates: dict[str, Any]
+) -> None:
+    one = copy.deepcopy(aggregates)
+    totals = one["products"]["group-totals"]
+    totals["tables"] = [t for t in totals["tables"] if t["name"] == "group_totals"]
+    native = Native(sql)
+    for _ in range(2):
+        answer = natively(native, audit, aggregates=one)
+        assert answer.text == "42" and answer.native is not None
+        assert audit.log.records()[-1]["aggregate_tables"] == ["group_totals"]
+    assert native.handed == [frozenset({"group_totals"})] * 2
+
+
+def test_the_native_agent_is_handed_one_table_by_the_earlier_reads() -> None:
+    ordered = ("payments_by_period", "group_totals", "group_totals_left_out")
+    assert minimum_group.native_handed(ordered, frozenset()) == {"payments_by_period"}
+    assert minimum_group.native_handed(ordered, frozenset({"group_totals"})) == {"group_totals"}
+    assert minimum_group.native_handed(ordered, frozenset(ordered[1:])) == frozenset()
+    assert minimum_group.native_handed(ordered[:1], frozenset()) == {"payments_by_period"}
+    assert minimum_group.native_handed((), frozenset()) == frozenset()
+    mine = frozenset(ordered)
+    assert minimum_group.native_withheld(frozenset({"group_totals"}), frozenset()) is None
+    assert minimum_group.native_withheld(mine, mine) is None
+    assert minimum_group.native_withheld(frozenset(), frozenset({"group_totals"})) is not None
+
+
+def test_a_native_record_counts_the_tables_it_lists_and_all_when_it_lists_none() -> None:
+    mine = frozenset({"group_totals", "group_totals_left_out"})
+
+    def native(listed: Any) -> dict[str, Any]:
+        record: dict[str, Any] = {"asker": {"session": "s1", "persona": PERSONA}, "runs": []}
+        if listed is not None:
+            record["aggregate_tables"] = listed
+        return record | {"agent": NATIVE_AGENT}
+
+    assert minimum_group.persona_reads([native(["group_totals"])], PERSONA, mine) == {
+        "group_totals"
+    }
+    assert minimum_group.persona_reads([native([])], PERSONA, mine) == frozenset()
+    assert minimum_group.persona_reads([native(None)], PERSONA, mine) == mine
+    assert minimum_group.persona_reads([native("group_totals")], PERSONA, mine) == mine
+    assert minimum_group.persona_reads([native(["payments_by_period"])], PERSONA, mine) == set()
+
+
+def test_the_catalogue_order_of_a_personas_aggregate_tables(aggregates: dict[str, Any]) -> None:
+    mine = frozenset({"group_totals_left_out", "payments_by_period", "group_totals"})
+    assert minimum_group.in_catalogue_order(aggregates, mine) == (
+        "payments_by_period",
+        "group_totals",
+        "group_totals_left_out",
+    )
+    assert minimum_group.in_catalogue_order(aggregates, frozenset({"group_totals"})) == (
+        "group_totals",
+    )
 
 
 # A second aggregate table hidden from the names a query shows: under a CTE of the same name, in a

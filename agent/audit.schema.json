@@ -184,7 +184,13 @@
         "metrics": {"type": "array", "items": {"$ref": "#/$defs/metric"}},
         "runs": {"type": "array", "items": {"$ref": "#/$defs/run"}},
         "answer": {"description": "The seal of the text the turn showed; absent exactly when the turn failed.", "$ref": "#/$defs/sealed"},
-        "generated": {"description": "A native-agent turn only: the seal of the SQL the native agent generated and the columns and rows of its last result, each cell as agent/audit.py's cell_text writes it.", "$ref": "#/$defs/sealed"}
+        "generated": {"description": "A native-agent turn only: the seal of the SQL the native agent generated and the columns and rows of its last result, each cell as agent/audit.py's cell_text writes it.", "$ref": "#/$defs/sealed"},
+        "aggregate_tables": {
+          "description": "A native-agent turn only, in clear: the asking persona's aggregate tables (access/aggregates.yaml) the turn counts as read, those the native agent was handed and those the SQL it reported names (agent/aggregates.py); empty for a turn refused or stopped before the agent was asked. A native-agent record without it counts as reading every aggregate table of the persona.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}
+        }
       },
       "allOf": [
         {
@@ -198,7 +204,7 @@
         },
         {
           "if": {"properties": {"agent": {"const": "own-agent"}}},
-          "then": {"not": {"required": ["generated"]}}
+          "then": {"not": {"anyOf": [{"required": ["generated"]}, {"required": ["aggregate_tables"]}]}}
         },
         {
           "if": {"properties": {"outcome": {"const": "refused"}}},

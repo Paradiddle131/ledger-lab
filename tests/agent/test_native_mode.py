@@ -46,6 +46,10 @@ AGENT_ID = "the-agent"
 CHICAGO = "accountant-chicago"
 QUESTION = "What share of the City of Chicago's served payment rows repeat another served row?"
 IN_WINDOW = date(2026, 12, 1)
+# Every aggregate view of the catalogue, by name, and the datasets they sit in.
+AGGREGATE_VIEWS = frozenset(
+    t["name"] for p in load_catalogues().aggregates["products"].values() for t in p["tables"]
+)
 GOLDEN_CASE = "duplicate-rows-as-the-payables-clerk"
 
 ANSWER = [
@@ -187,13 +191,45 @@ def test_a_failed_mint_sends_nothing() -> None:
 
 
 def test_the_agent_is_shown_only_the_personas_tables(fake: Fake) -> None:
-    fake.ask()
+    fake.ask(aggregate_tables=AGGREGATE_VIEWS)
     shown = fake.body["inlineContext"]["datasourceReferences"]["bq"]["tableReferences"]
     places = relations(CHICAGO, load_catalogues())
     want = {(d, t) for found in places.values() for d, t in found}
     assert {(r["datasetId"], r["tableId"]) for r in shown} == want
     assert want and {r["projectId"] for r in shown} == {PROJECT}
     assert len(shown) == len(want)
+
+
+def aggregate_views_shown(fake: Fake) -> set[str]:
+    shown = fake.body["inlineContext"]["datasourceReferences"]["bq"]["tableReferences"]
+    return {r["tableId"] for r in shown if r["datasetId"].endswith("_aggregates")}
+
+
+def test_the_agent_is_shown_only_the_aggregate_views_it_is_handed(fake: Fake) -> None:
+    fake.ask()
+    assert aggregate_views_shown(fake) == set()
+    assert fake.body["inlineContext"]["datasourceReferences"]["bq"]["tableReferences"]
+    one = Fake()
+    one.ask(aggregate_tables=frozenset({"Group_Totals"}))
+    assert aggregate_views_shown(one) == {"group_totals"}
+
+
+@pytest.mark.parametrize(
+    ("reader", "first"),
+    [(CHICAGO, "group_totals"), ("metric-owner", "payments_by_period")],
+)
+def test_a_native_turn_hands_a_persona_with_two_aggregate_tables_one_of_them(
+    audit: Audit, reader: str, first: str
+) -> None:
+    """Through `ask`, the chat of a persona with two or more aggregate views is shown one: the
+    first in the catalogue's order while the persona has read none, then the same one again."""
+    places = relations(reader, load_catalogues())
+    assert len({n for n, found in places.items() if found[0][0].endswith("_aggregates")}) >= 2
+    for _ in range(2):
+        fake = Fake()
+        ask(reader, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
+        assert aggregate_views_shown(fake) == {first}
+    assert [r["aggregate_tables"] for r in records(audit)] == [[first], [first]]
 
 
 def test_every_call_caps_each_job_within_the_turn_and_the_persona_cap(fake: Fake) -> None:
@@ -322,7 +358,9 @@ def test_an_explicit_null_reads_as_absent(system: dict[str, Any]) -> None:
 
 
 def native_mode(fake: Fake) -> NativeMode:
-    def answer(persona: str, question: str, labels: Mapping[str, str]) -> NativeAnswer:
+    def answer(
+        persona: str, question: str, labels: Mapping[str, str], handed: frozenset[str]
+    ) -> NativeAnswer:
         return ask_native(
             persona,
             question,
@@ -332,6 +370,7 @@ def native_mode(fake: Fake) -> NativeMode:
             env={},
             run=fake.mint,
             labels=labels,
+            aggregate_tables=handed,
         )
 
     return answer
@@ -405,8 +444,17 @@ def test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys
         pytest.fail("the verified query ran no query as the persona")
     with httpx.Client() as client:
 
-        def mode(persona: str, question: str, labels: Mapping[str, str]) -> NativeAnswer:
-            return ask_native(persona, question, project=project, client=client, labels=labels)
+        def mode(
+            persona: str, question: str, labels: Mapping[str, str], handed: frozenset[str]
+        ) -> NativeAnswer:
+            return ask_native(
+                persona,
+                question,
+                project=project,
+                client=client,
+                labels=labels,
+                aggregate_tables=handed,
+            )
 
         asked = ask(case["persona"], case["question"], as_persona=maker, audit=audit, native=mode)
     answer = asked.native
@@ -586,8 +634,13 @@ def test_only_a_native_agent_record_carries_its_generated_sql(fake: Fake, audit:
     assert not list(validator.iter_errors(record))
     own = record | {"agent": "own-agent"}
     assert list(validator.iter_errors(own)), "an own-agent record holds no generated SQL"
-    answered = {k: v for k, v in own.items() if k != "generated"}
+    for field in ("generated", "aggregate_tables"):
+        alone = {k: v for k, v in own.items() if k != field} | {"outcome": "abstained"}
+        assert list(validator.iter_errors(alone)), f"an own-agent record holds no {field}"
+    answered = {k: v for k, v in own.items() if k not in {"generated", "aggregate_tables"}}
     assert list(validator.iter_errors(answered)), "an own agent's answer cites a metric and a run"
+    abstained = answered | {"outcome": "abstained"}
+    assert not list(validator.iter_errors(abstained))
 
 
 class ForeignStore:
