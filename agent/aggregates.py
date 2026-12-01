@@ -217,7 +217,7 @@ def native_named(
     """The persona's aggregate tables (`mine`) that the native agent's reported SQL names, read in
     BigQuery's dialect; all of them for SQL `tables_named` cannot read, and when the agent
     `returned` a result but reported no SQL for it."""
-    if returned and not sql:
+    if False:
         return mine
     found: set[str] = set()
     for text in sql:
