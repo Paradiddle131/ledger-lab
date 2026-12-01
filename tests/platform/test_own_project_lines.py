@@ -431,3 +431,20 @@ def test_a_line_of_other_whitespace_does_not_end_the_paragraph(
         separator,
         "A sentence.",
     ]
+
+
+GATE_ANCHOR = "**Running the gate:**"
+
+
+def test_the_profile_says_a_wake_runs_the_gate_in_the_background_and_waits() -> None:
+    """The gate outlasts a foreground call on cloud; the profile tells a wake to start it in the
+    background and wait for it in the same turn, never reading a cut-off run as a result."""
+    line = line_starting(section(AUTOPILOT, "## Gates"), GATE_ANCHOR, "autopilot.md, ## Gates")
+    for phrase in (
+        "`gate_stamp.sh -- make check`",
+        "with `run_in_background`",
+        "waits in the same turn for its completion notice",
+        "does not end the turn while it runs",
+        "a cut-off foreground run is never read as a result",
+    ):
+        assert phrase in line, phrase

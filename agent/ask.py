@@ -56,10 +56,10 @@ What `ask` checks, in this order:
   - a call the policy allows to any tool but `run_metric_query` is a `Refusal`, since `ask` runs
     no other tool;
   - a verified query that names one of the persona's aggregate tables (the tables of the products
-    its grants read in aggregate, `access/aggregates.yaml`) is a `Refusal` when the session has
-    read another of them, in a run that returned in an earlier turn's record of the session and
-    persona or earlier in the turn (`agent/aggregates.py`, which says what it reads and its
-    limits); it counts as a denial of the policy for the turn's outcome;
+    its grants read in aggregate, `access/aggregates.yaml`) is a `Refusal` when the persona has
+    read another of them, in a run that returned in an earlier record of the persona's in the
+    audit log, in any session or none, or earlier in the turn (`agent/aggregates.py`, which says
+    what it reads and its limits); it counts as a denial of the policy for the turn's outcome;
   - only then is a connection opened, by calling `as_persona(persona)`, at most once per `ask`;
     a BigQuery one (`agent/bigquery.py`) is run on BigQuery and any other as a local engine
     connection; on BigQuery, before the first query, `agent.bigquery.verify` checks that BigQuery
@@ -448,12 +448,12 @@ def ask(
         if native is not None:
             return _ask_native(native, audit, persona, session, question, turn, conversation)
         queries = load_context() if queries is None else queries
-        # The persona's aggregate tables, and those its session's earlier runs read: a session
-        # reads one of them (`agent/aggregates.py`).
+        # The persona's aggregate tables, and those its earlier runs read, in any session: a
+        # persona reads one of them (`agent/aggregates.py`).
         mine = minimum_group.aggregate_tables(
             personas, minimum_group.load_aggregates() if aggregates is None else aggregates, persona
         )
-        session_read = minimum_group.session_reads(records, session, persona, mine)
+        persona_read = minimum_group.persona_reads(records, persona, mine)
         shown = (tuple(load_glossary() if glossary is None else glossary), tuple(columns))
         model = model_from_config(os.environ, queries) if model is None else model
         connection: Connection | None = None
@@ -474,7 +474,7 @@ def ask(
         def execute(call: ToolCall) -> bool:
             """Put one planned call through the checks and run it; whether it was refused before the
             tool."""
-            nonlocal connection, denied, calls, stage, spent, stopped, text, session_read
+            nonlocal connection, denied, calls, stage, spent, stopped, text, persona_read
             if not (isinstance(call.query, str) and isinstance(call.tool, str)):
                 reason = "the tool or the query is not a string"
                 results.append(Refusal(_text(call.query), reason, _text(call.tool)))
@@ -505,7 +505,7 @@ def ask(
                 )
                 return True
             read = minimum_group.reads(query.sql, mine)
-            if (why := minimum_group.refusal(session_read, read)) is not None:
+            if (why := minimum_group.refusal(persona_read, read)) is not None:
                 results.append(Refusal(call.query, why, call.tool))
                 denied = True
                 return True
@@ -529,7 +529,7 @@ def ask(
             results.append(result)
             if run is not None:
                 runs.append(run)
-                session_read |= read
+                persona_read |= read
             if cap is not None and stopped is None:
                 stopped = cap.reason
                 text = QUERY_CAPPED.format(reason=cap)

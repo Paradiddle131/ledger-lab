@@ -1,13 +1,13 @@
-"""The minimum group across a session (`agent/aggregates.py`): no answer of the own agent, and no
-difference of two answers in one session, covers a group the minimum dropped.
+"""The minimum group across a persona's turns (`agent/aggregates.py`): no answer of the own agent,
+and no difference of two answers of one persona's, covers a group the minimum dropped.
 
 Every aggregate table holds only kept groups, so the answers over one table are sums of kept
 groups; the tests here show that, on the sample build, for each aggregate table holding rows there
 (the group totals' own table holds none for any reader of the sample build), and that `ask` lets a
-session read one aggregate table: a second one is refused, in a later turn and in the same turn,
-named plainly or hidden behind a CTE or a table function, while the same table again, or the other
-table in a new session, runs. The verified queries are the tests' own, over the group totals' two
-aggregate tables, which the committed metric context does not pair.
+persona read one aggregate table: a second one is refused, in a later turn, in the same turn, in
+another session and in a turn asked without a conversation, named plainly or hidden behind a CTE
+or a table function, while the same table again runs. The verified queries are the tests' own,
+over the group totals' two aggregate tables, which the committed metric context does not pair.
 """
 
 from collections.abc import Callable
@@ -117,7 +117,7 @@ def test_no_answer_or_difference_isolates_a_small_group(
             held += rows > 0
     assert checked >= len(readers) and held > 0
 
-    # No difference of two answers: one session reads one aggregate table.
+    # No difference of two answers: one persona reads one aggregate table.
     store = MemoryStore()
     session = Conversation(store, store.start(PERSONA))
     first = asked(TOTALS.question, (TOTALS.id,), as_persona, audit, session)
@@ -133,15 +133,40 @@ def test_no_answer_or_difference_isolates_a_small_group(
     assert records[-1]["outcome"] == "refused" and records[-1]["reason"] == "policy"
     assert records[-1]["runs"] == []
 
-    # The same turn: the second table's call is refused, the first runs.
+
+def test_one_turn_reads_one_aggregate_table(as_persona: AsPersona, audit: Audit) -> None:
+    """A persona that has read none: in one turn, the second table's call is refused and the first
+    runs."""
     both = asked(TOTALS.question, (TOTALS.id, LEFT_OUT.id), as_persona, audit, None)
     assert ran(both) == [TOTALS.id]
     assert [r.query for r in both.refusals] == [LEFT_OUT.id]
+    assert "already read group_totals" in both.refusals[0].reason
 
-    # A new session reads the other table.
-    fresh = Conversation(store, store.start(PERSONA))
-    alone = asked(LEFT_OUT.question, (LEFT_OUT.id,), as_persona, audit, fresh)
-    assert ran(alone) == [LEFT_OUT.id], alone.refusals
+
+@pytest.mark.parametrize("first_in", ["a-session", "no-conversation"])
+def test_a_persona_reads_one_aggregate_table_across_its_sessions(
+    first_in: str, as_persona: AsPersona, audit: Audit
+) -> None:
+    """Once the persona has read one aggregate table, in a session or in a turn asked without a
+    conversation, a second one is refused in a session of its own and in a turn asked without a
+    conversation, while the table it read runs again in either."""
+    store = MemoryStore()
+    first = Conversation(store, store.start(PERSONA)) if first_in == "a-session" else None
+    read = asked(TOTALS.question, (TOTALS.id,), as_persona, audit, first)
+    assert ran(read) == [TOTALS.id], read.refusals
+
+    second = Conversation(store, store.start(PERSONA))
+    for conversation in (second, None):
+        other = asked(LEFT_OUT.question, (LEFT_OUT.id,), as_persona, audit, conversation)
+        assert ran(other) == []
+        assert [r.query for r in other.refusals] == [LEFT_OUT.id]
+        assert "already read group_totals" in other.refusals[0].reason
+        last = audit.log.records()[-1]
+        assert (last["outcome"], last["reason"], last["runs"]) == ("refused", "policy", [])
+
+    for conversation in (second, None):
+        again = asked(TOTALS.question, (TOTALS.id,), as_persona, audit, conversation)
+        assert ran(again) == [TOTALS.id], again.refusals
 
 
 @pytest.mark.parametrize(
@@ -183,7 +208,7 @@ def test_sql_that_does_not_parse_reads_every_aggregate_table() -> None:
     assert minimum_group.refusal(frozenset(), mine) is not None
 
 
-def test_earlier_runs_count_only_for_the_session_and_its_persona() -> None:
+def test_earlier_runs_count_for_the_persona_in_every_session_and_for_no_other() -> None:
     mine = frozenset({"group_totals", "group_totals_left_out"})
 
     def record(session: str, persona: str, sql: Any) -> dict[str, Any]:
@@ -197,8 +222,12 @@ def test_earlier_runs_count_only_for_the_session_and_its_persona() -> None:
         record("s2", PERSONA, "select 1 from group_totals_left_out"),
         record("s1", "metric-owner", "select 1 from group_totals_left_out"),
     ]
-    assert minimum_group.session_reads(records, "s1", PERSONA, mine) == {"group_totals"}
-    assert minimum_group.session_reads([record("s1", PERSONA, None)], "s1", PERSONA, mine) == mine
+    assert minimum_group.persona_reads(records, PERSONA, mine) == mine
+    assert minimum_group.persona_reads(records[:1], PERSONA, mine) == {"group_totals"}
+    # Another persona's run in the persona's session is not the persona's read.
+    assert minimum_group.persona_reads(records[::2], PERSONA, mine) == {"group_totals"}
+    assert minimum_group.persona_reads(records, "metric-owner", mine) == {"group_totals_left_out"}
+    assert minimum_group.persona_reads([record("s1", PERSONA, None)], PERSONA, mine) == mine
     assert minimum_group.refusal(frozenset({"group_totals"}), frozenset({"group_totals"})) is None
     assert minimum_group.refusal(frozenset(), frozenset()) is None
 
@@ -206,9 +235,9 @@ def test_earlier_runs_count_only_for_the_session_and_its_persona() -> None:
 def test_after_a_native_turn_the_own_agent_reads_no_aggregate_table_in_the_session(
     as_persona: Any, audit: Audit
 ) -> None:
-    """The native agent's SQL is kept only sealed, so a native turn in the session counts as
+    """The native agent's SQL is kept only sealed, so a native turn of the persona's counts as
     reading every aggregate table of the persona: the own agent's next query over one is refused,
-    and in a new session it runs."""
+    in the session and in a new one."""
 
     def native(persona: str, question: str, labels: Any) -> NativeAnswer:
         sql = ("select sum(figures) as figures from group_totals_left_out",)
@@ -226,9 +255,9 @@ def test_after_a_native_turn_the_own_agent_reads_no_aggregate_table_in_the_sessi
     )
     own = asked(TOTALS.question, (TOTALS.id,), as_persona, audit, session)
     assert ran(own) == []
-    assert "a session reads one aggregate table" in own.refusals[0].reason
+    assert "a persona reads one aggregate table" in own.refusals[0].reason
     fresh = Conversation(store, store.start(PERSONA))
-    assert ran(asked(TOTALS.question, (TOTALS.id,), as_persona, audit, fresh)) == [TOTALS.id]
+    assert ran(asked(TOTALS.question, (TOTALS.id,), as_persona, audit, fresh)) == []
 
 
 # A second aggregate table hidden from the names a query shows: under a CTE of the same name, in a
@@ -283,4 +312,4 @@ def test_a_bigquery_run_counts_by_its_placed_table() -> None:
         "asker": {"session": "s1", "persona": PERSONA},
         "runs": [{"query": {"text": placed}, "engine": "bigquery"}],
     }
-    assert minimum_group.session_reads([record], "s1", PERSONA, mine) == {"group_totals"}
+    assert minimum_group.persona_reads([record], PERSONA, mine) == {"group_totals"}

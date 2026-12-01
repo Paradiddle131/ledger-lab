@@ -11,6 +11,20 @@ only on a held PR that is not speculative; epics and the slice issue never picke
 slice issue and the Digest read only from owner-input issues; the Owner lane stopping the pick; the
 profile's Queue section naming the command, the labels and the order; the live snapshot paged by
 hand through `gh api` REST calls.
+
+The slice waiting on the owner: off-slice work (the next sub-issue, else the leftovers) is picked
+when every open slice item waits on the owner by each owner hold (`needs-owner`, `owner-machine`,
+a held PR that closes it, a blocker waiting on the owner through two links, by the body and the
+relation), and the hold is kept when any slice item waits on something else: a live claim,
+`needs-gcp`, `blocked`, a missing `ready` with no owner hold of its own, an open PR not held, a
+speculative held PR, a blocker that does not wait on the owner, is missing, is in another
+repository or closes a cycle, or an item whose details the live snapshot could not read. The live
+snapshot reads the slice items and their blockers transitively beyond the candidates.
+
+The queue-rule line of `ARCHITECTURE.md` is pinned by phrases (QUEUE_LINE_ORDER and the hold,
+owner and rejected phrases), in the order of the profile's numbered steps, and two earlier
+wordings of it are refused. Not checked: the line's prose outside the pinned phrases, nor that a
+phrase means what the code does beyond the profile's steps it is paired with.
 """
 
 import re
@@ -24,6 +38,8 @@ from typing import Any
 import pytest
 from next_item import (
     COMMAND,
+    FIRST_EPIC_ITEM,
+    FIRST_LEFTOVER,
     GH_TIMEOUT_S,
     LEFTOVER,
     RULE_EPIC,
@@ -32,9 +48,11 @@ from next_item import (
     RULE_SLICE,
     RULE_SLICE_OFF_PATH,
     SLICE,
+    SLICE_ON_OWNER,
     SLICE_WAITS,
     Comment,
     Issue,
+    Pick,
     PullRequest,
     Tracker,
     TrackerError,
@@ -70,6 +88,7 @@ CLOSED_STEP = 999  # a path step already closed: an empty path is written as thi
 # The labels the profile names, written out here rather than read from the module under test.
 SKIPPED = ("needs-gcp", "needs-owner", "blocked", "owner-machine")
 HOLDS = ("owner-merges", "needs-local-verify")
+OWNER_HOLDS = ("needs-owner", "owner-machine")
 FOREIGN_REPO = "other-owner/other-repo"
 
 
@@ -174,12 +193,13 @@ def test_a_ready_slice_item_comes_before_a_ready_leftover_in_the_first_epic() ->
 
 
 def test_while_the_slice_has_an_open_item_none_pickable_nothing_off_the_slice_is_picked() -> None:
-    """A held step keeps the wake off the ordinary item and the leftovers alike."""
-    held = replace(AGENT_SLICE, labels=AGENT_SLICE.labels | {"needs-owner"})
+    """A step held by something not the owner keeps the wake off the ordinary item and the
+    leftovers alike."""
+    held = replace(AGENT_SLICE, labels=AGENT_SLICE.labels | {"needs-gcp"})
     chosen = pick(tracker(LEFTOVERS_ISSUE, GROUND, held), NOW)
     assert chosen.number is None
     assert chosen.rule == f"{SLICE_WAITS} (open: {ref(AGENT_STEP)})"
-    assert dict(chosen.skipped)[AGENT_STEP] == "labelled `needs-owner`"
+    assert dict(chosen.skipped)[AGENT_STEP] == "labelled `needs-gcp`"
 
 
 def test_an_open_slice_labelled_item_off_the_path_also_holds_off_slice_work() -> None:
@@ -196,10 +216,10 @@ def test_a_slice_issue_outside_every_epic_is_picked_rather_than_holding_the_queu
     orphan = issue(OTHER, "platform", SLICE, "ready")
     chosen = pick(tracker(LEFTOVERS_ISSUE, GROUND, done, orphan), NOW)
     assert (chosen.number, chosen.rule) == (OTHER, RULE_SLICE_OFF_PATH)
-    held = replace(orphan, labels=orphan.labels | {"needs-owner"})
+    held = replace(orphan, labels=orphan.labels | {"needs-gcp"})
     chosen = pick(tracker(LEFTOVERS_ISSUE, GROUND, done, held), NOW)
     assert chosen.number is None
-    assert dict(chosen.skipped)[OTHER] == "labelled `needs-owner`"
+    assert dict(chosen.skipped)[OTHER] == "labelled `needs-gcp`"
 
 
 def test_a_slice_issue_in_an_epic_comes_before_one_outside_every_epic() -> None:
@@ -650,7 +670,7 @@ def test_no_slice_issue_leaves_every_slice_item_off_the_path_and_says_so() -> No
     chosen = pick(t, NOW)
     assert (chosen.number, chosen.rule) == (AGENT_STEP, RULE_SLICE_OFF_PATH)
     assert any("no open issue titled" in w for w in chosen.warnings)
-    held = replace(AGENT_SLICE, labels=AGENT_SLICE.labels | {"needs-owner"})
+    held = replace(AGENT_SLICE, labels=AGENT_SLICE.labels | {"needs-gcp"})
     t = replace(t, issues=dict(t.issues) | {AGENT_STEP: held})
     assert pick(t, NOW).number is None
     done = replace(AGENT_SLICE, state="closed")
@@ -678,7 +698,7 @@ def test_a_path_step_without_the_slice_label_is_picked_rather_than_holding_the_q
     step = issue(AGENT_STEP, "agent", "ready")
     chosen = pick(tracker(LEFTOVERS_ISSUE, GROUND, step), NOW)
     assert (chosen.number, chosen.rule) == (AGENT_STEP, RULE_SLICE)
-    held = replace(step, labels=step.labels | {"needs-owner"})
+    held = replace(step, labels=step.labels | {"needs-gcp"})
     chosen = pick(tracker(LEFTOVERS_ISSUE, GROUND, held), NOW)
     assert chosen.number is None
     assert chosen.rule == f"{SLICE_WAITS} (open: {ref(AGENT_STEP)})"
@@ -706,6 +726,279 @@ def test_a_slice_issue_off_the_path_that_blocks_a_step_comes_before_leftovers() 
     assert (chosen.number, chosen.rule) == (ACCESS_STEP, RULE_SLICE_OFF_PATH)
     assert dict(chosen.skipped)[AGENT_STEP] == f"blocked by {ref(ACCESS_STEP)}, open"
     assert any(f"{ref(ACCESS_STEP)} is labelled `slice` but not on" in w for w in chosen.warnings)
+
+
+# The slice waiting on the owner: off-slice work then goes on.
+
+STEP_BRANCH = f"claude/{AGENT_STEP}-the-step"
+
+
+def owner_held(*labels: str, ready: bool = False, **rest: Any) -> Issue:
+    """The agent step with these labels, `ready` dropped unless asked, as the profile swaps it."""
+    kept = {"agent", SLICE, *labels} | ({"ready"} if ready else set())
+    return replace(AGENT_SLICE, labels=frozenset(kept), **rest)
+
+
+def assert_off_slice(chosen: Pick, number: int, waits: dict[int, str]) -> None:
+    held_items = "; ".join(f"{ref(n)}: {why}" for n, why in sorted(waits.items()))
+    assert chosen.number == number
+    assert chosen.rule.startswith(f"{SLICE_ON_OWNER} ({held_items})")
+
+
+@pytest.mark.parametrize(
+    ("step", "pulls", "why"),
+    [
+        (owner_held("needs-owner"), [], "labelled `needs-owner`"),
+        (owner_held("needs-owner", ready=True), [], "labelled `needs-owner`"),
+        (owner_held("owner-machine", ready=True), [], "labelled `owner-machine`"),
+        (owner_held("owner-machine"), [], "labelled `owner-machine`"),
+        (
+            owner_held(ready=True),
+            [pr(970, "", "owner-merges", head=STEP_BRANCH)],
+            f"PR {ref(970)} is held",
+        ),
+        (
+            owner_held(ready=True),
+            [pr(970, f"Closes {ref(AGENT_STEP)}", "needs-local-verify")],
+            f"PR {ref(970)} is held",
+        ),
+        (
+            owner_held(),
+            [pr(970, "", "owner-merges", head=STEP_BRANCH)],
+            f"PR {ref(970)} is held",
+        ),
+    ],
+    ids=[
+        "needs-owner in place of ready",
+        "needs-owner beside ready",
+        "owner-machine beside ready",
+        "owner-machine alone",
+        "a PR held for the owner's merge",
+        "a PR held for local verification",
+        "a held PR, ready dropped",
+    ],
+)
+def test_a_slice_waiting_only_on_the_owner_lets_the_next_roadmap_item_through(
+    step: Issue, pulls: list[PullRequest], why: str
+) -> None:
+    chosen = pick(tracker(LEFTOVERS_ISSUE, GROUND, step, pulls=pulls), NOW)
+    assert_off_slice(chosen, GROUND_ITEM, {AGENT_STEP: why})
+    assert chosen.rule.endswith(FIRST_EPIC_ITEM)
+    assert AGENT_STEP in dict(chosen.skipped)
+
+
+def test_a_slice_waiting_on_the_owner_lets_the_leftovers_through_last() -> None:
+    held_ground = replace(GROUND, labels=GROUND.labels | {"blocked"})
+    chosen = pick(tracker(LEFTOVERS_ISSUE, held_ground, owner_held("needs-owner")), NOW)
+    assert_off_slice(chosen, LEFTOVERS, {AGENT_STEP: "labelled `needs-owner`"})
+    assert chosen.rule.endswith(FIRST_LEFTOVER)
+    nothing = replace(LEFTOVERS_ISSUE, labels=LEFTOVERS_ISSUE.labels | {"blocked"})
+    chosen = pick(tracker(nothing, held_ground, owner_held("needs-owner")), NOW)
+    assert chosen.number is None
+    assert chosen.rule.startswith(SLICE_ON_OWNER)
+    assert not chosen.rule.startswith(SLICE_WAITS)
+
+
+def test_every_slice_item_waiting_on_the_owner_in_different_ways_lets_work_through() -> None:
+    later = replace(AGENT_SLICE_LATER, labels=AGENT_SLICE_LATER.labels | {"owner-machine"})
+    off_path = replace(ACCESS_SLICE, labels=frozenset({"access", SLICE, "needs-owner"}))
+    chosen = pick(
+        tracker(
+            LEFTOVERS_ISSUE,
+            GROUND,
+            owner_held(ready=True),
+            later,
+            off_path,
+            path=(AGENT_STEP, AGENT_STEP_LATER),
+            pulls=[pr(970, "", "owner-merges", head=STEP_BRANCH)],
+        ),
+        NOW,
+    )
+    assert_off_slice(
+        chosen,
+        GROUND_ITEM,
+        {
+            ACCESS_STEP: "labelled `needs-owner`",
+            AGENT_STEP: f"PR {ref(970)} is held",
+            AGENT_STEP_LATER: "labelled `owner-machine`",
+        },
+    )
+
+
+@pytest.mark.parametrize("by", ["body", "relation"])
+def test_a_step_blocked_by_an_issue_waiting_on_the_owner_waits_on_the_owner(by: str) -> None:
+    """The blocker is no slice item; the walk reads it through two links."""
+    first = issue(BLOCKER, "platform", "needs-owner")
+    middle = issue(BLOCKER + 1, "platform", "ready", blocked_by=(BLOCKER,))
+    link = (
+        {"body": blocked_in_body(BLOCKER + 1)} if by == "body" else {"blocked_by": (BLOCKER + 1,)}
+    )
+    step = replace(AGENT_SLICE, **link)
+    chosen = pick(tracker(LEFTOVERS_ISSUE, GROUND, step, middle, first), NOW)
+    assert_off_slice(
+        chosen,
+        GROUND_ITEM,
+        {AGENT_STEP: f"blocked by {ref(BLOCKER + 1)}, which waits on the owner"},
+    )
+    assert dict(chosen.skipped)[AGENT_STEP] == f"blocked by {ref(BLOCKER + 1)}, open"
+
+
+def test_a_closed_blocker_holds_nothing_and_a_stackable_one_is_taken() -> None:
+    closed = issue(BLOCKER, state="closed")
+    step = owner_held("needs-owner", blocked_by=(BLOCKER,))
+    chosen = pick(tracker(LEFTOVERS_ISSUE, GROUND, step, closed), NOW)
+    assert_off_slice(chosen, GROUND_ITEM, {AGENT_STEP: "labelled `needs-owner`"})
+    # A blocker with a held PR is stacked on: the step itself is taken.
+    stackable = issue(BLOCKER, "needs-gcp")
+    step = replace(AGENT_SLICE, blocked_by=(BLOCKER,))
+    held_pr = pr(970, f"Closes {ref(BLOCKER)}", "owner-merges")
+    chosen = pick(tracker(LEFTOVERS_ISSUE, GROUND, step, stackable, pulls=[held_pr]), NOW)
+    assert (chosen.number, chosen.stack_on) == (AGENT_STEP, (970,))
+
+
+def hold_kept(chosen: Pick, *open_items: int) -> None:
+    listed = ", ".join(ref(n) for n in open_items)
+    assert chosen.number is None
+    assert chosen.rule == f"{SLICE_WAITS} (open: {listed})"
+
+
+GCP_STEP = replace(AGENT_SLICE_LATER, labels=AGENT_SLICE_LATER.labels | {"needs-gcp"})
+
+
+@pytest.mark.parametrize(
+    ("step", "others", "pulls"),
+    [
+        (owner_held("needs-owner", comments=(claimed(1),)), [], []),
+        (owner_held("needs-owner", "needs-gcp"), [], []),
+        (owner_held("needs-owner", "blocked"), [], []),
+        (owner_held("owner-machine", "blocked: upstream", ready=True), [], []),
+        (owner_held("needs-owner"), [GCP_STEP], []),
+        (owner_held("needs-owner"), [replace(GCP_STEP, labels=frozenset({"agent", SLICE}))], []),
+        (owner_held("needs-owner"), [replace(AGENT_SLICE_LATER, comments=(claimed(1),))], []),
+        (owner_held(), [], []),
+        (owner_held(), [], [pr(970, "", head=STEP_BRANCH)]),
+        (owner_held(ready=True), [], [pr(970, "", head=STEP_BRANCH)]),
+        (
+            owner_held(ready=True),
+            [],
+            [pr(970, "", "owner-merges", head=STEP_BRANCH), pr(971, f"Closes {ref(AGENT_STEP)}")],
+        ),
+        (
+            owner_held(ready=True),
+            [],
+            [pr(970, f"Closes {ref(AGENT_STEP)}", "owner-merges", title="[speculative: a]")],
+        ),
+    ],
+    ids=[
+        "a live claim beside needs-owner",
+        "needs-gcp beside needs-owner",
+        "blocked beside needs-owner",
+        "blocked: upstream beside owner-machine",
+        "another slice item needs GCP",
+        "another slice item is not ready",
+        "another slice item has a live claim",
+        "not ready, no owner label",
+        "not ready, an open PR not held",
+        "ready, an open PR not held",
+        "a held PR beside one not held",
+        "a speculative PR with a hold label",
+    ],
+)
+def test_a_slice_item_held_by_anything_but_the_owner_keeps_the_hold(
+    step: Issue, others: list[Issue], pulls: list[PullRequest]
+) -> None:
+    path = (AGENT_STEP, *(o.number for o in others))
+    chosen = pick(tracker(LEFTOVERS_ISSUE, GROUND, step, *others, path=path, pulls=pulls), NOW)
+    hold_kept(chosen, *sorted(path))
+
+
+@pytest.mark.parametrize(
+    "held_pr",
+    [
+        pr(970, "", "owner-merges", head="claude/elsewhere"),
+        pr(970, "", "owner-merges", head=STEP_BRANCH, author="NONE"),
+        pr(970, "", "owner-merges", head=STEP_BRANCH, head_repo="a-fork/example-repo"),
+    ],
+    ids=["one that does not close it", "one by an outsider", "one from a fork"],
+)
+def test_a_held_pr_that_does_not_count_is_no_owner_hold(held_pr: PullRequest) -> None:
+    """The step is then pickable, and taken; with `ready` dropped, it holds the queue."""
+    chosen = pick(tracker(LEFTOVERS_ISSUE, GROUND, owner_held(ready=True), pulls=[held_pr]), NOW)
+    assert (chosen.number, chosen.rule) == (AGENT_STEP, RULE_SLICE)
+    hold_kept(
+        pick(tracker(LEFTOVERS_ISSUE, GROUND, owner_held(), pulls=[held_pr]), NOW), AGENT_STEP
+    )
+
+
+@pytest.mark.parametrize(
+    ("blockers", "link"),
+    [
+        ([issue(BLOCKER, "platform", "ready")], {"blocked_by": (BLOCKER,)}),
+        ([issue(BLOCKER, "platform")], {"blocked_by": (BLOCKER,)}),
+        ([issue(BLOCKER, "platform", "needs-gcp")], {"blocked_by": (BLOCKER,)}),
+        ([issue(BLOCKER, "needs-owner", comments=(claimed(1),))], {"blocked_by": (BLOCKER,)}),
+        ([], {"blocked_by": (BLOCKER,)}),
+        (
+            [issue(BLOCKER, "needs-owner")],
+            {"foreign_blocked_by": (f"{FOREIGN_REPO}{ref(BLOCKER)}",)},
+        ),
+        (
+            [issue(BLOCKER, "needs-owner")],
+            {"body": f"## Blocked by\n\n- {FOREIGN_REPO}{ref(BLOCKER)}\n"},
+        ),
+        (
+            [
+                issue(BLOCKER, "platform", "ready", blocked_by=(BLOCKER + 1,)),
+                issue(BLOCKER + 1, "platform", "needs-gcp"),
+            ],
+            {"blocked_by": (BLOCKER,)},
+        ),
+        (
+            [
+                issue(BLOCKER, "needs-owner", blocked_by=(BLOCKER + 1,)),
+                issue(BLOCKER + 1, "platform", "ready", blocked_by=(BLOCKER,)),
+            ],
+            {"blocked_by": (BLOCKER,)},
+        ),
+        ([issue(BLOCKER, "needs-owner", blocked_by=(AGENT_STEP,))], {"blocked_by": (BLOCKER,)}),
+    ],
+    ids=[
+        "a ready blocker off the slice",
+        "a blocker not ready",
+        "a blocker needing GCP",
+        "a claimed blocker waiting on the owner",
+        "a blocker the snapshot lacks",
+        "needs-owner, blocked in another repository by the relation",
+        "needs-owner, blocked in another repository by the body",
+        "two links down, a blocker needing GCP",
+        "a cycle between two blockers",
+        "a cycle back to the step",
+    ],
+)
+def test_a_blocker_that_does_not_wait_on_the_owner_keeps_the_hold(
+    blockers: list[Issue], link: dict[str, Any]
+) -> None:
+    labels = {"needs-owner"} if any(k != "blocked_by" for k in link) else set()
+    step = replace(AGENT_SLICE, labels=AGENT_SLICE.labels | labels, **link)
+    hold_kept(pick(tracker(LEFTOVERS_ISSUE, GROUND, step, *blockers), NOW), AGENT_STEP)
+
+
+def test_an_owner_hold_excuses_neither_a_missing_blocker_nor_a_ready_a_blocker_explains() -> None:
+    """A step waiting on the owner and also blocked by an issue the snapshot lacks, and a step
+    whose only owner hold is its blocker's while it is not `ready`, both keep the hold."""
+    step = owner_held("needs-owner", blocked_by=(BLOCKER,))
+    hold_kept(pick(tracker(LEFTOVERS_ISSUE, GROUND, step), NOW), AGENT_STEP)
+    blocker = issue(BLOCKER, "platform", "needs-owner")
+    ready_step = replace(AGENT_SLICE, blocked_by=(BLOCKER,))
+    assert pick(tracker(LEFTOVERS_ISSUE, GROUND, ready_step, blocker), NOW).number == GROUND_ITEM
+    unready = owner_held(blocked_by=(BLOCKER,))
+    hold_kept(pick(tracker(LEFTOVERS_ISSUE, GROUND, unready, blocker), NOW), AGENT_STEP)
+
+
+def test_an_item_whose_details_could_not_be_read_keeps_the_hold() -> None:
+    t = tracker(LEFTOVERS_ISSUE, GROUND, owner_held("needs-owner"))
+    assert pick(t, NOW).number == GROUND_ITEM
+    hold_kept(pick(replace(t, unread=frozenset({AGENT_STEP})), NOW), AGENT_STEP)
 
 
 SECOND = 913  # a second item under the first epic
@@ -769,14 +1062,149 @@ def test_the_queue_steps_name_slice_then_the_other_sub_issues_then_leftover() ->
         assert re.match(rf"{later + 1}\. Else[ ,]", steps[later])
         assert "in epic order then sub-issue order" in steps[later]
     for after_slice in (other, leftover):
-        assert "once the slice has no open item" in steps[after_slice]
+        assert (
+            "once the slice has no open item or every open one waits on the owner"
+            in steps[after_slice]
+        )
 
 
-def test_the_queue_section_says_a_held_slice_stops_the_pick() -> None:
+def test_the_queue_section_says_a_slice_held_by_anything_but_the_owner_stops_the_pick() -> None:
     queue = profile_section("## Queue")
     assert "Steps 2 and 3 take only the slice's items" in queue
     assert f"`none: {SLICE_WAITS.split(';')[0]};" in queue
-    assert "never turns to off-slice work or leftovers" in queue
+    assert "does not turn to off-slice work or leftovers while a slice item waits on" in queue
+    assert "takes steps 4 and 5 only when every open slice item waits on the owner" in queue
+    assert f"`{SLICE_ON_OWNER} (…)`" in queue
+    lines = queue.splitlines()
+    holds = [line for line in lines if line.startswith("Owner holds: ")]
+    assert len(holds) == 1
+    for words in (*(f"`{label}`" for label in (*OWNER_HOLDS, *HOLDS)), "read through the chain"):
+        assert words in holds[0], words
+    others = [line for line in lines if line.startswith("Read as waiting on something else: ")]
+    assert len(others) == 1
+    for words in ("a live claim", "`needs-gcp`", "`blocked`", "another repository", "a cycle"):
+        assert words in others[0], words
+
+
+# The queue-rule line of ARCHITECTURE.md, pinned by phrases in the order of the profile's steps.
+
+ARCHITECTURE = REPO / "ARCHITECTURE.md"
+QUEUE_LINE_START = "- **The unattended runs' queue rule is code that wakes run, "
+# Each Queue step of the profile, by the phrase the existing step test reads, beside the phrase
+# that states it on the line; the line's phrases must appear in this order.
+QUEUE_LINE_ORDER = (
+    ("step of the path, in path order", "its path table's open steps in row order"),
+    (
+        "other sub-issue labelled `slice`, off the path",
+        "then any other open `slice` issue in epic order, then any outside every epic by number",
+    ),
+    (
+        "once the slice has no open item or every open one waits on the owner",
+        "only once the slice has no open item, or every open one waits on the owner",
+    ),
+    ("the first pickable other sub-issue, in epic order", "the epics' other sub-issues in order"),
+    ("labelled `leftover`", "then one area's `Review leftovers: <area>` issue as one item"),
+)
+QUEUE_LINE_HOLD = (
+    "while the slice has an open item, none is pickable and one waits on something other than "
+    "the owner, the pick is no item"
+)
+QUEUE_LINE_OWNER = (
+    "a `needs-owner` or `owner-machine` label, a held PR that closes it, or an open blocker that "
+    "itself waits on the owner, read through the chain, and nothing else holding it"
+)
+QUEUE_LINE_REJECTED = (
+    "off-slice work while a slice item waits on something other than the owner",
+    "holding the queue while the slice waits only on the owner, which the owner turned down",
+)
+
+
+def queue_rule_line(text: str) -> str:
+    found = [
+        line
+        for line in text.splitlines()
+        if line.startswith(QUEUE_LINE_START) and "`platform/next_item.py`" in line
+    ]
+    assert len(found) == 1, found
+    return found[0]
+
+
+def queue_line_faults(line: str, profile_steps: list[str]) -> list[str]:
+    """What the line gets wrong against the profile's numbered steps, by the pinned phrases."""
+    faults: list[str] = []
+    at = -1
+    for step_words, line_words in QUEUE_LINE_ORDER:
+        if not any(step_words in step for step in profile_steps):
+            faults.append(f"no profile step names {step_words!r}")
+        found = line.find(line_words, at + 1)
+        if found < 0:
+            faults.append(f"the line does not name {line_words!r} after the step before")
+        else:
+            at = found
+    for words in (QUEUE_LINE_HOLD, QUEUE_LINE_OWNER, *QUEUE_LINE_REJECTED):
+        if line.count(words) != 1:
+            faults.append(f"the line does not name {words!r} once")
+    hold, rejected = line.find(QUEUE_LINE_HOLD), line.find("rejected:")
+    if not (at < hold < rejected):
+        faults.append("the hold is not stated after the order and before what is rejected")
+    if any(line.find(words) < rejected for words in QUEUE_LINE_REJECTED):
+        faults.append("a rejected clause is not under `rejected:`")
+    return faults
+
+
+def profile_steps() -> list[str]:
+    return [line for line in profile_section("## Queue").splitlines() if re.match(r"\d+\. ", line)]
+
+
+def test_the_architecture_queue_line_states_the_profiles_order_and_hold() -> None:
+    assert queue_line_faults(queue_rule_line(ARCHITECTURE.read_text()), profile_steps()) == []
+
+
+# Earlier wordings of the line, as (current, earlier) replacements, each of which the pin refuses.
+SLICE_LABELLED_FIRST = (
+    (
+        "the thin slice's items come first, one set that both its pick steps and its hold read "
+        "(`slice_items`): its path table's open steps in row order whatever their labels, since "
+        "the path is owner input, then any other open `slice` issue in epic order, then any "
+        "outside every epic by number",
+        "the thin slice's `slice` items come first, its path table's steps in row order and then "
+        "any other in epic order",
+    ),
+)
+HOLD_WHATEVER_HELD = (
+    (
+        "only once the slice has no open item, or every open one waits on the owner",
+        "only once the slice has no open item",
+    ),
+    (QUEUE_LINE_HOLD, "while the slice has an open item and none is pickable, the pick is no item"),
+    (
+        "off-slice work while a slice item waits on something other than the owner",
+        "off-slice work whenever every slice step was held",
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    "earlier", [SLICE_LABELLED_FIRST, HOLD_WHATEVER_HELD], ids=["slice label first", "any hold"]
+)
+def test_an_earlier_wording_of_the_queue_line_is_refused(
+    earlier: tuple[tuple[str, str], ...],
+) -> None:
+    reverted = queue_rule_line(ARCHITECTURE.read_text())
+    for current, old in earlier:
+        assert reverted.count(current) == 1, current
+        reverted = reverted.replace(current, old)
+    assert queue_line_faults(reverted, profile_steps())
+
+
+def test_the_queue_line_pin_refuses_a_step_out_of_order_or_a_hold_dropped() -> None:
+    line = queue_rule_line(ARCHITECTURE.read_text())
+    leftovers, others = QUEUE_LINE_ORDER[4][1], QUEUE_LINE_ORDER[3][1]
+    swapped = line.replace(leftovers, "<swap>").replace(others, leftovers).replace("<swap>", others)
+    assert queue_line_faults(swapped, profile_steps())
+    assert queue_line_faults(line.replace(QUEUE_LINE_HOLD, "the pick is no item"), profile_steps())
+    no_step = [step for step in profile_steps() if "labelled `leftover`" not in step]
+    assert queue_line_faults(line, no_step)
 
 
 def test_the_pickable_line_names_every_skip_label_and_the_stacking_rule() -> None:
@@ -972,6 +1400,54 @@ def test_the_live_relation_blocker_is_read() -> None:
     chosen = pick(t, NOW)
     assert chosen.number is None
     assert dict(chosen.skipped)[AGENT_STEP] == f"blocked by {ref(BLOCKER + 1)}, open"
+
+
+def owner_held_routes() -> dict[str, Any]:
+    """Both steps off the candidates: the first waits on the owner and is blocked, by the
+    relation, by an issue that waits on the owner; the later one is `owner-machine`."""
+    routes = live_routes()
+    labels = {AGENT_STEP: (SLICE, "needs-owner"), AGENT_STEP_LATER: (SLICE, "owner-machine")}
+    routes["issues"] = [
+        raw(r["number"], *labels[r["number"]]) if r["number"] in labels else r
+        for r in routes["issues"]
+    ]
+    routes[f"issues/{AGENT_STEP}/dependencies/blocked_by"] = [raw(BLOCKER + 1, "needs-owner")]
+    routes[f"issues/{AGENT_STEP_LATER}/comments"] = []
+    routes[f"issues/{BLOCKER + 1}/comments"] = []
+    routes[f"issues/{BLOCKER + 1}/dependencies/blocked_by"] = [raw(BLOCKER + 2, "needs-gcp")]
+    routes[f"issues/{BLOCKER + 2}/comments"] = []
+    routes[f"issues/{BLOCKER + 2}/dependencies/blocked_by"] = []
+    return routes
+
+
+def test_the_live_snapshot_reads_what_the_owner_hold_needs_beyond_the_candidates() -> None:
+    """The slice items and their blockers, transitively, are read though no label leaves them
+    pickable; a blocker two links down that needs GCP keeps the hold."""
+    github = FakeGitHub(owner_held_routes())
+    t = build_tracker(REPO_NAME, github)
+    asked = {p.split("?")[0].removeprefix(f"repos/{REPO_NAME}/") for p in github.asked}
+    for n in (AGENT_STEP, AGENT_STEP_LATER, BLOCKER + 1, BLOCKER + 2):
+        assert f"issues/{n}/comments" in asked, n
+        assert f"issues/{n}/dependencies/blocked_by" in asked, n
+    assert t.issues[BLOCKER + 1].blocked_by == (BLOCKER + 2,)
+    assert t.unread == frozenset()
+    hold_kept(pick(t, NOW), AGENT_STEP, AGENT_STEP_LATER)
+    routes = owner_held_routes()
+    routes[f"issues/{BLOCKER + 1}/dependencies/blocked_by"] = []
+    chosen = pick(build_tracker(REPO_NAME, FakeGitHub(routes)), NOW)
+    assert chosen.number == LEFTOVERS
+    assert chosen.rule.startswith(SLICE_ON_OWNER)
+
+
+def test_a_live_owner_hold_that_cannot_be_read_keeps_the_hold() -> None:
+    routes = owner_held_routes()
+    routes[f"issues/{BLOCKER + 1}/dependencies/blocked_by"] = []
+    del routes[f"issues/{AGENT_STEP_LATER}/comments"]
+    t = build_tracker(REPO_NAME, FakeGitHub(routes))
+    assert t.unread == frozenset({AGENT_STEP_LATER})
+    chosen = pick(t, NOW)
+    hold_kept(chosen, AGENT_STEP, AGENT_STEP_LATER)
+    assert f"{ref(AGENT_STEP_LATER)}'s comments or blockers could not be read" in chosen.warnings[0]
 
 
 def test_a_live_relation_blocker_in_another_repository_is_never_read_as_this_one() -> None:

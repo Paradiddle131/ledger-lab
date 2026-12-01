@@ -1,4 +1,4 @@
-"""The minimum group across a session: one aggregate table per session of the own agent.
+"""The minimum group across a persona's turns: one aggregate table per persona of the own agent.
 
 A persona whose grant on a product is `aggregate` reads that product's aggregate tables
 (`access/aggregates.yaml`), each holding only its kept groups at one grain, on either engine
@@ -7,7 +7,8 @@ gives is a sum of kept groups, and so is the difference of two such answers: nei
 group the minimum dropped. Two tables that sum the same payments at different grains can: the
 metric owner's payments by period less its group totals, or a year's left-out group totals less
 its kept periods, gives back a group the minimum dropped. Every aggregate table of the catalogue
-is built from the payments, so `ask` (`agent/ask.py`) lets one session read one of them.
+is built from the payments, so `ask` (`agent/ask.py`) lets one persona read one of them, in
+whichever session, or none, it asks.
 
 What is checked, before a verified query is run:
 - the aggregate tables of the asking persona are the tables of every product its grants read in
@@ -16,23 +17,28 @@ What is checked, before a verified query is run:
   dialect, casefolded; for a table named with a dataset or a project, as a BigQuery run's SQL
   places it, the table's own name; a CTE's name is counted like a table's, so a query whose CTE
   takes an aggregate table's name counts as naming that table, whether or not it reads it;
-- the session's earlier reads (`session_reads`) are those names, among the persona's aggregate
-  tables, in the SQL of every run that returned in the audit log's records of that session and
-  persona, whatever the turn's outcome;
+- the persona's earlier reads (`persona_reads`) are those names, among the persona's aggregate
+  tables, in the SQL of every run that returned in the audit log's records whose asker is that
+  persona, compared exactly, whatever the record's session (a conversation's, or one `ask` made
+  for a turn asked without one) and whatever the turn's outcome; the log keeps every record's line
+  and its runs' SQL for its life (`FileLog.purge` removes only the kept values), and `ask` reads
+  it under the persona's turn lock, so two turns of the persona in two sessions are counted one
+  after the other; a log that cannot be read takes no turn (`agent/ask.py`);
 - a query naming one of the persona's aggregate tables is refused (`refusal`) when, with the
-  session's earlier reads and the turn's earlier runs, the session would have read two of them;
-  a query over the table the session already read runs;
+  persona's earlier reads and the turn's earlier runs, the persona would have read two of them;
+  a query over the table the persona already read runs;
 - SQL that does not parse, and SQL that reads from a table function (DuckDB's `query_table` or
   `query`, a file reader, any function in a `FROM`), in a query or in an earlier run, is taken as
   naming every aggregate table of the persona, so a persona with two of them is refused it.
 
 Stated limits:
-- a session is what `ask` is given: a persona's two sessions are not counted together, and a turn
-  asked without a conversation is a session of its own, so a persona that starts a new session
-  reads the other table;
+- the reads are counted per persona over the one audit log `ask` is given, with no window: the
+  first aggregate table a persona's runs name is the only one it reads while that log lasts, and
+  a log started afresh, or another `Audit`'s log, counts none of the reads before it;
+- two personas are counted apart, so whoever can ask as two personas reads one table as each;
 - the native agent's SQL (`agent/native.py`) is not checked, so a native answer can still read
-  two aggregate tables; a native turn in the session does count, as naming every aggregate table
-  of the persona, so the own agent reads none of them after it;
+  two aggregate tables; a native turn of the persona's does count, as naming every aggregate table
+  of the persona, so the own agent reads none of them after it, in any session;
 - a table of figures across all entities (`entity_rows: false`, none in the catalogue today) is
   held by the local engine's minimum entities rule, not here;
 - two aggregate tables that share no figures are refused together all the same;
@@ -101,18 +107,18 @@ def reads(sql: str, mine: frozenset[str], dialect: str = "duckdb") -> frozenset[
     return mine if named is None else named & mine
 
 
-def session_reads(
-    records: Iterable[Mapping[str, Any]], session: str, persona: str, mine: frozenset[str]
+def persona_reads(
+    records: Iterable[Mapping[str, Any]], persona: str, mine: frozenset[str]
 ) -> frozenset[str]:
-    """The persona's aggregate tables named by the runs of the log's records of `session` asked by
-    `persona`; a record of the native agent's, whose SQL the log keeps only sealed, counts as
+    """The persona's aggregate tables named by the runs of the log's records asked by `persona`, in
+    any session; a record of the native agent's, whose SQL the log keeps only sealed, counts as
     naming all of them, whatever its outcome."""
     found: set[str] = set()
     if not mine:
         return frozenset()
     for record in records:
         asker = record.get("asker") or {}
-        if asker.get("session") != session or asker.get("persona") != persona:
+        if asker.get("persona") != persona:
             continue
         if record.get("agent") == NATIVE_AGENT:
             return mine
@@ -124,13 +130,14 @@ def session_reads(
 
 
 def refusal(earlier: frozenset[str], now: frozenset[str]) -> str | None:
-    """Why a query naming the aggregate tables `now` is refused in a session that read `earlier`,
+    """Why a query naming the aggregate tables `now` is refused for a persona that read `earlier`,
     or None when it may run."""
     held = earlier | now
     if not now or len(held) < 2:
         return None
     return (
-        "a session reads one aggregate table, so no difference of two answers isolates a group"
-        f" below the minimum: this query reads {', '.join(sorted(now))} and the session"
+        "a persona reads one aggregate table, in any session, so no difference of two answers"
+        f" isolates a group below the minimum: this query reads {', '.join(sorted(now))} and the"
+        " persona"
         f" {'already read ' + ', '.join(sorted(earlier)) if earlier else 'reads them together'}"
     )
