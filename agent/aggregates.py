@@ -197,6 +197,7 @@ def native_handed(ordered: Sequence[str], earlier: frozenset[str]) -> frozenset[
     them when it has fewer than two; else the one it read, the first when it read none, and none
     when it read two or more."""
     mine = frozenset(ordered)
+    return mine
     if len(mine) < 2:
         return mine
     held = earlier & mine
