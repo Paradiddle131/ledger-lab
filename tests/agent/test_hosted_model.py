@@ -1,8 +1,10 @@
 """The free hosted model of `agent/hosted.py`, over a fake transport: no request leaves the process.
 
 Each test hands `HostedModel` an `httpx.Client` on an `httpx.MockTransport` that records the
-requests it is sent and answers as the test says, so the checks on the model id, the request, the
-reported cost and the infrastructure failures run without a network or a key.
+requests it is sent and answers as the test says, so the checks on the model id, the key's credit
+limit, the request, the reported cost and the infrastructure failures run without a network or a
+key. The transport answers the key endpoint with a credit limit of 0 unless a test says otherwise;
+the test of a model built with no client replaces `httpx.Client` with one on such a transport.
 """
 
 import json
@@ -13,11 +15,13 @@ from typing import Any
 import httpx
 import pytest
 
-from agent.ask import load_context
+from agent.ask import Audit, ask, load_context
 from agent.hosted import (
     ENDPOINT,
+    KEY_ENDPOINT,
     KEY_VARIABLE,
     HostedModel,
+    KeyMaySpend,
     ModelUnavailable,
     PaidReply,
 )
@@ -50,24 +54,45 @@ def completion(content: str | None, *, cost: Any = 0, model: str = FREE) -> dict
     }
 
 
-class Fake:
-    """A transport that records each request and answers with the next of `answers`."""
+Answer = httpx.Response | Callable[[httpx.Request], httpx.Response]
 
-    def __init__(self, *answers: httpx.Response | Callable[[httpx.Request], httpx.Response]):
+
+def key_limit(limit: Any) -> httpx.Response:
+    """The key endpoint's answer for a key whose credit limit is `limit`."""
+    return httpx.Response(
+        200, json={"data": {"label": "example", "limit": limit, "usage": 0, "is_free_tier": False}}
+    )
+
+
+class Fake:
+    """A transport that records each request: one to the key endpoint is answered with `key`, any
+    other with the next of `answers`; `seen` holds every request in order, `requests` the others."""
+
+    def __init__(self, *answers: Answer, key: Answer | None = None):
         self.answers = list(answers)
+        self.key = key_limit(0) if key is None else key
+        self.seen: list[httpx.Request] = []
         self.requests: list[httpx.Request] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        self.requests.append(request)
-        answer = self.answers.pop(0)
+        self.seen.append(request)
+        if str(request.url) == KEY_ENDPOINT:
+            answer = self.key
+        else:
+            self.requests.append(request)
+            answer = self.answers.pop(0)
         return answer(request) if callable(answer) else answer
+
+    @property
+    def key_reads(self) -> list[httpx.Request]:
+        return [r for r in self.seen if str(r.url) == KEY_ENDPOINT]
 
     def body(self, number: int = 0) -> dict[str, Any]:
         return json.loads(self.requests[number].content)
 
 
-def hosted(*answers: httpx.Response | Callable[[httpx.Request], httpx.Response], key=None):
-    fake = Fake(*answers)
+def hosted(*answers: Answer, key=None, key_answer: Answer | None = None):
+    fake = Fake(*answers, key=key_answer)
     model = HostedModel(FREE, client=httpx.Client(transport=httpx.MockTransport(fake)), key=key)
     return model, fake
 
@@ -118,7 +143,7 @@ def test_a_request_asks_for_zero_priced_routing_and_the_reported_cost() -> None:
 def test_the_key_goes_as_a_bearer_token_only_when_it_is_set() -> None:
     model, fake = hosted(ok('{"calls": []}'), key="sk-example-not-a-key")
     model.plan(turn())
-    assert fake.requests[0].headers["authorization"] == "Bearer sk-example-not-a-key"
+    assert [r.headers["authorization"] for r in fake.seen] == ["Bearer sk-example-not-a-key"] * 2
     built = model_from_config(
         {MODEL_VARIABLE: FREE, KEY_VARIABLE: "sk-example-not-a-key"}, load_context()
     )
