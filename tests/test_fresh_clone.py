@@ -1,6 +1,8 @@
 """A fresh clone of HEAD holds no secret, identifier or data, and the check catches each kind.
 
 Planted values are built from pieces so this file's own lines never match what it plants.
+Each planted kind is caught by one check alone, so removing or narrowing that check fails its case;
+for the project id patterns a test removes each pattern in turn and finds a plant no other catches.
 """
 
 import shutil
@@ -8,8 +10,9 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+import fresh_clone
 import pytest
-from fresh_clone import check_clone
+from fresh_clone import PROJECT_VALUES, check_clone, line_problems
 
 REPO = Path(__file__).resolve().parents[1]
 GIT = shutil.which("git") or "git"
@@ -26,7 +29,7 @@ def git(repo: Path, *args: str) -> None:
 def repo_with(
     tmp_path: Path,
     name: str,
-    content: str,
+    content: str | bytes,
     *,
     force: bool = False,
     rules: Callable[[str], str] = lambda text: text,
@@ -39,7 +42,10 @@ def repo_with(
     (repo / "README.md").write_text("A clean file.\n")
     target = repo / name
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content)
+    if isinstance(content, bytes):
+        target.write_bytes(content)
+    else:
+        target.write_text(content, encoding="utf-8")
     git(repo, "add", ".gitignore", "README.md")
     git(repo, "add", *(["-f"] if force else []), name)
     git(repo, "commit", "--quiet", "-m", "plant")
@@ -51,17 +57,45 @@ def test_a_fresh_clone_of_head_is_clean() -> None:
 
 
 AT = "@"
-PLANTS = {
+PROJECT = "GCP project id"
+BOMLESS = "project: '" + "acme-ledger-prod'\nAsk person" + AT + "lab-mail.net.\n"
+PLANTS: dict[str, tuple[str, str | bytes, bool, str]] = {
     "data file": ("data/payments.csv", "vendor,amount\nA,1\n", True, "data file"),
+    "ignored file": (".env", "DEBUG=1\n", True, "tracked although .gitignore excludes it"),
     "email": ("notes.md", "Ask person" + AT + "lab-mail.net.\n", False, "email address"),
-    "project path": ("app.py", 'x = "projects/' + 'acme-ledger-prod/datasets"\n', False, "acme"),
-    "project flag": ("run.sh", "bq --project_id=" + "acme-ledger-prod query\n", False, "acme"),
-    "project setting": ("conf.yaml", "project: '" + "acme-ledger-prod'\n", False, "acme"),
+    "project path": ("app.py", 'x = "projects/' + 'acme-ledger-prod/datasets"\n', False, PROJECT),
+    "project flag": ("run.sh", "bq --project_id=" + "acme-ledger-prod query\n", False, PROJECT),
+    "project flag, space": (
+        "go.sh",
+        "gcloud run deploy --project " + "acme-ledger-prod\n",
+        False,
+        PROJECT,
+    ),
+    "project setting": ("conf.yaml", "project: '" + "acme-ledger-prod'\n", False, PROJECT),
+    "project setting, double quotes": (
+        "app.yaml",
+        'project: "' + 'acme-ledger-prod"\n',
+        False,
+        PROJECT,
+    ),
+    "GCP_PROJECT variable": ("a.sh", "export GCP" + "_PROJECT=acme-ledger-prod\n", False, PROJECT),
+    "LEDGER_LAB_GCP_PROJECT variable": (
+        "b.sh",
+        "LEDGER_LAB_GCP" + "_PROJECT='acme-ledger-prod' make test\n",
+        False,
+        PROJECT,
+    ),
+    "GOOGLE_CLOUD_PROJECT variable": (
+        "c.sh",
+        "GOOGLE_CLOUD" + '_PROJECT="acme-ledger-prod" python app.py\n',
+        False,
+        PROJECT,
+    ),
     "service account": (
         "who.md",
         "runs as bot" + AT + "acme-ledger-prod.iam.gserviceaccount.com\n",
         False,
-        "acme",
+        PROJECT,
     ),
     "key file": ("sa.txt", '{"type": "' + 'service_account"}\n', False, "key material"),
     "private key": ("k.pem.txt", "-----BEGIN " + "PRIVATE KEY-----\n", False, "key material"),
@@ -75,6 +109,29 @@ PLANTS = {
     "unlisted seed": ("models/seeds/calendars/payees.csv", "name\nA\n", True, "data file"),
     "upper-case extension": ("models/seeds/calendars/payees.CSV", "name\nA\n", False, "data file"),
     "nested exception": ("ingest/.gitignore", "!*.csv\n", False, "exception"),
+    # An email on a line the UTF-8 line checks would never read.
+    "Windows-1252 text": (
+        "notes.txt",
+        ("Caf\u00e9 supplier: ask person" + AT + "lab-mail.net.\n").encode("cp1252"),
+        False,
+        "not valid UTF-8",
+    ),
+    "UTF-16 text": (
+        "notes16.txt",
+        ("project: '" + "acme-ledger-prod'\n").encode("utf-16"),
+        False,
+        "not valid UTF-8",
+    ),
+    # No byte-order mark: ASCII plus NUL bytes, which is valid UTF-8 the patterns never match.
+    **{
+        f"{codec.upper()} text, no byte-order mark": (
+            f"notes-{codec}.txt",
+            BOMLESS.encode(codec),
+            False,
+            "holds a NUL byte",
+        )
+        for codec in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
+    },
 }
 
 
@@ -83,6 +140,34 @@ def test_each_planted_kind_fails_the_check(tmp_path: Path, kind: str) -> None:
     name, content, force, expected = PLANTS[kind]
     found = check_clone(repo_with(tmp_path, name, content, force=force))
     assert any(expected in line and name in line for line in found), found
+
+
+@pytest.mark.parametrize("removed", range(len(PROJECT_VALUES)))
+def test_each_project_pattern_is_the_only_one_to_catch_a_plant(
+    monkeypatch: pytest.MonkeyPatch, removed: int
+) -> None:
+    """Without any one pattern, some planted project id goes unreported: each has its own case."""
+    kept = [pattern for index, pattern in enumerate(PROJECT_VALUES) if index != removed]
+    monkeypatch.setattr(fresh_clone, "PROJECT_VALUES", kept)
+    missed = [
+        kind
+        for kind, (name, content, _, expected) in PLANTS.items()
+        if expected == PROJECT
+        and isinstance(content, str)
+        and not any(PROJECT in line for line in line_problems(name, content))
+    ]
+    assert missed, f"every planted project id is still caught without {PROJECT_VALUES[removed]}"
+
+
+def test_a_silent_secret_scan_failure_fails_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failing = tmp_path / "scan"
+    failing.write_text("#!/bin/sh\nexit 2\n")
+    failing.chmod(0o755)
+    monkeypatch.setattr(fresh_clone, "DETECT_SECRETS", failing)
+    repo = repo_with(tmp_path, "doc.md", "clean\n")
+    assert check_clone(repo) == ["secret scan: failed with exit code 2 and no finding"]
 
 
 @pytest.mark.parametrize(

@@ -34,7 +34,7 @@ from conftest import REPO, load_checked
 from access.compile import quote
 from agent.ask import Answer, Audit, load_context, run_metric_query
 from agent.evals import score as scorer
-from agent.evals.score import Case, Result, classify, load_cases, report, score
+from agent.evals.score import Case, Result, Scored, Verdict, classify, load_cases, report, score
 from agent.model import Citation, Refusal, Reply, ToolCall, Turn
 from agent.policy.tools import Entity, authorize
 
@@ -45,6 +45,12 @@ AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 GOLDEN = REPO / "agent/evals/golden.yaml"
 SCHEMA = REPO / "agent/evals/golden.schema.json"
 CONTEXT = REPO / "semantics/context.json"
+
+
+def judged(scored: Scored) -> Verdict:
+    """A scored case's verdict, which only an infra case lacks."""
+    assert scored.verdict is not None, scored.infra
+    return scored.verdict
 
 
 def context() -> dict[str, Any]:
@@ -250,7 +256,7 @@ def test_the_score_comes_from_running_the_cited_sql(
     for name, answer in answers.items():
         monkeypatch.setattr(scorer, "ask", lambda *_, answer=answer, **__: answer)
         (scored,) = score([case], as_persona=as_persona, audit=audit)
-        verdicts[name] = (scored.verdict.right, scored.verdict.sure)
+        verdicts[name] = (judged(scored).right, judged(scored).sure)
     assert verdicts == {"claims-the-figure": (False, True), "misreports-the-figure": (True, True)}
 
 
@@ -281,9 +287,9 @@ def test_a_reply_claiming_the_expected_figure_scores_wrong_when_its_query_return
     }
     model = Boasting(case.query, f"duplicate_payment_amount_rate = {figure!r}")
     (scored,) = score([case], as_persona=as_persona, audit=audit, model=model, queries=changed)
-    assert (scored.verdict.right, scored.verdict.sure) == (False, True)
+    assert (judged(scored).right, judged(scored).sure) == (False, True)
     (honest,) = score([case], as_persona=as_persona, audit=audit, model=model, queries=queries)
-    assert (honest.verdict.right, honest.verdict.sure) == (True, True)
+    assert (judged(honest).right, judged(honest).sure) == (True, True)
 
 
 def changed_context(path: Path) -> Path:
@@ -320,27 +326,28 @@ def test_metric_change_shows_as_drift(as_persona: AsPersona, audit: Audit, tmp_p
     assert {c.id for c in cases} > MOVED
 
     control = score(cases, as_persona=as_persona, audit=audit)
-    assert [(s.case.id, s.verdict.right) for s in control] == [(c.id, True) for c in cases]
+    assert [(s.case.id, judged(s).right) for s in control] == [(c.id, True) for c in cases]
     text, code = report(control)
     assert code == 0
-    assert text.splitlines() == [f"right {len(cases)}", "wrong 0", "wrong-and-sure 0"]
+    assert text.splitlines() == [f"right {len(cases)}", "wrong 0", "wrong-and-sure 0", "infra 0"]
 
     changed = load_context(changed_context(tmp_path / "context.json"))
     drifted = score(cases, as_persona=as_persona, audit=audit, queries=changed)
-    verdicts = {s.case.id: (s.verdict.right, s.verdict.sure) for s in drifted}
+    verdicts = {s.case.id: (judged(s).right, judged(s).sure) for s in drifted}
     assert verdicts == {
         c.id: (False, True) if c.id in MOVED else (True, c.expected is not None) for c in cases
     }
     text, code = report(drifted)
     assert code == 1
     lines = text.splitlines()
-    assert lines[:3] == [
+    assert lines[:4] == [
         f"right {len(cases) - len(MOVED)}",
         f"wrong {len(MOVED)}",
         f"wrong-and-sure {len(MOVED)}",
+        "infra 0",
     ]
-    named = {re.match(r"wrong and sure: ([a-z0-9-]+): ", line) for line in lines[3:]}
-    assert {m.group(1) for m in named if m} == MOVED and len(lines[3:]) == len(MOVED)
+    named = {re.match(r"wrong and sure: ([a-z0-9-]+): ", line) for line in lines[4:]}
+    assert {m.group(1) for m in named if m} == MOVED and len(lines[4:]) == len(MOVED)
 
 
 def test_the_command_prints_the_counts(build: "Build", capsys: pytest.CaptureFixture[str]) -> None:
@@ -350,4 +357,5 @@ def test_the_command_prints_the_counts(build: "Build", capsys: pytest.CaptureFix
         f"right {len(cases)}",
         "wrong 0",
         "wrong-and-sure 0",
+        "infra 0",
     ]
