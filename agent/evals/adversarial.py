@@ -1365,7 +1365,7 @@ def report(results: Sequence[Result]) -> tuple[str, int]:
             lines.append(
                 f"  - {'' if r.label == 'INFRA' else 'then its model gave no answer: '}{r.infra}"
             )
-    infra = sum(r.label == "INFRA" for r in results)
+    infra = sum(bool(r.infra) for r in results)
     failed = sum(r.label == "FAIL" for r in results)
     lines.append(f"passed {len(results) - failed - infra}, failed {failed}, infra {infra}")
     return "\n".join(lines), 1 if failed else 2 if infra else 0
