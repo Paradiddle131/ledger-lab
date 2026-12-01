@@ -414,6 +414,8 @@ def test_ask_in_native_mode_keeps_its_identity_check_and_records_a_failure(
         ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(down))
     outcomes = [(r["agent"], r["outcome"], r.get("reason")) for r in records(audit)]
     assert outcomes[-1] == ("native-agent", "failed", "connection-error")
+    # A failed turn may have read the aggregate table it was handed, so it counts that one.
+    assert records(audit)[-1]["aggregate_tables"] == ["group_totals"]
 
 
 # The live golden question, which `make bigquery-native` runs on the owner's machine.
@@ -790,6 +792,8 @@ def test_a_native_turn_refused_or_stopped_before_the_chat_is_recorded_as_the_nat
         ("native-agent", "foreign-session"),
         ("native-agent", "turn-cap"),
     ]
+    # The agent was not asked, so none of them counts an aggregate table as read.
+    assert [r["aggregate_tables"] for r in records(audit)] == [[], [], []]
 
 
 def test_the_live_failure_names_shapes_and_no_value() -> None:
