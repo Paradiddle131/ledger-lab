@@ -57,6 +57,8 @@ def make_portable(tmp_path: Path, readme: str) -> subprocess.CompletedProcess[st
     git("remote", "add", "origin", f"https://github.com/{OWNER}/example-repo.git")
     (repo / "README.md").write_text(readme)
     git("add", "README.md")
+    # Committed, so the hit is in the tree, not in staged changes the script also reads.
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "plant")
     return subprocess.run(
         [MAKE, "--no-print-directory", "-f", str(REPO / "Makefile"), "-C", str(repo)]
         + [f"LOADOUT={rules}", "portable"],
