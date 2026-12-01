@@ -737,10 +737,27 @@ def test_a_native_turn_is_answered_only_when_its_last_query_returned_rows_and_it
     assert record["outcome"] == "abstained"
 
 
-def test_rows_no_reported_query_accounts_for_are_withheld(audit: Audit) -> None:
-    """A result with no reported SQL may come from any table: for a persona with two aggregate
-    tables the turn is withheld and counts every one of them as read."""
-    fake = Fake(answer=[ANSWER[2], ANSWER[3]])
+LATER_SQL = {"systemMessage": {"data": {"generatedSql": "SELECT 1"}}}
+NO_ROWS = {"systemMessage": {"data": {"result": {"schema": {"fields": []}}}}}
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        [ANSWER[2], ANSWER[3]],
+        [ANSWER[2], LATER_SQL, ANSWER[3]],
+        [ANSWER[2], NO_ROWS, ANSWER[3]],
+        [*ANSWER[:3], ANSWER[2], ANSWER[3]],
+    ],
+    ids=["no query", "a later query", "a later empty result", "a second result for one query"],
+)
+def test_rows_no_reported_query_accounts_for_are_withheld(
+    audit: Audit, messages: list[dict[str, Any]]
+) -> None:
+    """A result with no SQL reported since the previous result may come from any table, whatever
+    the turn reports after it: for a persona with two aggregate tables the turn is withheld and
+    counts every one of them as read."""
+    fake = Fake(answer=messages)
     answer = ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
     (record,) = records(audit)
     assert (record["outcome"], record["reason"]) == ("refused", "policy")

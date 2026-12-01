@@ -712,7 +712,7 @@ def _ask_native(
     # error after the result leaves the turn abstained.
     answered_ok = answered.settled and answered.rows and answered.text
     outcome = ("answered", None) if answered_ok else ("abstained", None)
-    named = minimum_group.native_named(answered.sql, mine, returned=bool(answered.rows))
+    named = minimum_group.native_named(answered.sql, mine, unreported=answered.unreported)
     text = answered.text
     shown: NativeAnswer | None = answered
     if (why := minimum_group.native_withheld(handed, named)) is not None:

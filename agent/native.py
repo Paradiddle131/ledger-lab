@@ -128,6 +128,9 @@ class NativeAnswer:
     # after it: an earlier failed attempt then a good one settles, a last query with no result
     # or an error after the result does not.
     settled: bool = False
+    # Whether a result with rows arrived with no SQL reported since the previous result (or since
+    # the turn began): rows that no reported query accounts for, which may come from any table.
+    unreported: bool = False
 
 
 def free_window_open(day: date) -> bool:
@@ -216,6 +219,9 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
     columns: tuple[str, ...] = ()
     rows: tuple[tuple[Any, ...], ...] = ()
     settled = False
+    unreported = False
+    # Whether SQL was reported since the last result.
+    awaiting = False
     for message in messages:
         system = message.get("systemMessage") if isinstance(message, Mapping) else None
         # A field present as an explicit null is read as absent.
@@ -230,6 +236,7 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
             if isinstance(data.get("generatedSql"), str):
                 sql.append(data["generatedSql"])
                 settled = False
+                awaiting = True
             result = data.get("result")
             if isinstance(result, Mapping):
                 fields = (result.get("schema") or {}).get("fields") or ()
@@ -244,13 +251,15 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
                     )
                 )
                 settled = bool(sql) and bool(columns)
+                unreported = unreported or (bool(rows) and not awaiting)
+                awaiting = False
         error = system.get("error")
         if isinstance(error, Mapping) and isinstance(error.get("text"), str):
             errors.append(error["text"])
             settled = False
     answer = "\n".join(final) if final else ""
     return NativeAnswer(
-        persona, question, answer, tuple(sql), columns, rows, tuple(errors), settled
+        persona, question, answer, tuple(sql), columns, rows, tuple(errors), settled, unreported
     )
 
 

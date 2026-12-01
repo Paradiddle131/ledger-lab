@@ -249,7 +249,15 @@ class Native:
     ) -> NativeAnswer:
         self.handed.append(handed)
         return NativeAnswer(
-            persona, question, "42", self.sql, ("figures",), ((42,),), (), settled=True
+            persona,
+            question,
+            "42",
+            self.sql,
+            ("figures",),
+            ((42,),),
+            (),
+            settled=True,
+            unreported=not self.sql,
         )
 
 
@@ -358,6 +366,8 @@ SECOND = {
     "in dynamic sql": f"EXECUTE IMMEDIATE '{PLACED_TOTALS}'",
     "in a procedure call": "CALL `p.group_totals_aggregates.totals`()",
     "behind a result with no sql reported": (),
+    "behind blank sql": "",
+    "behind sql that is only a comment": "-- nothing",
 }
 
 
@@ -428,7 +438,8 @@ def test_the_native_agent_is_handed_one_table_by_the_earlier_reads() -> None:
     # SQL that is not text names every table; no SQL names none, unless a result came back.
     assert minimum_group.native_named(cast(Any, [None]), mine) == mine
     assert minimum_group.native_named((), mine) == frozenset()
-    assert minimum_group.native_named((), mine, returned=True) == mine
+    assert minimum_group.native_named((), mine, unreported=True) == mine
+    assert minimum_group.native_named(("SELECT 1 AS one",), mine, unreported=True) == mine
 
 
 def test_a_native_record_counts_the_tables_it_lists_and_all_when_it_lists_none() -> None:

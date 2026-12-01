@@ -31,12 +31,12 @@ What is checked, before a verified query is run:
 - a query naming one of the persona's aggregate tables is refused (`refusal`) when, with the
   persona's earlier reads and the turn's earlier runs, the persona would have read two of them;
   a query over the table the persona already read runs;
-- SQL that does not parse, SQL that parses only as a command sqlglot does not read (a script
-  block, dynamic SQL, a procedure call), and SQL that reads from a table function (DuckDB's
-  `query_table` or `query`, a file reader, any function in a `FROM`, BigQuery's `ML.PREDICT` or
-  `APPENDS`) or from a wildcard table (a name holding `*`), in a query or in an earlier run, is
-  taken as naming every aggregate table of the persona, so a persona with two of them is refused
-  it.
+- SQL that does not parse or holds no statement, SQL that parses only as a command sqlglot does
+  not read (a script block, dynamic SQL, a procedure call), and SQL that reads from a table
+  function (DuckDB's `query_table` or `query`, a file reader, any function in a `FROM`,
+  BigQuery's `ML.PREDICT` or `APPENDS`) or from a wildcard table (a name holding `*`), in a query
+  or in an earlier run, is taken as naming every aggregate table of the persona, so a persona with
+  two of them is refused it.
 
 What is checked on a native agent's turn (`agent/native.py`), whose SQL the agent writes on the
 service and reports after it ran:
@@ -46,10 +46,10 @@ service and reports after it ran:
   they name two or more; a persona with one aggregate table, or none, is handed what it has;
 - after the call, the answer is withheld (`native_withheld`) when the SQL the agent reports names,
   by `reads` in BigQuery's dialect, an aggregate table of the persona's that it was not handed:
-  SQL that does not parse or parses only as a command, a table function or a wildcard table in
-  it, or a CTE named as such a table, counts as naming it, as for the own agent, and so does a
-  result the agent returned with no SQL reported for it; a persona with one aggregate table is never
-  withheld an answer by this check;
+  SQL that does not parse, holds no statement or parses only as a command, a table function or
+  a wildcard table in it, or a CTE named as such a table, counts as naming it, as for the own
+  agent, and so does a result with rows the agent returned with no SQL reported since its
+  previous result; a persona with one aggregate table is never withheld an answer by this check;
 - the turn's record lists, in clear, the aggregate tables it counts as read
   (`aggregate_tables`): those the agent was handed and those its reported SQL names, a withheld
   turn's included; a turn refused or stopped before the agent was asked lists none.
@@ -129,12 +129,15 @@ def in_catalogue_order(aggregates: Mapping[str, Any], mine: frozenset[str]) -> t
 
 def tables_named(sql: str, dialect: str = "duckdb") -> frozenset[str] | None:
     """The table names `sql` references, casefolded, CTE names counted as tables; None when it
-    does not parse, parses only as a command sqlglot does not read (a script block, dynamic SQL or
-    a procedure call, whose text may name any table), or reads from a table function, whose
-    argument may name any table, or from a wildcard table, whose name may match any."""
+    does not parse, holds no statement (blank or only comments), parses only as a command sqlglot
+    does not read (a script block, dynamic SQL or a procedure call, whose text may name any
+    table), or reads from a table function, whose argument may name any table, or from a wildcard
+    table, whose name may match any."""
     try:
         trees = sqlglot.parse(sql, read=dialect)
     except SqlglotError:
+        return None
+    if all(tree is None for tree in trees):
         return None
     names: set[str] = set()
     for tree in trees:
@@ -212,12 +215,12 @@ def native_handed(ordered: Sequence[str], earlier: frozenset[str]) -> frozenset[
 
 
 def native_named(
-    sql: Sequence[str], mine: frozenset[str], returned: bool = False
+    sql: Sequence[str], mine: frozenset[str], unreported: bool = False
 ) -> frozenset[str]:
     """The persona's aggregate tables (`mine`) that the native agent's reported SQL names, read in
     BigQuery's dialect; all of them for SQL `tables_named` cannot read, and when the agent
-    `returned` a result but reported no SQL for it."""
-    if returned and not sql:
+    returned a result with rows that no reported SQL accounts for (`unreported`)."""
+    if unreported:
         return mine
     found: set[str] = set()
     for text in sql:
