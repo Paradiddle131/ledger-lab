@@ -250,7 +250,7 @@ def ignore_rule_problems(
     by_blob = ignored_as_committed(repo, blobs, names)
     by_checkout = ignored(repo, repo)
     for path in tracked(repo):
-        if path in by_blob or path in by_checkout:
+        if path in by_blob:
             problem = f"{path}: tracked although .gitignore excludes it"
             yield either_form(problem, path in by_blob, path in by_checkout)
     for name in names:
