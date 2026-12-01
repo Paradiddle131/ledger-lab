@@ -58,6 +58,7 @@ def test_a_fresh_clone_of_head_is_clean() -> None:
 
 AT = "@"
 PROJECT = "GCP project id"
+BOMLESS = "project: '" + "acme-ledger-prod'\nAsk person" + AT + "lab-mail.net.\n"
 PLANTS: dict[str, tuple[str, str | bytes, bool, str]] = {
     "data file": ("data/payments.csv", "vendor,amount\nA,1\n", True, "data file"),
     "ignored file": (".env", "DEBUG=1\n", True, "tracked although .gitignore excludes it"),
@@ -121,6 +122,16 @@ PLANTS: dict[str, tuple[str, str | bytes, bool, str]] = {
         False,
         "not valid UTF-8",
     ),
+    # No byte-order mark: ASCII plus NUL bytes, which is valid UTF-8 the patterns never match.
+    **{
+        f"{codec.upper()} text, no byte-order mark": (
+            f"notes-{codec}.txt",
+            BOMLESS.encode(codec),
+            False,
+            "holds a NUL byte",
+        )
+        for codec in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
+    },
 }
 
 

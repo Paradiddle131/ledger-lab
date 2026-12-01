@@ -11,9 +11,11 @@ A clone sees only what is committed, so this checks what a stranger would get. I
 - a GCP project id written as a value (a `project` setting, a `projects/<id>` path, a service
   account's domain), other than the documented placeholders;
 - a service-account key or any private key;
-- a tracked file that is not valid UTF-8, since the email, project id and key checks read UTF-8
-  text only (and the secret scan skips such a file silently), so a file in another encoding
-  (Windows-1252, UTF-16) or a binary one is refused rather than left unread;
+- a tracked file that is not valid UTF-8 or holds a NUL byte, since the email, project id and key
+  checks read UTF-8 text only (and the secret scan skips a file that is not UTF-8 silently); the
+  patterns are ASCII, and an ASCII character in UTF-16 or UTF-32 holds a NUL byte with or without
+  a byte-order mark, so text in those encodings that could match is refused; a file in another
+  encoding that decodes as UTF-8 with no NUL byte is read as UTF-8;
 - anything the secret scan (detect-secrets, pinned in the lock) reports, and a scan that fails
   without reporting a finding.
 """
@@ -115,9 +117,22 @@ def widened_ignores(repo: Path, files: list[str]) -> Iterable[str]:
                 yield f"{name}:{number}: exception {line.strip()!r} beyond the listed seeds"
 
 
+class NulByteError(ValueError):
+    """A file holds a NUL byte: UTF-16 or UTF-32 text without a byte-order mark decodes as UTF-8."""
+
+    def __init__(self, start: int) -> None:
+        super().__init__(f"NUL byte at {start}")
+        self.start = start
+
+
 def text_of(path: Path) -> str:
-    """The file's text; raises `UnicodeDecodeError` when it is not valid UTF-8."""
-    return path.read_bytes().decode("utf-8")
+    """The file's text; raises `UnicodeDecodeError` when it is not valid UTF-8 and `NulByteError`
+    when it holds a NUL byte."""
+    data = path.read_bytes()
+    text = data.decode("utf-8")
+    if b"\0" in data:
+        raise NulByteError(data.index(b"\0"))
+    return text
 
 
 def text_problems(repo: Path, name: str) -> Iterable[str]:
@@ -126,6 +141,9 @@ def text_problems(repo: Path, name: str) -> Iterable[str]:
         text = text_of(repo / name)
     except UnicodeDecodeError as error:
         yield f"{name}: not valid UTF-8 (byte {error.start}), which the line checks cannot read"
+        return
+    except NulByteError as error:
+        yield f"{name}: holds a NUL byte (byte {error.start}), which the line checks cannot read"
         return
     except OSError as error:
         yield f"{name}: unreadable ({error.strerror})"
