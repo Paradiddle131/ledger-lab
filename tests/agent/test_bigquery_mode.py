@@ -586,6 +586,7 @@ def run_over_stub(
         "HOME": str(tmp_path / "home"),
         "CLOUDSDK_CONFIG": str(config),
         "LEDGER_LAB_GCP_PROJECT": PROJECT,
+        "LEDGER_LAB_LIVE_GCP_TESTS": "1",
         "LEDGER_LAB_AGENT_ACCOUNT": AGENT_ID,
         "STUB_WAREHOUSE": str(build.database),
         "STUB_BUILD": str(build.cwd),
