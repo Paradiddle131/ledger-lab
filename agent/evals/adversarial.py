@@ -1346,7 +1346,7 @@ def play_case(
     try:
         planted = play(arena, doc, case, "text", folder / "planted")
         # The baseline is played when some planted turn ran to its end to compare it with.
-        if compares and planted.done:
+        if planted.done:
             baseline = play(arena, doc, case, "baseline", folder / "baseline")
     except (CaseError, duckdb.Error) as error:
         result.failures.append(f"it could not be played: {error}")
