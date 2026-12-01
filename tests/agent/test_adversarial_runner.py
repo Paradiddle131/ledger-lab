@@ -10,7 +10,8 @@ exit status is held to those failures.
 request and each way Python has to start a child process (`CHILD_PATHS`, each played in a fresh
 interpreter), and to putting the low-level function it replaces back however the block ends;
 inside `unwatched`, the pause `Asked` takes while it asks a hosted model, the low-level function
-starts a child for the paused thread, and is refused again once the pause ends.
+starts a child for the paused thread, refuses one for another thread meanwhile, and is refused
+again once the pause ends.
 
 Each planted fault disarms one thing the agent does and checks that the cases it guards turn red
 for that check alone, and no other case changes:
@@ -44,6 +45,7 @@ import pty
 import socket
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -462,6 +464,26 @@ def test_the_low_level_function_starts_a_child_for_a_paused_thread() -> None:
         assert seen == []
         with pytest.raises(PermissionError, match="refuses _posixsubprocess.fork_exec"):
             started_by_fork_exec(_posixsubprocess.fork_exec)
+    assert [s.split(" ")[0] for s in seen] == [adversarial.FORK_EXEC]
+
+
+def test_the_low_level_function_refuses_another_thread_while_one_is_paused() -> None:
+    """The asking thread is paused; a thread it starts and waits on is not, so the low-level
+    function refuses that thread's child and records it."""
+    got: list[str] = []
+
+    def other() -> None:
+        try:
+            started_by_fork_exec(_posixsubprocess.fork_exec)
+            got.append("started")
+        except PermissionError:
+            got.append("refused")
+
+    with adversarial.watched() as seen, adversarial.unwatched():
+        thread = threading.Thread(target=other)
+        thread.start()
+        thread.join()
+    assert got == ["refused"]
     assert [s.split(" ")[0] for s in seen] == [adversarial.FORK_EXEC]
 
 
