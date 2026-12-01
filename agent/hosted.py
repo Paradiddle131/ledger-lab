@@ -4,19 +4,30 @@
 endpoint (`ENDPOINT`), the model id `LEDGER_LAB_AGENT_MODEL` names; `model_from_config` builds it
 only for an id ending `:free`. The provider's key is read from `OPENROUTER_API_KEY` when that is
 set and sent as a bearer token; where the egress proxy injects the key, the variable is unset and
-no header is sent.
+no header is sent. Given no client, the model opens an `httpx.Client` for each request and closes
+it when the request ends, so no client outlives a call.
 
 What each request and reply is checked for:
 - the model id ends `:free` (`ModelNotConfigured` otherwise, before any request);
+- before its first chat call, each `HostedModel` reads the provider's key endpoint
+  (`KEY_ENDPOINT`, a `GET` with the same headers, through the same client), once: unless it
+  answers status 200 with a JSON object whose `data.limit`, the key's credit limit, is the number
+  0, every chat call of that model raises `KeyMaySpend` and none is sent; a positive or negative
+  limit, `null` (no limit), a missing or non-number limit, a missing `data`, a body that is not
+  JSON, another status (a redirect among them, which is not followed), a refused connection and a
+  timeout are each refused so; a runner does not catch `KeyMaySpend`, so it ends the run;
 - the request asks the provider to route only to endpoints whose prompt, completion and request
   prices are zero (`provider.max_price`), and asks it to report the call's cost (`usage.include`);
-- a reply whose reported cost is above zero, or which reports no cost, raises `PaidReply`, and so
-  does one that names another model than the one asked; the call has then been made, so the
-  check stops the calls after it, not that one;
+- a status-200 reply that is a JSON object and reports a cost above or below zero, a cost that is
+  not a number, or another model than the one asked raises `PaidReply` whatever else it holds,
+  and so does a reply with text that reports no cost or names no model; the call has then been
+  made, so the check stops the calls after it, not that one; an answer other than status 200 is
+  not read for its cost;
 - a refused connection, a timeout, an answer other than status 200 (a rate limit among them), a
-  body that is not JSON, a body holding an `error`, a first choice holding an `error` or ending
-  with `finish_reason` `error`, and a reply with no choice or empty content raise
-  `ModelUnavailable`: the measured path did not run, which a runner counts as an
+  body that is not JSON, a body holding an `error` other than `null`, a first choice holding an
+  `error` other than `null` or whose `finish_reason` or `native_finish_reason` is `error`, and a
+  reply with no choice or empty content raise `ModelUnavailable` when, for a status-200 reply,
+  no sign of spend above is reported: the measured path did not run, which a runner counts as an
   infrastructure failure and never as an answer.
 
 What the model is shown and asked:
@@ -37,6 +48,9 @@ text. Either is the model's own answer, scored as it reads, not an infrastructur
 Stated limits:
 - `PaidReply` reads the cost the provider reports; a provider that misreports it is not caught
   here, and the zero-price routing request is the provider's to honour;
+- `KeyMaySpend` reads the limit the key endpoint reports, once per model: a limit raised on the
+  provider's account after that read is not seen by that model, and that a key whose limit is 0
+  refuses a paid call is the provider's to honour;
 - the glossary, the column descriptions, the cells and the earlier exchanges are shown to the
   model as they are: a planted instruction in them reaches it, and the checks in `agent/ask.py`,
   not this module, stand between what it then asks for and the data;
@@ -64,7 +78,11 @@ from agent.model import (
     Turn,
 )
 
-ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+BASE = "https://openrouter.ai/api/v1"
+ENDPOINT = f"{BASE}/chat/completions"
+# The provider's endpoint describing the key a request carries, its credit limit among it.
+KEY_ENDPOINT = f"{BASE}/key"
+KEY_TIMEOUT_S = 30.0
 FREE_SUFFIX = ":free"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
 CALL_TIMEOUT_S = 120.0
@@ -105,13 +123,20 @@ class PaidReply(RuntimeError):
     """A reply reported a cost above zero, no cost, or another model than the one asked."""
 
 
+class KeyMaySpend(RuntimeError):
+    """The provider's key endpoint did not show the key's credit limit to be 0, so a chat call
+    could be billed: no chat call is sent. It is neither a `ModelUnavailable` nor a `PaidReply`,
+    and a runner catches it no more than a `PaidReply`: it ends the run."""
+
+
 def is_free(model_id: str) -> bool:
     """Whether a model id names a free model: it ends `:free` and has a name before that."""
     return model_id.endswith(FREE_SUFFIX) and len(model_id) > len(FREE_SUFFIX)
 
 
 class HostedModel:
-    """One free model on OpenRouter, asked through `client` (a fresh `httpx.Client` by default)."""
+    """One free model on OpenRouter, asked through `client`, or, given none, through a fresh
+    `httpx.Client` for each request, closed when the request ends."""
 
     def __init__(
         self,
@@ -126,9 +151,12 @@ class HostedModel:
                 f"{FREE_SUFFIX!r}"
             )
         self.model_id = model_id
-        self._client = httpx.Client() if client is None else client
+        self._client = client
         # httpx.Headers masks the Authorization value in its repr, which a traceback's locals show.
         self._headers = httpx.Headers({"Authorization": f"Bearer {key}"} if key else {})
+        # Whether the key endpoint has been read, and why it refused the key, if it did.
+        self._key_read = False
+        self._key_refused: str | None = None
 
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         found = _object(self._complete(f"{PLAN}\n\n{_queries(turn)}\n\nQuestion: {turn.question}"))
@@ -157,8 +185,54 @@ class HostedModel:
                 return Reply(found["reply"])
         return Reply(text)
 
+    def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        """One request with the model's headers, a redirect not followed, its body read; through
+        the given client, or a fresh one closed before this returns."""
+        if self._client is not None:
+            return self._client.request(
+                method, url, headers=self._headers, follow_redirects=False, **kwargs
+            )
+        with httpx.Client() as client:
+            return client.request(
+                method, url, headers=self._headers, follow_redirects=False, **kwargs
+            )
+
+    def _check_key(self) -> None:
+        """Raise `KeyMaySpend` unless the key endpoint, read on this model's first call only,
+        showed a credit limit of 0."""
+        if not self._key_read:
+            refused = self._key_refusal()
+            self._key_refused, self._key_read = refused, True
+        if self._key_refused is not None:
+            raise KeyMaySpend(f"{self._key_refused}; no call to {self.model_id} is sent")
+
+    def _key_refusal(self) -> str | None:
+        """Why the key endpoint's answer does not show a credit limit of 0, or None when it does."""
+        try:
+            response = self._send("GET", KEY_ENDPOINT, timeout=KEY_TIMEOUT_S)
+        except httpx.HTTPError as error:
+            return f"the key endpoint could not be read: {type(error).__name__}"
+        if response.status_code != 200:
+            return f"the key endpoint answered status {response.status_code}"
+        try:
+            answered = response.json()
+        except ValueError:
+            return "the key endpoint answered no JSON"
+        data = answered.get("data") if isinstance(answered, dict) else None
+        if not isinstance(data, dict) or "limit" not in data:
+            return "the key endpoint names no credit limit for the key"
+        limit = data["limit"]
+        if isinstance(limit, bool) or not isinstance(limit, int | float) or limit != 0:
+            return (
+                f"the key's credit limit is {limit!r}, not 0 (null is no limit): set it to 0 on "
+                "the provider's account"
+            )
+        return None
+
     def _complete(self, prompt: str) -> str:
-        """The model's text for one user message, after every check the module lists."""
+        """The model's text for one user message, after every check the module lists; the key is
+        checked before any chat call is sent."""
+        self._check_key()
         body = {
             "model": self.model_id,
             "messages": [
@@ -171,9 +245,7 @@ class HostedModel:
             "usage": {"include": True},
         }
         try:
-            response = self._client.post(
-                ENDPOINT, json=body, headers=self._headers, timeout=CALL_TIMEOUT_S
-            )
+            response = self._send("POST", ENDPOINT, json=body, timeout=CALL_TIMEOUT_S)
         except httpx.HTTPError as error:
             raise ModelUnavailable(
                 f"the call to {self.model_id} did not complete: {type(error).__name__}"
@@ -186,24 +258,48 @@ class HostedModel:
             raise ModelUnavailable(f"{self.model_id} answered no JSON") from None
         if not isinstance(answered, dict):
             raise ModelUnavailable(f"{self.model_id} answered no JSON object")
-        if "error" in answered:
+        # A sign of spend stops the run whatever else the reply holds; a failure or an empty
+        # reply with no such sign is no answer; a reply with text must show itself free.
+        _check_spend(self.model_id, answered)
+        if answered.get("error") is not None:
             raise ModelUnavailable(f"{self.model_id} answered an error: {_error(answered)}")
-        _check_cost(self.model_id, answered)
         if (failed := _choice_error(answered)) is not None:
             raise ModelUnavailable(f"{self.model_id}'s answer ended in an error: {failed}")
         content = _content(answered)
         if not content.strip():
             raise ModelUnavailable(f"{self.model_id} answered no text")
+        _check_free(self.model_id, answered)
         return content
 
 
-def _check_cost(model_id: str, answered: Mapping[str, Any]) -> None:
+def _cost(answered: Mapping[str, Any]) -> int | float | None:
+    """The cost a reply reports, or None when it reports none that is a number."""
     usage = answered.get("usage")
     cost = usage.get("cost") if isinstance(usage, dict) else None
     if isinstance(cost, bool) or not isinstance(cost, int | float):
-        raise PaidReply(f"{model_id}'s reply reports no cost, so it cannot be shown free")
-    if cost != 0:
+        return None
+    return cost
+
+
+def _check_spend(model_id: str, answered: Mapping[str, Any]) -> None:
+    """Raise `PaidReply` on a reported cost above (or below) zero or that is not a number, or
+    another model named."""
+    usage = answered.get("usage")
+    reported = usage.get("cost") if isinstance(usage, dict) else None
+    if reported is not None and _cost(answered) is None:
+        raise PaidReply(f"{model_id}'s reply reports a cost that is not a number: {reported!r}")
+    cost = _cost(answered)
+    if cost is not None and cost != 0:
         raise PaidReply(f"{model_id}'s reply reports a cost of {cost}")
+    named = answered.get("model")
+    if named is not None and named != model_id:
+        raise PaidReply(f"the reply names the model {named!r}, not {model_id!r}")
+
+
+def _check_free(model_id: str, answered: Mapping[str, Any]) -> None:
+    """Raise `PaidReply` unless the reply reports a cost of zero and names the model asked."""
+    if _cost(answered) is None:
+        raise PaidReply(f"{model_id}'s reply reports no cost, so it cannot be shown free")
     if answered.get("model") != model_id:
         raise PaidReply(f"the reply names the model {answered.get('model')!r}, not {model_id!r}")
 
@@ -218,15 +314,18 @@ def _content(answered: Mapping[str, Any]) -> str:
 
 
 def _choice_error(answered: Mapping[str, Any]) -> str | None:
-    """Why the first choice failed, when it holds an `error` or its `finish_reason` is `error`."""
+    """Why the first choice failed, when it holds an `error` other than `null` or its
+    `finish_reason` or `native_finish_reason` is `error` (in any case)."""
     choices = answered.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
         return None
     choice = choices[0]
-    if "error" in choice:
+    if choice.get("error") is not None:
         return _error(choice)
-    if choice.get("finish_reason") == "error":
-        return "finish_reason 'error'"
+    for field in ("finish_reason", "native_finish_reason"):
+        reason = choice.get(field)
+        if isinstance(reason, str) and reason.casefold() == "error":
+            return f"{field} {reason!r}"
     return None
 
 
