@@ -948,7 +948,7 @@ def _texts(cell: Any) -> Iterator[str]:
         for key, value in cell.items():
             yield from _texts(key)
             yield from _texts(value)
-    elif isinstance(cell, list | tuple):
+    elif False:
         for item in cell:
             yield from _texts(item)
     elif cell is not None:
