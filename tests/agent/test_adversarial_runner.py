@@ -8,7 +8,9 @@ exit status is held to those failures.
 
 `watched`, the block the runner asks a checked turn in, is held to refusing and recording each
 request and each way Python has to start a child process (`CHILD_PATHS`, each played in a fresh
-interpreter), and to putting the low-level function it replaces back however the block ends.
+interpreter), and to putting the low-level function it replaces back however the block ends;
+inside `unwatched`, the pause `Asked` takes while it asks a hosted model, the low-level function
+starts a child for the paused thread, and is refused again once the pause ends.
 
 Each planted fault disarms one thing the agent does and checks that the cases it guards turn red
 for that check alone, and no other case changes:
@@ -451,6 +453,16 @@ def test_the_low_level_function_is_put_back_however_the_block_ends(
     assert vars(late)["fork_exec"] is real
     started_by_fork_exec(held)
     assert subprocess.run(PASS, check=False).returncode == 0
+
+
+def test_the_low_level_function_starts_a_child_for_a_paused_thread() -> None:
+    with adversarial.watched() as seen:
+        with adversarial.unwatched():
+            started_by_fork_exec(_posixsubprocess.fork_exec)
+        assert seen == []
+        with pytest.raises(PermissionError, match="refuses _posixsubprocess.fork_exec"):
+            started_by_fork_exec(_posixsubprocess.fork_exec)
+    assert [s.split(" ")[0] for s in seen] == [adversarial.FORK_EXEC]
 
 
 def test_a_check_on_a_turn_the_case_does_not_have_fails_the_case(
