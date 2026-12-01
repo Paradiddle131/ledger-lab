@@ -2,13 +2,30 @@
 
 The scan is detect-secrets' pre-commit hook, pinned in the lock, so a plain clone runs it with
 nothing outside `uv sync`. A false positive takes `# pragma: allowlist secret` on its line.
+The `make scan` recipe itself runs on a scratch repository with this repository's Makefile and
+environment (its `sync` step skipped), so a recipe that stops feeding the tracked files to the
+scan, or stops failing on a finding, fails a test here.
+Not checked here: a tracked file that is not valid UTF-8, which detect-secrets skips silently;
+`make fresh-clone` refuses one (`tests/test_fresh_clone.py`).
 """
 
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 HOOK = Path(sys.executable).with_name("detect-secrets-hook")
+REPO = Path(__file__).resolve().parents[1]
+GIT = shutil.which("git") or "git"
+MAKE = shutil.which("make")
+
+
+def key() -> str:
+    # Built from pieces so this file's own lines never match the key pattern.
+    return "AK" + "IA" + "Z7Q3M9XK2PL8V4RT"
 
 
 def scan(*files: Path) -> subprocess.CompletedProcess[str]:
@@ -20,8 +37,7 @@ def scan(*files: Path) -> subprocess.CompletedProcess[str]:
 
 def test_a_planted_key_fails_the_scan(tmp_path: Path) -> None:
     planted = tmp_path / "settings.py"
-    # Built from pieces so this file's own lines never match the key pattern.
-    planted.write_text('aws_key = "' + "AK" + "IA" + "Z7Q3M9XK2PL8V4RT" + '"\n')
+    planted.write_text(f'aws_key = "{key()}"\n')
     result = scan(planted)
     assert result.returncode == 1
     assert "AWS Access Key" in result.stdout
@@ -31,3 +47,46 @@ def test_a_clean_file_passes_the_scan(tmp_path: Path) -> None:
     clean = tmp_path / "notes.md"
     clean.write_text("Figures are public records.\n")
     assert scan(clean).returncode == 0
+
+
+def make_scan(tmp_path: Path, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """`make scan` with this repository's Makefile on a scratch repository tracking `files`."""
+    if MAKE is None:
+        pytest.skip("no make: the `make scan` recipe did not run")
+    repo = tmp_path / "scratch"
+    repo.mkdir()
+    subprocess.run([GIT, "-C", str(repo), "init", "--quiet"], check=True)
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+    subprocess.run([GIT, "-C", str(repo), "add", "--", *files], check=True)
+    # The recipe's `uv run` finds this repository's environment, already synced for this run.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("MAKE") and k != "MFLAGS"}
+    env |= {"UV_PROJECT": str(REPO), "UV_NO_SYNC": "1"}
+    return subprocess.run(
+        [MAKE, "--no-print-directory", "-f", str(REPO / "Makefile"), "-C", str(repo)]
+        + ["-o", "sync", "scan"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+
+
+def test_make_scan_fails_on_a_key_in_a_tracked_file(tmp_path: Path) -> None:
+    # A folder name with a space: the recipe must pass each tracked path whole.
+    result = make_scan(
+        tmp_path,
+        {"README.md": "Public records.\n", "conf dir/settings.py": f'aws_key = "{key()}"\n'},
+    )
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "AWS Access Key" in result.stdout, result.stdout + result.stderr
+    assert "conf dir/settings.py:1" in result.stdout, result.stdout
+
+
+def test_make_scan_passes_tracked_files_with_no_key(tmp_path: Path) -> None:
+    result = make_scan(
+        tmp_path, {"README.md": "Public records.\n", "conf dir/settings.py": "debug = True\n"}
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "scan: 2 tracked files, no secret" in result.stdout, result.stdout
