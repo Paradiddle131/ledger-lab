@@ -2,7 +2,9 @@
 project in its own environment it reads the month's cost
 and every applied fence, and fails on a cost above zero, a loose fence or a permission too many.
 
-No real GCP tool runs here. Through `make`, stub `gcloud`, `bq`, `gsutil` and `curl` go first on
+No real GCP tool runs here but in the `live` case of the control's proving test, which a plain run
+leaves out (its `fences` marker) and `make fences-live` runs in the lab's own environment. Through
+`make`, stub `gcloud`, `bq`, `gsutil` and `curl` go first on
 `PATH` and record their arguments; everything else drives `check` with a fake GCP that answers
 each read the way the live APIs do, healthy unless a test changes one answer.
 """
@@ -14,6 +16,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -333,28 +336,47 @@ def test_a_lab_variable_from_a_parent_make_does_not_reach_the_helpers_make(
     assert calls == ""
 
 
-# The proving test of the lab-spend-fenced control.
+# The proving test of the lab-spend-fenced control: `fake` holds the check's logic against a GCP
+# that answers as the applied fences do, the session's account unable to read the budget; `live`
+# runs the check itself in the lab's own environment (`make fences-live`) and needs every fence
+# ok, the budget included, so a fence the live read leaves not checked fails it.
+APPLIED_FENCES = (
+    "billing link",
+    "daily query cap",
+    "budget topic",
+    "kill switch workflow",
+    "kill switch trigger",
+    "kill switch account",
+    "kill switch roles",
+    "agent permissions",
+)
 
 
-def test_the_applied_fences_match_their_definitions() -> None:
-    gcp = FakeGCP()
-    code, out = check(ENV, gcp)
+@pytest.mark.parametrize("source", ["fake", pytest.param("live", marks=pytest.mark.fences)])
+def test_the_applied_fences_match_their_definitions(source: str) -> None:
+    if source == "fake":
+        gcp = FakeGCP()
+        code, out = check(ENV, gcp)
+        assert all(c[0] in ("bq", "curl") for c in gcp.calls)
+        assert "month-to-date cost is 0.00 EUR" in out
+        budget = "cost-check: NOT CHECKED "
+    else:
+        run = subprocess.run(  # noqa: S603
+            [sys.executable, "-E", "platform/cost_check.py"],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=False,
+        )
+        code, out = run.returncode, run.stdout + run.stderr
+        assert re.match(r"cost-check: ok month-to-date cost is 0\.00 [A-Z]{3} ", out), out
+        budget = "cost-check: ok "
     assert code == 0, out
-    assert "month-to-date cost is 0.00 EUR" in out
-    for fence in (
-        "billing link",
-        "daily query cap",
-        "budget topic",
-        "kill switch workflow",
-        "kill switch trigger",
-        "kill switch account",
-        "kill switch roles",
-        "agent permissions",
-    ):
+    for fence in APPLIED_FENCES:
         assert line_for(out, fence).startswith("cost-check: ok "), out
-    assert line_for(out, "budget:").startswith("cost-check: NOT CHECKED "), out
+    assert line_for(out, "budget:").startswith(budget), out
     assert out.splitlines()[-1].startswith("cost-check: passed"), out
-    assert all(c[0] in ("bq", "curl") for c in gcp.calls)
 
 
 def test_every_read_is_a_listed_row_and_every_row_is_read() -> None:

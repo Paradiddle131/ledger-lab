@@ -4,7 +4,7 @@
 LOADOUT ?= $(or $(shell sed -n 's/^The collection .* is cloned at `\([^`]*\)`.*/\1/p' $(HOME)/.claude/CLAUDE.md 2>/dev/null),../loadout)
 GUARDS := $(LOADOUT)/cloud/githooks
 
-.PHONY: check sync lint typecheck test ids portable scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fresh-clone reconcile-landed reconcile-accept tofu fences-validate
+.PHONY: check sync lint typecheck test ids portable scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live fresh-clone reconcile-landed reconcile-accept tofu fences-validate
 
 check: lint typecheck test ids portable scan contract metric-versions
 	@echo "make check: all passed"
@@ -117,7 +117,7 @@ warehouse-parity: sync
 # access/bigquery.py); off the cloud proxy, which replaces the token, so `make check` runs it only over
 # stubs, under the report options that add most, to hold that a failure names the persona alone.
 # The live targets opt in to the tests that call GCP; without it conftest.py skips them.
-bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native ingest-live: export LEDGER_LAB_LIVE_GCP_TESTS := 1
+bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native ingest-live fences-live: export LEDGER_LAB_LIVE_GCP_TESTS := 1
 
 # The live landing-bucket and warehouse tests, against the local landing (LEDGER_LAB_LANDING).
 # The month's cost is read before and after; a failed read stops it.
@@ -210,6 +210,12 @@ stack-test: sync stack-up
 # that carries another lab's GCP_PROJECT.
 cost-check:
 	@uv run --no-sync python -E platform/cost_check.py
+
+# The proof of the lab-spend-fenced control in the lab's own environment: the same check run live,
+# which must find the cost at 0.00 and every fence ok, the budget included; a fence not checked
+# fails it. Free and read-only, so it is its own cost read.
+fences-live: sync
+	uv run pytest -m fences -rA tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions
 
 # The reconciliation of Chicago's payments to their contracts' awards over the landed files: every
 # class's count and dollars, and each break class's digest, must equal the reviewed baseline. Needs

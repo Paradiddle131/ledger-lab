@@ -1,6 +1,7 @@
 """The controls catalogue: shape, owners, layers, and no control claimed before its test exists."""
 
 import ast
+import importlib
 import re
 import subprocess
 import sys
@@ -91,3 +92,34 @@ def test_a_control_awaits_a_parameter_its_tests_still_skip(controls: dict[str, A
     outcomes = [line.split()[0] for line in done.stdout.splitlines() if line.endswith(tuple(nodes))]
     outcomes += [line.split()[0] for line in done.stdout.splitlines() if line.startswith("SKIPPED")]
     assert outcomes == ["SKIPPED"] * (len(nodes) - deselected), done.stdout[-2000:]
+
+
+def live_cases(test: str) -> set[str]:
+    """The ids of the cases of a proving test (`tests/<path>.py::<name>`) whose marks call GCP
+    (`LIVE_GCP_MARKERS`), read from its parametrize marks."""
+    from tests.conftest import LIVE_GCP_MARKERS
+
+    path, name = test.split("::")
+    module = importlib.import_module(path.removesuffix(".py").replace("/", "."))
+    cases: set[str] = set()
+    for mark in getattr(getattr(module, name), "pytestmark", []):
+        if mark.name != "parametrize":
+            continue
+        for value in mark.args[1]:
+            marks = {getattr(m, "mark", m).name for m in getattr(value, "marks", ())}
+            if marks & set(LIVE_GCP_MARKERS):
+                cases.add(value.id or str(value.values[0]))
+    return cases
+
+
+def test_the_spend_fences_are_proven_live_or_await_their_live_read(
+    controls: dict[str, Any],
+) -> None:
+    """A fake GCP proves the cost check's logic, not that the lab project's fences match: the
+    lab-spend-fenced control's proving test has a case that reads them live in the lab's own
+    environment, and until that case passes there the control awaits it by name."""
+    (control,) = [c for c in controls["controls"] if c["id"] == "lab-spend-fenced"]
+    live = set().union(*(live_cases(t) for t in control["proven_by"]))
+    assert live, "lab-spend-fenced: no proving test reads the fences live"
+    if control["status"] != "implemented":
+        assert control.get("awaits", {}).get("parameter") in live, control.get("awaits")

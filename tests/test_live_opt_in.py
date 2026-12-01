@@ -1,6 +1,6 @@
-"""A test whose marker calls GCP (`bucket`, `warehouse`, `bigquery_persona`) runs only with
-`LEDGER_LAB_LIVE_GCP_TESTS=1`: a child pytest given a widened `-m` and a project, with no opt-in,
-reports each such test skipped by the opt-in, and runs no `gcloud`, `bq` or `gsutil`."""
+"""A test whose marker calls GCP (`bucket`, `warehouse`, `fences`, `bigquery_persona`) runs only
+with `LEDGER_LAB_LIVE_GCP_TESTS=1`: a child pytest given a widened `-m` and a project, with no
+opt-in, reports each such test skipped by the opt-in, and runs no `gcloud`, `bq` or `gsutil`."""
 
 import shlex
 import subprocess
@@ -25,7 +25,8 @@ PERSONA = (
     "tests/access/test_bigquery_personas.py"
     "::test_each_human_persona_queries_bigquery_as_its_own_identity"
 )
-LIVE = {"bucket": BUCKET, "warehouse": WAREHOUSE, "bigquery_persona": PERSONA}
+FENCES = "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions[live]"
+LIVE = {"bucket": BUCKET, "warehouse": WAREHOUSE, "fences": FENCES, "bigquery_persona": PERSONA}
 
 
 def run_child(tmp_path: Path, marker: str, opt_in: str | None) -> tuple[str, bool]:
