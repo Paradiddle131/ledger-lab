@@ -206,6 +206,7 @@ def run_over_stubs(tmp_path: Path, modes: dict[str, str]) -> tuple[int, str]:
         "PATH": str(bin_dir),
         "CLOUDSDK_CONFIG": str(config),
         "LEDGER_LAB_GCP_PROJECT": PROJECT,
+        "LEDGER_LAB_LIVE_GCP_TESTS": "1",
         "LEDGER_LAB_AGENT_ACCOUNT": "the-agent",
         "PYTHONPATH": str(tmp_path),
         "STUB_MODES": ",".join(f"{p}={mode}" for p, mode in modes.items()),
