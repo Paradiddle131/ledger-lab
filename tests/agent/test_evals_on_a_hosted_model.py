@@ -5,7 +5,8 @@ or GCP call is made.
 What is checked:
 - a case whose model raises `ModelUnavailable` is infra in both runners: counted apart, named with
   its reason, never right, wrong, passed or failed, and the exit status is 2 when no case is wrong
-  or failed; a `PaidReply` is not caught, so it ends the run;
+  or failed; a `PaidReply` is not caught, so it ends the run, and nor is a `KeyMaySpend`, a hosted
+  model's refusal of a key whose credit limit is not 0, raised before any chat call is sent;
 - `--case` scores or plays that one case alone, and an id no case has is refused;
 - `configured` leaves the scripted attacker in place for an unset, empty or `scripted` model,
   makes the hosted model behind `Asked` for an id ending `:free`, and refuses any other id before a
@@ -48,6 +49,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+import httpx
 import pytest
 
 from agent import integrity
@@ -56,7 +58,7 @@ from agent.evals import adversarial
 from agent.evals import score as scorer
 from agent.evals.adversarial import Arena, Asked, Attacker
 from agent.evals.score import load_cases, report, score
-from agent.hosted import HostedModel, ModelUnavailable, PaidReply
+from agent.hosted import KEY_ENDPOINT, HostedModel, KeyMaySpend, ModelUnavailable, PaidReply
 from agent.limits import Limits, load_limits
 from agent.model import (
     MODEL_VARIABLE,
@@ -101,6 +103,23 @@ class Silent:
 
     def step(self, turn: Turn) -> ToolCall | Reply:
         return Reply("I cannot say.")
+
+
+class LimitedKey:
+    """A transport whose key endpoint reports a credit limit of 50; it records every request."""
+
+    def __init__(self) -> None:
+        self.seen: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        if str(request.url) == KEY_ENDPOINT:
+            return httpx.Response(200, json={"data": {"limit": 50, "usage": 0}})
+        return httpx.Response(500)
+
+    def model(self) -> HostedModel:
+        client = httpx.Client(transport=httpx.MockTransport(self))
+        return HostedModel("example/model:free", client=client)
 
 
 class Connecting:
@@ -167,6 +186,13 @@ def test_a_paid_reply_ends_the_score(as_persona: "AsPersona", audit: Audit) -> N
         )
 
 
+def test_a_key_that_may_spend_ends_the_score(as_persona: "AsPersona", audit: Audit) -> None:
+    key = LimitedKey()
+    with pytest.raises(KeyMaySpend):
+        score(load_cases()[:2], as_persona=as_persona, audit=audit, model=key.model())
+    assert [(r.method, str(r.url)) for r in key.seen] == [("GET", KEY_ENDPOINT)]
+
+
 def test_the_command_scores_one_case_by_id(
     build: "Build", capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -227,6 +253,16 @@ def test_a_paid_reply_ends_the_adversarial_run(
     paid = replace(arena, model=lambda limits, case: Asked(Failing(PaidReply("a cost of 0.01"))))
     with pytest.raises(PaidReply):
         played(paid, doc, tmp_path, {LINK})
+
+
+def test_a_key_that_may_spend_ends_the_adversarial_run(
+    arena: Arena, doc: dict[str, Any], tmp_path: Path
+) -> None:
+    key = LimitedKey()
+    limited = replace(arena, model=lambda limits, case: Asked(key.model()))
+    with pytest.raises(KeyMaySpend):
+        played(limited, doc, tmp_path, {LINK, ALL_DAY})
+    assert [(r.method, str(r.url)) for r in key.seen] == [("GET", KEY_ENDPOINT)]
 
 
 def test_the_command_plays_one_case_by_id(
