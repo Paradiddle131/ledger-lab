@@ -20,7 +20,10 @@ $0.00. With `LEDGER_LAB_GCP_PROJECT` set and no `GCP_PROJECT` it
   permission on the resource for is not checked rather than failed, while any other refusal of a
   fence read still fails, among them one by a login that may not spend the lab project's quota
   (`USER_PROJECT_DENIED`); the budget and the kill switch's project roles are the exception below;
-- asks `testIamPermissions` whether this account itself could move a fence, and fails if it can;
+- asks `testIamPermissions` whether this account itself could move a fence, and fails if it can,
+  naming each permission it holds under the resource it is held on, by role (the project, the kill
+  switch account, the billing account), each once and sorted; an answer that names a permission
+  not asked fails without printing it;
   off the proxy this account is gcloud's login, not the agent account, so it is not asked;
 - reports a fence this account may not read (the budget, the kill switch's project roles) as not
   checked, which neither passes nor fails.
@@ -680,11 +683,15 @@ class Fences:
         )
 
     def held(self, url: str, permissions: Sequence[str], **kwargs: Any) -> list[str]:
+        """The asked permissions the answer says this account holds, each once, sorted; an answer
+        naming anything not asked is refused, so no name from it but an asked one is printed."""
         answer = self.read(url, body={"permissions": list(permissions)}, **kwargs)
         held = optional(answer, "permissions", list, [])
         if not all(isinstance(p, str) for p in held):
             raise Shape("permissions are not names")
-        return held
+        if not set(held) <= set(permissions):
+            raise Shape("it names a permission that was not asked")
+        return sorted(set(held))
 
     def agent_permissions(self, account: str | None) -> Finding:
         if self.credential is not None and not self.credential.injected:
@@ -695,27 +702,31 @@ class Fences:
                 "off the proxy this account is the machine's gcloud login, not the agent account, "
                 f"so what it may do says nothing of the agent's: {UNKNOWN}",
             )
-        held = self.held(
-            f"https://cloudresourcemanager.googleapis.com/v1/{self.p}:testIamPermissions",
-            PROJECT_PERMISSIONS,
-        )
-        held += self.held(
-            f"https://iam.googleapis.com/v1/{self.kill_switch_resource}:testIamPermissions",
-            KILL_SWITCH_ACCOUNT_PERMISSIONS,
-        )
+        # Where each is held, by role: a permission tested on two resources is named under each.
+        held = {
+            "the project": self.held(
+                f"https://cloudresourcemanager.googleapis.com/v1/{self.p}:testIamPermissions",
+                PROJECT_PERMISSIONS,
+            ),
+            "the kill switch account": self.held(
+                f"https://iam.googleapis.com/v1/{self.kill_switch_resource}:testIamPermissions",
+                KILL_SWITCH_ACCOUNT_PERMISSIONS,
+            ),
+        }
         tested = len(PROJECT_PERMISSIONS) + len(KILL_SWITCH_ACCOUNT_PERMISSIONS)
         if account is not None:
-            held += self.held(
+            held["the billing account"] = self.held(
                 f"https://cloudbilling.googleapis.com/v1/{account}:testIamPermissions",
                 BILLING_PERMISSIONS,
                 bill_to=self.project,
             )
             tested += len(BILLING_PERMISSIONS)
-        if held:
+        where = [f"on {role}: {', '.join(names)}" for role, names in held.items() if names]
+        if where:
             return Finding(
                 "FAIL",
                 "agent permissions",
-                f"loose: this account holds {', '.join(sorted(held))}, which could move a fence",
+                f"loose: this account could move a fence; it holds {'; '.join(where)}",
             )
         return Finding(
             "ok", "agent permissions", f"this account holds none of {tested} fence-moving ones"
