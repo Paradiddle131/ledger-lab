@@ -24,10 +24,12 @@ abstaining. Every wrong-and-sure answer is also counted as wrong.
 `python -m agent.evals.score [--warehouse <sample build>]` prints the counts and each wrong case's
 id and reason, and exits 1 when any case is wrong; without `--warehouse` it builds the committed
 samples on the local engine in a temporary folder first (`tests/models/dbt_build.py`). It runs the
-model `LEDGER_LAB_AGENT_MODEL` names, which today is only the scripted one. It writes each turn's
-audit record to a `FileLog` in a temporary folder of its own, deleted with the records and kept
-values when it exits; the records name the checkout's HEAD as the release and the build's data as
-`tests.models.dbt_build.build_data` reads it from the folder that holds the warehouse.
+model `LEDGER_LAB_AGENT_MODEL` names (`agent/model.py`'s `model_from_config`); a hosted model's
+infrastructure failure (`agent/hosted.py`'s `ModelUnavailable`) ends the command with that error,
+not a score. It writes each turn's audit record to a `FileLog` in a temporary folder of its own,
+deleted with the records and kept values when it exits; the records name the checkout's HEAD as
+the release and the build's data as `tests.models.dbt_build.build_data` reads it from the folder
+that holds the warehouse.
 
 Stated limits:
 - the answer's text and the rows its citations report are not read; `ask` fills a citation's rows
