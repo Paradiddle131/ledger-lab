@@ -4,7 +4,7 @@
 LOADOUT ?= $(or $(shell sed -n 's/^The collection .* is cloned at `\([^`]*\)`.*/\1/p' $(HOME)/.claude/CLAUDE.md 2>/dev/null),../loadout)
 GUARDS := $(LOADOUT)/cloud/githooks
 
-.PHONY: check sync lint typecheck test ids portable scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fresh-clone reconcile-landed reconcile-accept tofu fences-validate
+.PHONY: check sync lint typecheck test ids portable scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live fresh-clone reconcile-landed reconcile-accept tofu fences-validate
 
 check: lint typecheck test ids portable scan contract metric-versions
 	@echo "make check: all passed"
@@ -77,8 +77,16 @@ portable:
 	@test -f $(GUARDS)/check-portable.sh || { echo "portable: no rules collection at $(LOADOUT); pass LOADOUT=<clone>" >&2; exit 1; }
 	bash $(GUARDS)/check-portable.sh --all .
 
+# The first line fails when `git ls-files` fails (outside a repository) or lists no file, and the
+# second when a tracked path is not a file or link in the working tree (deleted, left out by a
+# sparse checkout, or replaced by a folder), which detect-secrets skips silently: so the pipe
+# below, whose status is xargs's alone, never passes by scanning nothing or a tracked path that is
+# not there (tests/test_secrets.py). detect-secrets still skips some file types by itself (`.lock`,
+# `.svg` and others); `make fresh-clone` scans the committed blobs the same way.
 scan: sync
-	git ls-files -z | xargs -0 uv run detect-secrets-hook
+	@list=$$(git ls-files) && test -n "$$list" || { echo "scan: git ls-files failed or lists no file; nothing to scan" >&2; exit 1; }
+	@gone=$$(git ls-files -z | xargs -0 sh -c 'for f; do test -f "$$f" || test -L "$$f" || printf "%s\n" "$$f"; done' sh) && test -z "$$gone" || { echo "scan: a tracked file is missing from the working tree, so it would not be scanned: $$gone" >&2; exit 1; }
+	git ls-files -z | xargs -0 uv run detect-secrets-hook --
 	@echo "scan: $$(git ls-files | wc -l) tracked files, no secret"
 
 # The contracts against the ones on origin/main, read from this clone: fails on a change that
@@ -109,7 +117,7 @@ warehouse-parity: sync
 # access/bigquery.py); off the cloud proxy, which replaces the token, so `make check` runs it only over
 # stubs, under the report options that add most, to hold that a failure names the persona alone.
 # The live targets opt in to the tests that call GCP; without it conftest.py skips them.
-bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native ingest-live: export LEDGER_LAB_LIVE_GCP_TESTS := 1
+bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native ingest-live fences-live: export LEDGER_LAB_LIVE_GCP_TESTS := 1
 
 # The live landing-bucket and warehouse tests, against the local landing (LEDGER_LAB_LANDING).
 # The month's cost is read before and after; a failed read stops it.
@@ -202,6 +210,14 @@ stack-test: sync stack-up
 # that carries another lab's GCP_PROJECT.
 cost-check:
 	@uv run --no-sync python -E platform/cost_check.py
+
+# The proof of the lab-spend-fenced control in the lab's own environment: the same check run live,
+# which must find the cost at 0.00 and every fence ok, the budget included; a fence not checked
+# fails it. The month's cost is read before and after, as around every GCP step; a failed read stops it.
+fences-live: sync
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; uv run pytest -m fences -rA tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The reconciliation of Chicago's payments to their contracts' awards over the landed files: every
 # class's count and dollars, and each break class's digest, must equal the reviewed baseline. Needs

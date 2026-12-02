@@ -1,6 +1,6 @@
-"""A test whose marker calls GCP (`bucket`, `warehouse`, `bigquery_persona`) runs only with
-`LEDGER_LAB_LIVE_GCP_TESTS=1`: a child pytest given a widened `-m` and a project, with no opt-in,
-reports each such test skipped by the opt-in, and runs no `gcloud`, `bq` or `gsutil`."""
+"""A test whose marker calls GCP (`bucket`, `warehouse`, `fences`, `bigquery_persona`) runs only
+with `LEDGER_LAB_LIVE_GCP_TESTS=1`: a child pytest given a widened `-m` and a project, with no
+opt-in, reports each such test skipped by the opt-in, and runs no `gcloud`, `bq` or `gsutil`."""
 
 import shlex
 import subprocess
@@ -25,7 +25,8 @@ PERSONA = (
     "tests/access/test_bigquery_personas.py"
     "::test_each_human_persona_queries_bigquery_as_its_own_identity"
 )
-LIVE = {"bucket": BUCKET, "warehouse": WAREHOUSE, "bigquery_persona": PERSONA}
+FENCES = "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions[live]"
+LIVE = {"bucket": BUCKET, "warehouse": WAREHOUSE, "fences": FENCES, "bigquery_persona": PERSONA}
 
 
 def run_child(tmp_path: Path, marker: str, opt_in: str | None) -> tuple[str, bool]:
@@ -110,14 +111,26 @@ def test_each_live_make_target_sets_the_opt_in() -> None:
     assert live <= targets, live - targets
 
 
-def test_make_ingest_live_reads_the_cost_before_and_after_its_tests() -> None:
+@pytest.mark.parametrize(
+    ("target", "tests"),
+    [
+        ("ingest-live", 'uv run pytest -m "warehouse or bucket" tests/ingest'),
+        (
+            "fences-live",
+            "uv run pytest -m fences -rA "
+            "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions",
+        ),
+    ],
+)
+def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
+    target: str, tests: str
+) -> None:
     """The $0.00 guardrail reads the cost around a GCP step: the recipe runs the cost check, then
     the live tests, then the cost check again, and a failed read stops it."""
     lines = (REPO / "Makefile").read_text().splitlines()
-    start = lines.index("ingest-live: sync")
+    start = lines.index(f"{target}: sync")
     recipe = " ".join(line for line in lines[start + 1 : start + 5] if line.startswith("\t"))
     check = "python -E platform/cost_check.py || exit 1"
-    tests = 'uv run pytest -m "warehouse or bucket" tests/ingest'
     assert recipe.count(check) == 2, recipe
     first = recipe.index(check)
     assert first < recipe.index(tests) < recipe.index(check, first + 1), recipe
