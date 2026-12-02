@@ -213,7 +213,9 @@ cost-check:
 
 # The proof of the lab-spend-fenced control in the lab's own environment: the same check run live,
 # which must find the cost at 0.00 and every fence ok, the budget included; a fence not checked
-# fails it. The month's cost is read before and after, as around every GCP step; a failed read stops it.
+# fails it (`live_verdict` in tests/platform/test_cost_check.py). The month's cost is read before
+# and after, as around every GCP step; a failed read stops it, and a failed proof or read fails
+# make (tests/test_live_opt_in.py, over a stub `uv`).
 fences-live: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
 	status=0; uv run pytest -m fences -rA tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions || status=$$?; \

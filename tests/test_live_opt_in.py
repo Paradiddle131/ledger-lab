@@ -1,8 +1,15 @@
 """A test whose marker calls GCP (`bucket`, `warehouse`, `fences`, `bigquery_persona`) runs only
 with `LEDGER_LAB_LIVE_GCP_TESTS=1`: a child pytest given a widened `-m` and a project, with no
-opt-in, reports each such test skipped by the opt-in, and runs no `gcloud`, `bq` or `gsutil`."""
+opt-in, reports each such test skipped by the opt-in, and runs no `gcloud`, `bq` or `gsutil`.
 
+Each live make target, run by `make -s` over a stub `uv` that logs each call, sets the opt-in for
+its pytest; one that reads the cost (BRACKETED) runs the cost check before and after its pytest, the
+read before stopping it on a failure; and a failed pytest or read fails make. No GCP call is made:
+the stub stands in for every `uv` command the recipes run."""
+
+import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import LIVE_GCP_MARKERS, LIVE_GCP_OPT_IN
+from tests.platform.test_cost_check import PARENT_MAKE
 
 MARKERS = LIVE_GCP_MARKERS
 
@@ -111,26 +119,141 @@ def test_each_live_make_target_sets_the_opt_in() -> None:
     assert live <= targets, live - targets
 
 
-@pytest.mark.parametrize(
-    ("target", "tests"),
-    [
-        ("ingest-live", 'uv run pytest -m "warehouse or bucket" tests/ingest'),
-        (
-            "fences-live",
-            "uv run pytest -m fences -rA "
-            "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions",
-        ),
-    ],
-)
-def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
-    target: str, tests: str
-) -> None:
-    """The $0.00 guardrail reads the cost around a GCP step: the recipe runs the cost check, then
-    the live tests, then the cost check again, and a failed read stops it."""
+def live_targets() -> list[str]:
+    """The targets the Makefile's one opt-in line exports LEDGER_LAB_LIVE_GCP_TESTS for."""
     lines = (REPO / "Makefile").read_text().splitlines()
-    start = lines.index(f"{target}: sync")
-    recipe = " ".join(line for line in lines[start + 1 : start + 5] if line.startswith("\t"))
-    check = "python -E platform/cost_check.py || exit 1"
-    assert recipe.count(check) == 2, recipe
-    first = recipe.index(check)
-    assert first < recipe.index(tests) < recipe.index(check, first + 1), recipe
+    (export,) = [line for line in lines if line.endswith(f"export {LIVE_GCP_OPT_IN} := 1")]
+    return sorted(export.split(":")[0].split())
+
+
+# The live targets that read the month's cost before and after their tests, with the pytest command
+# each runs; every other live target runs its pytest alone. A target gaining or losing the reads
+# fails the tests below until it is listed here or taken off.
+BRACKETED = {
+    "ingest-live": "run pytest -m warehouse or bucket tests/ingest",
+    "bigquery-native": (
+        "run pytest -m bigquery_persona -rA tests/agent/test_native_mode.py"
+        "::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows"
+    ),
+    "fences-live": (
+        "run pytest -m fences -rA "
+        "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"
+    ),
+}
+
+# The stub `uv`: it logs `sync` for the `sync` target's calls, `cost` for the cost read and
+# `pytest` for a pytest run (keeping its arguments and the opt-in it sees), and anything else as
+# `other`; the cost read exits with the next code of FAKE_COST_CODES (0 once they run out), pytest
+# with FAKE_PYTEST_CODE. It stands in for every `uv` call, so nothing the recipes start reaches GCP.
+FAKE_UV = f"""#!{sys.executable}
+import os, sys
+args = sys.argv[1:]
+line = " ".join(args)
+log = os.environ["FAKE_LOG"]
+def note(event):
+    with open(log, "a") as file:
+        file.write(event + "\\n")
+SYNC = (
+    "run --no-sync python platform/installed_files.py ",
+    "run --no-sync python platform/group_env.py ",
+)
+if args[:1] == ["sync"] or line.startswith(SYNC):
+    note("sync")
+elif line == "run --no-sync python -E platform/cost_check.py":
+    note("cost")
+    done = sum(1 for e in open(log).read().splitlines() if e == "cost") - 1
+    codes = os.environ.get("FAKE_COST_CODES", "").split()
+    sys.exit(int(codes[done]) if done < len(codes) else 0)
+elif args[:2] == ["run", "pytest"]:
+    note("pytest")
+    with open(log + ".pytest", "a") as file:
+        file.write(line + "\\n")
+    with open(log + ".opt-in", "a") as file:
+        file.write(os.environ.get("{LIVE_GCP_OPT_IN}", "<unset>") + "\\n")
+    sys.exit(int(os.environ.get("FAKE_PYTEST_CODE", "0")))
+else:
+    note("other " + line)
+"""
+
+
+def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[str], Path]:
+    """`make -s <target>` over the stub `uv`, first on PATH, with no lab or foreign GCP variable,
+    no injected token and nothing a parent make hands down: its exit code, output, the stub's
+    events but `sync`, and the stub's log."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "uv").write_text(FAKE_UV)
+    (stubs / "uv").chmod(0o755)
+    log = tmp_path / "uv.log"
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("LEDGER_LAB_")
+        and k not in ("GCP_PROJECT", "CLOUDSDK_AUTH_ACCESS_TOKEN", *PARENT_MAKE)
+    }
+    env |= {"PATH": f"{stubs}{os.pathsep}{env['PATH']}", "FAKE_LOG": str(log), **fake}
+    tool = shutil.which("make")
+    assert tool is not None
+    run = subprocess.run(  # noqa: S603
+        [tool, "-s", "--no-print-directory", target],
+        capture_output=True,
+        text=True,
+        cwd=REPO,
+        env=env,
+        timeout=120,
+        check=False,
+    )
+    events = log.read_text().splitlines() if log.exists() else []
+    assert "sync" in events, run.stdout + run.stderr
+    return run.returncode, run.stdout + run.stderr, [e for e in events if e != "sync"], log
+
+
+def test_every_bracketed_target_is_a_live_target() -> None:
+    assert set(BRACKETED) <= set(live_targets())
+
+
+@pytest.mark.parametrize("target", live_targets())
+def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
+    tmp_path: Path, target: str
+) -> None:
+    """The $0.00 guardrail reads the cost around a GCP step: a bracketed target runs the cost check,
+    then its live tests with the opt-in, then the cost check again; any other live target runs its
+    tests alone, with the opt-in."""
+    code, out, events, log = make_live(tmp_path, target)
+    assert code == 0, out
+    pytest_runs = Path(f"{log}.pytest").read_text().splitlines()
+    assert Path(f"{log}.opt-in").read_text().splitlines() == ["1"]
+    if target in BRACKETED:
+        assert events == ["cost", "pytest", "cost"], out
+        assert pytest_runs == [BRACKETED[target]]
+    else:
+        assert events == ["pytest"], out
+        assert pytest_runs[0].startswith("run pytest -m bigquery_persona "), pytest_runs
+
+
+@pytest.mark.parametrize("target", live_targets())
+def test_a_failed_live_test_fails_its_make_target(tmp_path: Path, target: str) -> None:
+    """A failing live proof never lets make succeed, and a bracketed target still reads the cost
+    after it."""
+    code, out, events, _ = make_live(tmp_path, target, FAKE_PYTEST_CODE="1")
+    assert code != 0, out
+    assert events == (["cost", "pytest", "cost"] if target in BRACKETED else ["pytest"]), out
+
+
+@pytest.mark.parametrize("target", sorted(BRACKETED))
+def test_a_failed_cost_read_before_stops_the_live_tests(tmp_path: Path, target: str) -> None:
+    code, out, events, _ = make_live(tmp_path, target, FAKE_COST_CODES="1")
+    assert code != 0, out
+    assert events == ["cost"], out
+
+
+@pytest.mark.parametrize("target", sorted(BRACKETED))
+@pytest.mark.parametrize("pytest_code", ["0", "1"])
+def test_a_failed_cost_read_after_fails_the_live_target(
+    tmp_path: Path, target: str, pytest_code: str
+) -> None:
+    code, out, events, _ = make_live(
+        tmp_path, target, FAKE_COST_CODES="0 1", FAKE_PYTEST_CODE=pytest_code
+    )
+    assert code != 0, out
+    assert events == ["cost", "pytest", "cost"], out
