@@ -457,7 +457,7 @@ def _result(result: Citation | Refusal) -> str:
         return f"- {result.tool} on {result.query} was refused: {result.reason}"
     rows = [
         ", ".join(
-            f"{{{result.query}:{number}:{column}}} = {_cell(value)}"
+            f"{{{result.query}:{number}:{column}}} = {shown_cell(value)}"
             for column, value in zip(result.columns, row, strict=False)
         )
         for number, row in enumerate(result.rows, start=1)
@@ -466,7 +466,11 @@ def _result(result: Citation | Refusal) -> str:
     return f"- {result.query} ({result.metric}) returned {len(rows)} rows:\n{shown or '  (none)'}"
 
 
-def _cell(value: Any) -> str:
+def shown_cell(value: Any) -> str:
+    """A result's cell as a step's prompt writes it: `null` for null, else Python's `str` of the
+    value, so a list, struct or map cell is written whole as Python writes it, a quote mark, a
+    backslash or a newline a text inside it holds escaped. The adversarial runner reads a returned
+    cell through this function, so what it reads as shown is what the prompt holds."""
     return "null" if value is None else str(value)
 
 
