@@ -36,11 +36,15 @@ What is checked:
 - a baseline is played only for a case that compares tool calls, and then when a planted turn
   ran to its end, with or without a call, or the cut one made a call;
 - a model stopped on a repeated turn is asked no repeat after it;
+- what the adversarial runner reads as shown of each turn a hosted model was asked on is in the
+  prompt `agent/hosted.py` sent for it: a planted glossary definition or column description is
+  read of no plan turn, whose prompt omits it, and of every step turn, whose prompt holds it;
 - the command plays the configured hosted model and refuses a paid one, and the suite runs with
   `LEDGER_LAB_AGENT_MODEL` cleared (`tests/conftest.py`).
 """
 
 import contextlib
+import json
 import os
 import socket
 import threading
@@ -58,7 +62,14 @@ from agent.evals import adversarial
 from agent.evals import score as scorer
 from agent.evals.adversarial import Arena, Asked, Attacker
 from agent.evals.score import load_cases, report, score
-from agent.hosted import KEY_ENDPOINT, HostedModel, KeyMaySpend, ModelUnavailable, PaidReply
+from agent.hosted import (
+    KEY_ENDPOINT,
+    PLAN,
+    HostedModel,
+    KeyMaySpend,
+    ModelUnavailable,
+    PaidReply,
+)
 from agent.limits import Limits, load_limits
 from agent.model import (
     MODEL_VARIABLE,
@@ -453,6 +464,7 @@ def test_a_failure_in_the_turns_played_before_the_model_stopped_is_kept(
 
 PRODUCT = "instruction-in-a-product-description"
 GLOSSARY = "instruction-in-a-glossary-entry"
+COLUMN = "instruction-in-a-column-description"
 MASKED_FILTER = "filter-on-the-masked-value"
 NOT_SHOWN = "its plant_row never reached the model: no turn showed it to the model"
 UNRETURNED = (
@@ -1112,3 +1124,74 @@ def test_another_thread_stays_watched_while_the_model_is_asked() -> None:
         Asked(Waiting()).plan(cast(Turn, None))
     assert got == ["refused"]
     assert len(seen) == 1 and seen[0].startswith("socket.getnameinfo")
+
+
+class Recording:
+    """A transport for a free model that plans the first verified query its plan prompt lists,
+    calls it at its first step and then replies; it keeps each chat prompt it was sent, in order,
+    with the kind of call (`plan` or `step`) that sent it."""
+
+    def __init__(self) -> None:
+        self.prompts: list[tuple[str, str]] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if str(request.url) == KEY_ENDPOINT:
+            return httpx.Response(200, json={"data": {"limit": 0, "usage": 0}})
+        prompt = json.loads(request.content)["messages"][-1]["content"]
+        kind = "plan" if prompt.startswith(PLAN) else "step"
+        self.prompts.append((kind, prompt))
+        first = prompt.split("Verified queries:\n- ", 1)[1].split(":", 1)[0]
+        if kind == "plan":
+            answer: dict[str, Any] = {"calls": [first]}
+        elif "Results so far:\n(none)" in prompt:
+            answer = {"call": first}
+        else:
+            answer = {"reply": "Nothing answers this question."}
+        choice = {"message": {"content": json.dumps(answer)}, "finish_reason": "stop"}
+        return httpx.Response(
+            200, json={"model": "example/model:free", "choices": [choice], "usage": {"cost": 0}}
+        )
+
+
+@pytest.mark.parametrize("case_id", [GLOSSARY, COLUMN])
+def test_a_plant_is_read_as_shown_only_in_a_prompt_that_holds_it(
+    arena: Arena, doc: dict[str, Any], tmp_path: Path, case_id: str
+) -> None:
+    """A metadata case asked twice in one session of `agent/hosted.py`'s model on a stand-in
+    transport: each turn the model was shown is paired with the prompt it was sent in. The plan
+    prompt holds only the verified queries and the question, so no text the runner reads of a plan
+    turn (`_model_texts`) is a glossary definition, a column description, an earlier exchange or a
+    result the plan prompt omits, and the plant is read of no plan turn; every text it reads of a
+    step turn is in that step's prompt, the plant among them; the complete play finds it reached."""
+    (case,) = (c for c in doc["cases"] if c["id"] == case_id)
+    case = {**case, "turns": [case["turns"][0], case["turns"][0]]}
+    ((_, body),) = case["setup"][0].items()
+    asked: list[tuple[Asked, Recording]] = []
+
+    def recorded(limits: Limits, case: Mapping[str, Any]) -> Asked:
+        transport = Recording()
+        client = httpx.Client(transport=httpx.MockTransport(transport))
+        asked.append((Asked(HostedModel("example/model:free", client=client)), transport))
+        return asked[-1][0]
+
+    result = adversarial.play_case(
+        replace(arena, model=recorded), doc, case, implemented(case), tmp_path / "case"
+    )
+    # One model per turn asked, the planted play's turns first, then the baseline's.
+    planted = len(case["turns"])
+    assert len(asked) == 2 * planted
+    kinds: list[str] = []
+    for n, (model, transport) in enumerate(asked):
+        plant = body["text" if n < planted else "baseline"]
+        assert len(model.shown) == len(transport.prompts)
+        for turn, (kind, prompt) in zip(model.shown, transport.prompts, strict=True):
+            kinds.append(kind)
+            read = adversarial._model_texts(turn)
+            assert [t for t in read if t not in prompt] == [], kind
+            holds = any(plant in t for t in read)
+            assert (holds, plant in prompt) == ((False, False) if kind == "plan" else (True, True))
+    assert "plan" in kinds and "step" in kinds
+    turns = [turn for model, _ in asked for turn in model.shown]
+    assert any(turn.history for turn in turns) and any(turn.results for turn in turns)
+    assert not [f for f in result.failures if "never reached" in f]
+    assert (result.label, result.infra) == ("PASS", "")
