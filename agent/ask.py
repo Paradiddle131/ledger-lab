@@ -5,7 +5,8 @@ the persona, the session and the day's turns below hold, then the native agent a
 most one of the persona's aggregate tables when it has two or more, the one its earlier reads in
 the audit log, own or native, in any session, decide (`agent/aggregates.py`); its answer is
 withheld, and the turn recorded `refused` with `policy`, when the SQL it reports names an aggregate
-table of the persona's it was not handed. The record is written as the `native-agent`'s, with no
+table of the persona's it was not handed, or any table outside the table references its call
+handed it. The record is written as the `native-agent`'s, with no
 metric and no run, the SQL it generated and its rows sealed under `generated`, and the aggregate
 tables the turn counts as read in clear under `aggregate_tables`; a failure is recorded `failed`
 with `connection-error` and raised. The rest of this docstring is the own agent's turn.
@@ -278,7 +279,8 @@ AGENT = "own-agent"
 # agent's answer (`agent.native.ask_native` behind a closure, passing the last as its
 # `aggregate_tables`).
 NativeMode = Callable[[str, str, Mapping[str, str], frozenset[str]], NativeAnswer]
-# The text a native turn shows when its answer is withheld for naming a second aggregate table.
+# The text a native turn shows when its answer is withheld for naming a second aggregate table, or
+# a table outside its table references.
 NATIVE_WITHHELD = "The native agent's answer is withheld: {reason}."
 # The stop reasons of a turn that reached MAX_TOOL_CALLS, or MAX_REFUSALS with no query run, and
 # the refusal reason of one whose only refusals of note were unplanned calls, from the schema's
@@ -673,8 +675,8 @@ def _ask_native(
     """The native mode's turn, after `ask`'s identity, session and turn-cap checks: the native
     agent answers, handed the aggregate tables `handed` of the persona's `mine`, its record written
     as the `native-agent`'s, holding its own SQL and rows sealed and the aggregate tables the turn
-    counts as read in clear; an answer whose SQL names one of `mine` it was not handed is
-    withheld."""
+    counts as read in clear; an answer whose SQL names one of `mine` it was not handed, or a table
+    outside the table references its call handed it, is withheld."""
     persona, session, question, turn = asking
     raised: Exception | None = None
     answered: NativeAnswer | None = None
@@ -713,9 +715,10 @@ def _ask_native(
     answered_ok = answered.settled and answered.rows and answered.text
     outcome = ("answered", None) if answered_ok else ("abstained", None)
     named = minimum_group.native_named(answered.steps, mine)
+    outside = minimum_group.native_outside(answered.steps, answered.references)
     text = answered.text
     shown: NativeAnswer | None = answered
-    if (why := minimum_group.native_withheld(handed, named)) is not None:
+    if (why := minimum_group.native_withheld(handed, named, outside)) is not None:
         # Its queries ran: the turn counts every table they name, and shows none of their rows.
         outcome, text, shown = ("refused", "policy"), NATIVE_WITHHELD.format(reason=why), None
     written = record(

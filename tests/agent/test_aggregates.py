@@ -10,13 +10,15 @@ or a table function, while the same table again runs; and that a scripted native
 one aggregate table, the one the persona's earlier reads name or else the first in the catalogue's
 order, and its answer is withheld when its turn, read from the chat's messages in order, names, or
 may name, another (by SQL it reports, SQL it reports that the lab does not read, or rows no
-reported SQL accounts for) and shown when it reads that table alone, never withheld for a persona
-with one aggregate table. The verified queries are the tests' own, over the group totals'
-two aggregate tables, which the committed metric context does not pair.
+reported SQL accounts for), or names a table outside the table references it was handed, and
+shown when it reads that table alone; a persona with one aggregate table is withheld an answer
+only for a table outside its references. The verified queries are the tests' own, over the group
+totals' two aggregate tables, which the committed metric context does not pair.
 """
 
 import copy
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any, cast
 
 import duckdb
@@ -24,7 +26,9 @@ import pytest
 
 from access.compile import quote
 from agent import aggregates as minimum_group
+from agent import native as native_mode
 from agent.ask import Answer, Audit, ask, load_context, record
+from agent.bigquery import load_catalogues, relations
 from agent.evals.adversarial import MemoryStore
 from agent.model import Citation, Reply, ToolCall, Turn, VerifiedQuery
 from agent.native import NATIVE_AGENT, NativeAnswer, Result, Sql, read_messages
@@ -263,9 +267,14 @@ def said(*sql: str) -> list[dict[str, Any]]:
     return [*(reported(text) for text in sql), ROWS]
 
 
+# The project the scripted native agent's table references, and the SQL here, place tables in.
+PROJECT = "p"
+
+
 class Native:
     """A scripted native agent: it sends `messages` and its final text, `42`, read as the chat's
-    messages are (`read_messages`), keeping the aggregate tables each turn handed it."""
+    messages are (`read_messages`), handed the table references `ask_native` sends for the persona
+    and the aggregate tables `ask` hands it, keeping the aggregate tables each turn handed it."""
 
     def __init__(self, messages: list[dict[str, Any]]) -> None:
         self.messages = [*messages, SAYS]
@@ -275,7 +284,12 @@ class Native:
         self, persona: str, question: str, labels: Any, handed: frozenset[str]
     ) -> NativeAnswer:
         self.handed.append(handed)
-        return read_messages(persona, question, self.messages)
+        catalogues = load_catalogues()
+        places = native_mode.handed(relations(persona, catalogues), catalogues, handed)
+        return replace(
+            read_messages(persona, question, self.messages),
+            references=native_mode.handed_references(PROJECT, places),
+        )
 
 
 def natively(
@@ -453,14 +467,36 @@ SHOWN: dict[str, list[dict[str, Any]]] = {
     "a query": said(PLACED_TOTALS),
     "a set operation": said(f"{PLACED_TOTALS} UNION ALL {PLACED_TOTALS}"),
     "a parenthesised query": said(f"({PLACED_TOTALS})"),
-    "a temporary table": said(f"CREATE TEMP TABLE t AS {PLACED_TOTALS}", "SELECT * FROM t"),
-    "dml": said(
-        f"INSERT INTO t {PLACED_TOTALS}",
-        "UPDATE t SET a = 1 WHERE true",
-        "DELETE FROM t WHERE true",
-        "MERGE t USING u ON true WHEN MATCHED THEN DELETE",
+    "a temporary table": said(
+        "CREATE TEMP TABLE t AS SELECT * FROM `p.group_totals_aggregates.group_totals`;"
+        " SELECT * FROM t"
     ),
-    "ddl": said("DROP TABLE t", "ALTER TABLE t ADD COLUMN c INT64", "TRUNCATE TABLE t"),
+    "dml": said(
+        "CREATE TEMP TABLE t AS SELECT * FROM `p.group_totals_aggregates.group_totals`;"
+        " INSERT INTO t SELECT * FROM `p.group_totals_aggregates.group_totals`;"
+        " UPDATE t SET a = 1 WHERE true; DELETE FROM t WHERE true;"
+        " MERGE t USING t AS u ON true WHEN MATCHED THEN DELETE"
+    ),
+    "ddl": said(
+        "CREATE TEMP TABLE t (a INT64); TRUNCATE TABLE t; ALTER TABLE t ADD COLUMN c INT64",
+        "CREATE TEMP VIEW v AS SELECT 1 AS one; DROP VIEW v",
+    ),
+    "its dataset and name": said("SELECT * FROM group_totals_aggregates.group_totals"),
+    "a cte": said(
+        "WITH t AS (SELECT * FROM `p.group_totals_aggregates.group_totals`) SELECT * FROM t"
+    ),
+    "a cte in a cte": said(
+        "WITH a AS (SELECT * FROM `p.group_totals_aggregates.group_totals`),"
+        " b AS (SELECT * FROM (SELECT * FROM a)) SELECT * FROM b"
+    ),
+    "a recursive cte": said(
+        "WITH RECURSIVE a AS (SELECT 1 AS x UNION ALL SELECT x + 1 FROM a WHERE x < 3)"
+        " SELECT * FROM a"
+    ),
+    "pipe syntax": said("FROM `p.group_totals_aggregates.group_totals` |> WHERE t > 0 |> SELECT t"),
+    "an array of its rows": said(
+        "SELECT * FROM `p.group_totals_aggregates.group_totals` AS g, g.figures"
+    ),
     "declare and set": said(
         f"DECLARE x FLOAT64 DEFAULT ({PLACED_TOTALS}); SET x = ({PLACED_TOTALS}); SELECT x"
     ),
@@ -490,19 +526,154 @@ def test_a_native_answer_whose_turn_reads_the_handed_table_alone_is_shown(
     assert (last["outcome"], last["aggregate_tables"]) == ("answered", ["group_totals"])
 
 
-@pytest.mark.parametrize("kind", sorted(SECOND))
-def test_a_persona_with_one_aggregate_table_is_never_withheld_its_answer(
-    kind: str, audit: Audit, aggregates: dict[str, Any]
-) -> None:
+def one_aggregate_table(aggregates: dict[str, Any]) -> dict[str, Any]:
+    """The aggregates catalogue with the group totals' left-out counts taken out, so the persona
+    reads one aggregate table."""
     one = copy.deepcopy(aggregates)
     totals = one["products"]["group-totals"]
     totals["tables"] = [t for t in totals["tables"] if t["name"] == "group_totals"]
+    return one
+
+
+@pytest.mark.parametrize("kind", sorted(SECOND))
+def test_a_persona_with_one_aggregate_table_is_withheld_only_outside_its_references(
+    kind: str, audit: Audit, aggregates: dict[str, Any]
+) -> None:
+    """A persona with one aggregate table is handed it, and the one-table rule withholds none of
+    its answers; the turns that name, or may name, a table outside its table references are
+    withheld by them: every one here but a CTE taking the left-out counts' name."""
     native = Native(SECOND[kind])
     for _ in range(2):
-        answer = natively(native, audit, aggregates=one)
-        assert answer.text == "42" and answer.native is not None
+        answer = natively(native, audit, aggregates=one_aggregate_table(aggregates))
+        assert "group_totals_left_out" not in answer.text
+        if kind == "as a cte's name":
+            assert answer.text == "42" and answer.native is not None
+        else:
+            assert answer.native is None and answer.text.startswith(
+                "The native agent's answer is withheld"
+            )
         assert audit.log.records()[-1]["aggregate_tables"] == ["group_totals"]
     assert native.handed == [frozenset({"group_totals"})] * 2
+
+
+# What a native agent handed the group totals sends when its turn names a table outside its table
+# references and no second aggregate table: a table of no dataset, of another dataset or project, a
+# withheld turn's cached result, INFORMATION_SCHEMA, a CTE that reads one or does not reach where
+# it is named, a table an earlier reported SQL, or none, created.
+OUTSIDE: dict[str, list[dict[str, Any]]] = {
+    "a cached result": said("SELECT * FROM `p._0a1b2c3d.anon5f6e`"),
+    "the jobs the persona ran": said(
+        "SELECT query FROM `region-us`.INFORMATION_SCHEMA.JOBS_BY_USER"
+    ),
+    "a dataset's information schema": said(
+        "SELECT * FROM `p.group_totals_aggregates.INFORMATION_SCHEMA.TABLES`"
+    ),
+    "a product's table": said("SELECT * FROM `p.payment_review.payments`"),
+    "a dataset's table in a join": said(
+        "SELECT * FROM `p.group_totals_aggregates.group_totals` AS g, payment_review.payments"
+    ),
+    "the handed table in another project": said(
+        "SELECT * FROM `q.group_totals_aggregates.group_totals`"
+    ),
+    "the handed table by its name alone": said("SELECT * FROM group_totals"),
+    "in a subquery": said("SELECT (SELECT COUNT(*) FROM `p.payment_review.payments`) AS n"),
+    "in a later statement": said(
+        "SELECT * FROM `p.group_totals_aggregates.group_totals`;"
+        " SELECT * FROM `p.payment_review.payments`"
+    ),
+    "in a later query": said(PLACED_TOTALS, "SELECT * FROM `p.payment_review.payments`"),
+    "behind a cte of the handed table's name": said(
+        "WITH group_totals AS (SELECT * FROM `p.payment_review.payments`)"
+        " SELECT * FROM group_totals"
+    ),
+    "behind a cte that names itself": said("WITH t AS (SELECT * FROM t) SELECT * FROM t"),
+    "behind a cte listed after it": said(
+        "WITH a AS (SELECT * FROM b), b AS (SELECT 1 AS x) SELECT * FROM a"
+    ),
+    "behind a cte out of its scope": said(
+        "SELECT * FROM (WITH c AS (SELECT 1) SELECT * FROM c), c"
+    ),
+    "behind a cte of another case": said("WITH C AS (SELECT 1 AS x) SELECT * FROM c"),
+    "in a pipe join": said(
+        "FROM `p.group_totals_aggregates.group_totals`"
+        " |> JOIN `p.payment_review.payments` ON true |> SELECT t"
+    ),
+    "a temporary table another sql created": said(
+        "CREATE TEMP TABLE t AS SELECT * FROM `p.group_totals_aggregates.group_totals`",
+        "SELECT * FROM t",
+    ),
+    "a table that may have been there": said(
+        "CREATE TABLE IF NOT EXISTS d.x AS SELECT 1 AS x; SELECT * FROM d.x"
+    ),
+    "a temporary table its own statement reads": said("CREATE TEMP TABLE t AS SELECT * FROM t"),
+    "a temporary table dropped": said(
+        "CREATE TEMP TABLE t AS SELECT 1 AS x; DROP TABLE t; SELECT * FROM t"
+    ),
+    "a temporary table renamed": said(
+        "CREATE TEMP TABLE t AS SELECT 1 AS x; ALTER TABLE t RENAME TO y; SELECT * FROM y"
+    ),
+    "a clone": said("CREATE TEMP TABLE t CLONE `p.payment_review.payments`; SELECT * FROM t"),
+    "a view over one": said(
+        "CREATE TEMP VIEW v AS SELECT * FROM `p.payment_review.payments`; SELECT * FROM v"
+    ),
+    "dml into one": said(
+        "INSERT INTO `p.payment_review.payments`"
+        " SELECT * FROM `p.group_totals_aggregates.group_totals`"
+    ),
+    "dml into a table of no dataset": said(
+        "INSERT INTO t SELECT * FROM `p.group_totals_aggregates.group_totals`"
+    ),
+    "a merge from one": said(
+        "MERGE t USING `p.payment_review.payments` AS u ON true WHEN MATCHED THEN DELETE"
+    ),
+    "an export of one": said(
+        "EXPORT DATA OPTIONS(uri='gs://b/*.csv', format='CSV')"
+        " AS SELECT * FROM `p.payment_review.payments`"
+    ),
+    "a declared value from one": said(
+        "DECLARE x INT64 DEFAULT (SELECT COUNT(*) FROM `p.payment_review.payments`); SELECT x"
+    ),
+}
+
+
+@pytest.mark.parametrize("persona_reads", ["two aggregate tables", "one aggregate table"])
+@pytest.mark.parametrize("kind", sorted(OUTSIDE))
+def test_a_native_answer_whose_sql_names_a_table_outside_its_references_is_withheld(
+    kind: str, persona_reads: str, audit: Audit, aggregates: dict[str, Any]
+) -> None:
+    """The answer is withheld and recorded, its turn counting the table it was handed as read and
+    no other aggregate table."""
+    one = persona_reads == "one aggregate table"
+    native = Native(OUTSIDE[kind])
+    answer = natively(native, audit, aggregates=one_aggregate_table(aggregates) if one else None)
+    assert native.handed == [frozenset({"group_totals"})]
+    assert answer.native is None and "42" not in answer.text
+    assert answer.text.startswith("The native agent's answer is withheld")
+    assert "outside the tables it was handed" in answer.text
+    last = audit.log.records()[-1]
+    assert (last["outcome"], last["reason"]) == ("refused", "policy")
+    assert last["aggregate_tables"] == ["group_totals"]
+
+
+def test_a_native_answer_reads_its_table_references_as_its_call_hands_them() -> None:
+    """Tables are named by project, dataset and table, or dataset and table, compared exactly; no
+    reference is handed for a scripted reply that sets none, so it may name no table."""
+    handed = (("p", "d", "t"),)
+    assert minimum_group.tables_outside("SELECT * FROM `p.d.t`", handed) == frozenset()
+    assert minimum_group.tables_outside("SELECT * FROM `p`.d.`t`", handed) == frozenset()
+    assert minimum_group.tables_outside("SELECT * FROM d.t", handed) == frozenset()
+    assert minimum_group.tables_outside("SELECT * FROM `p.D.t`", handed) == {"p.D.t"}
+    assert minimum_group.tables_outside("SELECT * FROM t", handed) == {"t"}
+    assert minimum_group.tables_outside("SELECT * FROM `p.d.t`", ()) == {"p.d.t"}
+    assert minimum_group.tables_outside("SELECT 1 AS one", ()) == frozenset()
+    assert minimum_group.tables_outside("SELECT * FROM `p.d.t*`", handed) is None
+    assert minimum_group.tables_outside(DEEP, handed) is None
+    shown = read_messages(PERSONA, "q", said("SELECT * FROM `p.d.t`"))
+    assert minimum_group.native_outside(shown.steps, shown.references)
+    assert not minimum_group.native_outside(shown.steps, handed)
+    assert minimum_group.native_outside((Sql(None),), handed)
+    assert minimum_group.native_outside((Result(True),), handed)
+    assert minimum_group.native_outside(shown.steps, cast(Any, [None]))
 
 
 def test_the_native_agent_is_handed_one_table_by_the_earlier_reads() -> None:
@@ -513,9 +684,12 @@ def test_the_native_agent_is_handed_one_table_by_the_earlier_reads() -> None:
     assert minimum_group.native_handed(ordered[:1], frozenset()) == {"payments_by_period"}
     assert minimum_group.native_handed((), frozenset()) == frozenset()
     mine = frozenset(ordered)
-    assert minimum_group.native_withheld(frozenset({"group_totals"}), frozenset()) is None
-    assert minimum_group.native_withheld(mine, mine) is None
-    assert minimum_group.native_withheld(frozenset(), frozenset({"group_totals"})) is not None
+    assert minimum_group.native_withheld(frozenset({"group_totals"}), frozenset(), False) is None
+    assert minimum_group.native_withheld(mine, mine, False) is None
+    assert minimum_group.native_withheld(mine, mine, True) is not None
+    assert (
+        minimum_group.native_withheld(frozenset(), frozenset({"group_totals"}), False) is not None
+    )
     # SQL that is not text names every table; no step names none, and neither does a result
     # without rows; a result with rows names every table unless SQL came since the previous one.
     assert minimum_group.native_named((Sql(None),), mine) == mine

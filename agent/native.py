@@ -54,7 +54,8 @@ Stated limits:
   reads, and the SQL is the agent's own, with its values in clear;
 - an aggregate view left out of the table references is still one the persona's token reads: the
   references say what the agent is shown, not what the warehouse lets its jobs read, so `ask`
-  also withholds an answer whose turn names one, by the SQL it reports or by rows no reported
+  also withholds an answer whose turn names one, or any table outside the references the call
+  sent (which the answer carries as `references`), by the SQL it reports or by rows no reported
   SQL accounts for, read from the messages' steps in order (`agent/aggregates.py`);
 - the call's response is read whole, as a JSON array of messages (one message alone is read as
   one), not as a stream;
@@ -67,7 +68,7 @@ Stated limits:
 import json
 import os
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -132,13 +133,16 @@ class Result:
 
 # One step of the agent's work, in the order its messages report them.
 Step = Sql | Result
+# A table reference the agent is handed: its project, dataset and table, as the call sends them.
+Reference = tuple[str, str, str]
 
 
 @dataclass(frozen=True)
 class NativeAnswer:
     """What the native agent answered: its final text, the SQL it reported and the results it
     returned in the order its messages report them (`steps`), the columns and rows of its last
-    result, and the text of any error message it sent."""
+    result, the text of any error message it sent, and the table references the call handed it
+    (`references`, none unless the caller sets them)."""
 
     persona: str
     question: str
@@ -151,6 +155,9 @@ class NativeAnswer:
     # after it: an earlier failed attempt then a good one settles, a last query with no result
     # or an error after the result does not.
     settled: bool = False
+    # The table references the call handed the agent (`handed_references`); `ask` withholds an
+    # answer whose reported SQL names a table outside them (`agent/aggregates.py`).
+    references: tuple[Reference, ...] = ()
 
     @property
     def sql(self) -> tuple[str, ...]:
@@ -199,6 +206,15 @@ def table_references(
     return [
         {"projectId": project, "datasetId": dataset, "tableId": table} for dataset, table in unique
     ]
+
+
+def handed_references(
+    project: str, places: Mapping[str, tuple[tuple[str, str], ...]]
+) -> tuple[Reference, ...]:
+    """The table references `table_references` sends for `places`, as (project, dataset, table)."""
+    return tuple(
+        (r["projectId"], r["datasetId"], r["tableId"]) for r in table_references(project, places)
+    )
 
 
 def handed(
@@ -360,4 +376,7 @@ def ask_native(
     except ValueError:
         raise NativeAgentError("the native agent's chat call answered no JSON") from None
     messages = answered if isinstance(answered, list) else [answered]
-    return read_messages(persona, question, messages)
+    return replace(
+        read_messages(persona, question, messages),
+        references=handed_references(project, places),
+    )

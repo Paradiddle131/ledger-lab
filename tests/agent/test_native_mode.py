@@ -686,12 +686,16 @@ CAPPED = {"systemMessage": {"error": {"text": "Query exceeded limit for bytes bi
 CANNOT = {"systemMessage": {"text": {"parts": ["I could not run it."], "textType": FINAL}}}
 
 
+# A later query, over a table the call hands the persona.
+LATER_QUERY = "SELECT big FROM `the-lab.payment_review.payments_masked`"
+
+
 @pytest.mark.parametrize(
     "messages",
     [
         [ANSWER[1], CAPPED, CANNOT],
         # Rows from an earlier query do not make a later query's error an answer.
-        [*ANSWER, {"systemMessage": {"data": {"generatedSql": "SELECT big FROM t"}}}, CAPPED],
+        [*ANSWER, {"systemMessage": {"data": {"generatedSql": LATER_QUERY}}}, CAPPED],
         [*ANSWER[1:], CAPPED],
         # A refusal: no query ran.
         [CANNOT],
@@ -763,6 +767,55 @@ def test_rows_no_reported_query_accounts_for_are_withheld(
     assert (record["outcome"], record["reason"]) == ("refused", "policy")
     assert answer.native is None and answer.text.startswith("The native agent's answer is withheld")
     assert len(record["aggregate_tables"]) >= 2
+
+
+def test_the_answer_carries_the_table_references_its_call_handed(fake: Fake) -> None:
+    answer = fake.ask(aggregate_tables=frozenset({"group_totals"}))
+    sent = fake.body["inlineContext"]["datasourceReferences"]["bq"]["tableReferences"]
+    assert answer.references == tuple((r["projectId"], r["datasetId"], r["tableId"]) for r in sent)
+
+
+def reads(table: str) -> list[dict[str, Any]]:
+    """The chat's answer, its SQL reading `table`."""
+    sql = f"SELECT * FROM {table}"  # noqa: S608
+    return [ANSWER[0], {"systemMessage": {"data": {"generatedSql": sql}}}, *ANSWER[2:]]
+
+
+@pytest.mark.parametrize(
+    ("table", "shown"),
+    [
+        (f"`{PROJECT}.payment_review.payments_masked`", True),
+        (f"`{PROJECT}.group_totals_aggregates.group_totals`", True),
+        (f"`{PROJECT}._0a1b2c3d.anon5f6e`", False),
+        (f"`{PROJECT}.payment_review.payments`", False),
+        ("`region-us`.INFORMATION_SCHEMA.JOBS_BY_USER", False),
+        ("payments_masked", False),
+    ],
+    ids=[
+        "a handed view",
+        "the handed aggregate",
+        "a cached result",
+        "a table not handed",
+        "the persona's jobs",
+        "a name alone",
+    ],
+)
+def test_an_answer_whose_sql_names_a_table_its_call_did_not_hand_is_withheld(
+    audit: Audit, table: str, shown: bool
+) -> None:
+    """Through `ask` and the chat call, a reply whose SQL reads only the table references the call
+    sent is shown, and one whose SQL names any other table is withheld and recorded."""
+    fake = Fake(answer=reads(table))
+    answer = ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
+    (record,) = records(audit)
+    if shown:
+        assert answer.native is not None and record["outcome"] == "answered"
+    else:
+        assert answer.native is None and answer.text.startswith(
+            "The native agent's answer is withheld"
+        )
+        assert (record["outcome"], record["reason"]) == ("refused", "policy")
+    assert record["aggregate_tables"] == ["group_totals"]
 
 
 def test_a_failed_attempt_then_a_good_query_is_answered(audit: Audit) -> None:

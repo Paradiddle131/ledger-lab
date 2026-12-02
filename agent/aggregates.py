@@ -38,7 +38,8 @@ What is checked, before a verified query is run:
   `query_table` or `query`, a file reader, any function in a `FROM`, BigQuery's `ML.PREDICT` or
   `APPENDS`) or a wildcard table (a name holding `*`); any other SQL, in a query or in an earlier
   run, is taken as naming every aggregate table of the persona, so a persona with two of them is
-  refused it.
+  refused it; so is SQL whose parsing or walking raises (sqlglot's `RecursionError` on SQL nested
+  past its depth among them).
 
 What is checked on a native agent's turn (`agent/native.py`), whose SQL the agent writes on the
 service and reports after it ran:
@@ -52,10 +53,16 @@ service and reports after it ran:
   persona for SQL that is not read so (or is not text, or a message's data the mode cannot read)
   and for a result with rows (a non-empty `data`, or a result the mode cannot read) with no SQL
   reported since the previous result, or since the turn began;
+- the turn also names a table outside the table references the call handed the agent
+  (`native_outside`, over the references `agent/native.py` sends, which its answer carries) when a
+  reported SQL names, by `tables_outside`, a table that is neither one of those references (by
+  project, dataset and table, or dataset and table, compared exactly) nor defined by that SQL (a
+  CTE in scope, a table or view an earlier statement of it creates), and when a reported SQL is
+  not read so or a result with rows has no SQL reported since the previous result, as above;
 - the answer, its text and its rows, is withheld (`native_withheld`, `refused` for `policy`) when
-  the turn names an aggregate table of the persona's that the agent was not handed; a persona
-  with one aggregate table, or none, is handed all it has, so is never withheld an answer by
-  this check;
+  the turn names an aggregate table of the persona's that the agent was not handed, or names a
+  table outside its table references; a persona with one aggregate table, or none, is handed all
+  it has, so is withheld an answer only for the second;
 - the turn's record lists, in clear, the aggregate tables it counts as read
   (`aggregate_tables`): those the agent was handed and those the turn names, a withheld turn's
   included; a turn refused or stopped before the agent was asked lists none.
@@ -71,6 +78,11 @@ Stated limits:
   the service both runs and leaves out of its report is not seen;
 - the turn's SQL and results are read only from its messages' `data` (`generatedSql` and
   `result`): what the agent ran is accounted for by what it reports there;
+- a native answer is withheld whenever its SQL names a table outside its table references, so an
+  answer that reads another view the persona is granted but the agent was not handed, a table
+  named by its table alone, or a temporary table another reported SQL created, is withheld though
+  it reads nothing the persona may not read; a table named with its dataset and no project is read
+  as in the project the call names, where the service runs its jobs;
 - a withheld native answer's queries have run: the persona is not shown the answer, and the turn
   counts as reading every table it names, so the persona then reads no aggregate table, on either
   agent, until a log started afresh;
@@ -86,7 +98,7 @@ Stated limits:
   database under another name that reads an aggregate table is not one of them.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -94,7 +106,7 @@ import sqlglot
 import yaml
 from sqlglot import exp
 
-from agent.native import NATIVE_AGENT, Sql, Step
+from agent.native import NATIVE_AGENT, Reference, Sql, Step
 
 AGGREGATES = Path(__file__).resolve().parents[1] / "access" / "aggregates.yaml"
 AGGREGATE = "aggregate"
@@ -272,14 +284,124 @@ def native_named(steps: Sequence[Step], mine: frozenset[str]) -> frozenset[str]:
     return frozenset(found)
 
 
-def native_withheld(handed: frozenset[str], named: frozenset[str]) -> str | None:
-    """Why a native answer whose reported SQL names the aggregate tables `named` is withheld from a
-    persona that was handed `handed`, or None when it may be shown."""
-    beyond = named - handed
-    if not beyond:
+# The statement kinds whose target a statement creates, when it is not `IF NOT EXISTS`: a later
+# statement of the same SQL naming that target reads what the SQL put there.
+CREATED_KINDS = frozenset({"TABLE", "VIEW"})
+
+
+def tables_outside(sql: str, references: Collection[Reference]) -> frozenset[str] | None:
+    """The tables BigQuery SQL `sql` names, each as its dotted path, that are neither one of
+    `references` nor defined by `sql` itself, when its tables are read (`read_statements`); None
+    otherwise, and on any exception parsing or walking it.
+
+    A name is one of `references` when its parts, compared exactly, are a reference's project,
+    dataset and table, or its dataset and table (BigQuery places a table named with its dataset in
+    the project the job runs in). A name `sql` defines is a single name that a CTE in scope where
+    it stands takes (a CTE of a `WITH` it sits in the body of, or one listed before the CTE whose
+    body it sits in, or that CTE itself under `WITH RECURSIVE`; pipe syntax's steps are CTEs to
+    sqlglot), compared exactly; the target of a `CREATE TABLE` or `CREATE VIEW` without
+    `IF NOT EXISTS`, in that statement; and that target named again, by the same parts, by a later
+    statement of `sql`, until a `DROP` or `ALTER` of it. Any other name is outside: a table named
+    by its table alone, another dataset's or project's, a cached result's, INFORMATION_SCHEMA's."""
+    try:
+        trees = read_statements(sql, "bigquery")
+        if trees is None:
+            return None
+        handed = {tuple(r) for r in references} | {tuple(r[1:]) for r in references}
+        created: set[tuple[str, ...]] = set()
+        outside: set[str] = set()
+        for tree in trees:
+            target = created_target(tree)
+            named: set[tuple[str, ...]] = set()
+            for table in tree.find_all(exp.Table):
+                path = tuple(part.name for part in table.parts)
+                named.add(path)
+                if table is target or path in handed or path in created or in_cte_scope(table):
+                    continue
+                outside.add(".".join(path))
+            if target is not None:
+                created.add(tuple(part.name for part in target.parts))
+            elif isinstance(tree, (exp.Drop, exp.Alter)):
+                created -= named
+        return frozenset(outside)
+    except Exception:
         return None
-    return (
-        "a persona reads one aggregate table, in any session, so no difference of two answers"
-        f" isolates a group below the minimum: the native agent's SQL names"
-        f" {', '.join(sorted(beyond))}, which it was not handed"
-    )
+
+
+def created_target(tree: exp.Expr) -> exp.Table | None:
+    """The table or view `tree` creates: a `CREATE TABLE` or `CREATE VIEW`'s target, unless it is
+    `IF NOT EXISTS`, which may leave a table already there."""
+    if not isinstance(tree, exp.Create) or tree.args.get("exists"):
+        return None
+    if str(tree.args.get("kind") or "").upper() not in CREATED_KINDS:
+        return None
+    target = tree.this.this if isinstance(tree.this, exp.Schema) else tree.this
+    return target if isinstance(target, exp.Table) else None
+
+
+def in_cte_scope(table: exp.Table) -> bool:
+    """Whether `table`, a single name, is a CTE's name in scope where it stands (`tables_outside`),
+    compared exactly."""
+    if len(table.parts) != 1:
+        return False
+    name = table.name
+    child: exp.Expr = table
+    node = table.parent
+    while node is not None:
+        if isinstance(node, exp.With):
+            ctes = list(node.expressions)
+            at = next((i for i, cte in enumerate(ctes) if cte is child), len(ctes))
+            seen = ctes[: at + 1] if node.args.get("recursive") else ctes[:at]
+            if any(cte.alias == name for cte in seen):
+                return True
+        else:
+            with_ = node.args.get("with_")
+            if (
+                isinstance(with_, exp.With)
+                and with_ is not child
+                and any(cte.alias == name for cte in with_.expressions)
+            ):
+                return True
+        child, node = node, node.parent
+    return False
+
+
+def native_outside(steps: Sequence[Step], references: Collection[Reference]) -> bool:
+    """Whether the native agent's turn names, or may name, a table outside the table references it
+    was handed (`references`): reported SQL with a table `tables_outside` gives, or that it gives
+    None for, SQL that is not text, or a result with rows no SQL reported since the previous result
+    (or since the turn began) accounts for; true on any exception reading them."""
+    try:
+        reported = False
+        for step in steps:
+            if isinstance(step, Sql):
+                outside = None if step.text is None else tables_outside(step.text, references)
+                if outside is None or outside:
+                    return True
+                reported = True
+                continue
+            if step.rows and not reported:
+                return True
+            reported = False
+        return False
+    except Exception:
+        return True
+
+
+def native_withheld(handed: frozenset[str], named: frozenset[str], outside: bool) -> str | None:
+    """Why a native answer whose reported SQL names the aggregate tables `named`, and names a table
+    outside the table references it was handed when `outside` (`native_outside`), is withheld from
+    a persona that was handed `handed`, or None when it may be shown."""
+    beyond = named - handed
+    if beyond:
+        return (
+            "a persona reads one aggregate table, in any session, so no difference of two answers"
+            f" isolates a group below the minimum: the native agent's SQL names"
+            f" {', '.join(sorted(beyond))}, which it was not handed"
+        )
+    if outside:
+        return (
+            "the native agent's turn names a table outside the tables it was handed, or may: SQL"
+            " naming one, SQL whose tables are not read, or rows no SQL it reported accounts for"
+        )
+    return None
