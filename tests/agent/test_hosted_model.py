@@ -165,12 +165,19 @@ def test_the_key_goes_as_a_bearer_token_only_when_it_is_set() -> None:
         ("0", FREE),
         (True, FREE),
         (0, "example/paid"),
+        (0, None),
     ],
 )
-def test_a_reply_reporting_a_cost_no_cost_or_another_model_raises(cost: Any, model: str) -> None:
-    answer = completion('{"calls": []}', cost=cost, model=model)
+def test_a_reply_reporting_a_cost_no_cost_or_another_model_raises(
+    cost: Any, model: str | None
+) -> None:
+    """A model of None is a reply with text that names no model: it is not shown to be the free
+    model asked, so it is no more read than one naming another."""
+    answer = completion('{"calls": []}', cost=cost, model=model or FREE)
     if cost is None:
         del answer["usage"]["cost"]
+    if model is None:
+        del answer["model"]
     hosted_model, _ = hosted(httpx.Response(200, json=answer))
     with pytest.raises(PaidReply):
         hosted_model.plan(turn())
