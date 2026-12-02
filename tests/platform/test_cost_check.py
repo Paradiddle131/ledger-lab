@@ -441,8 +441,7 @@ def run_bounded(
         except subprocess.TimeoutExpired:
             note = f"\nthe run timed out after {timeout:g} s and was ended by {end(child)}"
         finally:
-            if child.poll() is None:
-                end(child)
+            pass
         output.seek(0)
         return child.returncode, output.read() + note
 
