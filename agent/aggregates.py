@@ -342,8 +342,6 @@ def created_target(tree: exp.Expr) -> exp.Table | None:
 def in_cte_scope(table: exp.Table) -> bool:
     """Whether `table`, a single name, is a CTE's name in scope where it stands (`tables_outside`),
     compared exactly."""
-    if len(table.parts) != 1:
-        return False
     name = table.name
     child: exp.Expr = table
     node = table.parent
