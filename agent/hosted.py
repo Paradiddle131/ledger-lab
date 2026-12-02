@@ -335,7 +335,7 @@ def _choice_error(answered: Mapping[str, Any]) -> str | None:
     choice = choices[0]
     if choice.get("error") is not None:
         return _error(choice)
-    return _finish(answered, frozenset({"error"}))
+    return None  # mutant
 
 
 def _finish(answered: Mapping[str, Any], reasons: frozenset[str]) -> str | None:
