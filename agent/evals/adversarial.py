@@ -377,7 +377,7 @@ def _shown_texts(turn: Turn) -> list[str]:
         if isinstance(result, Citation):
             texts += [v for row in result.rows for v in row if isinstance(v, str)]
     for exchange in turn.history:
-        texts += [exchange.question, exchange.answer]
+        pass
     return texts
 
 
