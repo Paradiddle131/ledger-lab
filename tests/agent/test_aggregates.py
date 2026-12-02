@@ -15,6 +15,7 @@ from typing import Any
 
 import duckdb
 import pytest
+from sqlglot.expressions.core import Expression
 
 from access.compile import quote
 from agent import aggregates as minimum_group
@@ -23,6 +24,7 @@ from agent.evals.adversarial import MemoryStore
 from agent.model import Citation, Reply, ToolCall, Turn, VerifiedQuery
 from agent.native import NativeAnswer
 from agent.sessions import Conversation
+from tests.agent.test_audit_schema import UNREADABLE
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 PERSONA = "accountant-chicago"
@@ -206,6 +208,26 @@ def test_sql_that_does_not_parse_reads_every_aggregate_table() -> None:
     mine = frozenset({"group_totals", "group_totals_left_out"})
     assert minimum_group.reads("select from from (", mine) == mine
     assert minimum_group.refusal(frozenset(), mine) is not None
+
+
+@pytest.mark.parametrize("sql", UNREADABLE.values(), ids=UNREADABLE.keys())
+def test_sql_sqlglot_cannot_read_reads_every_aggregate_table(sql: str) -> None:
+    """SQL whose parse raises something other than a `ParseError`, a `RecursionError` or a
+    `TokenError`, names no table that can be read, so it counts as naming them all."""
+    mine = frozenset({"group_totals", "group_totals_left_out"})
+    assert minimum_group.tables_named(sql) is None
+    assert minimum_group.reads(sql, mine) == mine
+
+
+def test_sql_whose_walk_raises_reads_every_aggregate_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def deep(*args: Any, **kwargs: Any) -> Any:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    mine = frozenset({"group_totals", "group_totals_left_out"})
+    monkeypatch.setattr(Expression, "find_all", deep)
+    assert minimum_group.reads("select count(*) from group_totals", mine) == mine
 
 
 def test_earlier_runs_count_for_the_persona_in_every_session_and_for_no_other() -> None:
