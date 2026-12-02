@@ -15,7 +15,6 @@ import shlex
 import subprocess
 import sys
 from collections import Counter
-from itertools import takewhile
 from pathlib import Path
 from typing import Any
 
@@ -31,19 +30,15 @@ from tests.access.test_visibility import (
 )
 from tests.access.visibility_on_bigquery import masked_sql, typed, where
 from tests.conftest import REPO
+from tests.make_recipes import live_pytest_arguments
 
 PROJECT = "the-lab"
 Doc = dict[str, Any]
 
 
 def recipe_pytest_arguments() -> list[str]:
-    """The pytest arguments `make bigquery-visibility` runs, read from its one recipe line."""
-    lines = (REPO / "Makefile").read_text().splitlines()
-    target = lines.index(next(line for line in lines if line.startswith("bigquery-visibility:")))
-    (command,) = takewhile(lambda line: line.startswith("\t"), lines[target + 1 :])
-    uv, run, *arguments = shlex.split(command)
-    assert [uv, run, arguments[0]] == ["uv", "run", "pytest"], command
-    return arguments[1:]
+    """The pytest arguments `make bigquery-visibility` runs, read from its recipe's pytest step."""
+    return live_pytest_arguments("bigquery-visibility")
 
 
 @pytest.fixture(scope="module")
