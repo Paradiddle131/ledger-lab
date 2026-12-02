@@ -2,10 +2,10 @@
 with `LEDGER_LAB_LIVE_GCP_TESTS=1`: a child pytest given a widened `-m` and a project, with no
 opt-in, reports each such test skipped by the opt-in, and runs no `gcloud`, `bq` or `gsutil`.
 
-Each live make target, run by `make -s` over a stub `uv` that logs each call, sets the opt-in for
-its pytest; one that reads the cost (BRACKETED) runs the cost check before and after its pytest, the
-read before stopping it on a failure; and a failed pytest or read fails make. No GCP call is made:
-the stub stands in for every `uv` command the recipes run."""
+Each live make target, run by `make -s` over a stub `uv` that logs each call, runs the cost check,
+its pytest (the one LIVE_PYTEST pins) with the opt-in, and the cost check again; a failed read
+before stops the pytest, and a failed pytest or read fails make. No GCP call is made: the stub
+stands in for every `uv` command the recipes run."""
 
 import os
 import shlex
@@ -126,11 +126,28 @@ def live_targets() -> list[str]:
     return sorted(export.split(":")[0].split())
 
 
-# The live targets that read the month's cost before and after their tests, with the pytest command
-# each runs; every other live target runs its pytest alone. A target gaining or losing the reads
-# fails the tests below until it is listed here or taken off.
-BRACKETED = {
+# Each live target's pytest command, as the stub `uv` logs it; every live target reads the month's
+# cost before and after it, and a live target not listed here fails the tests below.
+LIVE_PYTEST = {
     "ingest-live": "run pytest -m warehouse or bucket tests/ingest",
+    "bigquery-personas": "run pytest -m bigquery_persona tests/access/test_bigquery_personas.py",
+    "bigquery-row-policies": (
+        "run pytest -m bigquery_persona tests/access/test_row_policies.py "
+        "tests/access/test_policy_tags.py"
+    ),
+    "bigquery-thresholds": "run pytest -m bigquery_persona tests/access/test_thresholds.py",
+    "bigquery-purposes": "run pytest -m bigquery_persona tests/access/test_purpose_views.py",
+    "bigquery-visibility": (
+        "run pytest -m bigquery_persona -rP "
+        "tests/access/test_visibility.py::test_every_persona_sees_its_matrix"
+    ),
+    "bigquery-agent": (
+        "run pytest -m bigquery_persona -rA "
+        "tests/agent/test_ask.py::test_two_personas_asking_the_same_question_get_different_rows "
+        "tests/agent/test_ask.py::test_a_question_without_a_persona_gets_no_answer "
+        "tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap "
+        "tests/agent/test_bigquery_mode.py::test_each_job_of_a_turn_carries_its_labels"
+    ),
     "bigquery-native": (
         "run pytest -m bigquery_persona -rA tests/agent/test_native_mode.py"
         "::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows"
@@ -208,46 +225,40 @@ def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[
     return run.returncode, run.stdout + run.stderr, [e for e in events if e != "sync"], log
 
 
-def test_every_bracketed_target_is_a_live_target() -> None:
-    assert set(BRACKETED) <= set(live_targets())
+def test_every_live_target_has_its_pytest_command_pinned() -> None:
+    assert set(LIVE_PYTEST) == set(live_targets())
 
 
 @pytest.mark.parametrize("target", live_targets())
 def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
     tmp_path: Path, target: str
 ) -> None:
-    """The $0.00 guardrail reads the cost around a GCP step: a bracketed target runs the cost check,
-    then its live tests with the opt-in, then the cost check again; any other live target runs its
-    tests alone, with the opt-in."""
+    """The $0.00 guardrail reads the cost around a GCP step: a live target runs the cost check,
+    then its live tests with the opt-in, then the cost check again."""
     code, out, events, log = make_live(tmp_path, target)
     assert code == 0, out
     pytest_runs = Path(f"{log}.pytest").read_text().splitlines()
     assert Path(f"{log}.opt-in").read_text().splitlines() == ["1"]
-    if target in BRACKETED:
-        assert events == ["cost", "pytest", "cost"], out
-        assert pytest_runs == [BRACKETED[target]]
-    else:
-        assert events == ["pytest"], out
-        assert pytest_runs[0].startswith("run pytest -m bigquery_persona "), pytest_runs
+    assert events == ["cost", "pytest", "cost"], out
+    assert pytest_runs == [LIVE_PYTEST[target]]
 
 
 @pytest.mark.parametrize("target", live_targets())
 def test_a_failed_live_test_fails_its_make_target(tmp_path: Path, target: str) -> None:
-    """A failing live proof never lets make succeed, and a bracketed target still reads the cost
-    after it."""
+    """A failing live proof never lets make succeed, and the cost is still read after it."""
     code, out, events, _ = make_live(tmp_path, target, FAKE_PYTEST_CODE="1")
     assert code != 0, out
-    assert events == (["cost", "pytest", "cost"] if target in BRACKETED else ["pytest"]), out
+    assert events == ["cost", "pytest", "cost"], out
 
 
-@pytest.mark.parametrize("target", sorted(BRACKETED))
+@pytest.mark.parametrize("target", live_targets())
 def test_a_failed_cost_read_before_stops_the_live_tests(tmp_path: Path, target: str) -> None:
     code, out, events, _ = make_live(tmp_path, target, FAKE_COST_CODES="1")
     assert code != 0, out
     assert events == ["cost"], out
 
 
-@pytest.mark.parametrize("target", sorted(BRACKETED))
+@pytest.mark.parametrize("target", live_targets())
 @pytest.mark.parametrize("pytest_code", ["0", "1"])
 def test_a_failed_cost_read_after_fails_the_live_target(
     tmp_path: Path, target: str, pytest_code: str

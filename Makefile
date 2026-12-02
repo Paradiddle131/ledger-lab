@@ -47,8 +47,9 @@ typecheck: sync
 # `PYTEST_XDIST_AUTO_NUM_WORKERS=<n>` in the environment sets another count. A plain
 # `uv run pytest` stays in one process.
 # tests/platform/test_cost_read_around_tests.py checks these over a stub `uv`. Limits: an interrupt
-# (Ctrl-C) stops the line, the read after included; pytest runs in other targets (`stack-test`,
-# `reconcile-landed`, `bigquery-personas` and the like) have no cost read around them.
+# (Ctrl-C) stops the line, the read after included. The live targets that opt in to the GCP tests
+# (`ingest-live`, `fences-live`, `bigquery-*`) read the cost around their pytest the same way; the
+# other pytest runs (`stack-test`, `reconcile-landed`, `fences-validate`) call no GCP and have none.
 # The recipe holds no make variable, so no make-variable assignment from make's command line,
 # MAKEFLAGS, `make -e`, `--eval` or `MAKEFILES`, global or for this target, rewrites its commands;
 # the decider and both reads run Python with `-E`, so PYTHONPATH and the other PYTHON* variables
@@ -116,7 +117,10 @@ warehouse-parity: sync
 # impersonation from this machine's login through the agent account (`LEDGER_LAB_AGENT_ACCOUNT`,
 # access/bigquery.py); off the cloud proxy, which replaces the token, so `make check` runs it only over
 # stubs, under the report options that add most, to hold that a failure names the persona alone.
-# The live targets opt in to the tests that call GCP; without it conftest.py skips them.
+# The live targets opt in to the tests that call GCP; without it conftest.py skips them. Each reads
+# the month's cost before and after its tests, as around every GCP step: a failed read before stops
+# them, the read after also runs after a failed test, and a failed test or read fails make
+# (tests/test_live_opt_in.py, over a stub `uv`).
 bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native ingest-live fences-live: export LEDGER_LAB_LIVE_GCP_TESTS := 1
 
 # The live landing-bucket and warehouse tests, against the local landing (LEDGER_LAB_LANDING).
@@ -127,20 +131,26 @@ ingest-live: sync
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 bigquery-personas: sync
-	uv run pytest -m bigquery_persona tests/access/test_bigquery_personas.py
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; uv run pytest -m bigquery_persona tests/access/test_bigquery_personas.py || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # Each human persona's read of the payments product's governed copies on BigQuery, as the persona:
 # exactly its granted entities' rows of its copy (clear or masked), none of the other, a refusal
 # without a row grant (access/row_policies.py), and a tagged column of the clear copy refused
 # without the tag's clear role (access/policy_tags.py).
 bigquery-row-policies: sync
-	uv run pytest -m bigquery_persona tests/access/test_row_policies.py tests/access/test_policy_tags.py
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; uv run pytest -m bigquery_persona tests/access/test_row_policies.py tests/access/test_policy_tags.py || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # Each aggregate reader's read of its product's aggregate views on BigQuery, as the persona: only
 # the groups of at least the minimum group, no column finer than the payments view's grain, and a
 # refusal without the grant (access/thresholds.py).
 bigquery-thresholds: sync
-	uv run pytest -m bigquery_persona tests/access/test_thresholds.py
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; uv run pytest -m bigquery_persona tests/access/test_thresholds.py || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # Each human persona's read of its purposes' views on BigQuery, as the persona: through each view
 # exactly its entities' rows of the copy its tags give it, by count and digest, and none of the
@@ -149,7 +159,9 @@ bigquery-thresholds: sync
 # its generated query (access/purpose_views.py). `LEDGER_LAB_PRODUCT_GRANTS=kept` skips the
 # sources' case while the product grants are still applied.
 bigquery-purposes: sync
-	uv run pytest -m bigquery_persona tests/access/test_purpose_views.py
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; uv run pytest -m bigquery_persona tests/access/test_purpose_views.py || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The visibility matrix acted out on BigQuery, as each persona: every cell the landed data holds
 # something for observed through the persona's own session against the source read with full
@@ -157,7 +169,9 @@ bigquery-purposes: sync
 # views), and the cells on invented tables named and left to the local engine
 # (tests/access/visibility_on_bigquery.py); `-rP` prints the cells left.
 bigquery-visibility: sync
-	uv run pytest -m bigquery_persona -rP tests/access/test_visibility.py::test_every_persona_sees_its_matrix
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; uv run pytest -m bigquery_persona -rP tests/access/test_visibility.py::test_every_persona_sees_its_matrix || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The own agent's questions on BigQuery through its BigQuery mode (agent/bigquery.py), as the asking
 # persona: the Chicago and the UK transport accountants asking the same question get different rows,
@@ -165,9 +179,10 @@ bigquery-visibility: sync
 # labelled with the agent, the conversation and the turn; a question without a persona mints no
 # token; and a runaway join's job is refused by BigQuery at the bytes left of the turn, the turn
 # stopped with no run.
-# Run it between two `make cost-check` reads.
 bigquery-agent: sync
-	uv run pytest -m bigquery_persona -rA tests/agent/test_ask.py::test_two_personas_asking_the_same_question_get_different_rows tests/agent/test_ask.py::test_a_question_without_a_persona_gets_no_answer tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap tests/agent/test_bigquery_mode.py::test_each_job_of_a_turn_carries_its_labels
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; uv run pytest -m bigquery_persona -rA tests/agent/test_ask.py::test_two_personas_asking_the_same_question_get_different_rows tests/agent/test_ask.py::test_a_question_without_a_persona_gets_no_answer tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap tests/agent/test_bigquery_mode.py::test_each_job_of_a_turn_carries_its_labels || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The native data agent (agent/native.py) asked one golden question as its persona, on the persona's
 # own token, its rows compared with the verified query's run as that persona; refused past the free
