@@ -5,7 +5,8 @@ opt-in, reports each such test skipped by the opt-in, and runs no `gcloud`, `bq`
 Each live make target, run by `make -s` over a stub `uv` that logs each call, runs the cost check,
 its pytest (the one LIVE_PYTEST pins) with the opt-in, and the cost check again; a failed read
 before stops the pytest, and a failed pytest or read fails make. No GCP call is made: the stub
-stands in for every `uv` command the recipes run."""
+stands in for every `uv` command the recipes run. `make warehouse-parity`, run the same way, reads
+the cost before and after its two GCP steps, and a failed step or read fails make."""
 
 import os
 import shlex
@@ -158,10 +159,11 @@ LIVE_PYTEST = {
     ),
 }
 
-# The stub `uv`: it logs `sync` for the `sync` target's calls, `cost` for the cost read and
-# `pytest` for a pytest run (keeping its arguments and the opt-in it sees), and anything else as
-# `other`; the cost read exits with the next code of FAKE_COST_CODES (0 once they run out), pytest
-# with FAKE_PYTEST_CODE. It stands in for every `uv` call, so nothing the recipes start reaches GCP.
+# The stub `uv`: it logs `sync` for the `sync` target's calls, `cost` for the cost read, `pytest`
+# for a pytest run (keeping its arguments and the opt-in it sees), `step` for any other Python run
+# (keeping its arguments), and anything else as `other`; the cost read exits with the next code of
+# FAKE_COST_CODES and a step with the next of FAKE_STEP_CODES (0 once they run out), pytest with
+# FAKE_PYTEST_CODE. It stands in for every `uv` call, so nothing the recipes start reaches GCP.
 FAKE_UV = f"""#!{sys.executable}
 import os, sys
 args = sys.argv[1:]
@@ -188,6 +190,13 @@ elif args[:2] == ["run", "pytest"]:
     with open(log + ".opt-in", "a") as file:
         file.write(os.environ.get("{LIVE_GCP_OPT_IN}", "<unset>") + "\\n")
     sys.exit(int(os.environ.get("FAKE_PYTEST_CODE", "0")))
+elif args[:2] == ["run", "python"]:
+    note("step")
+    with open(log + ".steps", "a") as file:
+        file.write(line + "\\n")
+    done = sum(1 for e in open(log).read().splitlines() if e == "step") - 1
+    codes = os.environ.get("FAKE_STEP_CODES", "").split()
+    sys.exit(int(codes[done]) if done < len(codes) else 0)
 else:
     note("other " + line)
 """
@@ -268,3 +277,49 @@ def test_a_failed_cost_read_after_fails_the_live_target(
     )
     assert code != 0, out
     assert events == ["cost", "pytest", "cost"], out
+
+
+# `make warehouse-parity`'s two GCP steps, the payments mart's contract test on BigQuery and the
+# comparison with the local build, as the stub `uv` logs them, the DuckDB path at its default.
+PARITY_STEPS = [
+    "run python models/contracts/warehouse.py",
+    "run python -m tests.models.bigquery_parity models/target/ledger_lab.duckdb",
+]
+
+
+def test_warehouse_parity_reads_the_cost_before_and_after_its_steps(tmp_path: Path) -> None:
+    code, out, events, log = make_live(tmp_path, "warehouse-parity")
+    assert code == 0, out
+    assert events == ["cost", "step", "step", "cost"], out
+    assert Path(f"{log}.steps").read_text().splitlines() == PARITY_STEPS
+
+
+@pytest.mark.parametrize(
+    ("codes", "steps"), [("1", ["step"]), ("0 1", ["step", "step"])], ids=["contract", "comparison"]
+)
+def test_a_failed_warehouse_parity_step_fails_make_and_is_still_read_after(
+    tmp_path: Path, codes: str, steps: list[str]
+) -> None:
+    """A failed contract test skips the comparison; either failure fails make after the read."""
+    code, out, events, _ = make_live(tmp_path, "warehouse-parity", FAKE_STEP_CODES=codes)
+    assert code != 0, out
+    assert events == ["cost", *steps, "cost"], out
+
+
+def test_a_failed_cost_read_before_stops_the_warehouse_parity_steps(tmp_path: Path) -> None:
+    code, out, events, _ = make_live(tmp_path, "warehouse-parity", FAKE_COST_CODES="1")
+    assert code != 0, out
+    assert events == ["cost"], out
+
+
+@pytest.mark.parametrize(
+    ("step_codes", "steps"), [("", ["step", "step"]), ("1", ["step"])], ids=["passed", "failed"]
+)
+def test_a_failed_cost_read_after_fails_warehouse_parity(
+    tmp_path: Path, step_codes: str, steps: list[str]
+) -> None:
+    code, out, events, _ = make_live(
+        tmp_path, "warehouse-parity", FAKE_COST_CODES="0 1", FAKE_STEP_CODES=step_codes
+    )
+    assert code != 0, out
+    assert events == ["cost", *steps, "cost"], out

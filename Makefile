@@ -109,9 +109,13 @@ contract-test: sync
 # The payments mart's `datacontract test` on BigQuery, then the BigQuery build compared with a local
 # build over the same landing, by capped queries (models/contracts/warehouse.py,
 # tests/models/bigquery_parity.py); GCP calls in the lab's own environment, kept out of `make check`.
+# The month's cost is read before and after, as around every GCP step: a failed read before stops
+# both steps, a failed contract test skips the comparison, the read after also runs after a failed
+# step, and a failed step or read fails make (tests/test_live_opt_in.py, over a stub `uv`).
 warehouse-parity: sync
-	@uv run python models/contracts/warehouse.py
-	@uv run python -m tests.models.bigquery_parity $(or $(LEDGER_LAB_DUCKDB_PATH),models/target/ledger_lab.duckdb)
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; uv run python models/contracts/warehouse.py && uv run python -m tests.models.bigquery_parity $(or $(LEDGER_LAB_DUCKDB_PATH),models/target/ledger_lab.duckdb) || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # Each human persona's query on BigQuery, as the persona's own service account, by a token minted by
 # impersonation from this machine's login through the agent account (`LEDGER_LAB_AGENT_ACCOUNT`,
