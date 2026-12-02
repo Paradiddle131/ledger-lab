@@ -6,7 +6,9 @@ Each live make target, run by `make -s` over a stub `uv` that logs each call, ru
 its pytest (the one LIVE_PYTEST pins) with the opt-in, and the cost check again; a failed read
 before stops the pytest, and a failed pytest or read fails make. No GCP call is made: the stub
 stands in for every `uv` command the recipes run. `make warehouse-parity`, run the same way, reads
-the cost before and after its two GCP steps, and a failed step or read fails make."""
+the cost before and after its two GCP steps, and a failed step or read fails make. Make runs with
+an invented lab project, and every read, pytest and step must see it, so a read run with the
+project emptied, unset or overridden by a foreign `GCP_PROJECT` (one that reads nothing) fails."""
 
 import os
 import shlex
@@ -163,7 +165,10 @@ LIVE_PYTEST = {
 # for a pytest run (keeping its arguments and the opt-in it sees), `step` for any other Python run
 # (keeping its arguments), and anything else as `other`; the cost read exits with the next code of
 # FAKE_COST_CODES and a step with the next of FAKE_STEP_CODES (0 once they run out), pytest with
-# FAKE_PYTEST_CODE. It stands in for every `uv` call, so nothing the recipes start reaches GCP.
+# FAKE_PYTEST_CODE. At each cost read, pytest and step it also logs the lab project that
+# `platform/gcp_project.py` sees in that call's environment (`<none>` for none, a blank one or a
+# foreign session), so a call run with the project emptied, unset or overridden shows. It stands in
+# for every `uv` call, so nothing the recipes start reaches GCP.
 FAKE_UV = f"""#!{sys.executable}
 import os, sys
 args = sys.argv[1:]
@@ -172,6 +177,11 @@ log = os.environ["FAKE_LOG"]
 def note(event):
     with open(log, "a") as file:
         file.write(event + "\\n")
+    if event != "sync":
+        sys.path.insert(0, {str(REPO / "platform")!r})
+        from gcp_project import lab_project_or_none
+        with open(log + ".seen", "a") as file:
+            file.write((lab_project_or_none() or "<none>") + "\\n")
 SYNC = (
     "run --no-sync python platform/installed_files.py ",
     "run --no-sync python platform/group_env.py ",
@@ -202,10 +212,16 @@ else:
 """
 
 
+# The lab project make_live's make runs with: invented, and seen only by the stub `uv`.
+PROJECT = "example-lab-project"
+
+
 def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[str], Path]:
-    """`make -s <target>` over the stub `uv`, first on PATH, with no lab or foreign GCP variable,
-    no injected token and nothing a parent make hands down: its exit code, output, the stub's
-    events but `sync`, and the stub's log."""
+    """`make -s <target>` over the stub `uv`, first on PATH, with an invented lab project and no
+    other lab variable, no foreign one, no injected token and nothing a parent make hands down: its
+    exit code, output, the stub's events but `sync`, and the stub's log. Every cost read, pytest and
+    step must see that same lab project, so none of them runs with it emptied, unset or overridden
+    by a foreign one."""
     stubs = tmp_path / "bin"
     stubs.mkdir()
     (stubs / "uv").write_text(FAKE_UV)
@@ -217,7 +233,12 @@ def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[
         if not k.startswith("LEDGER_LAB_")
         and k not in ("GCP_PROJECT", "CLOUDSDK_AUTH_ACCESS_TOKEN", *PARENT_MAKE)
     }
-    env |= {"PATH": f"{stubs}{os.pathsep}{env['PATH']}", "FAKE_LOG": str(log), **fake}
+    env |= {
+        "PATH": f"{stubs}{os.pathsep}{env['PATH']}",
+        "FAKE_LOG": str(log),
+        "LEDGER_LAB_GCP_PROJECT": PROJECT,
+        **fake,
+    }
     tool = shutil.which("make")
     assert tool is not None
     run = subprocess.run(  # noqa: S603
@@ -231,6 +252,10 @@ def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[
     )
     events = log.read_text().splitlines() if log.exists() else []
     assert "sync" in events, run.stdout + run.stderr
+    assert PROJECT not in run.stdout + run.stderr
+    calls = [e for e in events if e != "sync"]
+    seen = Path(f"{log}.seen").read_text().splitlines() if calls else []
+    assert seen == [PROJECT] * len(calls), list(zip(calls, seen, strict=False))
     return run.returncode, run.stdout + run.stderr, [e for e in events if e != "sync"], log
 
 
