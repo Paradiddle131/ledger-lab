@@ -292,10 +292,6 @@ class HostedModel:
         if not content.strip():
             raise ModelUnavailable(f"{self.model_id} answered no text")
         _check_free(self.model_id, answered)
-        if (cut := _finish(answered, CUT_OFF)) is not None:
-            raise ModelUnavailable(
-                f"{self.model_id}'s answer was cut off at the token limit: {cut}"
-            )
         if (unfinished := _unfinished(answered)) is not None:
             raise ModelUnavailable(
                 f"{self.model_id}'s answer does not report that it finished: {unfinished}"
