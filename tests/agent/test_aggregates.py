@@ -49,6 +49,8 @@ LEFT_OUT = VerifiedQuery(
     " select sum(figures) as figures from left_out",
 )
 QUERIES = {q.id: q for q in (TOTALS, LEFT_OUT)}
+# SQL nested deeper than sqlglot's parser recurses: it raises `RecursionError`, not a parse error.
+DEEP = "select * from " + "(" * 1000 + "select * from group_totals" + ")" * 1000
 
 
 class Plans:
@@ -196,6 +198,8 @@ def test_a_persona_reads_one_aggregate_table_across_its_sessions(
         ("select * from query('select * from group_totals')", "duckdb", None),
         ("select * from read_parquet('x.parquet')", "duckdb", None),
         ("select count(*) from QUERY_TABLE($v1)", "duckdb", None),
+        (DEEP, "duckdb", None),
+        (DEEP, "bigquery", None),
         ("select * from `p.group_totals_aggregates.group_totals`", "bigquery", {"group_totals"}),
         (
             "select * from (select * from group_totals_left_out) as t",
@@ -234,6 +238,7 @@ def test_earlier_runs_count_for_the_persona_in_every_session_and_for_no_other() 
     assert minimum_group.persona_reads(records[::2], PERSONA, mine) == {"group_totals"}
     assert minimum_group.persona_reads(records, "metric-owner", mine) == {"group_totals_left_out"}
     assert minimum_group.persona_reads([record("s1", PERSONA, None)], PERSONA, mine) == mine
+    assert minimum_group.persona_reads([record("s1", PERSONA, DEEP)], PERSONA, mine) == mine
     assert minimum_group.refusal(frozenset({"group_totals"}), frozenset({"group_totals"})) is None
     assert minimum_group.refusal(frozenset(), frozenset()) is None
 
@@ -386,6 +391,7 @@ SECOND: dict[str, list[dict[str, Any]]] = {
         "SELECT COUNT(*) AS n FROM `p.group_totals_aggregates.group_totals*`"
     ),
     "in sql that does not parse": said("SELECT FROM FROM ("),
+    "in sql nested past the parser's depth": said(DEEP),
     "in a script block": said(f"BEGIN {PLACED_TOTALS}; END"),
     "in dynamic sql": said(f"EXECUTE IMMEDIATE '{PLACED_TOTALS}'"),
     "in a procedure call": said("CALL `p.group_totals_aggregates.totals`()"),

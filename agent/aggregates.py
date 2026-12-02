@@ -93,7 +93,6 @@ from typing import Any
 import sqlglot
 import yaml
 from sqlglot import exp
-from sqlglot.errors import SqlglotError
 
 from agent.native import NATIVE_AGENT, Sql, Step
 
@@ -164,22 +163,32 @@ def tables_named(sql: str, dialect: str = "duckdb") -> frozenset[str] | None:
     statement of it is one whose tables are read: it parses, holds at least one statement, each
     statement's root is one of `READ_ROOTS` with no `Command` within, and each table it names is
     a name (not a table function, whose argument may name any table) with no `*` (a wildcard
-    table, whose name may match any). None otherwise."""
+    table, whose name may match any). None otherwise, and on any exception parsing or walking it
+    (sqlglot's `RecursionError` on SQL nested past its depth among them)."""
     try:
-        trees = [tree for tree in sqlglot.parse(sql, read=dialect) if tree is not None]
-    except SqlglotError:
+        trees = read_statements(sql, dialect)
+        if trees is None:
+            return None
+        return frozenset(
+            table.name.casefold() for tree in trees for table in tree.find_all(exp.Table)
+        )
+    except Exception:
         return None
+
+
+def read_statements(sql: str, dialect: str) -> list[exp.Expr] | None:
+    """The statements of `sql` when every one is one whose tables are read (`tables_named`), else
+    None; it raises what parsing or walking `sql` raises."""
+    trees = [tree for tree in sqlglot.parse(sql, read=dialect) if tree is not None]
     if not trees:
         return None
-    names: set[str] = set()
     for tree in trees:
         if not isinstance(tree, READ_ROOTS) or tree.find(exp.Command) is not None:
             return None
         for table in tree.find_all(exp.Table):
             if not isinstance(table.this, exp.Identifier) or "*" in table.name:
                 return None
-            names.add(table.name.casefold())
-    return frozenset(names)
+    return trees
 
 
 def reads(sql: str, mine: frozenset[str], dialect: str = "duckdb") -> frozenset[str]:
