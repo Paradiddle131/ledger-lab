@@ -122,7 +122,7 @@ def spend_fence_refusals(control: dict[str, Any], live: set[str]) -> list[str]:
     if not live:
         refusals.append("no proving test reads the fences live")
     if control["status"] == "implemented":
-        refusals.append("implemented, but no test here can see a live pass: it awaits its live case")
+        refusals.append("implemented, but no test here sees a live pass: it awaits its live case")
     if control.get("awaits", {}).get("parameter") not in live:
         refusals.append(f"awaits {control.get('awaits')}, not a live case of its proving test")
     return refusals
