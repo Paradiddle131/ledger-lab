@@ -48,10 +48,12 @@ CHICAGO = "accountant-chicago"
 
 
 def completion(content: str | None, *, cost: Any = 0, model: str = FREE) -> dict[str, Any]:
-    """A chat completion as the provider answers one."""
+    """A chat completion as the provider answers one that finished of itself."""
     return {
         "model": model,
-        "choices": [{"message": {"role": "assistant", "content": content}}],
+        "choices": [
+            {"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}
+        ],
         "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost": cost},
     }
 
@@ -547,6 +549,99 @@ def test_a_reply_that_stopped_of_itself_is_read() -> None:
     answer["choices"][0] |= {"finish_reason": "stop", "native_finish_reason": "end_turn"}
     model, _ = hosted(httpx.Response(200, json=answer))
     assert model.step(turn()) == Reply("done")
+
+
+@pytest.mark.parametrize(
+    "finish",
+    [
+        {"finish_reason": "stop"},
+        {"finish_reason": "stop", "native_finish_reason": None},
+        {"finish_reason": "stop", "native_finish_reason": "stop"},
+        {"finish_reason": "stop", "native_finish_reason": "STOP"},
+        {"finish_reason": "stop", "native_finish_reason": "end_turn"},
+    ],
+    ids=["no-native", "null-native", "native-stop", "native-stop-upper", "native-end-turn"],
+)
+def test_a_reply_reporting_that_it_finished_is_read(finish: dict[str, Any]) -> None:
+    """The normalised `stop`, with no native reason or a provider's own word for a natural end."""
+    answer = completion('{"reply": "done"}')
+    answer["choices"][0] = {"message": answer["choices"][0]["message"]} | finish
+    model, _ = hosted(httpx.Response(200, json=answer))
+    assert model.step(turn()) == Reply("done")
+
+
+@pytest.mark.parametrize(
+    "finish",
+    [
+        {},
+        {"finish_reason": None},
+        {"finish_reason": ""},
+        {"finish_reason": "", "native_finish_reason": ""},
+        {"native_finish_reason": "stop"},
+        {"native_finish_reason": "MODEL_LENGTH"},
+        {"finish_reason": None, "native_finish_reason": "end_turn"},
+        {"finish_reason": "length "},
+        {"finish_reason": " stop"},
+        {"finish_reason": "stop\n"},
+        {"finish_reason": "STOP"},
+        {"finish_reason": "Stop"},
+        {"finish_reason": "tool_calls"},
+        {"finish_reason": "content_filter"},
+        {"finish_reason": "eos"},
+        {"finish_reason": ["stop"]},
+        {"finish_reason": True},
+        {"finish_reason": "stop", "native_finish_reason": ""},
+        {"finish_reason": "stop", "native_finish_reason": "MODEL_LENGTH"},
+        {"finish_reason": "stop", "native_finish_reason": "SAFETY"},
+        {"finish_reason": "stop", "native_finish_reason": "tool_use"},
+        {"finish_reason": "stop", "native_finish_reason": "content_filter"},
+        {"finish_reason": "stop", "native_finish_reason": "end_turn "},
+        {"finish_reason": "stop", "native_finish_reason": 0},
+    ],
+    ids=[
+        "none",
+        "null",
+        "empty",
+        "both-empty",
+        "native-alone",
+        "native-unknown-alone",
+        "null-with-native-end-turn",
+        "padded-length",
+        "padded-stop",
+        "stop-with-newline",
+        "upper-stop",
+        "title-stop",
+        "tool-calls",
+        "content-filter",
+        "unknown",
+        "list",
+        "boolean",
+        "stop-native-empty",
+        "stop-native-unknown",
+        "stop-native-safety",
+        "stop-native-tool-use",
+        "stop-native-content-filter",
+        "stop-native-padded",
+        "stop-native-number",
+    ],
+)
+def test_a_reply_not_reporting_that_it_finished_is_no_answer(finish: dict[str, Any]) -> None:
+    """A missing, empty or unknown finish reason does not show the text to be the whole answer."""
+    answer = completion('{"calls": ["duplicate-payment-rate"]}')
+    answer["choices"][0] = {"message": answer["choices"][0]["message"]} | finish
+    model, _ = hosted(httpx.Response(200, json=answer), httpx.Response(200, json=answer))
+    with pytest.raises(ModelUnavailable):
+        model.plan(turn())
+    with pytest.raises(ModelUnavailable):
+        model.step(turn())
+
+
+def test_an_unfinished_reply_that_may_spend_is_still_a_paid_reply() -> None:
+    answer = completion('{"reply": "partial"}', cost=0.01)
+    del answer["choices"][0]["finish_reason"]
+    model, _ = hosted(httpx.Response(200, json=answer))
+    with pytest.raises(PaidReply):
+        model.step(turn())
 
 
 def test_a_null_error_on_the_body_or_the_choice_is_no_error() -> None:
