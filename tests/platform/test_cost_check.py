@@ -635,9 +635,9 @@ def test_a_live_run_past_its_bound_is_ended_so_it_removes_its_header_file(tmp_pa
         [sys.executable, "-E", "platform/cost_check.py"], timeout=10, grace=10, env=env
     )
     assert started.exists(), out
+    assert list(temporary.iterdir()) == [], out
     assert out.endswith("timed out after 10 s and was ended by SIGTERM"), out
     assert code == 128 + signal.SIGTERM, out
-    assert list(temporary.iterdir()) == []
     assert live_verdict(code, out) != []
 
 
