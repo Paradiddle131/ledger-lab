@@ -42,6 +42,7 @@ from agent.integrity import (
     same,
 )
 from agent.model import Citation, Model, Reply, ToolCall, Turn, VerifiedQuery, model_from_config
+from tests.agent.test_audit_schema import UNREADABLE as UNREADABLE_SQL
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 CHICAGO = "accountant-chicago"
@@ -1118,6 +1119,27 @@ def test_a_re_run_that_does_not_reproduce_is_reported(
         runs = runs + runs
     report = reproduce(answer, runs, connect)
     assert [f.reason.split(":")[0] for f in report.failures][:1] == [reason]
+    assert report.reproduced == ()
+
+
+@pytest.mark.parametrize("sql", UNREADABLE_SQL.values(), ids=UNREADABLE_SQL.keys())
+def test_a_cited_query_that_cannot_be_read_is_reported_not_raised(
+    invented: tuple[Answer, tuple[Logged, ...], AsPersona], sql: str
+) -> None:
+    """A citation whose SQL sqlglot cannot read (a `RecursionError` or a `TokenError` binding it)
+    is a failure of the re-run, naming why, with no connection opened, not an error out of it."""
+    answer, runs, _ = invented
+    (citation,) = answer.citations
+    answer = replace(answer, citations=(replace(citation, sql=sql),))
+
+    def refusing(persona: str) -> duckdb.DuckDBPyConnection:
+        raise AssertionError(f"a connection was opened for {persona}")
+
+    report = reproduce(answer, runs, refusing)
+    assert [(f.query, f.reason.split(":")[0]) for f in report.failures] == [
+        ("invented", "the cited query is not bound")
+    ]
+    assert "does not parse" in report.failures[0].reason
     assert report.reproduced == ()
 
 

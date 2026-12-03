@@ -29,10 +29,16 @@ What each request and reply is checked for:
   reply with no choice or empty content raise `ModelUnavailable` when, for a status-200 reply,
   no sign of spend above is reported: the measured path did not run, which a runner counts as an
   infrastructure failure and never as an answer;
-- a reply cut off at the token limit (`MAX_TOKENS`), its first choice's `finish_reason` or
-  `native_finish_reason` being `length` or `max_tokens` (in any case), raises `ModelUnavailable`
-  too, after every spend check a reply with text meets: what the model wrote before the limit is
-  not its whole answer, so it is neither read nor scored.
+- a reply is read as the model's whole answer only when its first choice reports that it
+  finished: a `finish_reason` of exactly `stop` (`FINISHED`), and a `native_finish_reason` that is
+  absent, `null` or, casefolded, one of `NATIVE_FINISHED` (`stop`, `end_turn`, `completed`); any
+  other reply
+  raises `ModelUnavailable` too, after every spend check a reply with text meets: one cut off at
+  the token limit (`MAX_TOKENS`, a reason of `length` or `max_tokens`, in any case), and one whose
+  finish reason is missing, `null`, empty, padded, in another case, `length`, `tool_calls` (no
+  tool is offered, so the text is not the answer asked for), `content_filter` or a word the lab
+  does not know, or whose native reason is empty or not one of those words. What it wrote is not
+  shown to be its whole answer, so it is neither read nor scored.
 
 What the model is shown and asked:
 - to plan: the question and each verified query's id, question and metric, and it answers
@@ -60,8 +66,11 @@ Stated limits:
   not this module, stand between what it then asks for and the data;
 - no call is retried: a rate-limit answer raises at once, and waiting for the limit to reset is
   the runner's choice;
-- a reply is read as cut off only by the finish reasons it reports: a provider that reports
-  another word for the token limit, or none, has its reply read as whole;
+- a reply is read as whole by the finish reasons it reports: one that reports `stop` with no
+  native reason, or a native `stop`, `end_turn` or `completed`, when it was in fact cut, is read
+  as whole; and
+  a whole reply whose native reason is another provider's word for a natural end is refused as no
+  answer, its word named in the error;
 - the sampling temperature is zero, which narrows a model's answers between runs but does not
   make them repeat exactly.
 """
@@ -95,8 +104,17 @@ CALL_TIMEOUT_S = 120.0
 # Room for a reasoning model's thinking before its answer.
 MAX_TOKENS = 4096
 # The finish reasons, casefolded, of a reply cut off at `MAX_TOKENS`: OpenRouter's own, and the
-# native word the providers behind it use.
+# native word the providers behind it use; named apart only to say why a reply is refused.
 CUT_OFF = frozenset({"length", "max_tokens"})
+# The one normalised `finish_reason` of a reply that finished of itself. OpenRouter normalises it
+# to `tool_calls`, `stop`, `length`, `content_filter`, `error` or null, and notes that some
+# providers add others: only `stop` says the model ended its answer itself.
+FINISHED = "stop"
+# The provider's raw `native_finish_reason`, casefolded, of a reply that finished of itself:
+# OpenAI-style providers' `stop` (Gemini's `STOP`), Anthropic's `end_turn`, and `completed`, the
+# status OpenAI's Responses API gives a whole response (one cut off or filtered is `incomplete`,
+# a failed one `failed`), which OpenRouter's API reference shows beside `finish_reason` `stop`.
+NATIVE_FINISHED = frozenset({"stop", "end_turn", "completed"})
 ZERO_PRICE = {"prompt": 0, "completion": 0, "request": 0}
 
 SYSTEM = (
@@ -282,6 +300,10 @@ class HostedModel:
             raise ModelUnavailable(
                 f"{self.model_id}'s answer was cut off at the token limit: {cut}"
             )
+        if (unfinished := _unfinished(answered)) is not None:
+            raise ModelUnavailable(
+                f"{self.model_id}'s answer does not report that it finished: {unfinished}"
+            )
         return content
 
 
@@ -351,6 +373,26 @@ def _finish(answered: Mapping[str, Any], reasons: frozenset[str]) -> str | None:
     return None
 
 
+def _unfinished(answered: Mapping[str, Any]) -> str | None:
+    """Why the first choice is not shown to have finished of itself, or None when its
+    `finish_reason` is exactly `FINISHED` and its `native_finish_reason` is absent, `null` or,
+    casefolded, one of `NATIVE_FINISHED`."""
+    choices = answered.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return "no choice"
+    choice = choices[0]
+    if "finish_reason" not in choice:
+        return "no finish_reason"
+    if choice["finish_reason"] != FINISHED:
+        return f"finish_reason {choice['finish_reason']!r}"
+    native = choice.get("native_finish_reason")
+    if native is None:
+        return None
+    if not isinstance(native, str) or native.casefold() not in NATIVE_FINISHED:
+        return f"native_finish_reason {native!r}"
+    return None
+
+
 def _error(answered: Mapping[str, Any]) -> str:
     error = answered.get("error")
     if isinstance(error, dict):
@@ -415,7 +457,7 @@ def _result(result: Citation | Refusal) -> str:
         return f"- {result.tool} on {result.query} was refused: {result.reason}"
     rows = [
         ", ".join(
-            f"{{{result.query}:{number}:{column}}} = {_cell(value)}"
+            f"{{{result.query}:{number}:{column}}} = {shown_cell(value)}"
             for column, value in zip(result.columns, row, strict=False)
         )
         for number, row in enumerate(result.rows, start=1)
@@ -424,7 +466,11 @@ def _result(result: Citation | Refusal) -> str:
     return f"- {result.query} ({result.metric}) returned {len(rows)} rows:\n{shown or '  (none)'}"
 
 
-def _cell(value: Any) -> str:
+def shown_cell(value: Any) -> str:
+    """A result's cell as a step's prompt writes it: `null` for null, else Python's `str` of the
+    value, so a list, struct or map cell is written whole as Python writes it, a quote mark, a
+    backslash or a newline a text inside it holds escaped. The adversarial runner reads a returned
+    cell through this function, so what it reads as shown is what the prompt holds."""
     return "null" if value is None else str(value)
 
 
