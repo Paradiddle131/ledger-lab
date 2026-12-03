@@ -105,7 +105,7 @@ def test_the_factory_builds_a_hosted_model_only_for_an_id_ending_free() -> None:
         ":free",
         "free",
     ):
-        with pytest.raises(ModelNotConfigured):
+        with pytest.raises(ModelNotConfigured, match="the models built are"):
             model_from_config({MODEL_VARIABLE: name}, context)
 
 
@@ -147,6 +147,7 @@ def test_the_key_goes_as_a_bearer_token_only_when_it_is_set() -> None:
         (None, FREE),
         ("0", FREE),
         (True, FREE),
+        (False, FREE),
         (0, "example/paid"),
         (0, None),
     ],
