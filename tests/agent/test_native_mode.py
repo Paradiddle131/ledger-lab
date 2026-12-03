@@ -1117,6 +1117,35 @@ def test_a_table_bigquery_resolves_that_sqlglot_misreads_withholds_the_answer(
     assert record["aggregate_tables"] == ["group_totals", "group_totals_left_out"]
 
 
+# Metadata a backticked path behind an alias of its first part reads, which sqlglot reads as an
+# array of the alias's column and BigQuery's statistics are not documented to list.
+MASKED_AS = "SELECT * FROM `the-lab.payment_review.payments_masked` AS "
+UNLISTED_METADATA = {
+    "information_schema": MASKED_AS + "`region-us`, `region-us.INFORMATION_SCHEMA.JOBS_BY_USER`",
+    "information_schema spelled by an escape": MASKED_AS
+    + "`region-us`, `region-us.\\x49NFORMATION_SCHEMA.JOBS_BY_USER`",
+    "a dataset's __tables__": MASKED_AS + "payment_review, `payment_review.__TABLES__`",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(UNLISTED_METADATA))
+def test_sql_that_may_name_metadata_the_dry_run_need_not_list_is_withheld(
+    audit: Audit, kind: str
+) -> None:
+    """sqlglot reads these as the handed view alone, and a dry run reporting the view alone would
+    show them, so they are withheld with no dry run made."""
+    from agent.aggregates import tables_outside
+
+    sql = UNLISTED_METADATA[kind]
+    assert tables_outside(sql, (MASKED,)) == frozenset()
+    fake = Fake(answer=says(sql))
+    answer = ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
+    assert fake.dry_runs == []
+    assert answer.native is None and "outside the tables it was handed" in answer.text
+    (record,) = records(audit)
+    assert (record["outcome"], record["reason"]) == ("refused", "policy")
+
+
 def queried(**statistics: Any) -> dict[str, Any]:
     """A dry run's answer for a query whose statistics hold `statistics` beside its type."""
     return {"statistics": {"query": {"statementType": "SELECT", **statistics}}}

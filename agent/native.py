@@ -49,8 +49,10 @@ check's labels and the turn's per-job byte cap; it runs nothing and bills nothin
 naming rules rather than the SQL parser's (`resolution`), and `ask` withholds the answer when any
 is outside the table references, when the dry run fails or cannot be read, and when SQL
 resolved to no table is followed by rows (`agent/aggregates.py`'s `native_outside`). No dry run
-is sent past the free window, before the mint or the identity check, or for SQL that is not
-text, which withholds the answer by itself.
+is sent past the free window, before the mint or the identity check, for SQL that is not text,
+or for SQL whose text may name metadata the statistics are not documented to list
+(INFORMATION_SCHEMA, `__TABLES__`, or a backslash that may spell one), each of which withholds
+the answer by itself.
 
 Stated limits:
 - the cap is per BigQuery job, and the agent may run more than one job in a turn: a turn's jobs
@@ -176,6 +178,11 @@ DENIED = "accessDenied"
 # own statistics need not list what its statements read, and a statement that writes, creates or
 # calls reads what its type decides, so any other type, or none, is undecided.
 QUERY = "SELECT"
+# Metadata views and tables a query may read whose names BigQuery's job statistics are not
+# documented to list (INFORMATION_SCHEMA's views, a dataset's `__TABLES__`), casefolded: SQL whose
+# text holds one, or a backslash (an escape that may spell one inside a quoted name), is not
+# decided by its dry run.
+UNLISTED = ("information_schema", "__tables__", "\\")
 
 
 @dataclass(frozen=True)
@@ -377,8 +384,11 @@ def resolution(
     None, so that the answer is withheld, when the dry run fails or raises, reports a statement
     other than a query (`QUERY`: a script, DML, DDL, a call, or none), a routine or a property
     graph (each may read what the persona may not name, and is not a view), a user other than
-    the persona's `account`, or a table whose readability is not decided."""
+    the persona's `account`, or a table whose readability is not decided; and, with no dry run,
+    for SQL whose text may name a metadata view the statistics need not list (`UNLISTED`)."""
     try:
+        if any(word in sql.casefold() for word in UNLISTED):
+            return None
         found = dry_run(sql)
         if found.routines or found.graphs or found.statement != QUERY:
             return None
