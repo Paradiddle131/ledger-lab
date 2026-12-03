@@ -157,7 +157,7 @@ LIVE_PYTEST = {
         "::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows"
     ),
     "fences-live": (
-        "run pytest -m fences -rA "
+        "run pytest -m fences -rA --runxfail "
         "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"
     ),
 }

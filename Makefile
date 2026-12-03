@@ -240,10 +240,11 @@ cost-check:
 # which must find the cost at 0.00 and every fence ok, the budget included; a fence not checked
 # fails it (`live_verdict` in tests/platform/test_cost_check.py). The month's cost is read before
 # and after, as around every GCP step; a failed read stops it, and a failed proof or read fails
-# make (tests/test_live_opt_in.py, over a stub `uv`).
+# make (tests/test_live_opt_in.py, over a stub `uv`). `--runxfail` makes an `xfail` mark or a
+# `pytest.xfail` call in the live case fail the run, so neither can pass it with a fence not ok.
 fences-live: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m fences -rA tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions || status=$$?; \
+	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m fences -rA --runxfail tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The reconciliation of Chicago's payments to their contracts' awards over the landed files: every
