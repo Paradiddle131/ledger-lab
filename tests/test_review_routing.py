@@ -7,7 +7,10 @@ PINNED (`ingest/individuals.py`, `ingest/chicago/table.py`, the payments mart, a
 `access/personas.yaml`, `access/thresholds.py`, `models/models/marts/payments/payments_masked.sql`,
 `platform/gcp/warehouse.tf`, `platform/gcp/budget.tf`, `platform/fences.py`, `ingest/load.py`,
 `ingest/bucket.py`, the Chicago intermediate payments, `agent/limits.py`, `agent/hosted.py`,
-`tests/options_check.py`), several from each of its three areas.
+`agent/native.py`, `tests/agent/test_native_mode.py`, `tests/agent/test_cost.py`,
+`tests/agent/test_bigquery_mode.py`, `tests/models/test_profile.py`, `platform/cost_check.py`,
+`tests/options_check.py`, `tests/conftest.py`, `tests/test_live_opt_in.py`), several from each
+of its three areas.
 
 Checked:
 - `REVIEW.md` parses: `parse` raises where `tier.sh` would warn and count every path as
@@ -82,14 +85,22 @@ PINNED = {
     "agent/limits.py": {"control-prober", "guardrail-reviewer"},
     "agent/hosted.py": {"control-prober", "guardrail-reviewer"},
     "tests/options_check.py": {"control-prober", "guardrail-reviewer"},
+    "tests/conftest.py": {"control-prober", "guardrail-reviewer"},
+    "tests/test_live_opt_in.py": {"control-prober", "guardrail-reviewer"},
+    "platform/cost_check.py": {"control-prober", "guardrail-reviewer"},
+    "agent/native.py": {"control-prober", "guardrail-reviewer"},
+    "tests/agent/test_native_mode.py": {"control-prober", "guardrail-reviewer"},
+    "tests/agent/test_cost.py": {"control-prober", "guardrail-reviewer"},
+    "tests/agent/test_bigquery_mode.py": {"control-prober", "guardrail-reviewer"},
+    "tests/models/test_profile.py": {"control-prober", "guardrail-reviewer"},
 }
 
 # Paths outside the three areas, which no `## Sensitive` item matches.
 LEFT_OUT = (
     "ingest/ecb/rates.py",
-    "platform/cost_check.py",
+    "platform/next_item.py",
     "agent/policy/tools.py",
-    "tests/conftest.py",
+    "tests/test_controls.py",
 )
 
 
