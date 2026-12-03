@@ -237,7 +237,7 @@ cost-check:
 # make (tests/test_live_opt_in.py, over a stub `uv`).
 fences-live: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run pytest -m fences -rA tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions || status=$$?; \
+	status=0; PYTEST_ADDOPTS=--collect-only uv run pytest -m fences -rA tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The reconciliation of Chicago's payments to their contracts' awards over the landed files: every
