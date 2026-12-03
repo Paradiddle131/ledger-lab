@@ -591,6 +591,16 @@ def live_recipe_flags(node: str) -> list[str]:
     return flags
 
 
+def test_the_offline_proof_runs_the_live_case_with_the_recipes_flags() -> None:
+    """`run_live_case` gives the child pytest the flags `make fences-live` gives the live case,
+    `--runxfail` among them, read here by a pattern of its own, apart from `live_recipe_flags`."""
+    node = "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"
+    match = re.search(r"uv run pytest (.*?) " + re.escape(node), (REPO / "Makefile").read_text())
+    assert match is not None
+    assert "--runxfail" in match.group(1).split()
+    assert live_recipe_flags(node) == match.group(1).split()
+
+
 def run_live_case(tmp_path: Path, changes: dict[str, Any]) -> tuple[int, str, list[str]]:
     """The child pytest's exit code and report for the live case over the stubs, and the tools the
     check's run called."""
