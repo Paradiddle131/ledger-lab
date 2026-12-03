@@ -23,11 +23,12 @@ not at all, and a query refused as over the cap can be read again in parts of it
 (`in_parts`). A dataset's listing, a table's metadata and a job's labels read back by its creator
 (`tables.list`, `tables.get`, `jobs.get`) are free metadata reads with the same token, and so is
 a dry run (`dry_run`: `jobs.insert` with `configuration.dryRun`, which runs no query and bills
-nothing), read for the tables, logical views and routines BigQuery resolves the SQL's names to
-(`statistics.query.referencedTables`, `referencedLogicalViews`, `referencedRoutines`). A refusal
-reports BigQuery's HTTP status and reason, and a failed mint `gcloud`'s exit status, or that it
-timed out or could not run, never their messages or the command, which name the project and the
-accounts.
+nothing), read for the tables, logical views, routines and property graphs BigQuery resolves the
+SQL's names to (`statistics.query.referencedTables`, `referencedLogicalViews`,
+`referencedRoutines`, `referencedPropertyGraphs`), its statement's type and the job's user. A
+refusal reports BigQuery's HTTP status and reason, and a failed mint `gcloud`'s exit status, or
+that it timed out or could not run, never their messages or the command, which name the project
+and the accounts.
 """
 
 import re
@@ -189,14 +190,25 @@ Ref = tuple[str, str, str]
 @dataclass(frozen=True)
 class DryRun:
     """What a dry run of a query reports: the tables, logical views and routines BigQuery resolved
-    its names to, each by project, dataset and id, its statement's type, and the address of the
-    user BigQuery ran the dry run as, the last two None when the answer does not say."""
+    its names to, each by project, dataset and id, how many property graphs it names, its
+    statement's type, and the address of the user BigQuery ran the dry run as, the last two None
+    when the answer does not say."""
 
     tables: tuple[Ref, ...]
     views: tuple[Ref, ...]
     routines: tuple[Ref, ...]
     statement: str | None
     user: str | None
+    graphs: int = 0
+
+
+def _count(found: Any) -> int:
+    """How many entries a dry run's list holds; raises on any other shape."""
+    if found is None:
+        return 0
+    if not isinstance(found, list):
+        raise PersonaQueryError("the dry run's references have an unexpected shape")
+    return len(found)
 
 
 def _paths(found: Any, key: str) -> tuple[Ref, ...]:
@@ -361,6 +373,7 @@ class PersonaSession:
             _paths(query.get("referencedRoutines"), "routineId"),
             statement if isinstance(statement, str) else None,
             user if isinstance(user, str) else None,
+            _count(query.get("referencedPropertyGraphs")),
         )
 
     def _get(self, path: str) -> dict[str, Any]:

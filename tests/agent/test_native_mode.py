@@ -76,21 +76,25 @@ def referenced(
     *tables: tuple[str, str, str],
     views: Sequence[tuple[str, str, str]] = (),
     routines: Sequence[tuple[str, str, str]] = (),
-    statement: str = "SELECT",
+    graphs: Sequence[tuple[str, str, str]] = (),
+    statement: str | None = "SELECT",
     user: str | None = None,
 ) -> dict[str, Any]:
-    """A dry run's answer (`jobs.insert` with `dryRun`) reporting `tables`, `views` and
-    `routines` as BigQuery's job statistics name them."""
+    """A dry run's answer (`jobs.insert` with `dryRun`) reporting `tables`, `views`, `routines`
+    and property `graphs` as BigQuery's job statistics name them, and `statement` as its type
+    (none when None)."""
 
     def listed(found: Sequence[tuple[str, str, str]], key: str) -> list[dict[str, str]]:
         return [{"projectId": p, "datasetId": d, key: t} for p, d, t in found]
 
-    query = {
-        "statementType": statement,
+    query: dict[str, Any] = {
         "referencedTables": listed(tables, "tableId"),
         "referencedLogicalViews": listed(views, "tableId"),
         "referencedRoutines": listed(routines, "routineId"),
+        "referencedPropertyGraphs": listed(graphs, "propertyGraphId"),
     }
+    if statement is not None:
+        query["statementType"] = statement
     answer: dict[str, Any] = {"statistics": {"query": query}, "configuration": {"dryRun": True}}
     if user is not None:
         answer["user_email"] = user
@@ -238,7 +242,7 @@ def test_a_failed_mint_sends_nothing() -> None:
         ask_native(
             CHICAGO, QUESTION, project=PROJECT, client=fake.client, today=IN_WINDOW, run=failing
         )
-    assert fake.requests == []
+    assert fake.requests == [] and fake.checks == [] and fake.dry_runs == []
 
 
 def test_the_agent_is_shown_only_the_personas_tables(fake: Fake) -> None:
@@ -383,7 +387,7 @@ def test_the_default_clock_is_utcs_and_stops_past_the_window(
 def test_a_cap_not_above_zero_is_refused_before_the_mint(fake: Fake) -> None:
     with pytest.raises(NativeAgentError, match="above zero"):
         fake.ask(limits=replace(load_limits(), bytes_billed_per_turn=0))
-    assert fake.mints == [] and fake.requests == []
+    assert fake.mints == [] and fake.requests == [] and fake.dry_runs == []
 
 
 @pytest.mark.parametrize("tableless", ["agent-operator", "proposer"])
@@ -1113,6 +1117,11 @@ def test_a_table_bigquery_resolves_that_sqlglot_misreads_withholds_the_answer(
     assert record["aggregate_tables"] == ["group_totals", "group_totals_left_out"]
 
 
+def queried(**statistics: Any) -> dict[str, Any]:
+    """A dry run's answer for a query whose statistics hold `statistics` beside its type."""
+    return {"statistics": {"query": {"statementType": "SELECT", **statistics}}}
+
+
 WITHHELD_BY_DRY_RUN: dict[str, Callable[[str], DryAnswer]] = {
     "a table outside the references": lambda _: referenced(MASKED, CACHED),
     "a view outside the references": lambda _: referenced(
@@ -1126,6 +1135,11 @@ WITHHELD_BY_DRY_RUN: dict[str, Callable[[str], DryAnswer]] = {
     ),
     "a routine": lambda _: referenced(MASKED, routines=[(PROJECT, "payment_review", "f")]),
     "a script": lambda _: referenced(MASKED, statement="SCRIPT"),
+    "a statement that creates a table": lambda _: referenced(
+        MASKED, statement="CREATE_TABLE_AS_SELECT"
+    ),
+    "no statement type": lambda _: referenced(MASKED, statement=None),
+    "a property graph": lambda _: referenced(MASKED, graphs=[(PROJECT, "payment_review", "g")]),
     "another user": lambda _: referenced(
         MASKED, user=f"the-agent@{PROJECT}.iam.gserviceaccount.com"
     ),
@@ -1138,11 +1152,12 @@ WITHHELD_BY_DRY_RUN: dict[str, Callable[[str], DryAnswer]] = {
     ),
     "an unreachable dry run": lambda _: httpx.ConnectError("refused"),
     "an answer of no json": lambda _: httpx.Response(200, content=b"not json"),
-    "an answer of another shape": lambda _: {"statistics": {"query": {"referencedTables": "x"}}},
+    "an answer of another shape": lambda _: queried(referencedTables="x"),
+    "property graphs of another shape": lambda _: queried(referencedPropertyGraphs={}),
     "an answer with no statistics": lambda _: {"configuration": {"dryRun": True}},
-    "a reference with a missing part": lambda _: {
-        "statistics": {"query": {"referencedTables": [{"projectId": PROJECT, "tableId": "t"}]}}
-    },
+    "a reference with a missing part": lambda _: queried(
+        referencedTables=[{"projectId": PROJECT, "tableId": "t"}]
+    ),
 }
 
 
@@ -1227,14 +1242,18 @@ def test_a_dry_run_reports_what_bigquery_resolved() -> None:
         if json.loads(request.content)["configuration"]["query"]["query"] == "bad":
             return httpx.Response(403, json={"error": {"errors": [{"reason": "accessDenied"}]}})
         answer = referenced(
-            SOURCE, views=[MASKED], routines=[(PROJECT, "d", "f")], user=CHICAGO_ACCOUNT
+            SOURCE,
+            views=[MASKED],
+            routines=[(PROJECT, "d", "f")],
+            graphs=[(PROJECT, "d", "g"), (PROJECT, "d", "h")],
+            user=CHICAGO_ACCOUNT,
         )
         return httpx.Response(200, json=answer)
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as client:
         session = PersonaSession(PROJECT, "secret-token", client)
         assert session.dry_run("SELECT 1") == DryRun(
-            (SOURCE,), (MASKED,), ((PROJECT, "d", "f"),), "SELECT", CHICAGO_ACCOUNT
+            (SOURCE,), (MASKED,), ((PROJECT, "d", "f"),), "SELECT", CHICAGO_ACCOUNT, 2
         )
         with pytest.raises(PersonaQueryError) as raised:
             session.dry_run("bad")

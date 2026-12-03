@@ -52,13 +52,20 @@ service and reports after it ran:
   each reported SQL names by `tables_named` in BigQuery's dialect, and every aggregate table of the
   persona for SQL that is not read so (or is not text, or a message's data the mode cannot read)
   and for a result with rows (a non-empty `data`, or a result the mode cannot read) with no SQL
-  reported since the previous result, or since the turn began;
+  reported since the previous result, or since the turn began; and the aggregate tables among the
+  tables and views BigQuery's dry run of a reported SQL as the persona resolves it to
+  (`agent/native.py`'s `resolution`, compared by table name, casefolded);
 - the turn also names a table outside the table references the call handed the agent
   (`native_outside`, over the references `agent/native.py` sends, which its answer carries) when a
   reported SQL names, by `tables_outside`, a table that is neither one of those references (by
   project, dataset and table, or dataset and table, compared exactly) nor defined by that SQL (a
   CTE in scope, a table or view an earlier statement of it creates), and when a reported SQL is
-  not read so or a result with rows has no SQL reported since the previous result, as above;
+  not read so or a result with rows has no SQL reported since the previous result, as above; and,
+  as a second check that reads names by BigQuery's own rules rather than sqlglot's, when a
+  reported SQL's dry run as the persona was not made, failed, or was not decided
+  (`resolution` gives None), resolved it to a table or view that is not one of the references
+  (by project, dataset and table, compared exactly), or resolved it to none and a result with
+  rows follows before the next result; either check alone withholds;
 - the answer, its text and its rows, is withheld (`native_withheld`, `refused` for `policy`) when
   the turn names an aggregate table of the persona's that the agent was not handed, or names a
   table outside its table references; a persona with one aggregate table, or none, is handed all
@@ -94,8 +101,10 @@ Stated limits:
 - a table of figures across all entities (`entity_rows: false`, none in the catalogue today) is
   held by the local engine's minimum entities rule, not here;
 - two aggregate tables that share no figures are refused together all the same;
-- the check reads table names, not what a name resolves to: a view or table of the persona's
-  database under another name that reads an aggregate table is not one of them.
+- the own agent's check reads table names, not what a name resolves to: a view or table of the
+  persona's database under another name that reads an aggregate table is not one of them; a
+  native turn's SQL is also resolved by BigQuery's dry run, which says what BigQuery would read
+  for the SQL reported, not what the service ran (`agent/native.py`'s stated limits).
 """
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -268,9 +277,10 @@ def native_handed(ordered: Sequence[str], earlier: frozenset[str]) -> frozenset[
 def native_named(steps: Sequence[Step], mine: frozenset[str]) -> frozenset[str]:
     """The persona's aggregate tables (`mine`) that the native agent's turn names, by the SQL it
     reported and the results it returned, in order (`agent/native.py`'s `read_messages`): each
-    reported SQL's tables by `reads` in BigQuery's dialect (all of `mine` for SQL it cannot read),
-    and all of `mine` when a result with rows has no SQL reported since the previous result (or
-    since the turn began), which no reported query accounts for."""
+    reported SQL's tables by `reads` in BigQuery's dialect (all of `mine` for SQL it cannot read)
+    and the tables and views its dry run resolved it to, by table name, casefolded; and all of
+    `mine` when a result with rows has no SQL reported since the previous result (or since the
+    turn began), which no reported query accounts for."""
     found: set[str] = set()
     reported = False
     for step in steps:
@@ -370,8 +380,11 @@ def in_cte_scope(table: exp.Table) -> bool:
 def native_outside(steps: Sequence[Step], references: Collection[Reference]) -> bool:
     """Whether the native agent's turn names, or may name, a table outside the table references it
     was handed (`references`): reported SQL with a table `tables_outside` gives, or that it gives
-    None for, SQL that is not text, or a result with rows no SQL reported since the previous result
-    (or since the turn began) accounts for; true on any exception reading them."""
+    None for, SQL that is not text, reported SQL its dry run did not resolve (`resolved` None) or
+    resolved to a table or view that is not one of `references`, compared exactly, a result with
+    rows no SQL reported since the previous result (or since the turn began) accounts for, or one
+    after SQL reported since then that its dry run resolved to no table; true on any exception
+    reading them."""
     try:
         handed = {tuple(r) for r in references}
         reported = empty = False

@@ -41,6 +41,17 @@ Each call carries:
   (`semantics/context.json`): each metric's label, name, type, description and what it is built
   from, then the glossary.
 
+After the call, each SQL the agent reported as text is dry-run as the persona (`resolve`): a
+`jobs.insert` with `configuration.dryRun` (`access/bigquery.py`'s `PersonaSession.dry_run`), on
+the same session, so with the same token and after the same identity check, with the identity
+check's labels and the turn's per-job byte cap; it runs nothing and bills nothing. Its
+`statistics.query` say which tables and views BigQuery resolves the SQL's names to, by its own
+naming rules rather than the SQL parser's (`resolution`), and `ask` withholds the answer when any
+is outside the table references, when the dry run fails or cannot be read, and when SQL
+resolved to no table is followed by rows (`agent/aggregates.py`'s `native_outside`). No dry run
+is sent past the free window, before the mint or the identity check, or for SQL that is not
+text, which withholds the answer by itself.
+
 Stated limits:
 - the cap is per BigQuery job, and the agent may run more than one job in a turn: a turn's jobs
   together may bill up to that many times the cap, unlike the own agent's turn total;
@@ -55,8 +66,16 @@ Stated limits:
 - an aggregate view left out of the table references is still one the persona's token reads: the
   references say what the agent is shown, not what the warehouse lets its jobs read, so `ask`
   also withholds an answer whose turn names one, or any table outside the references the call
-  sent (which the answer carries as `references`), by the SQL it reports or by rows no reported
-  SQL accounts for, read from the messages' steps in order (`agent/aggregates.py`);
+  sent (which the answer carries as `references`), by the SQL it reports, as sqlglot reads it
+  and as BigQuery's dry run resolves it, or by rows no reported SQL accounts for, read from the
+  messages' steps in order (`agent/aggregates.py`);
+- the dry run says what BigQuery would read for the SQL the agent reports, not what the service
+  ran: a query the service runs and leaves out of its report is not dry-run; and it rests on
+  BigQuery's statistics listing every logical view the SQL names (`referencedLogicalViews`),
+  since a table the persona cannot read by naming it is taken as one a listed view reads; a
+  reported SQL whose dry run BigQuery refuses (an attempt the agent then corrected among them)
+  withholds the answer; each reported SQL costs one more free call, and one more for each table
+  it reports that is neither handed nor a listed view;
 - the call's response is read whole, as a JSON array of messages (one message alone is read as
   one), not as a stream;
 - behind the cloud session's proxy, which replaces the token on `*.googleapis.com` with the
@@ -153,9 +172,10 @@ Step = Sql | Result
 DryRunner = Callable[[str], DryRun]
 # BigQuery's reason for a query refused for want of the right to read a table it names.
 DENIED = "accessDenied"
-# The statement type BigQuery gives a multi-statement query, whose own statistics need not list
-# what its statements read.
-SCRIPT = "SCRIPT"
+# The one statement type a dry run may report for SQL whose answer is shown: a query. A script's
+# own statistics need not list what its statements read, and a statement that writes, creates or
+# calls reads what its type decides, so any other type, or none, is undecided.
+QUERY = "SELECT"
 
 
 @dataclass(frozen=True)
@@ -350,15 +370,17 @@ def resolution(
     """The tables and views `sql` reads as BigQuery resolves its names, by a dry run as the persona
     (`dry_run`): every logical view it reports, and every table it reports that is one of
     `references`, or that the persona may read by naming it (`readable_directly`). A table the
-    persona may not read by naming it, in SQL whose dry run as the persona passed, is reached
-    through a view the SQL names, all of which are listed, so it is left out: BigQuery may list a
-    view's own tables beside or instead of the view. None, so that the answer is withheld, when the
-    dry run fails or raises, reports a routine (which, like a view, may read what the persona
-    may not name, and is not listed as one), a multi-statement script, a user other than the
-    persona's `account`, or a table whose readability is not decided."""
+    persona may not read by naming it, in SQL whose dry run as the persona passed (a dry run is
+    refused what its query would be), is one an authorized view the SQL names reads as itself, so
+    it is left out: BigQuery may list a view's own tables among the referenced tables, and lists
+    the view among the logical views ("Referenced logical views for the job").
+    None, so that the answer is withheld, when the dry run fails or raises, reports a statement
+    other than a query (`QUERY`: a script, DML, DDL, a call, or none), a routine or a property
+    graph (each may read what the persona may not name, and is not a view), a user other than
+    the persona's `account`, or a table whose readability is not decided."""
     try:
         found = dry_run(sql)
-        if found.routines or found.statement == SCRIPT:
+        if found.routines or found.graphs or found.statement != QUERY:
             return None
         if found.user is not None and found.user != account:
             return None

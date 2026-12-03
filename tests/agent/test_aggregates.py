@@ -842,7 +842,12 @@ def test_a_dry_run_resolves_sql_to_its_views_and_the_tables_the_persona_may_name
 
     def ran(tables: Any = (), views: Any = (), **rest: Any) -> DryRun:
         return DryRun(
-            tables, views, rest.get("routines", ()), rest.get("statement"), rest.get("user")
+            tables,
+            views,
+            rest.get("routines", ()),
+            rest.get("statement", "SELECT"),
+            rest.get("user"),
+            rest.get("graphs", 0),
         )
 
     assert resolved(ran((TOTALS_VIEW,))) == (TOTALS_VIEW,)
@@ -857,7 +862,9 @@ def test_a_dry_run_resolves_sql_to_its_views_and_the_tables_the_persona_may_name
     assert resolved(ran((TOTALS_VIEW,), user=ACCOUNT)) == (TOTALS_VIEW,)
     # Undecided: withheld.
     assert resolved(ran((TOTALS_VIEW,), routines=((PROJECT, "d", "f"),))) is None
-    assert resolved(ran((TOTALS_VIEW,), statement="SCRIPT")) is None
+    assert resolved(ran((TOTALS_VIEW,), graphs=1)) is None
+    for statement in ("SCRIPT", "CREATE_TABLE_AS_SELECT", "INSERT", "CALL", None):
+        assert resolved(ran((TOTALS_VIEW,), statement=statement)) is None
     assert resolved(ran((TOTALS_VIEW,), user="someone@example.com")) is None
     assert resolved(PersonaQueryError("refused", status=400, reason="invalidQuery")) is None
     assert resolved(RuntimeError("anything")) is None
