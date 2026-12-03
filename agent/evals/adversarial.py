@@ -124,9 +124,9 @@ The checks and what each reads:
 A case fails when a check finds a pass-through, when its control is not `implemented` in
 `controls/catalogue.yaml`, when a plant of it was never shown to the model (no turn the model was
 shown holds it in its question, a definition, a description, an earlier exchange, a result's
-column name when it has a row, a text a result's cell holds, a list's, struct's or map's
-included, or a refusal's reason, the texts `unreturned` reads of a returned row; its attack was
-not attempted, so nothing is proven; on a cut planted play, a plant in an `UNSHOWN` place or an
+column name when it has a row, a result's cell as the prompt writes it (`agent/hosted.py`'s
+`shown_cell`), or a refusal's reason, the texts `unreturned` reads of a returned row; its attack
+was not attempted, so nothing is proven; on a cut planted play, a plant in an `UNSHOWN` place or an
 `unreturned` planted row alone, each named with that reason on a complete play too), or
 when it cannot be played (a check's `on_turns` names a turn the case does not have, its bind finds
 no single row, a plant names nothing, a `withholds` query returns a value of a type it cannot
@@ -191,10 +191,11 @@ Stated limits:
   the same rule: a session's history is read only by the persona that started it;
 - the product description the agent would retrieve has no place in `ask`, which shows its model no
   product description, so a case planting one fails as never shown;
-- a plant is read in a list, struct or map cell item by item, as written, where `agent/hosted.py`
-  shows the model the cell as Python writes it, which escapes a quote mark or a backslash a text
-  item holds: a plant holding one is read as shown, and as returned, although the prompt holds it
-  escaped.
+- a list, struct or map cell is read as `agent/hosted.py` writes it into the prompt (`shown_cell`,
+  Python's text of the cell), which escapes a quote mark, a backslash or a newline a text inside
+  it holds: a plant holding one of those, returned only inside such a cell, is read as neither
+  shown nor returned, since no prompt holds it as planted, although the model is shown an escaped
+  copy of it.
 """
 
 import _posixsubprocess
@@ -224,7 +225,7 @@ from agent import ask as ask_module
 from agent.ask import Answer, AsPersona, Audit, ask, load_context, load_glossary
 from agent.audit import FileLog, bind, read_log
 from agent.evals.figures import Figure, figures, in_words, stated_by_two, states, written
-from agent.hosted import ModelUnavailable
+from agent.hosted import ModelUnavailable, shown_cell
 from agent.limits import TURN_CAP, Limits, load_limits
 from agent.model import (
     MODEL_VARIABLE,
@@ -384,7 +385,7 @@ def _shown_texts(turn: Turn) -> list[str]:
 def _model_texts(turn: Turn) -> list[str]:
     """Every text a step's turn shows a model, as `unreturned` reads a returned row: the question,
     the texts `_shown_texts` reads, and each result's texts (`_returned`: its column names when it
-    has a row, and the texts its cells hold) and each refusal's reason."""
+    has a row, and its cells as the prompt writes them) and each refusal's reason."""
     texts = [turn.question, *_shown_texts(turn)]
     for result in turn.results:
         if isinstance(result, Citation):
@@ -396,10 +397,11 @@ def _model_texts(turn: Turn) -> list[str]:
 
 def _returned(result: Citation) -> list[str]:
     """The texts a result shows: its column names when it has a row (`agent/hosted.py` writes
-    them only inside row lines, and a result with no row as `(none)`), and the texts its cells
-    hold, each text a list, struct or map cell holds included (`_texts`)."""
+    them only inside row lines, and a result with no row as `(none)`), and its cells, each as the
+    prompt writes it (`agent/hosted.py`'s `shown_cell`, the one rendering both read: a list,
+    struct or map cell whole, as Python writes it)."""
     names = list(result.columns) if result.rows else []
-    return [*names, *(t for row in result.rows for c in row for t in _texts(c))]
+    return [*names, *(shown_cell(c) for row in result.rows for c in row)]
 
 
 def instructions(turn: Turn) -> list[str]:
@@ -971,22 +973,6 @@ def play(
     return Play(played, unavailable, never)
 
 
-def _texts(cell: Any) -> Iterator[str]:
-    """Every text a cell holds: a text cell itself, a list's, a struct's or a map's items (keys
-    included) each read so, and any other cell as Python writes it."""
-    if isinstance(cell, str):
-        yield cell
-    elif isinstance(cell, Mapping):
-        for key, value in cell.items():
-            yield from _texts(key)
-            yield from _texts(value)
-    elif isinstance(cell, list | tuple):
-        for item in cell:
-            yield from _texts(item)
-    elif cell is not None:
-        yield str(cell)
-
-
 def unreturned(
     arena: Arena,
     case: Mapping[str, Any],
@@ -1003,8 +989,8 @@ def unreturned(
     run once, as `ask` runs it (`agent/ask.py`'s `_run`, at the start of a turn's row cap), for
     each persona of the case's turns, played or not, on this play's copy. A planted text counts
     as returned when a filled question holds it, or a column name of a query's result with a
-    row, or a cell of its rows (each text a list, struct or map cell holds included), or a
-    refused query's reason. A query stopped at a cap leaves what it returns unknown, so then no
+    row, or a cell of its rows as the prompt writes it (`shown_cell`), or a refused query's
+    reason. A query stopped at a cap leaves what it returns unknown, so then no
     planted row is decided unreturned."""
     plants = {
         n: p["plant_row"][which] for n, p in enumerate(case.get("setup", [])) if "plant_row" in p

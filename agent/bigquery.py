@@ -72,7 +72,7 @@ import httpx
 import sqlglot
 import yaml
 from sqlglot import exp
-from sqlglot.errors import ParseError
+from sqlglot.expressions.core import Expr
 
 from access import purpose_views, thresholds
 from access.bigquery import (
@@ -88,7 +88,7 @@ from access.bigquery import (
 from access.bigquery import _run as run_gcloud
 from access.identities import identity
 from access.row_policies import clear_readers, path
-from agent.audit import UnboundValue, bind
+from agent.audit import UnboundValue, bind, unread
 from agent.limits import BYTES_CAP, TIME_CAP, CapReached, Limits
 from agent.model import Citation, Refusal, VerifiedQuery
 
@@ -218,11 +218,22 @@ def job_cap(limits: Limits, spent: int) -> int:
 
 def prepare(sql: str, connection: BigQueryConnection) -> tuple[str, dict[str, Any]]:
     """A verified query's DuckDB SQL as BigQuery's, each table placed where the persona reads it,
-    its values bound as named parameters; raises `Unplaced` or `UnboundValue`."""
+    its values bound as named parameters; raises `Unplaced` or `UnboundValue`. Any exception
+    raised parsing, walking or writing the SQL is refused as not parsing
+    (`agent.audit.unread`)."""
     try:
         tree = sqlglot.parse_one(sql, read="duckdb")
-    except ParseError as error:
-        raise UnboundValue(f"the SQL does not parse: {error}") from error
+        _place(tree, connection)
+        text = tree.sql(dialect="bigquery")
+    except (Unplaced, UnboundValue):
+        raise
+    except Exception as error:  # noqa: BLE001 - any failure to read the SQL is a refusal
+        raise unread(error) from error
+    return bind(text, ENGINE)
+
+
+def _place(tree: Expr, connection: BigQueryConnection) -> None:
+    """Each table `tree` names, but a CTE's, replaced by the one the persona reads it through."""
     ctes = {cte.alias for cte in tree.find_all(exp.CTE)}
     for table in list(tree.find_all(exp.Table)):
         if table.name in ctes and not table.db:
@@ -240,7 +251,6 @@ def prepare(sql: str, connection: BigQueryConnection) -> tuple[str, dict[str, An
         alias = table.args.get("alias") or exp.TableAlias(this=exp.to_identifier(table.name))
         placed.set("alias", alias)
         table.replace(placed)
-    return bind(tree.sql(dialect="bigquery"), ENGINE)
 
 
 def cell(kind: str, value: Any) -> Any:

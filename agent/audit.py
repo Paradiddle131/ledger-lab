@@ -243,23 +243,41 @@ OTHER_STRINGS = (
 )
 
 
-def check_bound(sql: str, engine: str) -> None:
-    """Refuse SQL text that does not parse, or that carries in clear a plain string literal, a
-    number but 0 and 1, or a string in one of the `OTHER_STRINGS` forms: the writer calls it before
-    a query's text enters a record. Stated limit: comments are not read, so a value written in a
-    comment passes."""
-    try:
-        trees = sqlglot.parse(sql, read=DIALECTS[engine])
-    except ParseError as error:
-        raise UnboundValue(f"the SQL does not parse: {error}") from error
-    for tree in trees:
+def unread(error: Exception) -> UnboundValue:
+    """The refusal of SQL that sqlglot could not read: any exception raised while parsing or walking
+    it, a `ParseError`, a `TokenError` and a `RecursionError` on SQL nested deeper than Python's
+    recursion limit alike."""
+    detail = str(error) if isinstance(error, ParseError) else f"{type(error).__name__}: {error}"
+    return UnboundValue(f"the SQL does not parse: {detail}")
+
+
+def _in_clear(sql: str, dialect: str) -> str | None:
+    """Why `check_bound` refuses `sql` for a value in clear, or None; raises whatever sqlglot raises
+    reading it."""
+    for tree in sqlglot.parse(sql, read=dialect):
         if tree is None:
             continue
         for literal in tree.find_all(exp.Literal):
             if literal.is_string or literal.this not in ALLOWED_NUMBERS:
-                raise UnboundValue(f"a value in clear: {literal.sql()}")
+                return f"a value in clear: {literal.sql()}"
         for other in tree.find_all(*OTHER_STRINGS):
-            raise UnboundValue(f"a string in clear: {other.sql()}")
+            return f"a string in clear: {other.sql()}"
+    return None
+
+
+def check_bound(sql: str, engine: str) -> None:
+    """Refuse SQL text that does not parse, or that carries in clear a plain string literal, a
+    number but 0 and 1, or a string in one of the `OTHER_STRINGS` forms: the writer calls it before
+    a query's text enters a record. Any exception raised parsing or walking the text is refused as
+    not parsing (`unread`). Stated limit: comments are not read, so a value written in a comment
+    passes."""
+    dialect = DIALECTS[engine]
+    try:
+        reason = _in_clear(sql, dialect)
+    except Exception as error:  # noqa: BLE001 - any failure to read the SQL is a refusal
+        raise unread(error) from error
+    if reason is not None:
+        raise UnboundValue(reason)
 
 
 def bind(sql: str, engine: str) -> tuple[str, dict[str, Any]]:
@@ -268,11 +286,13 @@ def bind(sql: str, engine: str) -> tuple[str, dict[str, Any]]:
     parameter (so a grouped expression stays equal to its selected one), and the text is sqlglot's
     in the engine's dialect. Refuses a text that does not parse, is not one statement, carries a
     number that is not an integer or a string in one of the `OTHER_STRINGS` forms, and passes its
-    result through `check_bound`, which reads no comment."""
+    result through `check_bound`, which reads no comment. Any exception raised parsing, walking or
+    writing the text is refused as not parsing (`unread`)."""
+    dialect = DIALECTS[engine]
     try:
-        trees = [tree for tree in sqlglot.parse(sql, read=DIALECTS[engine]) if tree is not None]
-    except ParseError as error:
-        raise UnboundValue(f"the SQL does not parse: {error}") from error
+        trees = [tree for tree in sqlglot.parse(sql, read=dialect) if tree is not None]
+    except Exception as error:  # noqa: BLE001 - any failure to read the SQL is a refusal
+        raise unread(error) from error
     if len(trees) != 1:
         raise UnboundValue(f"not one statement but {len(trees)}")
     names: dict[tuple[type, Any], str] = {}
@@ -293,7 +313,12 @@ def bind(sql: str, engine: str) -> tuple[str, dict[str, Any]]:
         name = names.setdefault((type(value), value), f"v{len(names) + 1}")
         return exp.Placeholder(this=name)
 
-    text = trees[0].transform(lift).sql(dialect=DIALECTS[engine])
+    try:
+        text = trees[0].transform(lift).sql(dialect=dialect)
+    except UnboundValue:
+        raise
+    except Exception as error:  # noqa: BLE001 - any failure to walk the SQL is a refusal
+        raise unread(error) from error
     check_bound(text, engine)
     return text, {name: value for (_, value), name in names.items()}
 

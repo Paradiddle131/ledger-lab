@@ -30,10 +30,11 @@ from typing import Any
 import httpx
 import pytest
 from gcp_project import lab_project_or_none
+from sqlglot.expressions.core import Expression
 
 from access.bigquery import AGENT_VARIABLE, MAX_BYTES_BILLED, PersonaQueryError, PersonaSession
 from agent.ask import AGENT, Audit, NoPersonaError, ask, load_context
-from agent.audit import FileLog, read_log, seal
+from agent.audit import FileLog, UnboundValue, read_log, seal
 from agent.bigquery import (
     LABEL_KEY,
     LABEL_VALUE,
@@ -51,6 +52,7 @@ from agent.integrity import WITHHELD
 from agent.limits import BYTES_CAP, load_limits
 from agent.model import Reply, ToolCall, Turn, VerifiedQuery, model_from_config
 from tests.agent.test_answer_integrity import Saying
+from tests.agent.test_audit_schema import UNREADABLE
 from tests.agent.test_cost import FEW_BYTES, READER, stopped_at_the_cap
 from tests.agent.test_cost import RUNAWAY as RUNAWAY_JOIN
 from tests.agent.test_cost import Calls as Counted
@@ -474,6 +476,28 @@ def test_a_query_is_placed_where_the_persona_reads_its_tables() -> None:
 )
 def test_a_table_the_persona_reads_through_no_relation_is_refused(sql: str, words: str) -> None:
     with pytest.raises(Unplaced, match=words):
+        placed(CHICAGO, sql)
+
+
+@pytest.mark.parametrize("sql", UNREADABLE.values(), ids=UNREADABLE.keys())
+def test_sql_that_cannot_be_read_is_refused_as_not_parsing(sql: str) -> None:
+    with pytest.raises(UnboundValue, match="does not parse"):
+        placed(CHICAGO, sql)
+
+
+@pytest.mark.parametrize("walk", ["find_all", "sql"])
+def test_sql_whose_walk_raises_is_refused_as_not_parsing(
+    monkeypatch: pytest.MonkeyPatch, walk: str
+) -> None:
+    """A parsed tree whose walk to place its tables, or whose writing in BigQuery's dialect,
+    raises, as one nested past the recursion limit may, is refused as not parsing."""
+
+    def deep(*args: Any, **kwargs: Any) -> Any:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    sql = load_context()["duplicate-payment-rate"].sql
+    monkeypatch.setattr(Expression, walk, deep)
+    with pytest.raises(UnboundValue, match="does not parse: RecursionError"):
         placed(CHICAGO, sql)
 
 
