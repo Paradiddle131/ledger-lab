@@ -24,6 +24,7 @@ from typing import Any, cast
 import duckdb
 import pytest
 
+from access.bigquery import DryRun, PersonaQueryError
 from access.compile import quote
 from agent import aggregates as minimum_group
 from agent import native as native_mode
@@ -271,13 +272,52 @@ def said(*sql: str) -> list[dict[str, Any]]:
 PROJECT = "p"
 
 
+# The aggregate views of the group totals, as BigQuery's dry run names them.
+TOTALS_VIEW = (PROJECT, "group_totals_aggregates", "group_totals")
+LEFT_OUT_VIEW = (PROJECT, "group_totals_aggregates", "group_totals_left_out")
+CACHED = (PROJECT, "_0a1b2c3d", "anon5f6e")
+ACCOUNT = f"{PERSONA}@{PROJECT}.iam.gserviceaccount.com"
+
+
+def reports(*tables: tuple[str, str, str]) -> Callable[[str], DryRun]:
+    """A dry run that reports `tables` for any SQL, as tables the persona may read by naming them
+    (a probe of one passes)."""
+    return lambda sql: DryRun(tables, (), (), "SELECT", None)
+
+
+def dry_run_of(
+    answers: dict[str, DryRun | Exception], readable: frozenset[tuple[str, str, str]] = frozenset()
+) -> Callable[[str], DryRun]:
+    """A dry run that answers `answers[sql]` (raising it when it is an exception), and for a probe
+    of a table (`SELECT COUNT(*) FROM <table>`) passes when the table is `readable` and is refused
+    as `accessDenied` otherwise."""
+
+    def dry(sql: str) -> DryRun:
+        if sql.startswith("SELECT COUNT(*) FROM `"):
+            table = tuple(sql.removeprefix("SELECT COUNT(*) FROM ").strip("`").split("`.`"))
+            if table in readable:
+                return DryRun((cast(Any, table),), (), (), "SELECT", None)
+            raise PersonaQueryError("denied", status=403, reason="accessDenied")
+        answer = answers[sql]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    return dry
+
+
 class Native:
     """A scripted native agent: it sends `messages` and its final text, `42`, read as the chat's
     messages are (`read_messages`), handed the table references `ask_native` sends for the persona
-    and the aggregate tables `ask` hands it, keeping the aggregate tables each turn handed it."""
+    and the aggregate tables `ask` hands it, each reported SQL resolved as `ask_native` resolves it
+    (`resolve`) by the dry run `dry` (by default one reporting the handed group totals alone),
+    keeping the aggregate tables each turn handed it."""
 
-    def __init__(self, messages: list[dict[str, Any]]) -> None:
+    def __init__(
+        self, messages: list[dict[str, Any]], dry: Callable[[str], DryRun] | None = None
+    ) -> None:
         self.messages = [*messages, SAYS]
+        self.dry = reports(TOTALS_VIEW) if dry is None else dry
         self.handed: list[frozenset[str]] = []
 
     def __call__(
@@ -286,10 +326,10 @@ class Native:
         self.handed.append(handed)
         catalogues = load_catalogues()
         places = native_mode.handed(relations(persona, catalogues), catalogues, handed)
-        return replace(
-            read_messages(persona, question, self.messages),
-            references=native_mode.handed_references(PROJECT, places),
-        )
+        references = native_mode.handed_references(PROJECT, places)
+        read = read_messages(persona, question, self.messages)
+        steps = native_mode.resolve(read.steps, self.dry, references, ACCOUNT)
+        return replace(read, steps=steps, references=references)
 
 
 def natively(
@@ -354,7 +394,7 @@ def test_the_native_agent_is_handed_the_table_the_persona_read_in_any_session(
     store = MemoryStore()
     first = Conversation(store, store.start(PERSONA)) if first_in == "a-session" else None
     assert ran(asked(LEFT_OUT.question, (LEFT_OUT.id,), as_persona, audit, first)) == [LEFT_OUT.id]
-    native = Native(said(PLACED_LEFT_OUT))
+    native = Native(said(PLACED_LEFT_OUT), reports(LEFT_OUT_VIEW))
     for conversation in (Conversation(store, store.start(PERSONA)), None):
         answer = natively(native, audit, conversation)
         assert answer.text == "42", answer.text
@@ -655,6 +695,67 @@ def test_a_native_answer_whose_sql_names_a_table_outside_its_references_is_withh
     assert last["aggregate_tables"] == ["group_totals"]
 
 
+# Turns sqlglot reads as the handed group totals alone (or as a table outside only where noted),
+# whose dry run as the persona says otherwise: a backticked path after a comma join or a CROSS
+# JOIN whose alias is its dataset or project (sqlglot reads it as an array of the alias's column;
+# BigQuery as a table), a CTE taking a qualified cached result's name, a table BigQuery reports
+# outside the references, a dry run that fails, and SQL resolved to no table whose rows are shown.
+ALIASED_LEFT_OUT = {
+    "a dataset alias": "SELECT * FROM `p.group_totals_aggregates.group_totals`"
+    " AS group_totals_aggregates, `group_totals_aggregates.group_totals_left_out`",
+    "a project alias": "SELECT * FROM `p.group_totals_aggregates.group_totals`"
+    " AS p, `p.group_totals_aggregates.group_totals_left_out`",
+    "a cross join": "SELECT * FROM `p.group_totals_aggregates.group_totals`"
+    " AS group_totals_aggregates CROSS JOIN `group_totals_aggregates.group_totals_left_out`",
+}
+BY_DRY_RUN: dict[str, tuple[str, Callable[[str], DryRun]]] = {
+    **{
+        f"the left-out counts behind {kind}": (sql, reports(TOTALS_VIEW, LEFT_OUT_VIEW))
+        for kind, sql in ALIASED_LEFT_OUT.items()
+    },
+    "a cte taking a qualified cached result's name": (
+        "WITH anon5f6e AS (SELECT * FROM `p.group_totals_aggregates.group_totals`)"
+        " SELECT * FROM `p._0a1b2c3d.anon5f6e`",
+        reports(TOTALS_VIEW, CACHED),
+    ),
+    "a table bigquery reports outside the references": (
+        PLACED_TOTALS,
+        reports(TOTALS_VIEW, CACHED),
+    ),
+    "a dry run that fails": (
+        PLACED_TOTALS,
+        dry_run_of({PLACED_TOTALS: PersonaQueryError("x", status=400, reason="invalidQuery")}),
+    ),
+    "no table, with rows": (PLACED_TOTALS, reports()),
+}
+
+
+@pytest.mark.parametrize("persona_reads", ["two aggregate tables", "one aggregate table"])
+@pytest.mark.parametrize("kind", sorted(BY_DRY_RUN))
+def test_a_native_answer_whose_dry_run_resolves_a_table_outside_its_references_is_withheld(
+    kind: str, persona_reads: str, audit: Audit, aggregates: dict[str, Any]
+) -> None:
+    """Withheld and recorded, never raised; a turn BigQuery resolves to the left-out counts counts
+    them as read for the persona whose aggregate tables they are."""
+    one = persona_reads == "one aggregate table"
+    sql, dry = BY_DRY_RUN[kind]
+    if "cached" not in kind:
+        assert minimum_group.tables_outside(sql, (TOTALS_VIEW,)) == frozenset()
+    native = Native(said(sql), dry)
+    answer = natively(native, audit, aggregates=one_aggregate_table(aggregates) if one else None)
+    assert native.handed == [frozenset({"group_totals"})]
+    assert answer.native is None and "42" not in answer.text
+    assert answer.text.startswith("The native agent's answer is withheld")
+    last = audit.log.records()[-1]
+    assert (last["outcome"], last["reason"]) == ("refused", "policy")
+    left_out = "left-out" in kind and not one
+    assert last["aggregate_tables"] == ["group_totals", "group_totals_left_out"][: 1 + left_out]
+    if left_out:
+        assert "group_totals_left_out, which it was not handed" in answer.text
+    else:
+        assert "outside the tables it was handed" in answer.text
+
+
 def test_a_native_answer_reads_its_table_references_as_its_call_hands_them() -> None:
     """Tables are named by project, dataset and table, or dataset and table, compared exactly; no
     reference is handed for a scripted reply that sets none, so it may name no table."""
@@ -668,12 +769,118 @@ def test_a_native_answer_reads_its_table_references_as_its_call_hands_them() -> 
     assert minimum_group.tables_outside("SELECT 1 AS one", ()) == frozenset()
     assert minimum_group.tables_outside("SELECT * FROM `p.d.t*`", handed) is None
     assert minimum_group.tables_outside(DEEP, handed) is None
-    shown = read_messages(PERSONA, "q", said("SELECT * FROM `p.d.t`"))
-    assert minimum_group.native_outside(shown.steps, shown.references)
-    assert not minimum_group.native_outside(shown.steps, handed)
+    read = Sql("SELECT * FROM `p.d.t`", (("p", "d", "t"),))
+    assert minimum_group.native_outside((read, Result(True)), ())
+    assert not minimum_group.native_outside((read, Result(True)), handed)
     assert minimum_group.native_outside((Sql(None),), handed)
     assert minimum_group.native_outside((Result(True),), handed)
-    assert minimum_group.native_outside(shown.steps, cast(Any, [None]))
+    assert minimum_group.native_outside((read,), cast(Any, [None]))
+
+
+def test_a_native_turn_is_outside_unless_bigquery_resolves_each_sql_to_its_references() -> None:
+    """Each reported SQL is outside when sqlglot reads a table outside the references in it, or
+    when its dry run did not resolve it, resolved it to a table outside them, or resolved it to no
+    table and rows followed it; either check alone withholds."""
+    handed = (("p", "d", "t"),)
+    text = "SELECT * FROM `p.d.t`"
+    resolved = Sql(text, handed)
+    assert not minimum_group.native_outside((resolved, Result(True)), handed)
+    # Not resolved: no dry run made, or one that failed.
+    assert minimum_group.native_outside((Sql(text), Result(True)), handed)
+    assert minimum_group.native_outside((Sql(text),), handed)
+    # Resolved to a table outside, or as another project's or dataset's, or by case.
+    for other in (("p", "d", "u"), ("q", "d", "t"), ("p", "e", "t"), ("p", "D", "t")):
+        assert minimum_group.native_outside((Sql(text, (*handed, other)),), handed)
+    # sqlglot reads a table outside, whatever the dry run resolved.
+    assert minimum_group.native_outside((Sql("SELECT * FROM `p.d.u`", handed),), handed)
+    # Resolved to no table: outside when rows follow it, not when none do.
+    empty = Sql("SELECT 1 AS one", ())
+    assert minimum_group.native_outside((empty, Result(True)), handed)
+    assert minimum_group.native_outside((empty, resolved, Result(True)), handed)
+    assert not minimum_group.native_outside((empty, Result(False)), handed)
+    assert not minimum_group.native_outside((empty, Result(False), resolved, Result(True)), handed)
+    # Steps that cannot be read count as outside, never raise.
+    assert minimum_group.native_outside(cast(Any, [object()]), handed)
+    assert minimum_group.native_outside(cast(Any, None), handed)
+
+
+def test_the_tables_a_dry_run_resolves_count_as_named() -> None:
+    mine = frozenset({"group_totals", "group_totals_left_out"})
+    both = Sql("SELECT 1 AS one", (TOTALS_VIEW, (PROJECT, "x", "Group_Totals_Left_Out")))
+    assert minimum_group.native_named((both,), mine) == mine
+    assert minimum_group.native_named((Sql("SELECT 1 AS one", ()),), mine) == frozenset()
+
+
+def test_a_cte_is_in_scope_only_for_a_single_name_of_its_exact_case() -> None:
+    """A CTE never stands for a qualified name, a cached result's among them, and a name in a
+    CTE's body is compared with the CTEs listed before it exactly, as the query's body is."""
+    handed = (TOTALS_VIEW,)
+    assert minimum_group.tables_outside(
+        "WITH anon5f6e AS (SELECT 1 AS x) SELECT * FROM `p._0a1b2c3d.anon5f6e`", handed
+    ) == {"p._0a1b2c3d.anon5f6e"}
+    assert minimum_group.tables_outside(
+        "WITH anon5f6e AS (SELECT 1 AS x) SELECT * FROM _0a1b2c3d.anon5f6e", handed
+    ) == {"_0a1b2c3d.anon5f6e"}
+    assert minimum_group.tables_outside(
+        "WITH C AS (SELECT 1 AS x), d AS (SELECT * FROM c) SELECT * FROM d", handed
+    ) == {"c"}
+    assert (
+        minimum_group.tables_outside(
+            "WITH c AS (SELECT 1 AS x), d AS (SELECT * FROM c) SELECT * FROM d", handed
+        )
+        == frozenset()
+    )
+
+
+def test_a_dry_run_resolves_sql_to_its_views_and_the_tables_the_persona_may_name() -> None:
+    sql = "SELECT 1"
+    source = (PROJECT, "intermediate", "payments")
+    handed = (TOTALS_VIEW,)
+
+    def resolved(answer: DryRun | Exception, readable: frozenset[Any] = frozenset()) -> Any:
+        return native_mode.resolution(sql, dry_run_of({sql: answer}, readable), handed, ACCOUNT)
+
+    def ran(tables: Any = (), views: Any = (), **rest: Any) -> DryRun:
+        return DryRun(
+            tables, views, rest.get("routines", ()), rest.get("statement"), rest.get("user")
+        )
+
+    assert resolved(ran((TOTALS_VIEW,))) == (TOTALS_VIEW,)
+    assert resolved(ran(views=(TOTALS_VIEW,))) == (TOTALS_VIEW,)
+    assert resolved(ran((TOTALS_VIEW,), (TOTALS_VIEW,))) == (TOTALS_VIEW,)
+    # A table the persona may not name is reached through the views listed; one it may name is
+    # kept, so a table outside its references withholds the answer.
+    assert resolved(ran((source,), (TOTALS_VIEW,))) == (TOTALS_VIEW,)
+    assert resolved(ran((source,), (TOTALS_VIEW,)), frozenset({source})) == (TOTALS_VIEW, source)
+    assert resolved(ran((CACHED,)), frozenset({CACHED})) == (CACHED,)
+    assert resolved(ran()) == ()
+    assert resolved(ran((TOTALS_VIEW,), user=ACCOUNT)) == (TOTALS_VIEW,)
+    # Undecided: withheld.
+    assert resolved(ran((TOTALS_VIEW,), routines=((PROJECT, "d", "f"),))) is None
+    assert resolved(ran((TOTALS_VIEW,), statement="SCRIPT")) is None
+    assert resolved(ran((TOTALS_VIEW,), user="someone@example.com")) is None
+    assert resolved(PersonaQueryError("refused", status=400, reason="invalidQuery")) is None
+    assert resolved(RuntimeError("anything")) is None
+    assert resolved(ran(((PROJECT, "d", "a`b"),))) is None
+
+    def unsure(sql: str) -> DryRun:
+        if sql.startswith("SELECT COUNT(*)"):
+            raise PersonaQueryError("gone", status=404, reason="notFound")
+        return ran((source,))
+
+    assert native_mode.resolution(sql, unsure, handed, ACCOUNT) is None
+    # The probe names no column, by each part quoted.
+    probes: list[str] = []
+
+    def kept(sql: str) -> DryRun:
+        probes.append(sql)
+        return ran((source,))
+
+    native_mode.resolution(sql, kept, handed, ACCOUNT)
+    assert probes == [sql, "SELECT COUNT(*) FROM `p`.`intermediate`.`payments`"]
+    # SQL that is not text is not dry-run.
+    steps = native_mode.resolve((Sql(None), Result(True)), kept, handed, ACCOUNT)
+    assert steps == (Sql(None), Result(True))
 
 
 def test_the_native_agent_is_handed_one_table_by_the_earlier_reads() -> None:

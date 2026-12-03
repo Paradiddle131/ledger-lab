@@ -276,6 +276,7 @@ def native_named(steps: Sequence[Step], mine: frozenset[str]) -> frozenset[str]:
     for step in steps:
         if isinstance(step, Sql):
             found |= mine if step.text is None else reads(step.text, mine, "bigquery")
+            found |= {table.casefold() for _, _, table in step.resolved or ()} & mine
             reported = True
             continue
         if step.rows and not reported:
@@ -372,17 +373,21 @@ def native_outside(steps: Sequence[Step], references: Collection[Reference]) -> 
     None for, SQL that is not text, or a result with rows no SQL reported since the previous result
     (or since the turn began) accounts for; true on any exception reading them."""
     try:
-        reported = False
+        handed = {tuple(r) for r in references}
+        reported = empty = False
         for step in steps:
             if isinstance(step, Sql):
                 outside = None if step.text is None else tables_outside(step.text, references)
                 if outside is None or outside:
                     return True
+                if step.resolved is None or any(name not in handed for name in step.resolved):
+                    return True
+                empty = empty or not step.resolved
                 reported = True
                 continue
-            if step.rows and not reported:
+            if step.rows and (not reported or empty):
                 return True
-            reported = False
+            reported = empty = False
         return False
     except Exception:
         return True

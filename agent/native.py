@@ -67,7 +67,7 @@ Stated limits:
 
 import json
 import os
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -77,7 +77,15 @@ from urllib.parse import quote
 import httpx
 
 from access import thresholds
-from access.bigquery import MAX_BYTES_BILLED, PersonaSession, Runner, chain, mint
+from access.bigquery import (
+    MAX_BYTES_BILLED,
+    DryRun,
+    PersonaQueryError,
+    PersonaSession,
+    Runner,
+    chain,
+    mint,
+)
 from access.bigquery import _run as run_gcloud
 from access.identities import identity
 from agent.bigquery import (
@@ -115,12 +123,20 @@ class NativeAgentError(RuntimeError):
     token, account or project."""
 
 
+# A table reference the agent is handed, or a table or view BigQuery resolves a name to: its
+# project, dataset and table, as the call sends them and BigQuery's job statistics name them.
+Reference = tuple[str, str, str]
+
+
 @dataclass(frozen=True)
 class Sql:
     """SQL the agent reported, as its text; None for a `generatedSql` that is not text, or a
-    message's `data` this mode cannot read, which may stand for any SQL."""
+    message's `data` this mode cannot read, which may stand for any SQL. `resolved` is what
+    BigQuery's dry run of that text as the persona says it reads (`resolution`): None until a dry
+    run decides it, and when one cannot."""
 
     text: str | None
+    resolved: tuple[Reference, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -133,8 +149,13 @@ class Result:
 
 # One step of the agent's work, in the order its messages report them.
 Step = Sql | Result
-# A table reference the agent is handed: its project, dataset and table, as the call sends them.
-Reference = tuple[str, str, str]
+# A dry run of SQL as the persona (`access.bigquery.PersonaSession.dry_run`, or a test's fake).
+DryRunner = Callable[[str], DryRun]
+# BigQuery's reason for a query refused for want of the right to read a table it names.
+DENIED = "accessDenied"
+# The statement type BigQuery gives a multi-statement query, whose own statistics need not list
+# what its statements read.
+SCRIPT = "SCRIPT"
 
 
 @dataclass(frozen=True)
@@ -307,6 +328,69 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
     )
 
 
+def readable_directly(table: Reference, dry_run: DryRunner) -> bool | None:
+    """Whether the persona may read `table` by naming it: a dry run of `SELECT COUNT(*)` from it,
+    which names no column (so a column's policy tag refuses nothing), passes; False when BigQuery
+    refuses it as `accessDenied` (status 403); None for any other answer, and for a name a quoted
+    path cannot hold."""
+    if any(not part or "`" in part or "\\" in part for part in table):
+        return None
+    try:
+        dry_run("SELECT COUNT(*) FROM " + ".".join(f"`{part}`" for part in table))  # noqa: S608
+    except PersonaQueryError as error:
+        return False if (error.status == 403 and error.reason == DENIED) else None
+    except Exception:
+        return None
+    return True
+
+
+def resolution(
+    sql: str, dry_run: DryRunner, references: Collection[Reference], account: str
+) -> tuple[Reference, ...] | None:
+    """The tables and views `sql` reads as BigQuery resolves its names, by a dry run as the persona
+    (`dry_run`): every logical view it reports, and every table it reports that is one of
+    `references`, or that the persona may read by naming it (`readable_directly`). A table the
+    persona may not read by naming it, in SQL whose dry run as the persona passed, is reached
+    through a view the SQL names, all of which are listed, so it is left out: BigQuery may list a
+    view's own tables beside or instead of the view. None, so that the answer is withheld, when the
+    dry run fails or raises, reports a routine (which, like a view, may read what the persona
+    may not name, and is not listed as one), a multi-statement script, a user other than the
+    persona's `account`, or a table whose readability is not decided."""
+    try:
+        found = dry_run(sql)
+        if found.routines or found.statement == SCRIPT:
+            return None
+        if found.user is not None and found.user != account:
+            return None
+        handed = {tuple(r) for r in references}
+        names: list[Reference] = list(found.views)
+        for table in found.tables:
+            if table in handed or table in found.views:
+                names.append(table)
+                continue
+            readable = readable_directly(table, dry_run)
+            if readable is None:
+                return None
+            if readable:
+                names.append(table)
+        return tuple(dict.fromkeys(names))
+    except Exception:
+        return None
+
+
+def resolve(
+    steps: Sequence[Step], dry_run: DryRunner, references: Collection[Reference], account: str
+) -> tuple[Step, ...]:
+    """`steps` with each reported SQL's text resolved by `resolution`; SQL that is not text stays
+    unresolved."""
+    return tuple(
+        replace(step, resolved=resolution(step.text, dry_run, references, account))
+        if isinstance(step, Sql) and step.text is not None
+        else step
+        for step in steps
+    )
+
+
 def ask_native(
     persona: str,
     question: str,
@@ -354,14 +438,8 @@ def ask_native(
         persona, project, PersonaSession(project, token, client), places
     )
     del token
-    verify(
-        connection,
-        persona,
-        known.access,
-        job_labels(NATIVE_AGENT, "none", 1) if labels is None else labels,
-        ceilings,
-        0,
-    )
+    tagged = job_labels(NATIVE_AGENT, "none", 1) if labels is None else labels
+    verify(connection, persona, known.access, tagged, ceilings, 0)
     url = ENDPOINT.format(project=quote(project, safe=""))
     try:
         response = client.post(url, json=body, headers=headers, timeout=CALL_TIMEOUT_S)
@@ -376,7 +454,13 @@ def ask_native(
     except ValueError:
         raise NativeAgentError("the native agent's chat call answered no JSON") from None
     messages = answered if isinstance(answered, list) else [answered]
+    read = read_messages(persona, question, messages)
+    references = handed_references(project, places)
+    session = connection.session
+
+    def dry_run(sql: str) -> DryRun:
+        return session.dry_run(sql, labels=tagged, max_bytes_billed=cap)
+
     return replace(
-        read_messages(persona, question, messages),
-        references=handed_references(project, places),
+        read, steps=resolve(read.steps, dry_run, references, account), references=references
     )
