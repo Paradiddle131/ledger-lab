@@ -14,12 +14,14 @@ import pytest
 import yaml
 from conftest import REPO
 from jsonschema import Draft202012Validator
+from sqlglot.expressions.core import Expression
 
 from agent.audit import (
     GENESIS,
     ChainBroken,
     LinkBroken,
     UnboundValue,
+    bind,
     canonical,
     check_bound,
     check_times,
@@ -603,6 +605,40 @@ def test_sql_carrying_a_value_in_clear_is_refused(sql: str, engine: str) -> None
 )
 def test_sql_with_every_value_bound_passes(sql: str, engine: str) -> None:
     check_bound(sql, engine)
+
+
+# SQL sqlglot cannot read, each raising something other than its `ParseError`: a select nested
+# deeper than Python's recursion limit (a `RecursionError`) and a string left open (a `TokenError`).
+UNREADABLE = {
+    "deep": "select * from " + "(" * 1000 + "select 1" + ")" * 1000,
+    "open-string": "select count(*) from payments where entity_id = 'chicago",
+}
+
+
+@pytest.mark.parametrize("sql", UNREADABLE.values(), ids=UNREADABLE.keys())
+@pytest.mark.parametrize("read", [check_bound, bind], ids=["check_bound", "bind"])
+def test_sql_that_cannot_be_read_is_refused_as_not_parsing(sql: str, read: Any) -> None:
+    with pytest.raises(UnboundValue, match="does not parse"):
+        read(sql, "duckdb")
+
+
+def test_sql_whose_walk_raises_is_refused_as_not_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A parsed tree whose walk raises, as one nested past the recursion limit may: `check_bound`
+    reads it with `find_all`, `bind` rewrites it with `transform`, and each refuses it as not
+    parsing."""
+
+    def deep(*args: Any, **kwargs: Any) -> Any:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    sql = "select count(*) from payments where entity_id = $entity"
+    with monkeypatch.context() as patched:
+        patched.setattr(Expression, "find_all", deep)
+        with pytest.raises(UnboundValue, match="does not parse: RecursionError"):
+            check_bound(sql, "duckdb")
+    with monkeypatch.context() as patched:
+        patched.setattr(Expression, "transform", deep)
+        with pytest.raises(UnboundValue, match="does not parse: RecursionError"):
+            bind(sql, "duckdb")
 
 
 # Seals and results

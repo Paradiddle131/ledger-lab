@@ -63,8 +63,10 @@ How `rendered` writes a cell, the one format a figure is shown in:
   `LONGEST_TEXT` characters; any other text, and a cell of any other type, is not rendered.
 
 What `reproduce` checks, per run, in order: the record logs one run per citation, in the same
-order; the run was logged as the answer's persona; its SQL and values are the cited query's SQL
-bound (`agent.audit.bind`); a run failing one of those is reported and not re-run; the others are
+order; the cited query's SQL can be bound (`agent.audit.bind`, which refuses SQL it cannot read,
+whatever sqlglot raises reading it), else it is reported and not re-run; the run was logged as the
+answer's persona; its SQL and values are the cited query's SQL bound; a run failing one of those
+is reported and not re-run; the others are
 re-run as the logged persona on a new cursor of `as_persona(persona)`'s connection, with the search
 path set to the schemas that hold its tables, and their columns and rows (as
 `agent.audit.sealed_result` of their `cell_text`, so in any row order) must equal the cited run's,
@@ -121,7 +123,7 @@ from typing import TYPE_CHECKING, Any
 
 import duckdb
 
-from agent.audit import bind, cell_text, seal, sealed_result
+from agent.audit import UnboundValue, bind, cell_text, seal, sealed_result
 from agent.model import Citation, VerifiedQuery
 
 if TYPE_CHECKING:
@@ -468,7 +470,11 @@ def reproduce(answer: "Answer", runs: Sequence[Logged], as_persona: AsPersona) -
     connections: dict[str, duckdb.DuckDBPyConnection] = {}
     for citation, run in zip(answer.citations, runs, strict=True):
         before = len(failures)
-        text, parameters = bind(citation.sql, ENGINE)
+        try:
+            text, parameters = bind(citation.sql, ENGINE)
+        except UnboundValue as error:
+            failures.append(Failure(None, citation.query, f"the cited query is not bound: {error}"))
+            continue
         if run.persona != answer.persona:
             reason = "the run was logged as another persona than the answer's"
             failures.append(Failure(None, citation.query, reason))

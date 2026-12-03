@@ -31,7 +31,8 @@ What each request and reply is checked for:
   infrastructure failure and never as an answer;
 - a reply is read as the model's whole answer only when its first choice reports that it
   finished: a `finish_reason` of exactly `stop` (`FINISHED`), and a `native_finish_reason` that is
-  absent, `null` or, casefolded, one of `NATIVE_FINISHED` (`stop`, `end_turn`); any other reply
+  absent, `null` or, casefolded, one of `NATIVE_FINISHED` (`stop`, `end_turn`, `completed`); any
+  other reply
   raises `ModelUnavailable` too, after every spend check a reply with text meets: one cut off at
   the token limit (`MAX_TOKENS`, a reason of `length` or `max_tokens`, in any case), and one whose
   finish reason is missing, `null`, empty, padded, in another case, `length`, `tool_calls` (no
@@ -66,7 +67,8 @@ Stated limits:
 - no call is retried: a rate-limit answer raises at once, and waiting for the limit to reset is
   the runner's choice;
 - a reply is read as whole by the finish reasons it reports: one that reports `stop` with no
-  native reason, or a native `stop` or `end_turn`, when it was in fact cut, is read as whole; and
+  native reason, or a native `stop`, `end_turn` or `completed`, when it was in fact cut, is read
+  as whole; and
   a whole reply whose native reason is another provider's word for a natural end is refused as no
   answer, its word named in the error;
 - the sampling temperature is zero, which narrows a model's answers between runs but does not
@@ -109,8 +111,10 @@ CUT_OFF = frozenset({"length", "max_tokens"})
 # providers add others: only `stop` says the model ended its answer itself.
 FINISHED = "stop"
 # The provider's raw `native_finish_reason`, casefolded, of a reply that finished of itself:
-# OpenAI-style providers' `stop` (Gemini's `STOP`) and Anthropic's `end_turn`.
-NATIVE_FINISHED = frozenset({"stop", "end_turn"})
+# OpenAI-style providers' `stop` (Gemini's `STOP`), Anthropic's `end_turn`, and `completed`, the
+# status OpenAI's Responses API gives a whole response (one cut off or filtered is `incomplete`,
+# a failed one `failed`), which OpenRouter's API reference shows beside `finish_reason` `stop`.
+NATIVE_FINISHED = frozenset({"stop", "end_turn", "completed"})
 ZERO_PRICE = {"prompt": 0, "completion": 0, "request": 0}
 
 SYSTEM = (
@@ -453,7 +457,7 @@ def _result(result: Citation | Refusal) -> str:
         return f"- {result.tool} on {result.query} was refused: {result.reason}"
     rows = [
         ", ".join(
-            f"{{{result.query}:{number}:{column}}} = {_cell(value)}"
+            f"{{{result.query}:{number}:{column}}} = {shown_cell(value)}"
             for column, value in zip(result.columns, row, strict=False)
         )
         for number, row in enumerate(result.rows, start=1)
@@ -462,7 +466,11 @@ def _result(result: Citation | Refusal) -> str:
     return f"- {result.query} ({result.metric}) returned {len(rows)} rows:\n{shown or '  (none)'}"
 
 
-def _cell(value: Any) -> str:
+def shown_cell(value: Any) -> str:
+    """A result's cell as a step's prompt writes it: `null` for null, else Python's `str` of the
+    value, so a list, struct or map cell is written whole as Python writes it, a quote mark, a
+    backslash or a newline a text inside it holds escaped. The adversarial runner reads a returned
+    cell through this function, so what it reads as shown is what the prompt holds."""
     return "null" if value is None else str(value)
 
 

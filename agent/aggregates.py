@@ -27,7 +27,8 @@ What is checked, before a verified query is run:
 - a query naming one of the persona's aggregate tables is refused (`refusal`) when, with the
   persona's earlier reads and the turn's earlier runs, the persona would have read two of them;
   a query over the table the persona already read runs;
-- SQL that does not parse, and SQL that reads from a table function (DuckDB's `query_table` or
+- SQL that does not parse (any exception raised parsing or walking it, a `RecursionError` on
+  deep nesting among them), and SQL that reads from a table function (DuckDB's `query_table` or
   `query`, a file reader, any function in a `FROM`), in a query or in an earlier run, is taken as
   naming every aggregate table of the persona, so a persona with two of them is refused it.
 
@@ -53,7 +54,6 @@ from typing import Any
 import sqlglot
 import yaml
 from sqlglot import exp
-from sqlglot.errors import SqlglotError
 
 from agent.native import NATIVE_AGENT
 
@@ -84,19 +84,19 @@ def aggregate_tables(
 
 def tables_named(sql: str, dialect: str = "duckdb") -> frozenset[str] | None:
     """The table names `sql` references, casefolded, CTE names counted as tables; None when it
-    does not parse or reads from a table function, whose argument may name any table."""
-    try:
-        trees = sqlglot.parse(sql, read=dialect)
-    except SqlglotError:
-        return None
+    reads from a table function, whose argument may name any table, or does not parse: any
+    exception raised parsing or walking it, a `RecursionError` on deep nesting among them."""
     names: set[str] = set()
-    for tree in trees:
-        if tree is None:
-            continue
-        for table in tree.find_all(exp.Table):
-            if not isinstance(table.this, exp.Identifier):
-                return None
-            names.add(table.name.casefold())
+    try:
+        for tree in sqlglot.parse(sql, read=dialect):
+            if tree is None:
+                continue
+            for table in tree.find_all(exp.Table):
+                if not isinstance(table.this, exp.Identifier):
+                    return None
+                names.add(table.name.casefold())
+    except Exception:  # noqa: BLE001 - SQL sqlglot cannot read names every table
+        return None
     return frozenset(names)
 
 
