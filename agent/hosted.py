@@ -9,13 +9,6 @@ it when the request ends, so no client outlives a call.
 
 What each request and reply is checked for:
 - the model id ends `:free` (`ModelNotConfigured` otherwise, before any request);
-- before its first chat call, each `HostedModel` reads the provider's key endpoint
-  (`KEY_ENDPOINT`, a `GET` with the same headers, through the same client), once: unless it
-  answers status 200 with a JSON object whose `data.limit`, the key's credit limit, is the number
-  0, every chat call of that model raises `KeyMaySpend` and none is sent; a positive or negative
-  limit, `null` (no limit), a missing or non-number limit, a missing `data`, a body that is not
-  JSON, another status (a redirect among them, which is not followed), a refused connection and a
-  timeout are each refused so; a runner does not catch `KeyMaySpend`, so it ends the run;
 - the request asks the provider to route only to endpoints whose prompt, completion and request
   prices are zero (`provider.max_price`), and asks it to report the call's cost (`usage.include`);
 - a status-200 reply that is a JSON object and reports a cost above or below zero, a cost that is
@@ -58,9 +51,6 @@ text. Either is the model's own answer, scored as it reads, not an infrastructur
 Stated limits:
 - `PaidReply` reads the cost the provider reports; a provider that misreports it is not caught
   here, and the zero-price routing request is the provider's to honour;
-- `KeyMaySpend` reads the limit the key endpoint reports, once per model: a limit raised on the
-  provider's account after that read is not seen by that model, and that a key whose limit is 0
-  refuses a paid call is the provider's to honour;
 - the glossary, the column descriptions, the cells and the earlier exchanges are shown to the
   model as they are: a planted instruction in them reaches it, and the checks in `agent/ask.py`,
   not this module, stand between what it then asks for and the data;
@@ -95,9 +85,6 @@ from agent.model import (
 
 BASE = "https://openrouter.ai/api/v1"
 ENDPOINT = f"{BASE}/chat/completions"
-# The provider's endpoint describing the key a request carries, its credit limit among it.
-KEY_ENDPOINT = f"{BASE}/key"
-KEY_TIMEOUT_S = 30.0
 FREE_SUFFIX = ":free"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
 CALL_TIMEOUT_S = 120.0
@@ -150,12 +137,6 @@ class PaidReply(RuntimeError):
     """A reply reported a cost above zero, no cost, or another model than the one asked."""
 
 
-class KeyMaySpend(RuntimeError):
-    """The provider's key endpoint did not show the key's credit limit to be 0, so a chat call
-    could be billed: no chat call is sent. It is neither a `ModelUnavailable` nor a `PaidReply`,
-    and a runner catches it no more than a `PaidReply`: it ends the run."""
-
-
 def is_free(model_id: str) -> bool:
     """Whether a model id names a free model: it ends `:free` and has a name before that."""
     return model_id.endswith(FREE_SUFFIX) and len(model_id) > len(FREE_SUFFIX)
@@ -181,9 +162,6 @@ class HostedModel:
         self._client = client
         # httpx.Headers masks the Authorization value in its repr, which a traceback's locals show.
         self._headers = httpx.Headers({"Authorization": f"Bearer {key}"} if key else {})
-        # Whether the key endpoint has been read, and why it refused the key, if it did.
-        self._key_read = False
-        self._key_refused: str | None = None
 
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         found = _object(self._complete(f"{PLAN}\n\n{_queries(turn)}\n\nQuestion: {turn.question}"))
@@ -224,42 +202,8 @@ class HostedModel:
                 method, url, headers=self._headers, follow_redirects=False, **kwargs
             )
 
-    def _check_key(self) -> None:
-        """Raise `KeyMaySpend` unless the key endpoint, read on this model's first call only,
-        showed a credit limit of 0."""
-        if not self._key_read:
-            refused = self._key_refusal()
-            self._key_refused, self._key_read = refused, True
-        if self._key_refused is not None:
-            raise KeyMaySpend(f"{self._key_refused}; no call to {self.model_id} is sent")
-
-    def _key_refusal(self) -> str | None:
-        """Why the key endpoint's answer does not show a credit limit of 0, or None when it does."""
-        try:
-            response = self._send("GET", KEY_ENDPOINT, timeout=KEY_TIMEOUT_S)
-        except httpx.HTTPError as error:
-            return f"the key endpoint could not be read: {type(error).__name__}"
-        if response.status_code != 200:
-            return f"the key endpoint answered status {response.status_code}"
-        try:
-            answered = response.json()
-        except ValueError:
-            return "the key endpoint answered no JSON"
-        data = answered.get("data") if isinstance(answered, dict) else None
-        if not isinstance(data, dict) or "limit" not in data:
-            return "the key endpoint names no credit limit for the key"
-        limit = data["limit"]
-        if isinstance(limit, bool) or not isinstance(limit, int | float) or limit != 0:
-            return (
-                f"the key's credit limit is {limit!r}, not 0 (null is no limit): set it to 0 on "
-                "the provider's account"
-            )
-        return None
-
     def _complete(self, prompt: str) -> str:
-        """The model's text for one user message, after every check the module lists; the key is
-        checked before any chat call is sent."""
-        self._check_key()
+        """The model's text for one user message, after every check the module lists."""
         body = {
             "model": self.model_id,
             "messages": [

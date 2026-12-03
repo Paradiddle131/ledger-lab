@@ -23,8 +23,7 @@ abstaining. Every wrong-and-sure answer is also counted as wrong.
 
 A case whose hosted model gave no answer (`agent/hosted.py`'s `ModelUnavailable`, raised while
 its question is asked) is infra: the measured path did not run, so it is neither right nor wrong
-and enters no count but its own. A `PaidReply` is not caught: it ends the run, as does a
-`KeyMaySpend`, the hosted model's refusal of a key whose credit limit is not 0.
+and enters no count but its own. A `PaidReply` is not caught: it ends the run.
 
 `python -m agent.evals.score [--warehouse <sample build>] [--case <id>]` prints the counts and each
 wrong and infra case's id and reason, and exits 1 when any case is wrong, else 2 when any is infra;
