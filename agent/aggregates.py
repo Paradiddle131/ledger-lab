@@ -393,8 +393,6 @@ def native_outside(steps: Sequence[Step], references: Collection[Reference]) -> 
                 outside = None if step.text is None else tables_outside(step.text, references)
                 if outside is None or outside:
                     return True
-                if step.resolved is None or any(name not in handed for name in step.resolved):
-                    return True
                 empty = empty or not step.resolved
                 reported = True
                 continue
