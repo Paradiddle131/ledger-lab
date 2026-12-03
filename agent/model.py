@@ -200,7 +200,7 @@ def model_from_config(environ: Mapping[str, str], queries: Mapping[str, Verified
     if name != SCRIPTED:
         from agent.hosted import hosted_from_config, is_free
 
-        if not is_free(name):
+        if name.strip() and not is_free(name):
             raise ModelNotConfigured(
                 f"{MODEL_VARIABLE}={name!r}: the models built are {SCRIPTED!r} and hosted ones "
                 "whose id ends ':free'"
