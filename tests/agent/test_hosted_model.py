@@ -109,9 +109,10 @@ def test_the_factory_builds_a_hosted_model_only_for_an_id_ending_free() -> None:
             model_from_config({MODEL_VARIABLE: name}, context)
 
 
-def test_the_model_itself_refuses_an_id_not_ending_free() -> None:
+@pytest.mark.parametrize("model_id", ["example/small-model", "", ":free"])
+def test_the_model_itself_refuses_an_id_not_ending_free(model_id: str) -> None:
     with pytest.raises(ModelNotConfigured):
-        HostedModel("example/small-model")
+        HostedModel(model_id)
 
 
 def test_a_request_asks_for_zero_priced_routing_and_the_reported_cost() -> None:
@@ -162,6 +163,15 @@ def test_a_reply_reporting_a_cost_no_cost_or_another_model_raises(
         del answer["usage"]["cost"]
     if model is None:
         del answer["model"]
+    hosted_model, _ = hosted(httpx.Response(200, json=answer))
+    with pytest.raises(PaidReply):
+        hosted_model.plan(turn())
+
+
+def test_a_reply_with_text_and_no_usage_block_raises() -> None:
+    """A reply with text and no `usage` at all reports no cost, so it is not shown free."""
+    answer = completion('{"calls": []}', cost=0, model=FREE)
+    del answer["usage"]
     hosted_model, _ = hosted(httpx.Response(200, json=answer))
     with pytest.raises(PaidReply):
         hosted_model.plan(turn())
