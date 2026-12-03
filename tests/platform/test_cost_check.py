@@ -16,6 +16,7 @@ import copy
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -579,6 +580,17 @@ sys.stdout.write(FakeGCP(changes=changes)(command))
 """
 
 
+def live_recipe_flags(node: str) -> list[str]:
+    """The pytest flags `make fences-live` gives the live case, read from the Makefile's recipe, so
+    the offline proof runs the case as make does (`--runxfail` included) and a flag dropped from or
+    added to the recipe reaches these tests."""
+    recipe = (REPO / "Makefile").read_text().split("\nfences-live:", 1)[1].split("\n\n", 1)[0]
+    (command,) = [part for part in recipe.split(";") if "pytest " in part and node in part]
+    flags = shlex.split(command.split("pytest ", 1)[1].split(node, 1)[0])
+    assert "--runxfail" in flags and flags[:2] == ["-m", "fences"], flags
+    return flags
+
+
 def run_live_case(tmp_path: Path, changes: dict[str, Any]) -> tuple[int, str, list[str]]:
     """The child pytest's exit code and report for the live case over the stubs, and the tools the
     check's run called."""
@@ -599,7 +611,15 @@ def run_live_case(tmp_path: Path, changes: dict[str, Any]) -> tuple[int, str, li
     }
     node = "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"
     run = subprocess.run(  # noqa: S603
-        [sys.executable, "-m", "pytest", "-m", "fences", "-p", "no:cacheprovider", f"{node}[live]"],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            *live_recipe_flags(node),
+            "-p",
+            "no:cacheprovider",
+            f"{node}[live]",
+        ],
         capture_output=True,
         text=True,
         cwd=REPO,
