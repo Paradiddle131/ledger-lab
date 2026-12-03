@@ -1,6 +1,7 @@
 """The pytest step of a live make target's recipe, read from the Makefile.
 
-Each live target's recipe reads the cost, runs `status=0; uv run pytest <arguments> || status=$$?`,
+Each live target's recipe reads the cost, runs `status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS
+uv run pytest <arguments> || status=$$?`,
 then reads the cost again (tests/test_live_opt_in.py holds that shape by running make); the tests
 that run a live target's pytest over stubs take its arguments from here."""
 
@@ -10,7 +11,9 @@ from itertools import takewhile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-PYTEST_STEP = re.compile(r"status=0; (uv run pytest .*?) \|\| status=\$\$\?;")
+PYTEST_STEP = re.compile(
+    r"status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS (uv run pytest .*?) \|\| status=\$\$\?;"
+)
 
 
 def live_pytest_arguments(target: str) -> list[str]:

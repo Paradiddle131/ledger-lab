@@ -10,6 +10,7 @@ the cost before and after its two GCP steps, and a failed step or read fails mak
 an invented lab project, and every read, pytest and step must see it, so a read run with the
 project emptied, unset or overridden by a foreign `GCP_PROJECT` (one that reads nothing) fails."""
 
+import json
 import os
 import shlex
 import shutil
@@ -132,7 +133,7 @@ def live_targets() -> list[str]:
 # Each live target's pytest command, as the stub `uv` logs it; every live target reads the month's
 # cost before and after it, and a live target not listed here fails the tests below.
 LIVE_PYTEST = {
-    "ingest-live": "run pytest -m warehouse or bucket tests/ingest",
+    "ingest-live": "run pytest -m 'warehouse or bucket' tests/ingest",
     "bigquery-personas": "run pytest -m bigquery_persona tests/access/test_bigquery_personas.py",
     "bigquery-row-policies": (
         "run pytest -m bigquery_persona tests/access/test_row_policies.py "
@@ -167,17 +168,22 @@ LIVE_PYTEST = {
 # FAKE_COST_CODES and a step with the next of FAKE_STEP_CODES (0 once they run out), pytest with
 # FAKE_PYTEST_CODE. At each cost read, pytest and step it also logs the lab project that
 # `platform/gcp_project.py` sees in that call's environment (`<none>` for none, a blank one or a
-# foreign session), so a call run with the project emptied, unset or overridden shows. It stands in
-# for every `uv` call, so nothing the recipes start reaches GCP.
+# foreign session), so a call run with the project emptied, unset or overridden shows, and the
+# call's whole environment and working directory, which make_live compares with make's own: with
+# its arguments, they are every input a call's behaviour depends on but the repository's files, so
+# a pytest the stub accepts runs as the reviewed recipe's does. It stands in for every `uv` call,
+# so nothing the recipes start reaches GCP.
 FAKE_UV = f"""#!{sys.executable}
-import os, sys
+import json, os, shlex, sys
 args = sys.argv[1:]
-line = " ".join(args)
+line = shlex.join(args)
 log = os.environ["FAKE_LOG"]
 def note(event):
     with open(log, "a") as file:
         file.write(event + "\\n")
     if event != "sync":
+        with open(log + ".env", "a") as file:
+            file.write(json.dumps({{"cwd": os.getcwd(), "env": dict(os.environ)}}) + "\\n")
         sys.path.insert(0, {str(REPO / "platform")!r})
         from gcp_project import lab_project_or_none
         with open(log + ".seen", "a") as file:
@@ -211,32 +217,57 @@ else:
     note("other " + line)
 """
 
+# The variables pytest reads its options and plugins from, set in make_live's make to options that
+# would leave the tests unrun; each live target clears them for its pytest.
+PYTEST_FROM_ENVIRONMENT = {"PYTEST_ADDOPTS": "--collect-only", "PYTEST_PLUGINS": "an_invented_plugin"}
+# What make itself adds to its recipes' environment, beside PWD, which the shell sets.
+MAKES_OWN = ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")
+# The GCP tools a recipe could call directly: make_live puts failing stubs of them first on PATH,
+# with no proxy variable, and fails if any ran.
+GCP_TOOLS = ("gcloud", "bq", "gsutil", "curl")
+
 
 # The lab project make_live's make runs with: invented, and seen only by the stub `uv`.
 PROJECT = "example-lab-project"
 
 
+def differing(seen: dict[str, str], expected: dict[str, str]) -> list[str]:
+    """The names of the variables whose values differ between the two, unset counting as a value;
+    names only, so no value of the environment reaches a report."""
+    return sorted(k for k in set(seen) | set(expected) if seen.get(k) != expected.get(k))
+
+
 def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[str], Path]:
-    """`make -s <target>` over the stub `uv`, first on PATH, with an invented lab project and no
-    other lab variable, no foreign one, no injected token and nothing a parent make hands down: its
-    exit code, output, the stub's events but `sync`, and the stub's log. Every cost read, pytest and
-    step must see that same lab project, so none of them runs with it emptied, unset or overridden
-    by a foreign one."""
+    """`make -s <target>` over the stub `uv`, first on PATH beside failing stubs of the GCP tools,
+    with an invented lab project and no other lab variable, no foreign one, no injected token, no
+    proxy variable and nothing a parent make hands down, but with PYTEST_ADDOPTS and PYTEST_PLUGINS
+    set: its exit code, output, the stub's events but `sync`, and the stub's log. Every cost read,
+    pytest and step must see that same lab project, run in the repository with make's environment,
+    changed only by make's own variables, the opt-in for a live target and, for pytest, those two
+    variables cleared; and no GCP tool may run."""
     stubs = tmp_path / "bin"
     stubs.mkdir()
     (stubs / "uv").write_text(FAKE_UV)
     (stubs / "uv").chmod(0o755)
+    gcp_log = tmp_path / "gcp.log"
+    for tool in GCP_TOOLS:
+        (stubs / tool).write_text(
+            f'#!/bin/sh\necho "{tool} $*" >> {shlex.quote(str(gcp_log))}\nexit 1\n'
+        )
+        (stubs / tool).chmod(0o755)
     log = tmp_path / "uv.log"
     env = {
         k: v
         for k, v in os.environ.items()
         if not k.startswith("LEDGER_LAB_")
+        and "proxy" not in k.lower()
         and k not in ("GCP_PROJECT", "CLOUDSDK_AUTH_ACCESS_TOKEN", *PARENT_MAKE)
     }
     env |= {
         "PATH": f"{stubs}{os.pathsep}{env['PATH']}",
         "FAKE_LOG": str(log),
         "LEDGER_LAB_GCP_PROJECT": PROJECT,
+        **PYTEST_FROM_ENVIRONMENT,
         **fake,
     }
     tool = shutil.which("make")
@@ -250,13 +281,24 @@ def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[
         timeout=120,
         check=False,
     )
+    output = run.stdout + run.stderr
+    assert not gcp_log.exists(), gcp_log.read_text() + output
     events = log.read_text().splitlines() if log.exists() else []
-    assert "sync" in events, run.stdout + run.stderr
-    assert PROJECT not in run.stdout + run.stderr
+    assert "sync" in events, output
+    assert PROJECT not in output
     calls = [e for e in events if e != "sync"]
     seen = Path(f"{log}.seen").read_text().splitlines() if calls else []
     assert seen == [PROJECT] * len(calls), list(zip(calls, seen, strict=False))
-    return run.returncode, run.stdout + run.stderr, [e for e in events if e != "sync"], log
+    records = Path(f"{log}.env").read_text().splitlines() if calls else []
+    opt_in = {LIVE_GCP_OPT_IN: "1"} if target in live_targets() else {}
+    for call, record in zip(calls, map(json.loads, records), strict=True):
+        assert record["cwd"] == str(REPO), (call, record["cwd"])
+        expected = env | opt_in | {"PWD": str(REPO)}
+        if call == "pytest":
+            expected = {k: v for k, v in expected.items() if k not in PYTEST_FROM_ENVIRONMENT}
+        received = {k: v for k, v in record["env"].items() if k not in MAKES_OWN}
+        assert differing(received, expected) == [], call
+    return run.returncode, output, calls, log
 
 
 def test_every_live_target_has_its_pytest_command_pinned() -> None:
@@ -348,3 +390,18 @@ def test_a_failed_cost_read_after_fails_warehouse_parity(
     )
     assert code != 0, out
     assert events == ["cost", *steps, "cost"], out
+
+
+@pytest.mark.parametrize(
+    "path", ["x; exit 0; true", "a folder/the build #a.duckdb"], ids=["commands", "space-and-hash"]
+)
+def test_warehouse_parity_hands_the_comparison_its_duckdb_path_as_one_argument(
+    tmp_path: Path, path: str
+) -> None:
+    """A path that would end the shell line, or comment out its rest, is one argument of the
+    comparison, and the read after still runs."""
+    code, out, events, log = make_live(tmp_path, "warehouse-parity", LEDGER_LAB_DUCKDB_PATH=path)
+    assert code == 0, out
+    assert events == ["cost", "step", "step", "cost"], out
+    comparison = shlex.join(["run", "python", "-m", "tests.models.bigquery_parity", path])
+    assert Path(f"{log}.steps").read_text().splitlines() == [PARITY_STEPS[0], comparison]

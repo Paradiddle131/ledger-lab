@@ -111,10 +111,12 @@ contract-test: sync
 # tests/models/bigquery_parity.py); GCP calls in the lab's own environment, kept out of `make check`.
 # The month's cost is read before and after, as around every GCP step: a failed read before stops
 # both steps, a failed contract test skips the comparison, the read after also runs after a failed
-# step, and a failed step or read fails make (tests/test_live_opt_in.py, over a stub `uv`).
+# step, and a failed step or read fails make (tests/test_live_opt_in.py, over a stub `uv`). The
+# shell, not make, expands LEDGER_LAB_DUCKDB_PATH, quoted, so the comparison gets it as one argument
+# whatever it holds (a space, `;` or `#`).
 warehouse-parity: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run python models/contracts/warehouse.py && uv run python -m tests.models.bigquery_parity $(or $(LEDGER_LAB_DUCKDB_PATH),models/target/ledger_lab.duckdb) || status=$$?; \
+	status=0; uv run python models/contracts/warehouse.py && uv run python -m tests.models.bigquery_parity "$${LEDGER_LAB_DUCKDB_PATH:-models/target/ledger_lab.duckdb}" || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # Each human persona's query on BigQuery, as the persona's own service account, by a token minted by
@@ -124,19 +126,23 @@ warehouse-parity: sync
 # The live targets opt in to the tests that call GCP; without it conftest.py skips them. Each reads
 # the month's cost before and after its tests, as around every GCP step: a failed read before stops
 # them, the read after also runs after a failed test, and a failed test or read fails make
-# (tests/test_live_opt_in.py, over a stub `uv`).
+# (tests/test_live_opt_in.py, over a stub `uv`). Each pytest runs with PYTEST_ADDOPTS and
+# PYTEST_PLUGINS cleared, so options from the environment (`--collect-only`, `--deselect`, `-k`,
+# a plugin) cannot leave its tests unrun while make passes; the stub `uv` sees every variable, the
+# working directory and the arguments each call gets, and a test fails on any that differs from
+# make's own environment, the opt-in and that clearing aside.
 bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native ingest-live fences-live: export LEDGER_LAB_LIVE_GCP_TESTS := 1
 
 # The live landing-bucket and warehouse tests, against the local landing (LEDGER_LAB_LANDING).
 # The month's cost is read before and after; a failed read stops it.
 ingest-live: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run pytest -m "warehouse or bucket" tests/ingest || status=$$?; \
+	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m "warehouse or bucket" tests/ingest || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 bigquery-personas: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run pytest -m bigquery_persona tests/access/test_bigquery_personas.py || status=$$?; \
+	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona tests/access/test_bigquery_personas.py || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # Each human persona's read of the payments product's governed copies on BigQuery, as the persona:
@@ -145,7 +151,7 @@ bigquery-personas: sync
 # without the tag's clear role (access/policy_tags.py).
 bigquery-row-policies: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run pytest -m bigquery_persona tests/access/test_row_policies.py tests/access/test_policy_tags.py || status=$$?; \
+	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona tests/access/test_row_policies.py tests/access/test_policy_tags.py || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # Each aggregate reader's read of its product's aggregate views on BigQuery, as the persona: only
@@ -153,7 +159,7 @@ bigquery-row-policies: sync
 # refusal without the grant (access/thresholds.py).
 bigquery-thresholds: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run pytest -m bigquery_persona tests/access/test_thresholds.py || status=$$?; \
+	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona tests/access/test_thresholds.py || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # Each human persona's read of its purposes' views on BigQuery, as the persona: through each view
@@ -164,7 +170,7 @@ bigquery-thresholds: sync
 # sources' case while the product grants are still applied.
 bigquery-purposes: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run pytest -m bigquery_persona tests/access/test_purpose_views.py || status=$$?; \
+	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona tests/access/test_purpose_views.py || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The visibility matrix acted out on BigQuery, as each persona: every cell the landed data holds
@@ -174,7 +180,7 @@ bigquery-purposes: sync
 # (tests/access/visibility_on_bigquery.py); `-rP` prints the cells left.
 bigquery-visibility: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run pytest -m bigquery_persona -rP tests/access/test_visibility.py::test_every_persona_sees_its_matrix || status=$$?; \
+	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona -rP tests/access/test_visibility.py::test_every_persona_sees_its_matrix || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The own agent's questions on BigQuery through its BigQuery mode (agent/bigquery.py), as the asking
@@ -185,7 +191,7 @@ bigquery-visibility: sync
 # stopped with no run.
 bigquery-agent: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run pytest -m bigquery_persona -rA tests/agent/test_ask.py::test_two_personas_asking_the_same_question_get_different_rows tests/agent/test_ask.py::test_a_question_without_a_persona_gets_no_answer tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap tests/agent/test_bigquery_mode.py::test_each_job_of_a_turn_carries_its_labels || status=$$?; \
+	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona -rA tests/agent/test_ask.py::test_two_personas_asking_the_same_question_get_different_rows tests/agent/test_ask.py::test_a_question_without_a_persona_gets_no_answer tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap tests/agent/test_bigquery_mode.py::test_each_job_of_a_turn_carries_its_labels || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The native data agent (agent/native.py) asked one golden question as its persona, on the persona's
@@ -194,7 +200,7 @@ bigquery-agent: sync
 # proxy. The month's cost is read before and after; a failed read stops it.
 bigquery-native: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run pytest -m bigquery_persona -rA tests/agent/test_native_mode.py::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows || status=$$?; \
+	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona -rA tests/agent/test_native_mode.py::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The container stack: the shared database always, one more service per PROFILE=<name>.
@@ -237,7 +243,7 @@ cost-check:
 # make (tests/test_live_opt_in.py, over a stub `uv`).
 fences-live: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run pytest -m fences -rA tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions || status=$$?; \
+	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m fences -rA tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The reconciliation of Chicago's payments to their contracts' awards over the landed files: every
