@@ -5,7 +5,8 @@ and every applied fence, and fails on a cost above zero, a loose fence or a perm
 No real GCP tool runs here but in the `live` case of the control's proving test, which a plain run
 leaves out (its `fences` marker) and `make fences-live` runs in the lab's own environment; its
 verdict (`live_verdict`) and its bound (`run_bounded`) are tested here offline, and the case itself
-in a child pytest over stub tools that answer as the fake GCP does. Through
+in a child pytest over stub tools that answer as the fake GCP does, and in this process over each
+run the verdict accepts or refuses, its one run of the check answered without a process. Through
 `make`, stub `gcloud`, `bq`, `gsutil` and `curl` go first on
 `PATH` and record their arguments; everything else drives `check` with a fake GCP that answers
 each read the way the live APIs do, healthy unless a test changes one answer.
@@ -513,11 +514,18 @@ def test_the_live_verdict_refuses_a_tally_with_a_fence_not_checked() -> None:
     assert live_verdict(0, "\n".join(lines)) != []
 
 
-@pytest.mark.parametrize("fence", LIVE_FENCES)
-@pytest.mark.parametrize("change", ["missing", "failed", "not-checked"])
-def test_the_live_verdict_refuses_each_fence_missing_failed_or_not_checked(
-    fence: str, change: str
-) -> None:
+def test_the_live_fences_are_every_fence_the_check_judges() -> None:
+    """So the verdict needs a line for each fence the check reads, and no fence drops out of it."""
+    judged = [FENCE_LINE.match(line) for line in all_ok().splitlines()[1:-1]]
+    assert sorted(fence[2] for fence in judged if fence) == sorted(LIVE_FENCES)
+
+
+FENCE_CHANGES = ("missing", "failed", "not-checked")
+
+
+def fence_changed(fence: str, change: str) -> str:
+    """The check's output with every fence ok but `fence`, whose line is missing, failed or not
+    checked."""
     lines = all_ok().splitlines()
     (i,) = [i for i, line in enumerate(lines) if line.startswith(f"cost-check: ok {fence}: ")]
     if change == "missing":
@@ -525,7 +533,16 @@ def test_the_live_verdict_refuses_each_fence_missing_failed_or_not_checked(
     else:
         state = "FAIL" if change == "failed" else "NOT CHECKED"
         lines[i] = lines[i].replace("cost-check: ok ", f"cost-check: {state} ", 1)
-    assert any(p.startswith(f"{fence}: ") for p in live_verdict(0, "\n".join(lines))), lines
+    return "\n".join(lines)
+
+
+@pytest.mark.parametrize("fence", LIVE_FENCES)
+@pytest.mark.parametrize("change", FENCE_CHANGES)
+def test_the_live_verdict_refuses_each_fence_missing_failed_or_not_checked(
+    fence: str, change: str
+) -> None:
+    out = fence_changed(fence, change)
+    assert any(p.startswith(f"{fence}: ") for p in live_verdict(0, out)), out
 
 
 @pytest.mark.parametrize("code", [1, 2, 143, -9])
@@ -607,6 +624,95 @@ def test_the_live_case_passes_on_a_real_run_with_every_fence_ok(tmp_path: Path) 
     code, report, calls = run_live_case(tmp_path, {"budgets": readable_budget()})
     assert code == 0 and "1 passed" in report, report[-3000:]
     assert {"bq", "curl"} <= set(calls), calls
+
+
+# The live case run in this process, its one run of the check answered with a chosen exit code and
+# output: it must call run_bounded once, with the check's command and its default bound, start no
+# process itself, pass where live_verdict finds nothing, and fail where it finds anything, its
+# failure naming every problem the verdict names, so no problem is filtered out or left unread.
+LIVE_COMMAND = [sys.executable, "-E", "platform/cost_check.py"]
+
+
+class StartedAProcessError(Exception):
+    """The live case started a process other than through run_bounded."""
+
+
+def live_case_on(
+    monkeypatch: pytest.MonkeyPatch, code: int, out: str
+) -> tuple[BaseException | None, list[tuple[Any, ...]]]:
+    """What the live case raised (None when it passed) with run_bounded answering `code` and `out`,
+    and the calls run_bounded got; any process it starts otherwise is refused."""
+    calls: list[tuple[Any, ...]] = []
+
+    def answer(*args: Any, **kwargs: Any) -> tuple[int, str]:
+        calls.append((args, kwargs))
+        return code, out
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise StartedAProcessError(args)
+
+    case = test_the_applied_fences_match_their_definitions
+    monkeypatch.setitem(case.__globals__, "run_bounded", answer)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    try:
+        case("live")
+    except KeyboardInterrupt:
+        raise
+    except BaseException as raised:  # a skip or an exit is an outcome too, never a pass
+        return raised, calls
+    return None, calls
+
+
+def test_the_live_case_runs_the_check_by_run_bounded_and_passes_a_run_the_verdict_accepts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raised, calls = live_case_on(monkeypatch, 0, all_ok())
+    assert raised is None, repr(raised)
+    assert calls == [((LIVE_COMMAND,), {})]
+
+
+def assert_the_live_case_fails_naming_every_problem(
+    monkeypatch: pytest.MonkeyPatch, code: int, out: str
+) -> None:
+    problems = live_verdict(code, out)
+    assert problems != [], out
+    raised, calls = live_case_on(monkeypatch, code, out)
+    assert isinstance(raised, (AssertionError, pytest.fail.Exception)), repr(raised)
+    assert calls == [((LIVE_COMMAND,), {})]
+    reported = [line.strip() for line in str(raised).splitlines()]
+    assert [p for p in problems if p not in reported] == [], str(raised)
+
+
+@pytest.mark.parametrize("fence", LIVE_FENCES)
+@pytest.mark.parametrize("change", FENCE_CHANGES)
+def test_the_live_case_fails_naming_each_fence_missing_failed_or_not_checked(
+    monkeypatch: pytest.MonkeyPatch, fence: str, change: str
+) -> None:
+    assert_the_live_case_fails_naming_every_problem(monkeypatch, 0, fence_changed(fence, change))
+
+
+REFUSED_RUNS: dict[str, Callable[[], tuple[int, str]]] = {
+    "budget-unread": lambda: check(ENV, FakeGCP()),
+    "exit-code": lambda: (1, all_ok()),
+    "timed-out": lambda: (
+        128 + signal.SIGTERM,
+        all_ok() + f"\nthe run timed out after {LIVE_TIMEOUT:g} s and was ended by SIGTERM",
+    ),
+    "empty": lambda: (0, ""),
+    "cost-above-zero": lambda: (
+        0,
+        check(ENV, FakeGCP(cost="0.001", changes={"budgets": readable_budget()}))[1],
+    ),
+    "truncated": lambda: (0, "\n".join(all_ok().splitlines()[:-1])),
+    "tenth-fence": lambda: (0, tenth_fence_not_checked(all_ok(), tally=True)),
+}
+
+
+@pytest.mark.parametrize("run", sorted(REFUSED_RUNS))
+def test_the_live_case_fails_naming_every_problem_of_any_other_refused_run(
+    monkeypatch: pytest.MonkeyPatch, run: str
+) -> None:
+    assert_the_live_case_fails_naming_every_problem(monkeypatch, *REFUSED_RUNS[run]())
 
 
 # The live run ended at its bound off the proxy, where the check has written gcloud's login token to

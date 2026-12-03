@@ -219,7 +219,10 @@ else:
 
 # The variables pytest reads its options and plugins from, set in make_live's make to options that
 # would leave the tests unrun; each live target clears them for its pytest.
-PYTEST_FROM_ENVIRONMENT = {"PYTEST_ADDOPTS": "--collect-only", "PYTEST_PLUGINS": "an_invented_plugin"}
+PYTEST_FROM_ENVIRONMENT = {
+    "PYTEST_ADDOPTS": "--collect-only",
+    "PYTEST_PLUGINS": "an_invented_plugin",
+}
 # What make itself adds to its recipes' environment, beside PWD, which the shell sets.
 MAKES_OWN = ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")
 # The GCP tools a recipe could call directly: make_live puts failing stubs of them first on PATH,
