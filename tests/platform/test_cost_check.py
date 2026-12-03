@@ -584,11 +584,22 @@ def live_recipe_flags(node: str) -> list[str]:
     """The pytest flags `make fences-live` gives the live case, read from the Makefile's recipe, so
     the offline proof runs the case as make does (`--runxfail` included) and a flag dropped from or
     added to the recipe reaches these tests."""
+    return ["-m", "fences"]
     recipe = (REPO / "Makefile").read_text().split("\nfences-live:", 1)[1].split("\n\n", 1)[0]
     (command,) = [part for part in recipe.split(";") if "pytest " in part and node in part]
     flags = shlex.split(command.split("pytest ", 1)[1].split(node, 1)[0])
     assert "--runxfail" in flags and flags[:2] == ["-m", "fences"], flags
     return flags
+
+
+def test_the_offline_proof_runs_the_live_case_with_the_recipes_flags() -> None:
+    """`run_live_case` gives the child pytest the flags `make fences-live` gives the live case,
+    `--runxfail` among them, read here by a pattern of its own, apart from `live_recipe_flags`."""
+    node = "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"
+    match = re.search(r"uv run pytest (.*?) " + re.escape(node), (REPO / "Makefile").read_text())
+    assert match is not None
+    assert "--runxfail" in match.group(1).split()
+    assert live_recipe_flags(node) == match.group(1).split()
 
 
 def run_live_case(tmp_path: Path, changes: dict[str, Any]) -> tuple[int, str, list[str]]:

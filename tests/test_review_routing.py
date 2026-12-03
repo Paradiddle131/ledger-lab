@@ -86,6 +86,8 @@ PINNED = {
     "agent/hosted.py": {"control-prober", "guardrail-reviewer"},
     "tests/options_check.py": {"control-prober", "guardrail-reviewer"},
     "tests/conftest.py": {"control-prober", "guardrail-reviewer"},
+    "tests/platform/conftest.py": {"control-prober", "guardrail-reviewer"},
+    "models/conftest.py": {"control-prober", "guardrail-reviewer"},
     "tests/test_live_opt_in.py": {"control-prober", "guardrail-reviewer"},
     "platform/cost_check.py": {"control-prober", "guardrail-reviewer"},
     "agent/native.py": {"control-prober", "guardrail-reviewer"},
