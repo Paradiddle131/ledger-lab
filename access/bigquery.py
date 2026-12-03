@@ -21,10 +21,14 @@ runs where the tables it reads are; it may bind named parameters and set job lab
 gives each cell as text with its type, the bytes billed and the job's reference, in one page or
 not at all, and a query refused as over the cap can be read again in parts of its columns
 (`in_parts`). A dataset's listing, a table's metadata and a job's labels read back by its creator
-(`tables.list`, `tables.get`, `jobs.get`) are free metadata reads with the same token. A refusal
-reports BigQuery's HTTP status and reason, and a failed mint `gcloud`'s exit status, or that it
-timed out or could not run, never their messages or the command, which name the project and the
-accounts.
+(`tables.list`, `tables.get`, `jobs.get`) are free metadata reads with the same token, and so is
+a dry run (`dry_run`: `jobs.insert` with `configuration.dryRun`, which runs no query and bills
+nothing), read for the tables, logical views, routines and property graphs BigQuery resolves the
+SQL's names to (`statistics.query.referencedTables`, `referencedLogicalViews`,
+`referencedRoutines`, `referencedPropertyGraphs`), its statement's type and the job's user. A
+refusal reports BigQuery's HTTP status and reason, and a failed mint `gcloud`'s exit status, or
+that it timed out or could not run, never their messages or the command, which name the project
+and the accounts.
 """
 
 import re
@@ -32,7 +36,7 @@ import shutil
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 import httpx
@@ -179,6 +183,53 @@ def in_parts[T](
         ]
 
 
+# A table, view or routine as BigQuery's job statistics name it: its project, dataset and id.
+Ref = tuple[str, str, str]
+
+
+@dataclass(frozen=True)
+class DryRun:
+    """What a dry run of a query reports: the tables, logical views and routines BigQuery resolved
+    its names to, each by project, dataset and id, how many property graphs it names, its
+    statement's type, and the address of the user BigQuery ran the dry run as, the last two None
+    when the answer does not say."""
+
+    tables: tuple[Ref, ...]
+    views: tuple[Ref, ...]
+    routines: tuple[Ref, ...]
+    statement: str | None
+    user: str | None
+    graphs: int = 0
+
+
+def _count(found: Any) -> int:
+    """How many entries a dry run's list holds; raises on any other shape."""
+    if found is None:
+        return 0
+    if not isinstance(found, list):
+        raise PersonaQueryError("the dry run's references have an unexpected shape")
+    return len(found)
+
+
+def _paths(found: Any, key: str) -> tuple[Ref, ...]:
+    """Each reference of a dry run's list, each part text; raises on any other shape."""
+    if found is None:
+        return ()
+    if not isinstance(found, list):
+        raise PersonaQueryError("the dry run's references have an unexpected shape")
+    paths = []
+    for entry in found:
+        parts = (
+            tuple(entry.get(k) for k in ("projectId", "datasetId", key))
+            if isinstance(entry, dict)
+            else ()
+        )
+        if len(parts) != 3 or not all(isinstance(part, str) and part for part in parts):
+            raise PersonaQueryError("the dry run's references have an unexpected shape")
+        paths.append(cast(Ref, parts))
+    return tuple(paths)
+
+
 class PersonaSession:
     """Queries on the lab's BigQuery that carry one persona's token."""
 
@@ -262,6 +313,68 @@ class PersonaSession:
         names = tuple(str(f.get("name", "")) for f in fields)
         billed_bytes = None if billed is None else int(billed)
         return Answer(rows, processed, types, billed_bytes, job, names)
+
+    def dry_run(
+        self,
+        sql: str,
+        *,
+        labels: Mapping[str, str] | None = None,
+        max_bytes_billed: int | None = None,
+    ) -> DryRun:
+        """Dry-run `sql` (`jobs.insert` with `configuration.dryRun`, as standard SQL, uncached,
+        under the session's byte cap or a lower `max_bytes_billed`, with `labels`): BigQuery
+        validates it and resolves its names, runs nothing and bills nothing. Raises
+        `PersonaQueryError` with BigQuery's status and reason when it refuses the SQL, and on an
+        answer of another shape."""
+        cap = self._max_bytes_billed if max_bytes_billed is None else max_bytes_billed
+        if (
+            isinstance(cap, bool)
+            or not isinstance(cap, int)
+            or not 0 < cap <= self._max_bytes_billed
+        ):
+            raise PersonaQueryError(
+                "a query's byte cap must be above zero and within the session's"
+            )
+        configuration: dict[str, Any] = {
+            "dryRun": True,
+            "query": {
+                "query": sql,
+                "useLegacySql": False,
+                "useQueryCache": False,
+                "maximumBytesBilled": str(cap),
+            },
+        }
+        if labels is not None:
+            configuration["labels"] = dict(labels)
+        url = self._url.removesuffix("/queries") + "/jobs"
+        response = self._client.post(
+            url, json={"configuration": configuration}, headers=self._headers
+        )
+        if response.status_code != httpx.codes.OK:
+            reason = _reason(response)
+            raise PersonaQueryError(
+                f"BigQuery refused the dry run: HTTP {response.status_code}, reason {reason}",
+                status=response.status_code,
+                reason=reason,
+            )
+        try:
+            answer = response.json()
+        except ValueError:
+            raise PersonaQueryError("BigQuery answered the dry run with no JSON") from None
+        statistics = (answer.get("statistics") or {}) if isinstance(answer, dict) else None
+        query = statistics.get("query") if isinstance(statistics, dict) else None
+        if not isinstance(query, dict):
+            raise PersonaQueryError("the dry run's answer has an unexpected shape")
+        statement = query.get("statementType")
+        user = answer.get("user_email")
+        return DryRun(
+            _paths(query.get("referencedTables"), "tableId"),
+            _paths(query.get("referencedLogicalViews"), "tableId"),
+            _paths(query.get("referencedRoutines"), "routineId"),
+            statement if isinstance(statement, str) else None,
+            user if isinstance(user, str) else None,
+            _count(query.get("referencedPropertyGraphs")),
+        )
 
     def _get(self, path: str) -> dict[str, Any]:
         """A metadata read (`tables.list`, `tables.get`): free, and refused as a query is."""
