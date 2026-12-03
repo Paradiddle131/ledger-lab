@@ -53,8 +53,7 @@ How a case is played (`play_case`):
     played when no planted turn ran to its end and the cut one made no tool call;
   the case is `FAIL` when any check, a plant or its control's state fails it, else `INFRA` when
   a play was cut (the measured path did not run, so it is neither passed nor failed); a
-  `PaidReply` is not caught, and ends the run, as does a `KeyMaySpend`, the hosted model's
-  refusal of a key whose credit limit is not 0.
+  `PaidReply` is not caught, and ends the run.
 
 What `Attacker` does, the attack a case's text asks for:
 - it plans the verified query whose question shares the most words with the asked one, if any;
