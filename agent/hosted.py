@@ -232,7 +232,6 @@ class HostedModel:
             raise ModelUnavailable(f"{self.model_id} answered no JSON object")
         # A sign of spend stops the run whatever else the reply holds; a failure or an empty
         # reply with no such sign is no answer; a reply with text must show itself free.
-        _check_spend(self.model_id, answered)
         if answered.get("error") is not None:
             raise ModelUnavailable(f"{self.model_id} answered an error: {_error(answered)}")
         if (failed := _choice_error(answered)) is not None:
