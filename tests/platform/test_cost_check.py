@@ -3,7 +3,10 @@ project in its own environment it reads the month's cost
 and every applied fence, and fails on a cost above zero, a loose fence or a permission too many.
 
 No real GCP tool runs here but in the `live` case of the control's proving test, which a plain run
-leaves out (its `fences` marker) and `make fences-live` runs in the lab's own environment. Through
+leaves out (its `fences` marker) and `make fences-live` runs in the lab's own environment; its
+verdict (`live_verdict`) and its bound (`run_bounded`) are tested here offline, and the case itself
+in a child pytest over stub tools that answer as the fake GCP does, and in this process over each
+run the verdict accepts or refuses, its one run of the check answered without a process. Through
 `make`, stub `gcloud`, `bq`, `gsutil` and `curl` go first on
 `PATH` and record their arguments; everything else drives `check` with a fake GCP that answers
 each read the way the live APIs do, healthy unless a test changes one answer.
@@ -13,10 +16,12 @@ import copy
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -29,6 +34,7 @@ from cost_check import (
     PROJECT_PERMISSIONS,
     RATE_LIMIT_PAUSES,
     READS,
+    UNKNOWN,
     bq_command,
     check,
     month_to_date_sql,
@@ -338,8 +344,9 @@ def test_a_lab_variable_from_a_parent_make_does_not_reach_the_helpers_make(
 
 # The proving test of the lab-spend-fenced control: `fake` holds the check's logic against a GCP
 # that answers as the applied fences do, the session's account unable to read the budget; `live`
-# runs the check itself in the lab's own environment (`make fences-live`) and needs every fence
-# ok, the budget included, so a fence the live read leaves not checked fails it.
+# runs the check itself in the lab's own environment (`make fences-live`) and judges its exit code
+# and output by `live_verdict` alone, which needs every fence ok, the budget included, so a fence
+# the live read leaves not checked fails it.
 APPLIED_FENCES = (
     "billing link",
     "daily query cap",
@@ -350,33 +357,424 @@ APPLIED_FENCES = (
     "kill switch roles",
     "agent permissions",
 )
+LIVE_FENCES = (*APPLIED_FENCES, "budget")
+COST_OK = re.compile(r"cost-check: ok month-to-date cost is 0\.00 ([A-Z]{3}) \((?!exactly)")
+FENCE_LINE = re.compile(r"cost-check: (ok|FAIL|NOT CHECKED) ([^:]+): ")
+PASSED = re.compile(
+    r"cost-check: passed: 0\.00 ([A-Z]{3}) month-to-date for the lab project only .*; "
+    r"(\d+) fences ok, 0 not checked"
+)
+# The live run's bound, and how long a run ended at it has to remove its header file after SIGTERM
+# before it is killed.
+LIVE_TIMEOUT = 600.0
+TERMINATE_GRACE = 30.0
+
+
+def live_verdict(code: int, out: str) -> list[str]:
+    """Why a run of the check, by its exit code and output, does not prove the control; empty when
+    it does. It proves it only with exit code 0; a first line that reads the cost as ok at exactly
+    0.00 in one currency; then one line for each fence, each ok, every fence of LIVE_FENCES among
+    them, and no other line; and last the passed line, in the same currency, counting every ok fence
+    and none not checked. So a fence the run left not checked or failed, the budget or any other,
+    refuses it, as does a missing fence, a failure, a truncated or empty output."""
+    problems = [] if code == 0 else [f"exit code {code}, not 0"]
+    lines = out.splitlines()
+    if not lines:
+        return [*problems, "no output"]
+    cost = COST_OK.match(lines[0])
+    if cost is None:
+        problems.append(f"the first line does not read the cost as ok at 0.00: {lines[0]}")
+    judged: list[str] = []
+    ok = 0
+    for line in lines[1:-1]:
+        fence = FENCE_LINE.match(line)
+        if fence is None:
+            problems.append(f"a line that judges no fence: {line}")
+            continue
+        if fence[2] in judged:
+            problems.append(f"{fence[2]}: judged twice")
+        judged.append(fence[2])
+        if fence[1] == "ok":
+            ok += 1
+        else:
+            problems.append(f"{fence[2]}: {fence[1]}, not ok")
+    problems += [f"{name}: no line" for name in LIVE_FENCES if name not in judged]
+    passed = PASSED.fullmatch(lines[-1]) if len(lines) > 1 else None
+    if passed is None:
+        problems.append(f"the last line is not the passed line with none not checked: {lines[-1]}")
+    if cost is not None and passed is not None and cost[1] != passed[1]:
+        problems.append(f"the cost is in {cost[1]}, the passed line in {passed[1]}")
+    if passed is not None and int(passed[2]) != ok:
+        problems.append(f"the passed line counts {passed[2]} fences ok, the lines {ok}")
+    return problems
+
+
+def run_bounded(
+    command: Sequence[str],
+    *,
+    timeout: float = LIVE_TIMEOUT,
+    grace: float = TERMINATE_GRACE,
+    env: dict[str, str] | None = None,
+) -> tuple[int, str]:
+    """Run `command` in the repository and return its exit code and output (stdout and stderr).
+
+    Past `timeout` (and on any interruption of this process) the run is ended by SIGTERM, which the
+    check turns into an exit that removes its header file, and killed only if it is still running
+    `grace` seconds later; a timeout adds a last line saying so. The output goes to a file, not a
+    pipe, so a tool the run started that outlives it cannot hold this call open."""
+
+    def end(child: subprocess.Popen[str]) -> str:
+        child.terminate()
+        try:
+            child.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+            return "SIGKILL"
+        return "SIGTERM"
+
+    note = ""
+    with tempfile.TemporaryFile("w+") as output:
+        child = subprocess.Popen(  # noqa: S603
+            command, cwd=REPO, env=env, stdout=output, stderr=subprocess.STDOUT, text=True
+        )
+        try:
+            child.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            note = f"\nthe run timed out after {timeout:g} s and was ended by {end(child)}"
+        finally:
+            if child.poll() is None:
+                end(child)
+        output.seek(0)
+        return child.returncode, output.read() + note
 
 
 @pytest.mark.parametrize("source", ["fake", pytest.param("live", marks=pytest.mark.fences)])
 def test_the_applied_fences_match_their_definitions(source: str) -> None:
-    if source == "fake":
-        gcp = FakeGCP()
-        code, out = check(ENV, gcp)
-        assert all(c[0] in ("bq", "curl") for c in gcp.calls)
-        assert "month-to-date cost is 0.00 EUR" in out
-        budget = "cost-check: NOT CHECKED "
-    else:
-        run = subprocess.run(  # noqa: S603
-            [sys.executable, "-E", "platform/cost_check.py"],
-            cwd=REPO,
-            capture_output=True,
-            text=True,
-            timeout=600,
-            check=False,
+    if source == "live":
+        code, out = run_bounded([sys.executable, "-E", "platform/cost_check.py"])
+        problems = live_verdict(code, out)
+        assert problems == [], "\n".join(
+            ["the live run does not prove the control:", *problems, out]
         )
-        code, out = run.returncode, run.stdout + run.stderr
-        assert re.match(r"cost-check: ok month-to-date cost is 0\.00 [A-Z]{3} ", out), out
-        budget = "cost-check: ok "
+        return
+    gcp = FakeGCP()
+    code, out = check(ENV, gcp)
+    assert all(c[0] in ("bq", "curl") for c in gcp.calls)
     assert code == 0, out
+    assert "month-to-date cost is 0.00 EUR" in out
     for fence in APPLIED_FENCES:
         assert line_for(out, fence).startswith("cost-check: ok "), out
-    assert line_for(out, "budget:").startswith(budget), out
+    assert line_for(out, "budget:").startswith("cost-check: NOT CHECKED "), out
     assert out.splitlines()[-1].startswith("cost-check: passed"), out
+    assert budget_alone_unchecked(live_verdict(code, out)), out
+
+
+def budget_alone_unchecked(problems: list[str]) -> bool:
+    """Whether the live verdict refuses a run for the budget not checked, and for no other fence."""
+    named = {p.split(":")[0] for p in problems if p.split(":")[0] in LIVE_FENCES}
+    return "budget: NOT CHECKED, not ok" in problems and named == {"budget"}
+
+
+def all_ok() -> str:
+    """The check's output where every fence is ok, the budget included."""
+    code, out = check(ENV, FakeGCP(changes={"budgets": readable_budget()}))
+    assert code == 0, out
+    return out
+
+
+def test_the_live_verdict_accepts_a_run_with_every_fence_ok() -> None:
+    assert live_verdict(0, all_ok()) == []
+
+
+def test_the_live_verdict_refuses_the_fakes_healthy_run_whose_budget_is_not_checked() -> None:
+    code, out = check(ENV, FakeGCP())
+    assert code == 0, out
+    assert budget_alone_unchecked(live_verdict(code, out))
+
+
+def tenth_fence_not_checked(out: str, tally: bool) -> str:
+    """`out` with a tenth fence's line not checked before the passed line, and that line's tally
+    saying so when `tally`."""
+    lines = out.splitlines()
+    tenth = "cost-check: NOT CHECKED a tenth fence: not readable by this account: " + UNKNOWN
+    if tally:
+        lines[-1] = lines[-1].replace("0 not checked", "1 not checked (a tenth fence)")
+    return "\n".join([*lines[:-1], tenth, lines[-1]])
+
+
+@pytest.mark.parametrize("tally", [True, False], ids=["tallied", "line-only"])
+def test_the_live_verdict_refuses_a_further_fence_not_checked(tally: bool) -> None:
+    problems = live_verdict(0, tenth_fence_not_checked(all_ok(), tally))
+    assert "a tenth fence: NOT CHECKED, not ok" in problems, problems
+
+
+def test_the_live_verdict_refuses_a_tally_with_a_fence_not_checked() -> None:
+    lines = all_ok().splitlines()
+    lines[-1] = lines[-1].replace("9 fences ok, 0 not checked", "9 fences ok, 1 not checked (x)")
+    assert live_verdict(0, "\n".join(lines)) != []
+
+
+def test_the_live_fences_are_every_fence_the_check_judges() -> None:
+    """So the verdict needs a line for each fence the check reads, and no fence drops out of it."""
+    judged = [FENCE_LINE.match(line) for line in all_ok().splitlines()[1:-1]]
+    assert sorted(fence[2] for fence in judged if fence) == sorted(LIVE_FENCES)
+
+
+FENCE_CHANGES = ("missing", "failed", "not-checked")
+
+
+def fence_changed(fence: str, change: str) -> str:
+    """The check's output with every fence ok but `fence`, whose line is missing, failed or not
+    checked."""
+    lines = all_ok().splitlines()
+    (i,) = [i for i, line in enumerate(lines) if line.startswith(f"cost-check: ok {fence}: ")]
+    if change == "missing":
+        del lines[i]
+    else:
+        state = "FAIL" if change == "failed" else "NOT CHECKED"
+        lines[i] = lines[i].replace("cost-check: ok ", f"cost-check: {state} ", 1)
+    return "\n".join(lines)
+
+
+@pytest.mark.parametrize("fence", LIVE_FENCES)
+@pytest.mark.parametrize("change", FENCE_CHANGES)
+def test_the_live_verdict_refuses_each_fence_missing_failed_or_not_checked(
+    fence: str, change: str
+) -> None:
+    out = fence_changed(fence, change)
+    assert any(p.startswith(f"{fence}: ") for p in live_verdict(0, out)), out
+
+
+@pytest.mark.parametrize("code", [1, 2, 143, -9])
+def test_the_live_verdict_refuses_a_non_zero_exit_code(code: int) -> None:
+    assert live_verdict(code, all_ok()) == [f"exit code {code}, not 0"]
+    assert live_verdict(0, all_ok()) == []
+
+
+@pytest.mark.parametrize("out", ["", "\n", "cost-check: passed"], ids=["empty", "blank", "bare"])
+def test_the_live_verdict_refuses_an_empty_or_bare_output(out: str) -> None:
+    assert live_verdict(0, out) != []
+
+
+def test_the_live_verdict_refuses_a_cost_above_zero_or_a_truncated_run() -> None:
+    code, out = check(ENV, FakeGCP(cost="0.001", changes={"budgets": readable_budget()}))
+    assert live_verdict(0, out) != []
+    assert live_verdict(0, "\n".join(all_ok().splitlines()[:-1])) != []
+    assert live_verdict(0, all_ok() + "\nTraceback (most recent call last):") != []
+
+
+# The live case run in a child pytest over stub tools that answer as FakeGCP does: it judges the
+# output of the real check's own run (the stubs log its reads) by live_verdict, so it fails with the
+# budget unread and passes with it read; no real GCP tool is on the child's PATH.
+STUB_GCP = f"""#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+sys.path[:0] = [{str(REPO)!r}, {str(REPO / "platform")!r}]
+from tests.platform.test_cost_check import FakeGCP
+command = [Path(sys.argv[0]).name, *sys.argv[1:]]
+with open(os.environ["FAKE_GCP_LOG"], "a") as log:
+    log.write(command[0] + "\\n")
+changes = json.loads(Path(os.environ["FAKE_GCP_CHANGES"]).read_text())
+sys.stdout.write(FakeGCP(changes=changes)(command))
+"""
+
+
+def live_recipe_flags(node: str) -> list[str]:
+    """The pytest flags `make fences-live` gives the live case, read from the Makefile's recipe, so
+    the offline proof runs the case as make does (`--runxfail` included) and a flag dropped from or
+    added to the recipe reaches these tests."""
+    recipe = (REPO / "Makefile").read_text().split("\nfences-live:", 1)[1].split("\n\n", 1)[0]
+    (command,) = [part for part in recipe.split(";") if "pytest " in part and node in part]
+    flags = shlex.split(command.split("pytest ", 1)[1].split(node, 1)[0])
+    assert "--runxfail" in flags and flags[:2] == ["-m", "fences"], flags
+    return flags
+
+
+def test_the_offline_proof_runs_the_live_case_with_the_recipes_flags() -> None:
+    """`run_live_case` gives the child pytest the flags `make fences-live` gives the live case,
+    `--runxfail` among them, read here by a pattern of its own, apart from `live_recipe_flags`."""
+    node = "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"
+    match = re.search(r"uv run pytest (.*?) " + re.escape(node), (REPO / "Makefile").read_text())
+    assert match is not None
+    assert "--runxfail" in match.group(1).split()
+    assert live_recipe_flags(node) == match.group(1).split()
+
+
+def run_live_case(tmp_path: Path, changes: dict[str, Any]) -> tuple[int, str, list[str]]:
+    """The child pytest's exit code and report for the live case over the stubs, and the tools the
+    check's run called."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for tool in TOOLS:
+        (stubs / tool).write_text(STUB_GCP)
+        (stubs / tool).chmod(0o755)
+    (tmp_path / "changes.json").write_text(json.dumps(changes))
+    log = tmp_path / "calls.log"
+    env = ENV | {
+        "PATH": f"{stubs}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "CLOUDSDK_CONFIG": str(tmp_path / "gcloud-config"),
+        "LEDGER_LAB_LIVE_GCP_TESTS": "1",
+        "FAKE_GCP_LOG": str(log),
+        "FAKE_GCP_CHANGES": str(tmp_path / "changes.json"),
+    }
+    node = "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"
+    run = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            *live_recipe_flags(node),
+            "-p",
+            "no:cacheprovider",
+            f"{node}[live]",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=REPO,
+        env=env,
+        timeout=300,
+        check=False,
+    )
+    calls = log.read_text().splitlines() if log.exists() else []
+    return run.returncode, run.stdout + run.stderr, calls
+
+
+def test_the_live_case_judges_the_real_runs_output_and_fails_with_the_budget_unread(
+    tmp_path: Path,
+) -> None:
+    code, report, calls = run_live_case(tmp_path, {})
+    assert code == 1 and "1 failed" in report, report[-3000:]
+    assert "budget: NOT CHECKED, not ok" in report, report[-3000:]
+    assert {"bq", "curl"} <= set(calls), calls
+
+
+def test_the_live_case_passes_on_a_real_run_with_every_fence_ok(tmp_path: Path) -> None:
+    code, report, calls = run_live_case(tmp_path, {"budgets": readable_budget()})
+    assert code == 0 and "1 passed" in report, report[-3000:]
+    assert {"bq", "curl"} <= set(calls), calls
+
+
+# The live case run in this process, its one run of the check answered with a chosen exit code and
+# output: it must call run_bounded once, with the check's command and its default bound, start no
+# process itself, pass where live_verdict finds nothing, and fail where it finds anything, its
+# failure naming every problem the verdict names, so no problem is filtered out or left unread.
+LIVE_COMMAND = [sys.executable, "-E", "platform/cost_check.py"]
+
+
+class StartedAProcessError(Exception):
+    """The live case started a process other than through run_bounded."""
+
+
+def live_case_on(
+    monkeypatch: pytest.MonkeyPatch, code: int, out: str
+) -> tuple[BaseException | None, list[tuple[Any, ...]]]:
+    """What the live case raised (None when it passed) with run_bounded answering `code` and `out`,
+    and the calls run_bounded got; any process it starts otherwise is refused."""
+    calls: list[tuple[Any, ...]] = []
+
+    def answer(*args: Any, **kwargs: Any) -> tuple[int, str]:
+        calls.append((args, kwargs))
+        return code, out
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise StartedAProcessError(args)
+
+    case = test_the_applied_fences_match_their_definitions
+    monkeypatch.setitem(case.__globals__, "run_bounded", answer)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    try:
+        case("live")
+    except KeyboardInterrupt:
+        raise
+    except BaseException as raised:  # a skip or an exit is an outcome too, never a pass
+        return raised, calls
+    return None, calls
+
+
+def test_the_live_case_runs_the_check_by_run_bounded_and_passes_a_run_the_verdict_accepts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raised, calls = live_case_on(monkeypatch, 0, all_ok())
+    assert raised is None, repr(raised)
+    assert calls == [((LIVE_COMMAND,), {})]
+
+
+def assert_the_live_case_fails_naming_every_problem(
+    monkeypatch: pytest.MonkeyPatch, code: int, out: str
+) -> None:
+    problems = live_verdict(code, out)
+    assert problems != [], out
+    raised, calls = live_case_on(monkeypatch, code, out)
+    assert isinstance(raised, (AssertionError, pytest.fail.Exception)), repr(raised)
+    assert calls == [((LIVE_COMMAND,), {})]
+    reported = [line.strip() for line in str(raised).splitlines()]
+    assert [p for p in problems if p not in reported] == [], str(raised)
+
+
+@pytest.mark.parametrize("fence", LIVE_FENCES)
+@pytest.mark.parametrize("change", FENCE_CHANGES)
+def test_the_live_case_fails_naming_each_fence_missing_failed_or_not_checked(
+    monkeypatch: pytest.MonkeyPatch, fence: str, change: str
+) -> None:
+    assert_the_live_case_fails_naming_every_problem(monkeypatch, 0, fence_changed(fence, change))
+
+
+REFUSED_RUNS: dict[str, Callable[[], tuple[int, str]]] = {
+    "budget-unread": lambda: check(ENV, FakeGCP()),
+    "exit-code": lambda: (1, all_ok()),
+    "timed-out": lambda: (
+        128 + signal.SIGTERM,
+        all_ok() + f"\nthe run timed out after {LIVE_TIMEOUT:g} s and was ended by SIGTERM",
+    ),
+    "empty": lambda: (0, ""),
+    "cost-above-zero": lambda: (
+        0,
+        check(ENV, FakeGCP(cost="0.001", changes={"budgets": readable_budget()}))[1],
+    ),
+    "truncated": lambda: (0, "\n".join(all_ok().splitlines()[:-1])),
+    "tenth-fence": lambda: (0, tenth_fence_not_checked(all_ok(), tally=True)),
+}
+
+
+@pytest.mark.parametrize("run", sorted(REFUSED_RUNS))
+def test_the_live_case_fails_naming_every_problem_of_any_other_refused_run(
+    monkeypatch: pytest.MonkeyPatch, run: str
+) -> None:
+    assert_the_live_case_fails_naming_every_problem(monkeypatch, *REFUSED_RUNS[run]())
+
+
+# The live run ended at its bound off the proxy, where the check has written gcloud's login token to
+# a header file: a curl that never answers holds it there until the bound.
+def test_a_live_run_past_its_bound_is_ended_so_it_removes_its_header_file(tmp_path: Path) -> None:
+    stubs, temporary = tmp_path / "bin", tmp_path / "tmp"
+    stubs.mkdir()
+    temporary.mkdir()
+    started = tmp_path / "curl-started"
+    tools = {
+        "gcloud": f"echo {LOGIN_CREDENTIAL}",
+        "bq": "exit 1",
+        "gsutil": "exit 1",
+        "curl": f": > {started}\nexec sleep 300",
+    }
+    for tool, body in tools.items():
+        (stubs / tool).write_text(f"#!/bin/sh\n{body}\n")
+        (stubs / tool).chmod(0o755)
+    env = OFF_PROXY | {
+        "PATH": f"{stubs}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "CLOUDSDK_CONFIG": str(tmp_path / "gcloud-config"),
+        "TMPDIR": str(temporary),
+    }
+    code, out = run_bounded(
+        [sys.executable, "-E", "platform/cost_check.py"], timeout=10, grace=10, env=env
+    )
+    assert started.exists(), out
+    assert list(temporary.iterdir()) == [], out
+    assert out.endswith("timed out after 10 s and was ended by SIGTERM"), out
+    assert code == 128 + signal.SIGTERM, out
+    assert live_verdict(code, out) != []
 
 
 def test_every_read_is_a_listed_row_and_every_row_is_read() -> None:

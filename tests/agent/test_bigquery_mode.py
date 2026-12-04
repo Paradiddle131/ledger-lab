@@ -24,7 +24,6 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
-from itertools import takewhile
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +57,7 @@ from tests.agent.test_cost import FEW_BYTES, READER, stopped_at_the_cap
 from tests.agent.test_cost import RUNAWAY as RUNAWAY_JOIN
 from tests.agent.test_cost import Calls as Counted
 from tests.conftest import REPO
+from tests.make_recipes import live_pytest_arguments
 
 PROJECT = "the-lab"
 AGENT_ID = "the-agent"
@@ -578,13 +578,8 @@ def test_each_job_of_a_turn_carries_its_labels(
 
 
 def recipe_pytest_arguments() -> list[str]:
-    """The pytest arguments `make bigquery-agent` runs, read from its one recipe line."""
-    lines = (REPO / "Makefile").read_text().splitlines()
-    target = lines.index(next(line for line in lines if line.startswith("bigquery-agent:")))
-    (command,) = takewhile(lambda line: line.startswith("\t"), lines[target + 1 :])
-    uv, run, *arguments = shlex.split(command)
-    assert [uv, run, arguments[0]] == ["uv", "run", "pytest"], command
-    return arguments[1:]
+    """The pytest arguments `make bigquery-agent` runs, read from its recipe's pytest step."""
+    return live_pytest_arguments("bigquery-agent")
 
 
 def run_over_stub(

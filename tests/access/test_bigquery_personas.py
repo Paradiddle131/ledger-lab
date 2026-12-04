@@ -19,7 +19,6 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Sequence
-from itertools import takewhile
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +36,7 @@ from access.bigquery import (
 )
 from access.identities import identity
 from tests.conftest import REPO
+from tests.make_recipes import live_pytest_arguments
 
 PROJECT = "the-lab"
 # Built, not written out: a fresh clone holds no address on a real domain.
@@ -179,13 +179,8 @@ WORST_CASE = [
 
 
 def recipe_pytest_arguments() -> list[str]:
-    """The pytest arguments `make bigquery-personas` runs, read from its one recipe line."""
-    lines = (REPO / "Makefile").read_text().splitlines()
-    target = lines.index(next(line for line in lines if line.startswith("bigquery-personas:")))
-    (command,) = takewhile(lambda line: line.startswith("\t"), lines[target + 1 :])
-    uv, run, *arguments = shlex.split(command)
-    assert [uv, run, arguments[0]] == ["uv", "run", "pytest"], command
-    return arguments[1:]
+    """The pytest arguments `make bigquery-personas` runs, read from its recipe's pytest step."""
+    return live_pytest_arguments("bigquery-personas")
 
 
 def run_over_stubs(tmp_path: Path, modes: dict[str, str]) -> tuple[int, str]:
