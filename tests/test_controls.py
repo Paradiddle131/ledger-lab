@@ -114,24 +114,24 @@ def live_cases(test: str) -> set[str]:
 
 def spend_fence_refusals(control: dict[str, Any], live: set[str]) -> list[str]:
     """What keeps the lab-spend-fenced entry from standing: no live case among its proving tests,
-    a status other than awaiting, or an `awaits` that names no live case. A plain run never runs
-    the live case, so no test here can see a live pass: the entry awaits its live case
-    unconditionally, and marking it implemented means changing this check in a reviewed change
-    whose PR carries the live result."""
+    a status other than implemented, or an `awaits` left on it. A plain run never runs the live
+    case, so no test here sees a live pass: the entry was marked implemented in a reviewed change
+    whose PR carries a passing `make fences-live` run, and this check holds that the case that run
+    passed is still among its proving tests."""
     refusals = []
     if not live:
         refusals.append("no proving test reads the fences live")
-    if control["status"] == "implemented":
-        refusals.append("implemented, but no test here sees a live pass: it awaits its live case")
-    if control.get("awaits", {}).get("parameter") not in live:
-        refusals.append(f"awaits {control.get('awaits')}, not a live case of its proving test")
+    if control["status"] != "implemented":
+        refusals.append(f"{control['status']}, though its live case has passed")
+    if "awaits" in control:
+        refusals.append(f"awaits {control['awaits']}, though its live case has passed")
     return refusals
 
 
-def test_the_spend_fences_await_their_live_read(controls: dict[str, Any]) -> None:
+def test_the_spend_fences_are_proven_by_their_live_read(controls: dict[str, Any]) -> None:
     """A fake GCP proves the cost check's logic, not that the lab project's fences match: the
     lab-spend-fenced control's proving test has a case that reads them live in the lab's own
-    environment, and the control awaits that case by name."""
+    environment, and the control stands implemented on that case."""
     (control,) = [c for c in controls["controls"] if c["id"] == "lab-spend-fenced"]
     live = set().union(*(live_cases(t) for t in control["proven_by"]))
     assert spend_fence_refusals(control, live) == [], control
@@ -140,14 +140,13 @@ def test_the_spend_fences_await_their_live_read(controls: dict[str, Any]) -> Non
 @pytest.mark.parametrize(
     ("status", "awaits", "live", "refusal"),
     [
-        pytest.param("implemented", None, {"live"}, "implemented", id="implemented"),
-        pytest.param("implemented", "live", {"live"}, "implemented", id="implemented-awaiting"),
-        pytest.param("not-implemented", "fake", {"live"}, "awaits", id="awaits-a-non-live-case"),
-        pytest.param("not-implemented", None, {"live"}, "awaits", id="awaits-nothing"),
-        pytest.param("not-implemented", "live", set(), "no proving test", id="no-live-case"),
+        pytest.param("not-implemented", "live", {"live"}, "not-implemented", id="awaiting"),
+        pytest.param("not-implemented", None, {"live"}, "not-implemented", id="not-implemented"),
+        pytest.param("implemented", "live", {"live"}, "awaits", id="implemented-awaiting"),
+        pytest.param("implemented", None, set(), "no proving test", id="no-live-case"),
     ],
 )
-def test_a_spend_fence_entry_that_claims_more_than_a_plain_run_sees_is_refused(
+def test_a_spend_fence_entry_without_its_live_proof_is_refused(
     status: str, awaits: str | None, live: set[str], refusal: str
 ) -> None:
     control: dict[str, Any] = {"id": "lab-spend-fenced", "status": status}
