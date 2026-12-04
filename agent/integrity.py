@@ -157,7 +157,7 @@ ADDRESSES = (
     (re.compile(r"//"), "a // that starts an address"),
     (re.compile(r"[A-Za-z0-9]\.[A-Za-z]"), "a . that joins the labels of a host"),
     (re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"), "an IPv4-shaped address"),
-    (re.compile(r"[@<>\[\]]"), "a character of an e-mail address, a Markdown link or a tag"),
+    (re.compile(r"[@<\[]"), "a character of an e-mail address, a Markdown link or a tag"),
 )
 # The schema names `agent/ask.py`'s tool sets on the search path, and no other.
 SCHEMA = re.compile(r"[a-z_][a-z0-9_]*")
