@@ -61,6 +61,7 @@ CHECKABLE = {"enter-and-approve-entry"}
 # No predefined role on the project or on a table: narrow custom roles replaced service usage
 # consumer and the cost view's data viewer role (below).
 HAND_GRANTED: list[str] = []
+HAND_GRANTED_BILLING = ["roles/billing.viewer"]
 HAND_GRANTED_CUSTOM = ["labQueryRunner", "labFenceReader"]
 HAND_GRANTED_TABLES: list[tuple[str, str]] = []
 HAND_GRANTED_CUSTOM_TABLES = [("labViewReader", "the billing export's cost view")]
@@ -208,6 +209,7 @@ def test_the_agent_account_shows_its_roles_its_reach_and_the_conflict_it_holds(
         ("Runs BigQuery queries (custom role)", "the lab project"),
         ("Reads the lab's spend fences (custom role)", "the lab project"),
         ("Reads the cost view (custom role)", "the billing export's cost view"),
+        ("roles/billing.viewer", "the lab project's billing account"),
     }
     acts = ", ".join(f"`{p}`" for p in sorted([*personas, "publisher"]))
     assert f"- Acts as: {acts}, holding each one's grants in turn\n" in section
@@ -218,7 +220,12 @@ def test_the_agent_account_shows_its_roles_its_reach_and_the_conflict_it_holds(
     for tag in docs["columns"]["tags"]:
         assert f"{tag['id']} clear" in section
     (reach,) = [line for line in section.splitlines() if line.startswith("- Reach:")]
-    for words in ("builder role", "no data role on the project", "only through its cost view"):
+    for words in (
+        "builder role",
+        "no data role on the project",
+        "only through its cost view",
+        "not the lab project's alone",
+    ):
         assert words in reach, words
     for words in ("data editor", "creates datasets"):
         assert words not in reach, words
@@ -342,6 +349,7 @@ def test_an_identity_without_an_owner_or_an_owner_of_no_identity_is_refused(
 
 HAND_FIELDS = (
     "project_roles_granted_by_hand",
+    "billing_account_roles_granted_by_hand",
     "custom_roles_granted_by_hand",
     "table_roles_granted_by_hand",
     "custom_table_roles_granted_by_hand",
@@ -356,6 +364,7 @@ def agent_entry(docs: dict[str, Doc]) -> Doc:
 def test_the_hand_granted_roles_are_the_recorded_narrow_set(docs: dict[str, Doc]) -> None:
     agent = agent_entry(docs)
     assert agent.get("project_roles_granted_by_hand", []) == HAND_GRANTED
+    assert agent.get("billing_account_roles_granted_by_hand", []) == HAND_GRANTED_BILLING
     assert [r["id"] for r in agent["custom_roles_granted_by_hand"]] == HAND_GRANTED_CUSTOM
     assert [
         (g["role"], g["view"]) for g in agent.get("table_roles_granted_by_hand", [])
@@ -423,6 +432,7 @@ def hand_granted_permissions(docs: dict[str, Doc]) -> dict[str, set[str]]:
     held |= {r["id"]: set(r["permissions"]) for r in agent["custom_table_roles_granted_by_hand"]}
     for role in [
         *agent.get("project_roles_granted_by_hand", []),
+        *agent.get("billing_account_roles_granted_by_hand", []),
         *(g["role"] for g in agent.get("table_roles_granted_by_hand", [])),
     ]:
         held[role] = set(RECORDED.get(role, ["<no recorded permission list>"]))
@@ -659,7 +669,7 @@ def refused_permissions(role: str) -> set[str]:
 
 
 def test_no_hand_granted_predefined_role_mints_tokens_sets_access_or_moves_a_fence() -> None:
-    for role in [*HAND_GRANTED, *(r for r, _ in HAND_GRANTED_TABLES)]:
+    for role in [*HAND_GRANTED, *HAND_GRANTED_BILLING, *(r for r, _ in HAND_GRANTED_TABLES)]:
         assert refused_permissions(role) == set(), role
 
 
