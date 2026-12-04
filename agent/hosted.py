@@ -14,8 +14,9 @@ What each request and reply is checked for:
 - a status-200 reply that is a JSON object and reports a cost above or below zero, a cost that is
   not a number, or another model than the one asked raises `PaidReply` whatever else it holds,
   and so does a reply with text that reports no cost or names no model; the call has then been
-  made, so the check stops the calls after it, not that one; an answer other than status 200 is
-  not read for its cost;
+  made, and may have been billed: the check refuses that reply, it does not prevent its call; an
+  answer other than status 200, a timeout and a dropped or refused connection are not read for a
+  cost and raise `ModelUnavailable` below, so a paid call that ends that way is not caught here;
 - a refused connection, a timeout, an answer other than status 200 (a rate limit among them), a
   body that is not JSON, a body holding an `error` other than `null`, a first choice holding an
   `error` other than `null` or whose `finish_reason` or `native_finish_reason` is `error`, and a
