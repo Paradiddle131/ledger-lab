@@ -626,6 +626,10 @@ def review(docs: Mapping[str, Doc], config: Config) -> list[Reviewed]:
             for role in entry.get("project_roles_granted_by_hand", [])
         ]
         by_hand += [
+            CloudGrant(role, "the lab project's billing account", False)
+            for role in entry.get("billing_account_roles_granted_by_hand", [])
+        ]
+        by_hand += [
             CloudGrant(f"{role['title']} (custom role)", "the lab project", False)
             for role in entry.get("custom_roles_granted_by_hand", [])
         ]

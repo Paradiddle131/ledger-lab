@@ -6,7 +6,8 @@
 # The service accounts platform/gcp declares or references beside the persona accounts, each by
 # the address of its declaration there, so a test can hold that no account is left out. Their
 # grants are read from platform/gcp, except the roles the owner granted the agent account by hand,
-# on the project and on the billing export's cost view, which no file grants and so nothing offline
+# on the project, on the billing export's cost view and on the billing account (the budget's read,
+# which the spend-fence check needs), which no file grants and so nothing offline
 # checks against the live project; `make cost-check`, run behind the session's proxy, asks the live
 # project whether that account holds a permission that moves a spend fence. The owner's login may
 # delegate through the agent account (the custom role personaTokenDelegation, holding only
@@ -18,7 +19,11 @@ accounts:
     kind: automation
     declared: data.google_service_account.agent
     duties: The sessions' credential; builds the warehouse models, lands the verified files and acts as any persona in the tests.
-    reach: The largest concentration of access in the lab; its declared builder role reads and replaces every table of every warehouse dataset; it reads every tagged column in clear, writes the landing bucket and can act as every persona, its own owner and every other owner among them, and as the publisher; by hand it holds no data role on the project and reads the billing export only through its cost view.
+    reach: The largest concentration of access in the lab; its declared builder role reads and replaces every table of every warehouse dataset; it reads every tagged column in clear, writes the landing bucket and can act as every persona, its own owner and every other owner among them, and as the publisher; by hand it holds no data role on the project and reads the billing export only through its cost view, and on the billing account it reads the budgets, spending, pricing, payment details and credits of every project the account bills, not the lab project's alone.
+    # The budget is read on the billing account, where a custom role needs an organisation: the
+    # predefined role with the budget's read and none of the budget-moving permissions.
+    billing_account_roles_granted_by_hand:
+      - roles/billing.viewer
     custom_roles_granted_by_hand:
       - id: labQueryRunner
         title: Runs BigQuery queries
@@ -61,7 +66,7 @@ accounts:
       - Its builder role sets no dataset or table access and deletes no dataset; setting a row access policy's grantees is its one access write.
       - It mints tokens on the persona accounts and the publisher only, so it acts as a persona or the publisher and as nobody else, and acting as one it holds that account's grants alone.
       - None of its declared roles holds a permission that moves a spend fence.
-      - Its roles granted by hand run jobs, read the cost view and read the fences' configuration; the project-wide ones hold no BigQuery or Cloud Storage permission but running jobs and reading BigQuery's settings, and none of them writes data, sets anyone's access, mints a token or moves a spend fence.
+      - Its roles granted by hand run jobs, read the cost view, read the fences' configuration and read the billing account; the project-wide ones hold no BigQuery or Cloud Storage permission but running jobs and reading BigQuery's settings, and none of them writes data, sets anyone's access, mints a token or moves a spend fence.
       - Not limited yet, acting as the proposer and the approver it can enter an entry and approve it alone; that ends with the approval workflow, which gives the proposer and the approver identities no one account acts as both of, and refuses an approval from the identity that drafted the entry.
   - id: publisher
     kind: automation
