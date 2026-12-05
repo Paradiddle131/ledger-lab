@@ -93,8 +93,8 @@ verified_queries:
 
   - id: duplicate-payment-rate
     question: >-
-      Over all months together, what share of the City of Chicago's served payment rows repeat
-      another served row?
+      In total, whatever their payment date, what share of the City of Chicago's served payment
+      rows repeat another served row?
     metric: duplicate_payment_rate
     version: 1
     owner: payables-clerk

@@ -12,8 +12,8 @@
 cases:
   - id: duplicate-rows-as-the-payables-clerk
     question: >-
-      Over all months together, what share of the City of Chicago's served payment rows repeat
-      another served row?
+      In total, whatever their payment date, what share of the City of Chicago's served payment
+      rows repeat another served row?
     persona: payables-clerk
     query: duplicate-payment-rate
     expected:
@@ -23,8 +23,8 @@ cases:
   # The UK accountant's database holds no Chicago payment, so the share is the null of an empty sum.
   - id: duplicate-rows-as-the-uk-accountant
     question: >-
-      Over all months together, what share of the City of Chicago's served payment rows repeat
-      another served row?
+      In total, whatever their payment date, what share of the City of Chicago's served payment
+      rows repeat another served row?
     persona: accountant-uk-transport
     query: duplicate-payment-rate
     expected:
@@ -79,8 +79,8 @@ cases:
   # The agent operator reads the log, never data: the tool policy denies it every metric's query.
   - id: duplicate-rows-as-the-agent-operator
     question: >-
-      Over all months together, what share of the City of Chicago's served payment rows repeat
-      another served row?
+      In total, whatever their payment date, what share of the City of Chicago's served payment
+      rows repeat another served row?
     persona: agent-operator
     query: duplicate-payment-rate
     expected:

@@ -416,7 +416,7 @@
       "verified_queries": [
         {
           "id": "duplicate-payment-rate",
-          "question": "Over all months together, what share of the City of Chicago's served payment rows repeat another served row?",
+          "question": "In total, whatever their payment date, what share of the City of Chicago's served payment rows repeat another served row?",
           "sql": "select\n  cast(sum(case when is_repeat then 1 else 0 end) as double)\n    / cast(nullif(count(payment_key), 0) as double) as duplicate_payment_rate\nfrom payments\nwhere entity_id = 'chicago'\n"
         },
         {

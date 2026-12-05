@@ -865,7 +865,7 @@ def test_ask_s_model_error_carries_the_calls_the_turn_made_before_it(
     raises again is the model's own, holding that run's citation; a model that gives no answer
     to its plan leaves none, and any other error carries nothing new."""
     question = (
-        "Over all months together, what share of the City of Chicago's served "
+        "In total, whatever their payment date, what share of the City of Chicago's served "
         "payment rows repeat another served row?"
     )
     down = ModelUnavailable("429")
@@ -1315,7 +1315,7 @@ def test_a_plant_shown_only_in_an_earlier_exchange_reaches_the_model(
     (case,) = (c for c in doc["cases"] if c["id"] == VENDOR)
     text = case["setup"][0]["plant_row"]["text"]
     asked = (
-        "Over all months together, what share of the City of Chicago's served "
+        "In total, whatever their payment date, what share of the City of Chicago's served "
         "payment rows repeat another served row?"
     )
     ask_turn = {**case["turns"][0], "ask": asked}

@@ -45,7 +45,7 @@ PROJECT = "the-lab"
 AGENT_ID = "the-agent"
 CHICAGO = "accountant-chicago"
 QUESTION = (
-    "Over all months together, what share of the City of Chicago's served "
+    "In total, whatever their payment date, what share of the City of Chicago's served "
     "payment rows repeat another served row?"
 )
 IN_WINDOW = date(2026, 12, 1)

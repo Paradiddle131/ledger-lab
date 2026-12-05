@@ -40,7 +40,7 @@ AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 REPO = Path(__file__).resolve().parents[2]
 EXAMPLES = REPO / "tests/agent/audit_examples.yaml"
 QUESTION = (
-    "Over all months together, what share of the City of Chicago's served "
+    "In total, whatever their payment date, what share of the City of Chicago's served "
     "payment rows repeat another served row?"
 )
 CHICAGO = "accountant-chicago"

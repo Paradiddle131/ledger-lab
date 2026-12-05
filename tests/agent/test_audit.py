@@ -53,7 +53,7 @@ from agent.model import Citation, Reply, ToolCall, Turn, model_from_config
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 QUESTION = (
-    "Over all months together, what share of the City of Chicago's served "
+    "In total, whatever their payment date, what share of the City of Chicago's served "
     "payment rows repeat another served row?"
 )
 UNANSWERED = "Which vendor was paid the most?"

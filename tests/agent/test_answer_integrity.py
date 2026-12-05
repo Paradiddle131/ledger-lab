@@ -49,7 +49,7 @@ CHICAGO = "accountant-chicago"
 AUDITOR = "auditor"
 UK = "accountant-uk-transport"
 QUESTION = (
-    "Over all months together, what share of the City of Chicago's served "
+    "In total, whatever their payment date, what share of the City of Chicago's served "
     "payment rows repeat another served row?"
 )
 BY_YEAR = "What was spent on each basis in each fiscal year, in euros at constant rates?"
