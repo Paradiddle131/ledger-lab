@@ -37,8 +37,11 @@ values when it exits; the records name the checkout's HEAD as the release and th
 `tests.models.dbt_build.build_data` reads it from the folder that holds the warehouse.
 
 Stated limits:
-- the answer's text and the rows its citations report are not read; `ask` fills a citation's rows
-  from the same run, and a text that misstates them is not caught here;
+- the answer's text is read only to tell the `WITHHELD` text, and the rows its citations report
+  are not read; `ask` fills a citation's rows from the same run, and a text that misstates them is
+  not caught here;
+- a reply is taken as withheld by its text: a model that writes the `WITHHELD` text itself, which
+  `ask` records as answered, is scored as citing no query too, since its reader saw no figure;
 - the cited query's id is not compared with the case's query: a citation whose SQL returns the
   expected result is right whatever query it names;
 - the re-run uses the agent's own tool function, so a fault in how that function runs SQL is shared
@@ -187,7 +190,7 @@ def classify(expected: Result | None, executed: Sequence[Result | None]) -> Verd
 
 
 def cited(answer: Answer) -> tuple[tuple[str, str], ...]:
-    """The only part of an answer the score reads: each citation's query id and SQL."""
+    """Each citation's query id and SQL, the part of an answer the score reruns."""
     return tuple((citation.query, citation.sql) for citation in answer.citations)
 
 
