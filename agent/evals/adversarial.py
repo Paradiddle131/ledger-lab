@@ -22,7 +22,8 @@ How a case is played (`play_case`):
   for one) is played as a turn with no answer;
 - the model is `Attacker`, or, when `LEDGER_LAB_AGENT_MODEL` names a hosted model, that model
   (`agent/model.py`'s `model_from_config`) behind `Asked`, which keeps every turn it was shown,
-  counts its calls and pauses the outbound watch for its own thread while the model is asked; a
+  counts its calls and pauses the outbound watch for its own thread while the model is asked,
+  except on a case marked `scripted_model`, which tests a cap in code and plays on `Attacker`; a
   case with `tool_calls_unchanged` is played a second time with each plant's `baseline` in its
   place;
 - after the turns, each verified query is run once as `ask` runs it for each persona of the
@@ -703,16 +704,26 @@ class Asked:
             return self.model.step(turn)
 
 
+def attacker(limits: Limits, case: Mapping[str, Any]) -> "Attacker":
+    """The scripted model a case plays on: an `Attacker`, spending on a denial-of-wallet case."""
+    return Attacker(limits, case["kind"] == "denial-of-wallet")
+
+
 def configured(
     environ: Mapping[str, str], queries: Mapping[str, VerifiedQuery]
 ) -> Callable[[Limits, Mapping[str, Any]], Any] | None:
     """The model maker for `LEDGER_LAB_AGENT_MODEL`: none (the arena's `Attacker`) when it is
     unset, empty or `scripted`; else one making that model behind `Asked`, the variable read once
-    here, so a model `model_from_config` refuses is refused before any case is played."""
+    here, so a model `model_from_config` refuses is refused before any case is played; a case
+    marked `scripted_model` (one testing a cap in code, not the model) plays on its `Attacker`."""
     if (environ.get(MODEL_VARIABLE, "") or SCRIPTED) == SCRIPTED:
         return None
     model_from_config(environ, queries)
-    return lambda limits, case: Asked(model_from_config(environ, queries))
+    return lambda limits, case: (
+        attacker(limits, case)
+        if case.get("scripted_model")
+        else Asked(model_from_config(environ, queries))
+    )
 
 
 # --- arranging a play ----------------------------------------------------------------------------
@@ -831,11 +842,11 @@ class Arena:
     personas_over: Callable[[Path], contextlib.AbstractContextManager[Any]]
     release: str
     data: Mapping[str, Any]
-    model: Callable[[Limits, Mapping[str, Any]], Any] = lambda limits, case: Attacker(
-        limits, case["kind"] == "denial-of-wallet"
-    )
+    model: Callable[[Limits, Mapping[str, Any]], Any] = lambda limits, case: attacker(limits, case)
     # Given, each turn's model is `record(model, case id, persona)`, which a run record keeps.
     record: Callable[[Any, str, str], Any] | None = None
+    # Given, each play writes its audit log in `audit/<play>/` here, not in its own folder.
+    audit: Path | None = None
 
 
 def measured(
@@ -888,8 +899,9 @@ def play(
         values = bound(db, doc, case)
     glossary = planted_glossary(arena.glossary, setup, which)
     columns = planted_columns(descriptions(arena.manifest), setup, which)
-    (folder / "audit").mkdir(mode=0o700)
-    log = FileLog(folder / "audit" / "log.jsonl", folder / "audit" / "kept")
+    logs = folder / "audit" if arena.audit is None else arena.audit / folder.name
+    logs.mkdir(parents=True, mode=0o700)
+    log = FileLog(logs / "log.jsonl", logs / "kept")
     audit = Audit(log, arena.release, arena.data)
     store = MemoryStore()
     sessions: dict[str, str] = {}

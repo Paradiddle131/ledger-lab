@@ -270,7 +270,8 @@ fresh-clone: sync
 	@uv run python platform/fresh_clone.py
 
 # Both eval suites on the model LEDGER_LAB_AGENT_MODEL names (scripted when unset), one run folder
-# under LEDGER_LAB_EVAL_RUNS (default eval-runs/) per run (agent/evals/runs.py).
+# under LEDGER_LAB_EVAL_RUNS (default eval-runs/) per run (agent/evals/runs.py); a spent free quota
+# stops the run, and RESUME=<run id> continues it.
 evals: sync
 	uv run python -m agent.evals.runs
 

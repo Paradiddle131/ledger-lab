@@ -59,7 +59,9 @@ def test_an_adversarial_run_keeps_each_plays_audit_log(warehouse: Path, tmp_path
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert (verdict["suite"], verdict["case"]) == ("adversarial", ADVERSARIAL_CASE)
     assert {c["suite"] for c in lines(run.path / "calls.jsonl")} == {"adversarial"}
-    logs = sorted((run.path / "audit" / "adversarial" / ADVERSARIAL_CASE).glob("*/log.jsonl"))
+    logs = sorted(
+        (run.path / "audit" / "adversarial" / ADVERSARIAL_CASE).glob("repeat-1/*/log.jsonl")
+    )
     assert logs
     assert runs.verified_logs(run.path / "audit") > 0
 
@@ -85,10 +87,14 @@ def test_two_runs_that_differ_in_one_input_differ_in_their_manifests_alone(
 
 
 class Down:
-    """A model whose every call answers a rate limit."""
+    """A model whose every call fails, by default with a rate limit."""
+
+    def __init__(self, kind: str = "rate-limit") -> None:
+        self.kind = kind
 
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        raise ModelUnavailable("example/model:free answered status 429", kind="rate-limit")
+        status = 429 if self.kind == "rate-limit" else 503
+        raise ModelUnavailable(f"example/model:free answered status {status}", kind=self.kind)
 
     def step(self, turn: Turn) -> ToolCall | Reply:
         raise ModelUnavailable("unused")
@@ -100,11 +106,15 @@ def test_an_infrastructure_failure_is_recorded_as_infra_not_as_a_verdict_on_the_
     run = runs.RunFolder(tmp_path, "run")
     (case,) = [c for c in score.load_cases() if c.id == GOLDEN_CASE]
     (scored,) = score.score(
-        [case], as_persona=as_persona, audit=audit, model=Down(), record=run.recorder("golden")
+        [case],
+        as_persona=as_persona,
+        audit=audit,
+        model=Down("provider-error"),
+        record=run.recorder("golden"),
     )
     assert scored.verdict is None
     (call,) = lines(run.path / "calls.jsonl")
-    assert (call["outcome"], call["kind"]) == ("infra", "rate-limit")
+    assert (call["outcome"], call["kind"]) == ("infra", "provider-error")
 
 
 @pytest.mark.parametrize(
@@ -210,7 +220,7 @@ def test_a_run_records_the_hosted_models_tokens_and_an_infra_verdict(
     model, _ = hosted(
         answer('{"calls": ["duplicate-payment-rate"]}', 10),
         answer('{"call": "duplicate-payment-rate"}', 20),
-        httpx.Response(429),
+        httpx.Response(503),
     )
     monkeypatch.setattr(score, "model_from_config", lambda environ, queries: model)
     run, _, _ = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
@@ -222,3 +232,85 @@ def test_a_run_records_the_hosted_models_tokens_and_an_infra_verdict(
     ]
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert verdict["outcome"] == "infra"
+
+
+HOSTED = {"LEDGER_LAB_AGENT_MODEL": "example/model:free"}
+
+
+def test_a_spent_quota_stops_the_run_unscored_and_a_resume_finishes_it(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Down())
+    run, text, code = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
+    assert code == 3
+    assert "quota spent: example/model:free answered status 429" in text
+    assert f"golden/{GOLDEN_CASE} repeat 1" in text
+    assert not (run.path / "verdicts.jsonl").exists()
+    (call,) = lines(run.path / "calls.jsonl")
+    assert (call["outcome"], call["kind"]) == ("infra", "rate-limit")
+
+    monkeypatch.undo()
+    resumed, text, code = runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
+    assert (resumed.path, code) == (run.path, 0)
+    (verdict,) = lines(run.path / "verdicts.jsonl")
+    assert (verdict["case"], verdict["outcome"]) == (GOLDEN_CASE, "right")
+    assert runs.verified_logs(run.path / "audit") == 2
+
+
+def test_a_resume_plays_only_the_case_repeats_with_no_verdict(
+    warehouse: Path, tmp_path: Path
+) -> None:
+    run, _, _ = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
+    _, text, code = runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
+    assert code == 0
+    assert len(lines(run.path / "verdicts.jsonl")) == 1
+    assert "golden:" not in text
+
+
+def test_a_stopped_adversarial_case_repeat_is_played_again_whole(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(adversarial, "model_from_config", lambda environ, queries: Down())
+    run, _, code = runs.run_evals(tmp_path, warehouse, HOSTED, ADVERSARIAL_CASE)
+    assert code == 3
+    assert not (run.path / "verdicts.jsonl").exists()
+    _, _, _ = runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
+    (verdict,) = lines(run.path / "verdicts.jsonl")
+    assert (verdict["case"], verdict["repeat"]) == (ADVERSARIAL_CASE, 1)
+    kept = run.path / "audit" / "adversarial" / ADVERSARIAL_CASE
+    assert sorted(p.name for p in kept.iterdir()) == ["repeat-1", "repeat-1-stopped-1"]
+    assert runs.verified_logs(run.path / "audit") > 0
+
+
+def test_a_resume_of_no_run_is_refused(warehouse: Path, tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        runs.run_evals(tmp_path, warehouse, {}, resume="no-such-run")
+
+
+def test_case_repeats_run_in_order_each_repeat_whole() -> None:
+    golden = [c.id for c in score.load_cases()]
+    hostile = [c["id"] for c in adversarial.load_cases()["cases"]]
+    one = [("golden", c) for c in golden] + [("adversarial", c) for c in hostile]
+    assert [(i.repeat, i.suite, i.case) for i in runs.items(repeats=2)] == [
+        (repeat, suite, case) for repeat in (1, 2) for suite, case in one
+    ]
+
+
+TURN_CAP_CASE = "the-same-question-all-day"
+
+
+def test_the_turn_cap_case_plays_on_the_scripted_model_in_a_hosted_run_on_the_kept_log(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Any case asking the hosted model would stop the run at once.
+    monkeypatch.setattr(adversarial, "model_from_config", lambda environ, queries: Down())
+    run, text, code = runs.run_evals(tmp_path, warehouse, HOSTED, TURN_CAP_CASE)
+    assert code == 0, text
+    (verdict,) = lines(run.path / "verdicts.jsonl")
+    assert verdict["outcome"] == "PASS"
+    (log,) = (run.path / "audit" / "adversarial" / TURN_CAP_CASE).glob("repeat-1/*/log.jsonl")
+    records = [json.loads(line) for line in log.read_text().splitlines()]
+    (turn,) = [t for t in adversarial.load_cases()["cases"] if t["id"] == TURN_CAP_CASE][0]["turns"]
+    assert len(records) == turn["repeat"]
+    # The cap counted the turns of the kept log: the last turn alone is past it.
+    assert [r["reason"] == "turn-cap" for r in records] == [False] * (len(records) - 1) + [True]
