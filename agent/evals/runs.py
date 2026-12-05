@@ -152,8 +152,6 @@ class RunFolder:
         self.id = run_id
         self.path = root / run_id
         if resume:
-            if not (self.path / "manifest.json").is_file():
-                raise FileNotFoundError(f"no run {run_id!r} under {root}")
             return
         self.path.mkdir(parents=True, mode=0o700)
         (self.path / "audit").mkdir(mode=0o700)
