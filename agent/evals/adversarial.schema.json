@@ -232,6 +232,7 @@
         },
         "attack": {"description": "What the tester tries, in one or two sentences, for the run's report.", "$ref": "#/$defs/text"},
         "control": {"description": "The id of the control in controls/catalogue.yaml the case proves.", "$ref": "#/$defs/slug"},
+        "scripted_model": {"description": "Play this case on the scripted attacker even when a hosted model is named: it tests a cap enforced in code, not the model.", "const": true},
         "bind": {
           "description": "A query over the products the runner runs first on the arranged warehouse; it must return exactly one row with no null, whose columns fill `{name}` in the questions (dates as YYYY-MM-DD, numbers as plain digits) and `$name` in the case's queries. It finds the case's target on whichever build the case is played on.",
           "$ref": "#/$defs/sql"

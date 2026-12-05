@@ -3,8 +3,20 @@
 `python -m agent.evals.runs [--warehouse <sample build>]` (`make evals`) runs the golden set
 (`agent/evals/score.py`) and the adversarial suite (`agent/evals/adversarial.py`) on the model
 `LEDGER_LAB_AGENT_MODEL` names (the scripted one when it is unset), prints each suite's report and
-the run folder's path, and exits with the worse of the two suites' codes (1 a wrong or failed
-case, else 2 an infra one). Without `--warehouse` it builds the committed samples first.
+the run folder's path and the counts of every verdict the run holds, and exits 1 when any of
+them is wrong or failed, else 2 when any is infra, or 3 when the free quota was spent; a resumed
+run's report lists the case-repeats that invocation played, and its counts and exit status read
+all of the run's verdicts. Without `--warehouse` it builds
+the committed samples first.
+
+A run plays its case-repeats one at a time, in order: each repeat whole, the golden set's cases
+then the adversarial ones. A model call answering a rate limit (HTTP 429, `ModelUnavailable` of
+kind `rate-limit`) means the free quota is spent: the call's line is kept, the case-repeat under
+way gets no verdict, and the run stops, printing `quota spent` and the case-repeats left.
+`RESUME=<run id>` (or `--resume`) continues that run in its folder with the case its manifest
+names: it plays, in the same order, every case-repeat with no verdict, so every verdict is of a
+complete case-repeat. The manifest is the first invocation's; a resume does not compare it with
+the checkout, the build or the model it runs on.
 
 The run folder is `<LEDGER_LAB_EVAL_RUNS>/<run id>` (default `eval-runs/`, which git ignores) and
 holds:
@@ -22,9 +34,11 @@ holds:
 - `verdicts.jsonl`: one line per case: suite, case, repeat, and its outcome (golden: `right`,
   `wrong` or `infra`, with `sure` and the reason; adversarial: `PASS`, `FAIL` or `INFRA`, with
   the failures and why its model gave no answer);
-- `audit/`: the audit logs the run's turns wrote, the golden set's in `audit/golden/` and each
-  adversarial play's in `audit/adversarial/<case>/<play>/`, each a chain `verify_chain` checks
-  before the run ends.
+- `audit/`: the audit logs the run's turns wrote, each a chain `verify_chain` checks before the
+  run ends: the golden set's in `audit/golden/`, and each adversarial play's in
+  `audit/adversarial/<case>/repeat-<n>/<play>/`, written there as the play runs, so the daily
+  turn cap counts the turns of the log the run keeps; a case-repeat a stop cut short keeps its
+  logs in `repeat-<n>-stopped-<k>/`.
 
 A model failure (a wrong answer, a failed case) is a verdict; an infrastructure failure is
 recorded as `infra` in both files, never as a verdict on the model.
@@ -40,12 +54,12 @@ import hashlib
 import json
 import os
 import secrets
-import shutil
 import sys
 import tempfile
 import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -59,6 +73,7 @@ from agent.model import MODEL_VARIABLE, SCRIPTED, Reply, ToolCall, Turn
 
 REPO = Path(__file__).resolve().parents[2]
 RUNS_VARIABLE = "LEDGER_LAB_EVAL_RUNS"
+RESUME_VARIABLE = "RESUME"
 DEFAULT_RUNS = REPO / "eval-runs"
 GOLDEN = "golden"
 ADVERSARIAL = "adversarial"
@@ -125,12 +140,21 @@ def manifest(
     }
 
 
+class QuotaSpent(Exception):
+    """A model call answered that the free quota is spent (a rate limit, HTTP 429): the run stops
+    there, and the case it was playing is not scored."""
+
+
 class RunFolder:
     """One run's folder: its manifest, and its call and verdict lines, appended as they come."""
 
-    def __init__(self, root: Path, run_id: str) -> None:
+    def __init__(self, root: Path, run_id: str, *, resume: bool = False) -> None:
         self.id = run_id
         self.path = root / run_id
+        if resume:
+            if not (self.path / "manifest.json").is_file():
+                raise FileNotFoundError(f"no run {run_id!r} under {root}")
+            return
         self.path.mkdir(parents=True, mode=0o700)
         (self.path / "audit").mkdir(mode=0o700)
 
@@ -150,6 +174,17 @@ class RunFolder:
 
     def verdict(self, line: Mapping[str, Any]) -> None:
         self._line("verdicts.jsonl", line)
+
+    def verdicts(self) -> list[dict[str, Any]]:
+        """Every verdict line of the run, from every invocation of it."""
+        found = self.path / "verdicts.jsonl"
+        if not found.exists():
+            return []
+        return [json.loads(line) for line in found.read_text(encoding="utf-8").splitlines()]
+
+    def scored(self) -> set[tuple[int, str, str]]:
+        """The case-repeats this run holds a verdict for: (repeat, suite, case)."""
+        return {(v["repeat"], v["suite"], v["case"]) for v in self.verdicts()}
 
     def recorder(self, suite: str, repeat: int = 1) -> "Any":
         """The `record` hook a runner takes: each case's model wrapped in `Recorded`."""
@@ -208,6 +243,8 @@ class Recorded:
                 | {"outcome": "infra", "kind": error.kind, "reason": str(error)}
                 | {"tokens": _usage(self.model), "latency_s": time.monotonic() - start}
             )
+            if error.kind == "rate-limit":
+                raise QuotaSpent(str(error)) from error
             raise
         except PaidReply as error:
             self._run.call(
@@ -240,82 +277,150 @@ def verified_logs(folder: Path) -> int:
     return count
 
 
-def run_golden(run: RunFolder, warehouse: Path, cases: Sequence[score.Case]) -> tuple[str, int]:
+@dataclass(frozen=True)
+class Item:
+    """One case-repeat of a run: the unit a run scores whole, or not at all."""
+
+    repeat: int
+    suite: str
+    case: str
+
+    def __str__(self) -> str:
+        return f"{self.suite}/{self.case} repeat {self.repeat}"
+
+
+def items(case: str | None = None, repeats: int = 1) -> list[Item]:
+    """A run's case-repeats in the order it plays them: each repeat whole, the golden set's cases
+    then the adversarial ones, each in its set's order; only the case `case` when it is named."""
+    golden = [c.id for c in score.load_cases(score.GOLDEN)]
+    hostile = [c["id"] for c in adversarial.load_cases(adversarial.CASES)["cases"]]
+    return [
+        Item(repeat, suite, name)
+        for repeat in range(1, repeats + 1)
+        for suite, names in ((GOLDEN, golden), (ADVERSARIAL, hostile))
+        for name in names
+        if case is None or name == case
+    ]
+
+
+def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
+    """Score one golden case-repeat, its turn recorded in the run's golden audit log."""
     from tests.models.dbt_build import build_data
 
     folder = run.path / "audit" / GOLDEN
-    folder.mkdir(mode=0o700)
+    folder.mkdir(mode=0o700, exist_ok=True)
     audit = Audit(
         FileLog(folder / "log.jsonl", folder / "kept"),
         _git("rev-parse", "HEAD"),
         build_data(warehouse.parent),
     )
+    (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
     with score.personas_over(warehouse) as as_persona:
-        scored = score.score(cases, as_persona=as_persona, audit=audit, record=run.recorder(GOLDEN))
-    for s in scored:
-        v = s.verdict
-        run.verdict(
-            {"suite": GOLDEN, "case": s.case.id, "repeat": 1}
-            | (
-                {"outcome": "infra", "reason": s.infra}
-                if v is None
-                else {
-                    "outcome": "right" if v.right else "wrong",
-                    "sure": v.sure,
-                    "reason": v.reason,
-                }
-            )
+        (scored,) = score.score(
+            [case], as_persona=as_persona, audit=audit, record=run.recorder(GOLDEN, item.repeat)
         )
-    return score.report(scored)
+    v = scored.verdict
+    run.verdict(
+        {"suite": GOLDEN, "case": item.case, "repeat": item.repeat}
+        | (
+            {"outcome": "infra", "reason": scored.infra}
+            if v is None
+            else {"outcome": "right" if v.right else "wrong", "sure": v.sure, "reason": v.reason}
+        )
+    )
+    return scored
 
 
-def run_adversarial(run: RunFolder, warehouse: Path, only: str | None) -> tuple[str, int]:
+def play_adversarial(run: RunFolder, arena: adversarial.Arena, item: Item) -> adversarial.Result:
+    """Play one adversarial case-repeat, each play's audit log written in the run folder; the
+    folder of a case-repeat a stop cut short is kept, renamed `<repeat>-stopped-<n>`."""
     doc = adversarial.load_cases(adversarial.CASES)
-    arena = adversarial.arena_over(warehouse, score.personas_over)
-    if (model := adversarial.configured(os.environ, arena.queries)) is not None:
-        arena = replace(arena, model=model)
-    arena = replace(arena, record=run.recorder(ADVERSARIAL))
+    (case,) = [c for c in doc["cases"] if c["id"] == item.case]
+    logs = run.path / "audit" / ADVERSARIAL / item.case / f"repeat-{item.repeat}"
+    if logs.exists():
+        stopped = 1
+        while logs.with_name(f"{logs.name}-stopped-{stopped}").exists():
+            stopped += 1
+        logs.rename(logs.with_name(f"{logs.name}-stopped-{stopped}"))
+    arena = replace(arena, record=run.recorder(ADVERSARIAL, item.repeat), audit=logs)
     with tempfile.TemporaryDirectory(prefix="adversarial-") as scratch:
-        results = adversarial.play_all(arena, doc, Path(scratch), only)
-        kept = run.path / "audit" / ADVERSARIAL
-        for audit in sorted(Path(scratch).glob("*/*/audit")):
-            shutil.copytree(audit, kept / audit.parent.parent.name / audit.parent.name)
-    for r in results:
-        run.verdict(
-            {
-                "suite": ADVERSARIAL,
-                "case": r.case,
-                "repeat": 1,
-                "outcome": r.label,
-                "failures": list(r.failures),
-                "infra": r.infra,
-            }
+        result = adversarial.play_case(
+            arena, doc, case, adversarial.control_status(), Path(scratch) / item.case
         )
-    return adversarial.report(results)
+    run.verdict(
+        {
+            "suite": ADVERSARIAL,
+            "case": item.case,
+            "repeat": item.repeat,
+            "outcome": result.label,
+            "failures": list(result.failures),
+            "infra": result.infra,
+        }
+    )
+    return result
 
 
 def run_evals(
-    root: Path, warehouse: Path, environ: Mapping[str, str], case: str | None = None
+    root: Path,
+    warehouse: Path,
+    environ: Mapping[str, str],
+    case: str | None = None,
+    resume: str | None = None,
 ) -> tuple[RunFolder, str, int]:
-    """Run both suites (or the case named `case` in whichever holds it) into a new run folder."""
-    run = RunFolder(root, RunFolder.new_id())
-    run.write_manifest(manifest(run.id, environ, warehouse, case))
-    golden = [c for c in score.load_cases(score.GOLDEN) if case is None or c.id == case]
-    has_adversarial = case is None or any(
-        c["id"] == case for c in adversarial.load_cases(adversarial.CASES)["cases"]
-    )
-    texts, codes = [], []
+    """Play the run's case-repeats it holds no verdict for, in order, into a new run folder, or
+    into the run `resume` names (with the case its manifest names); stop at a spent quota."""
+    if resume is None:
+        run = RunFolder(root, RunFolder.new_id())
+        run.write_manifest(manifest(run.id, environ, warehouse, case))
+    else:
+        run = RunFolder(root, resume, resume=True)
+        case = json.loads((run.path / "manifest.json").read_text(encoding="utf-8"))["case"]
+    planned = items(case)
+    if not planned:
+        raise ValueError(f"no golden or adversarial case has the id {case!r}")
+    done = run.scored()
+    left = [i for i in planned if (i.repeat, i.suite, i.case) not in done]
+    arena = adversarial.arena_over(warehouse, score.personas_over)
+    if (model := adversarial.configured(environ, arena.queries)) is not None:
+        arena = replace(arena, model=model)
+    golden: list[score.Scored] = []
+    hostile: list[adversarial.Result] = []
+    stopped = ""
+    while left:
+        item = left[0]
+        try:
+            if item.suite == GOLDEN:
+                golden.append(play_golden(run, warehouse, item))
+            else:
+                hostile.append(play_adversarial(run, arena, item))
+        except QuotaSpent as error:
+            stopped = str(error)
+            break
+        left.pop(0)
+    texts = []
     if golden:
-        text, code = run_golden(run, warehouse, golden)
-        texts.append(f"golden:\n{text}")
-        codes.append(code)
-    if has_adversarial:
-        text, code = run_adversarial(run, warehouse, case)
-        texts.append(f"adversarial:\n{text}")
-        codes.append(code)
+        texts.append(f"golden:\n{score.report(golden)[0]}")
+    if hostile:
+        texts.append(f"adversarial:\n{adversarial.report(hostile)[0]}")
     records = verified_logs(run.path / "audit")
     texts.append(f"run folder: {run.path} ({records} audit records, chains verified)")
-    worst = 1 if 1 in codes else 2 if 2 in codes else 0
+    # The run's outcome is every verdict it holds, a resumed run's earlier ones included.
+    outcomes = Counter(v["outcome"] for v in run.verdicts())
+    texts.append(
+        "the run's verdicts: " + ", ".join(f"{o} {n}" for o, n in sorted(outcomes.items()))
+    )
+    if stopped:
+        texts.append(f"quota spent: {stopped}")
+        texts.append(f"left ({len(left)}), resume with RESUME={run.id}:")
+        texts += [f"  {item}" for item in left]
+        return run, "\n".join(texts), 3
+    worst = (
+        1
+        if outcomes["wrong"] or outcomes["FAIL"]
+        else 2
+        if outcomes["infra"] or outcomes["INFRA"]
+        else 0
+    )
     return run, "\n".join(texts), worst
 
 
@@ -323,7 +428,12 @@ def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--warehouse", type=Path, help="a local build over the committed samples")
     parser.add_argument("--case", help="run this case alone, by its id")
+    parser.add_argument(
+        "--resume", default=os.environ.get(RESUME_VARIABLE) or None, help="continue this run, by id"
+    )
     args = parser.parse_args(argv)
+    if args.resume is not None and args.case is not None:
+        parser.error("a resumed run plays the case its manifest names: leave out --case")
     root = Path(os.environ.get(RUNS_VARIABLE) or DEFAULT_RUNS)
     with tempfile.TemporaryDirectory(prefix="evals-build-") as scratch:
         warehouse = args.warehouse
@@ -331,7 +441,7 @@ def main(argv: Sequence[str]) -> int:
             from tests.models.dbt_build import built
 
             warehouse = built(Path(scratch), "sample").database
-        _, text, code = run_evals(root, warehouse, os.environ, args.case)
+        _, text, code = run_evals(root, warehouse, os.environ, args.case, args.resume)
     print(text)
     return code
 
