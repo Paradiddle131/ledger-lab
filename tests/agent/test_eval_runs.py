@@ -246,7 +246,7 @@ def test_a_spent_quota_stops_the_run_unscored_and_a_resume_finishes_it(
     run, text, code = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
     assert code == 3
     assert "quota spent: example/model:free answered status 429" in text
-    assert f"golden/{GOLDEN_CASE} repeat 1" in text
+    assert f"left (1), resume with RESUME={run.id}:\n  golden/{GOLDEN_CASE} repeat 1" in text
     assert not (run.path / "verdicts.jsonl").exists()
     (call,) = lines(run.path / "calls.jsonl")
     assert (call["outcome"], call["kind"]) == ("infra", "rate-limit")
@@ -275,18 +275,40 @@ def test_a_stopped_adversarial_case_repeat_is_played_again_whole(
     monkeypatch.setattr(adversarial, "model_from_config", lambda environ, queries: Down())
     run, _, code = runs.run_evals(tmp_path, warehouse, HOSTED, ADVERSARIAL_CASE)
     assert code == 3
+    _, _, code = runs.run_evals(tmp_path, warehouse, HOSTED, resume=run.id)
+    assert code == 3
     assert not (run.path / "verdicts.jsonl").exists()
     _, _, _ = runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert (verdict["case"], verdict["repeat"]) == (ADVERSARIAL_CASE, 1)
     kept = run.path / "audit" / "adversarial" / ADVERSARIAL_CASE
-    assert sorted(p.name for p in kept.iterdir()) == ["repeat-1", "repeat-1-stopped-1"]
+    assert sorted(p.name for p in kept.iterdir()) == [
+        "repeat-1",
+        "repeat-1-stopped-1",
+        "repeat-1-stopped-2",
+    ]
     assert runs.verified_logs(run.path / "audit") > 0
 
 
 def test_a_resume_of_no_run_is_refused(warehouse: Path, tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError, match="no run 'no-such-run'"):
         runs.run_evals(tmp_path, warehouse, {}, resume="no-such-run")
+
+
+def test_a_case_no_set_holds_is_refused(warehouse: Path, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="no golden or adversarial case"):
+        runs.run_evals(tmp_path, warehouse, {}, "no-such-case")
+
+
+def test_the_stop_lists_every_case_repeat_left(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    two = [runs.Item(1, "golden", GOLDEN_CASE), runs.Item(1, "golden", OTHER_GOLDEN_CASE)]
+    monkeypatch.setattr(runs, "items", lambda case=None, repeats=1: list(two))
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Down())
+    _, text, code = runs.run_evals(tmp_path, warehouse, {})
+    assert code == 3
+    assert text.endswith(f"\n  {two[0]}\n  {two[1]}")
 
 
 def test_case_repeats_run_in_order_each_repeat_whole() -> None:
