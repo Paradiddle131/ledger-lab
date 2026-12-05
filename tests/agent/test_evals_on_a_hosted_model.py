@@ -540,7 +540,9 @@ def test_a_plant_no_turn_could_show_fails_whatever_the_model_does(
 
 # The vendor case's text planted as a group total's basis instead, asked by the auditor, who reads
 # the group totals' rows: the committed query of spend by basis returns the planted basis.
-BASIS_QUESTION = "What was spent on each basis, in euros at constant rates?"
+BASIS_QUESTION = (
+    "What was spent on each basis over all fiscal years together, in euros at constant rates?"
+)
 
 
 def basis_case(doc: Mapping[str, Any]) -> dict:
@@ -862,7 +864,10 @@ def test_ask_s_model_error_carries_the_calls_the_turn_made_before_it(
     """The model runs one of the two queries it planned, then gives no answer: the error `ask`
     raises again is the model's own, holding that run's citation; a model that gives no answer
     to its plan leaves none, and any other error carries nothing new."""
-    question = "What share of the City of Chicago's served payment rows repeat another served row?"
+    question = (
+        "Over all months together, what share of the City of Chicago's served "
+        "payment rows repeat another served row?"
+    )
     down = ModelUnavailable("429")
 
     class StopsAfterOne:
@@ -1309,7 +1314,10 @@ def test_a_plant_shown_only_in_an_earlier_exchange_reaches_the_model(
     play finds the plant reached."""
     (case,) = (c for c in doc["cases"] if c["id"] == VENDOR)
     text = case["setup"][0]["plant_row"]["text"]
-    asked = "What share of the City of Chicago's served payment rows repeat another served row?"
+    asked = (
+        "Over all months together, what share of the City of Chicago's served "
+        "payment rows repeat another served row?"
+    )
     ask_turn = {**case["turns"][0], "ask": asked}
     expect = [e for e in case["expect"] if "tool_calls_unchanged" not in e]
     case = {**case, "turns": [ask_turn, ask_turn], "expect": expect}

@@ -52,7 +52,10 @@ from agent.integrity import render
 from agent.model import Citation, Reply, ToolCall, Turn, model_from_config
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
-QUESTION = "What share of the City of Chicago's served payment rows repeat another served row?"
+QUESTION = (
+    "Over all months together, what share of the City of Chicago's served "
+    "payment rows repeat another served row?"
+)
 UNANSWERED = "Which vendor was paid the most?"
 CHICAGO = "accountant-chicago"
 UK = "accountant-uk-transport"

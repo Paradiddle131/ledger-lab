@@ -51,7 +51,10 @@ AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 OnEngine = Callable[[str], Connection]
 # A verified question over the payments of one entity, Chicago: a persona reading Chicago's rows
 # gets a share, one reading only another entity's rows gets the empty sum's null.
-QUESTION = "What share of the City of Chicago's served payment rows repeat another served row?"
+QUESTION = (
+    "Over all months together, what share of the City of Chicago's served "
+    "payment rows repeat another served row?"
+)
 QUERY = "duplicate-payment-rate"
 CHICAGO = "accountant-chicago"
 UK = "accountant-uk-transport"

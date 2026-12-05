@@ -39,7 +39,10 @@ from agent.sessions import RETENTION, Conversation, ForeignSession, Sessions
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 REPO = Path(__file__).resolve().parents[2]
 EXAMPLES = REPO / "tests/agent/audit_examples.yaml"
-QUESTION = "What share of the City of Chicago's served payment rows repeat another served row?"
+QUESTION = (
+    "Over all months together, what share of the City of Chicago's served "
+    "payment rows repeat another served row?"
+)
 CHICAGO = "accountant-chicago"
 UK = "accountant-uk-transport"
 

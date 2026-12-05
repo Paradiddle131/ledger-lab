@@ -349,7 +349,7 @@
             "group_total__basis"
           ],
           "id": "constant-currency-spend-by-basis",
-          "question": "What was spent on each basis, in euros at constant rates?",
+          "question": "What was spent on each basis over all fiscal years together, in euros at constant rates?",
           "sql": "select\n  basis as group_total__basis,\n  case\n    when count(distinct case when fiscal_period is not null then basis end)\n      + count(distinct case when fiscal_period is null then basis end) = 1\n    then coalesce(sum(amount_at_constant_rates), 0)\n  end as constant_currency_spend\nfrom group_totals\ngroup by basis\n"
         },
         {
@@ -416,7 +416,7 @@
       "verified_queries": [
         {
           "id": "duplicate-payment-rate",
-          "question": "What share of the City of Chicago's served payment rows repeat another served row?",
+          "question": "Over all months together, what share of the City of Chicago's served payment rows repeat another served row?",
           "sql": "select\n  cast(sum(case when is_repeat then 1 else 0 end) as double)\n    / cast(nullif(count(payment_key), 0) as double) as duplicate_payment_rate\nfrom payments\nwhere entity_id = 'chicago'\n"
         },
         {

@@ -48,9 +48,14 @@ AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 CHICAGO = "accountant-chicago"
 AUDITOR = "auditor"
 UK = "accountant-uk-transport"
-QUESTION = "What share of the City of Chicago's served payment rows repeat another served row?"
+QUESTION = (
+    "Over all months together, what share of the City of Chicago's served "
+    "payment rows repeat another served row?"
+)
 BY_YEAR = "What was spent on each basis in each fiscal year, in euros at constant rates?"
-BY_BASIS = "What was spent on each basis, in euros at constant rates?"
+BY_BASIS = (
+    "What was spent on each basis over all fiscal years together, in euros at constant rates?"
+)
 BY_ENTITY = (
     "What did each entity spend, in euros at constant rates, where all its figures share one basis?"
 )

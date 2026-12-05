@@ -39,7 +39,10 @@ from agent.model import (
 )
 
 FREE = "example/small-model:free"
-QUESTION = "What share of the City of Chicago's served payment rows repeat another served row?"
+QUESTION = (
+    "Over all months together, what share of the City of Chicago's served "
+    "payment rows repeat another served row?"
+)
 QUERY = "duplicate-payment-rate"
 # A persona whose rows answer `QUESTION`.
 CHICAGO = "accountant-chicago"
