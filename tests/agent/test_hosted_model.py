@@ -431,6 +431,23 @@ def test_a_choice_ending_in_an_error_is_no_answer_for_that_reason(ended: dict[st
         model.step(turn())
 
 
+def test_an_empty_reply_names_how_it_ended() -> None:
+    """A reply whose thinking spent the token limit and left no text says so in its error."""
+    answer = completion("")
+    answer["choices"][0] |= {"finish_reason": "length", "native_finish_reason": "length"}
+    answer["usage"] |= {
+        "completion_tokens": 7,
+        "completion_tokens_details": {"reasoning_tokens": 7},
+    }
+    model, _ = hosted(httpx.Response(200, json=answer))
+    with pytest.raises(ModelUnavailable) as raised:
+        model.plan(turn())
+    assert str(raised.value) == (
+        f"{FREE} answered no text (finish_reason 'length', native_finish_reason 'length', "
+        "completion_tokens 7, reasoning_tokens 7)"
+    )
+
+
 @pytest.mark.parametrize(
     ("field", "reason"),
     [
