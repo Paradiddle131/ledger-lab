@@ -2,6 +2,7 @@
 system in place of Cloud Storage."""
 
 import io
+import re
 import tarfile
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from fences import blocks, unquote
 from fsspec.implementations.memory import MemoryFileSystem
 
 from agent.evals import keep, runs, score
+from ingest.bucket import BucketError
 from tests.agent.test_eval_runs import GOLDEN_CASE, Down
 
 LAB = {"LEDGER_LAB_GCP_PROJECT": "the-lab-project"}
@@ -157,6 +159,23 @@ def test_a_client_that_cannot_be_made_is_reported_as_a_refused_copy(
     with pytest.raises(keep.KeepError, match=r"^cannot upload .*\(RuntimeError\)$"):
         keep.keep(folder(tmp_path), LAB)
     with pytest.raises(keep.KeepError, match=r"^cannot read .*\(RuntimeError\)$"):
+        keep.fetch("20260101T000000Z-abcdef", tmp_path / "back", LAB)
+
+
+def test_a_client_refused_for_want_of_credentials_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The client's own error names its cause (no bucket, no account), so the line the owner reads
+    says what to fix, not only that the client failed."""
+    refused = "cannot make the Cloud Storage client (DefaultCredentialsError)"
+
+    def no_credentials() -> None:
+        raise BucketError(refused)
+
+    monkeypatch.setattr(keep, "cloud_storage", no_credentials)
+    with pytest.raises(keep.KeepError, match=rf"^cannot upload .*\({re.escape(refused)}\)$"):
+        keep.keep(folder(tmp_path), LAB)
+    with pytest.raises(keep.KeepError, match=rf"^cannot read .*\({re.escape(refused)}\)$"):
         keep.fetch("20260101T000000Z-abcdef", tmp_path / "back", LAB)
 
 

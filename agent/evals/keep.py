@@ -29,7 +29,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from ingest.bucket import cloud_storage
+from ingest.bucket import BucketError, cloud_storage
 
 PROJECT_SEAM = Path(__file__).resolve().parents[2] / "platform" / "gcp_project.py"
 
@@ -62,6 +62,12 @@ def archive(folder: Path) -> bytes:
     return data.getvalue()
 
 
+def cause(error: Exception) -> str:
+    """What a failed call names: a `BucketError`'s own words, which name no bucket or account,
+    such as a client that cannot be made for want of credentials; else only the error's type."""
+    return str(error) if isinstance(error, BucketError) else type(error).__name__
+
+
 def keep(folder: Path, env: Mapping[str, str], fs: Any = None) -> str | None:
     """Copy the run folder to the eval runs bucket as one object and return its name; None, with
     no call made, outside the lab's own environment."""
@@ -73,7 +79,7 @@ def keep(folder: Path, env: Mapping[str, str], fs: Any = None) -> str | None:
         fs = cloud_storage() if fs is None else fs
         fs.pipe_file(f"{root}/{name}", archive(folder))
     except Exception as error:
-        raise KeepError(f"cannot upload {name} ({type(error).__name__})") from None
+        raise KeepError(f"cannot upload {name} ({cause(error)})") from None
     return name
 
 
@@ -91,7 +97,7 @@ def fetch(run_id: str, into: Path, env: Mapping[str, str], fs: Any = None) -> Pa
         fs = cloud_storage() if fs is None else fs
         data = fs.cat_file(f"{root}/{name}")
     except Exception as error:
-        raise KeepError(f"cannot read {name} ({type(error).__name__})") from None
+        raise KeepError(f"cannot read {name} ({cause(error)})") from None
     into.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix=".keep-", dir=into))
     try:

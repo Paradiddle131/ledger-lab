@@ -19,6 +19,7 @@ import google_crc32c
 import pytest
 from conftest import REPO
 from fsspec.implementations.memory import MemoryFileSystem
+from google.auth.exceptions import DefaultCredentialsError
 
 from ingest.bucket import (
     LOCK,
@@ -425,7 +426,7 @@ def test_the_client_sends_no_credential_behind_the_proxy_and_the_machines_elsewh
     else:
         monkeypatch.setenv("CLOUDSDK_AUTH_ACCESS_TOKEN", injected)
     cloud_storage()
-    assert [kwargs["token"] for kwargs in made] == [token]
+    assert [(kwargs["token"], kwargs["access"]) for kwargs in made] == [(token, "read_write")]
 
 
 def test_a_client_that_cannot_be_made_is_a_bucket_error_the_landing_reports(
@@ -438,11 +439,12 @@ def test_a_client_that_cannot_be_made_is_a_bucket_error_the_landing_reports(
     from ingest import fetch
 
     def no_credentials(**kwargs: Any) -> None:
-        raise ValueError("no default credentials")
+        raise DefaultCredentialsError("no default credentials")
 
     monkeypatch.setattr(gcsfs.core, "GCSFileSystem", no_credentials)
     monkeypatch.delenv("CLOUDSDK_AUTH_ACCESS_TOKEN", raising=False)
-    with pytest.raises(BucketError, match=r"^cannot make the Cloud Storage client \(ValueError\)$"):
+    refused = r"^cannot make the Cloud Storage client \(DefaultCredentialsError\)$"
+    with pytest.raises(BucketError, match=refused):
         cloud_storage()
     env = {"LEDGER_LAB_GCP_PROJECT": "the-lab", "LEDGER_LAB_LANDING": "gs://the-lab-landing"}
     for name, value in env.items():
