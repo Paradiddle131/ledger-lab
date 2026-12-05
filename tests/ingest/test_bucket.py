@@ -26,6 +26,7 @@ from ingest.bucket import (
     Bucket,
     BucketError,
     bucket_name,
+    cloud_storage,
     lab_project,
 )
 from ingest.fetch import landing_path
@@ -359,6 +360,7 @@ def test_a_failing_call_prints_neither_the_bucket_nor_the_account() -> None:
     proxies = {"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"}
     env = {k: v for k, v in os.environ.items() if k not in proxies}
     env["STORAGE_EMULATOR_HOST"] = f"http://127.0.0.1:{server.server_port}"
+    env["CLOUDSDK_AUTH_ACCESS_TOKEN"] = "proxy-injected"  # noqa: S105 - the proxy's placeholder
     try:
         result = subprocess.run(
             [sys.executable, "-c", READER, BUCKET_NAME],
@@ -399,3 +401,28 @@ def test_the_landing_bucket_holds_the_local_landing_byte_for_byte() -> None:
         crc = google_crc32c.value(data).to_bytes(4, "big")
         assert stored["crc32c"] == base64.b64encode(crc).decode(), name
     print(f"{len(files)} objects, {sum(map(len, files.values()))} bytes, as landed locally")
+
+
+@pytest.mark.parametrize(
+    ("injected", "token"),
+    [
+        ("proxy-injected", "anon"),  # behind the cloud session's proxy, which adds the credential
+        (None, "google_default"),  # the owner's machine: application default credentials
+        (" \t", "google_default"),  # blank, as platform/cost_check.py reads it
+    ],
+)
+def test_the_client_sends_no_credential_behind_the_proxy_and_the_machines_elsewhere(
+    monkeypatch: pytest.MonkeyPatch, injected: str | None, token: str
+) -> None:
+    """The landing's and the eval runs' client (`cloud_storage()`, the environment read as both
+    call it) takes the credential the session's own signal names."""
+    import gcsfs.core
+
+    made: list[dict[str, Any]] = []
+    monkeypatch.setattr(gcsfs.core, "GCSFileSystem", lambda **kwargs: made.append(kwargs))
+    if injected is None:
+        monkeypatch.delenv("CLOUDSDK_AUTH_ACCESS_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("CLOUDSDK_AUTH_ACCESS_TOKEN", injected)
+    cloud_storage()
+    assert [kwargs["token"] for kwargs in made] == [token]
