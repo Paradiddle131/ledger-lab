@@ -426,3 +426,27 @@ def test_the_client_sends_no_credential_behind_the_proxy_and_the_machines_elsewh
         monkeypatch.setenv("CLOUDSDK_AUTH_ACCESS_TOKEN", injected)
     cloud_storage()
     assert [kwargs["token"] for kwargs in made] == [token]
+
+
+def test_a_client_that_cannot_be_made_is_a_bucket_error_the_landing_reports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Off the proxy with no application default credentials gcsfs refuses to make the client;
+    the landing reports it as its own error, never a traceback."""
+    import gcsfs.core
+
+    from ingest import fetch
+
+    def no_credentials(**kwargs: Any) -> None:
+        raise ValueError("no default credentials")
+
+    monkeypatch.setattr(gcsfs.core, "GCSFileSystem", no_credentials)
+    monkeypatch.delenv("CLOUDSDK_AUTH_ACCESS_TOKEN", raising=False)
+    with pytest.raises(BucketError, match=r"^cannot make the Cloud Storage client \(ValueError\)$"):
+        cloud_storage()
+    env = {"LEDGER_LAB_GCP_PROJECT": "the-lab", "LEDGER_LAB_LANDING": "gs://the-lab-landing"}
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("GCP_PROJECT", raising=False)
+    with pytest.raises(fetch.FetchError, match="cannot make the Cloud Storage client"):
+        fetch.landing()
