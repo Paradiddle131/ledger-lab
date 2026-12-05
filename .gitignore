@@ -52,6 +52,7 @@ build/
 dist/
 *.egg-info/
 target/
+eval-runs/
 dbt_packages/
 logs/
 .terraform/

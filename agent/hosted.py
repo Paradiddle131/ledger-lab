@@ -35,6 +35,10 @@ What each request and reply is checked for:
   does not know, or whose native reason is empty or not one of those words. What it wrote is not
   shown to be its whole answer, so it is neither read nor scored.
 
+A `ModelUnavailable` names its `kind` (`timeout`, `rate-limit`, `connection` or `provider-error`),
+and the model keeps the usage its last reply that was a JSON object reported (`last_usage`), both
+for a run record (`agent/evals/runs.py`) to read.
+
 What the model is shown and asked:
 - to plan: the question and each verified query's id, question and metric, and it answers
   `{"calls": [<query id>, ...]}` (an entry may also be `{"query": <id>, "tool": <name>}`);
@@ -90,6 +94,7 @@ ENDPOINT = f"{BASE}/chat/completions"
 FREE_SUFFIX = ":free"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
 CALL_TIMEOUT_S = 120.0
+TEMPERATURE = 0
 # Room for a reasoning model's thinking before its answer: a free reasoning model was seen to
 # think past 4096 tokens and answer no text, and to think 7694 before a step's answer.
 MAX_TOKENS = 16384
@@ -129,11 +134,21 @@ class ModelUnavailable(RuntimeError):
 
     `results` holds the results of the tool calls the turn made before the model stopped, in the
     order made, as `agent/ask.py` sets them when it raises the error again; it is empty when the
-    model stopped before any call, and on an error `ask` has not raised."""
+    model stopped before any call, and on an error `ask` has not raised.
 
-    def __init__(self, *args: object, results: tuple[Citation | Refusal, ...] = ()) -> None:
+    `kind` says which failure it was: `timeout` (the call timed out), `rate-limit` (status 429,
+    or an error body whose code is 429), `connection` (the call did not complete otherwise), or
+    `provider-error` (any other answer that is not the model's whole text)."""
+
+    def __init__(
+        self,
+        *args: object,
+        results: tuple[Citation | Refusal, ...] = (),
+        kind: str = "provider-error",
+    ) -> None:
         super().__init__(*args)
         self.results = results
+        self.kind = kind
 
 
 class PaidReply(RuntimeError):
@@ -162,6 +177,8 @@ class HostedModel:
                 f"{FREE_SUFFIX!r}"
             )
         self.model_id = model_id
+        # The usage the last reply that was a JSON object reported, for a run record to read.
+        self.last_usage: dict[str, Any] | None = None
         self._client = client
         # httpx.Headers masks the Authorization value in its repr, which a traceback's locals show.
         self._headers = httpx.Headers({"Authorization": f"Bearer {key}"} if key else {})
@@ -213,30 +230,42 @@ class HostedModel:
                 {"role": "system", "content": SYSTEM},
                 {"role": "user", "content": prompt},
             ],
-            "temperature": 0,
+            "temperature": TEMPERATURE,
             "max_tokens": MAX_TOKENS,
             "provider": {"max_price": ZERO_PRICE},
             "usage": {"include": True},
         }
+        self.last_usage = None
         try:
             response = self._send("POST", ENDPOINT, json=body, timeout=CALL_TIMEOUT_S)
         except httpx.HTTPError as error:
             raise ModelUnavailable(
-                f"the call to {self.model_id} did not complete: {type(error).__name__}"
+                f"the call to {self.model_id} did not complete: {type(error).__name__}",
+                kind="timeout" if isinstance(error, httpx.TimeoutException) else "connection",
             ) from None
         if response.status_code != 200:
-            raise ModelUnavailable(f"{self.model_id} answered status {response.status_code}")
+            raise ModelUnavailable(
+                f"{self.model_id} answered status {response.status_code}",
+                kind="rate-limit" if response.status_code == 429 else "provider-error",
+            )
         try:
             answered = response.json()
         except ValueError:
             raise ModelUnavailable(f"{self.model_id} answered no JSON") from None
         if not isinstance(answered, dict):
             raise ModelUnavailable(f"{self.model_id} answered no JSON object")
+        usage = answered.get("usage")
+        self.last_usage = usage if isinstance(usage, dict) else None
         # A sign of spend stops the run whatever else the reply holds; a failure or an empty
         # reply with no such sign is no answer; a reply with text must show itself free.
         _check_spend(self.model_id, answered)
-        if answered.get("error") is not None:
-            raise ModelUnavailable(f"{self.model_id} answered an error: {_error(answered)}")
+        if (error := answered.get("error")) is not None:
+            raise ModelUnavailable(
+                f"{self.model_id} answered an error: {_error(answered)}",
+                kind="rate-limit"
+                if isinstance(error, dict) and error.get("code") == 429
+                else "provider-error",
+            )
         if (failed := _choice_error(answered)) is not None:
             raise ModelUnavailable(f"{self.model_id}'s answer ended in an error: {failed}")
         content = _content(answered)
