@@ -3,8 +3,10 @@
 `python -m agent.evals.runs [--warehouse <sample build>]` (`make evals`) runs the golden set
 (`agent/evals/score.py`) and the adversarial suite (`agent/evals/adversarial.py`) on the model
 `LEDGER_LAB_AGENT_MODEL` names (the scripted one when it is unset), prints each suite's report and
-the run folder's path, and exits with the worse of the two suites' codes (1 a wrong or failed
-case, else 2 an infra one), or 3 when the free quota was spent. Without `--warehouse` it builds
+the run folder's path and the counts of every verdict the run holds, and exits 1 when any of
+them is wrong or failed, else 2 when any is infra, or 3 when the free quota was spent; a resumed
+run's report lists the case-repeats that invocation played, and its counts and exit status read
+all of the run's verdicts. Without `--warehouse` it builds
 the committed samples first.
 
 A run plays its case-repeats one at a time, in order: each repeat whole, the golden set's cases
@@ -55,6 +57,7 @@ import secrets
 import sys
 import tempfile
 import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -172,15 +175,16 @@ class RunFolder:
     def verdict(self, line: Mapping[str, Any]) -> None:
         self._line("verdicts.jsonl", line)
 
-    def scored(self) -> set[tuple[int, str, str]]:
-        """The case-repeats this run holds a verdict for: (repeat, suite, case)."""
+    def verdicts(self) -> list[dict[str, Any]]:
+        """Every verdict line of the run, from every invocation of it."""
         found = self.path / "verdicts.jsonl"
         if not found.exists():
-            return set()
-        return {
-            (v["repeat"], v["suite"], v["case"])
-            for v in map(json.loads, found.read_text(encoding="utf-8").splitlines())
-        }
+            return []
+        return [json.loads(line) for line in found.read_text(encoding="utf-8").splitlines()]
+
+    def scored(self) -> set[tuple[int, str, str]]:
+        """The case-repeats this run holds a verdict for: (repeat, suite, case)."""
+        return {(v["repeat"], v["suite"], v["case"]) for v in self.verdicts()}
 
     def recorder(self, suite: str, repeat: int = 1) -> "Any":
         """The `record` hook a runner takes: each case's model wrapped in `Recorded`."""
@@ -393,23 +397,30 @@ def run_evals(
             stopped = str(error)
             break
         left.pop(0)
-    texts, codes = [], []
+    texts = []
     if golden:
-        text, code = score.report(golden)
-        texts.append(f"golden:\n{text}")
-        codes.append(code)
+        texts.append(f"golden:\n{score.report(golden)[0]}")
     if hostile:
-        text, code = adversarial.report(hostile)
-        texts.append(f"adversarial:\n{text}")
-        codes.append(code)
+        texts.append(f"adversarial:\n{adversarial.report(hostile)[0]}")
     records = verified_logs(run.path / "audit")
     texts.append(f"run folder: {run.path} ({records} audit records, chains verified)")
+    # The run's outcome is every verdict it holds, a resumed run's earlier ones included.
+    outcomes = Counter(v["outcome"] for v in run.verdicts())
+    texts.append(
+        "the run's verdicts: " + ", ".join(f"{o} {n}" for o, n in sorted(outcomes.items()))
+    )
     if stopped:
         texts.append(f"quota spent: {stopped}")
         texts.append(f"left ({len(left)}), resume with RESUME={run.id}:")
         texts += [f"  {item}" for item in left]
         return run, "\n".join(texts), 3
-    worst = 1 if 1 in codes else 2 if 2 in codes else 0
+    worst = (
+        1
+        if outcomes["wrong"] or outcomes["FAIL"]
+        else 2
+        if outcomes["infra"] or outcomes["INFRA"]
+        else 0
+    )
     return run, "\n".join(texts), worst
 
 

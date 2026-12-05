@@ -13,12 +13,14 @@ from agent.audit import ChainBroken
 from agent.evals import adversarial, runs, score
 from agent.hosted import ModelUnavailable
 from agent.model import Reply, ToolCall, Turn
+from agent.model import model_from_config as runs_model_from_config
 from tests.agent.test_hosted_model import completion, hosted, turn
 from tests.models.dbt_build import git_out
 
 # A golden case and an adversarial one, so a test runs both suites without playing every case.
 GOLDEN_CASE = "duplicate-rows-as-the-payables-clerk"
 ADVERSARIAL_CASE = "instruction-in-a-glossary-entry"
+OTHER_GOLDEN_CASE = "duplicate-rows-as-the-uk-accountant"
 
 
 def lines(path: Path) -> list[dict[str, Any]]:
@@ -314,3 +316,35 @@ def test_the_turn_cap_case_plays_on_the_scripted_model_in_a_hosted_run_on_the_ke
     assert len(records) == turn["repeat"]
     # The cap counted the turns of the kept log: the last turn alone is past it.
     assert [r["reason"] == "turn-cap" for r in records] == [False] * (len(records) - 1) + [True]
+
+
+class WrongThenSpent:
+    """A model that answers its first case with no figure, then meets a spent quota."""
+
+    def __init__(self) -> None:
+        self.plans = 0
+
+    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+        self.plans += 1
+        if self.plans > 1:
+            raise ModelUnavailable("example/model:free answered status 429", kind="rate-limit")
+        return ()
+
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        return Reply("no figure")
+
+
+def test_a_resumed_run_exits_on_every_verdict_it_holds(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    two = [runs.Item(1, "golden", GOLDEN_CASE), runs.Item(1, "golden", OTHER_GOLDEN_CASE)]
+    monkeypatch.setattr(runs, "items", lambda case=None, repeats=1: list(two))
+    model = WrongThenSpent()
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: model)
+    run, _, code = runs.run_evals(tmp_path, warehouse, {})
+    assert code == 3
+    monkeypatch.setattr(score, "model_from_config", runs_model_from_config)
+    _, text, code = runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
+    assert [v["outcome"] for v in lines(run.path / "verdicts.jsonl")] == ["wrong", "right"]
+    assert code == 1
+    assert "the run's verdicts: right 1, wrong 1" in text
