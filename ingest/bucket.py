@@ -30,13 +30,17 @@ object beside a new one. Once the lock is deleted, the next landing of those nam
 stale `.new.` uploads, which are never the only copy of a landed file, and keeps every `.old.` copy,
 which may be: it reports them (`left_behind`) for an operator to delete by hand.
 
-The credential is the one the session's network proxy adds to every request to Cloud Storage; the
-client sends none of its own.
+The credential: behind a cloud session's network proxy, the one the proxy adds to every request to
+Cloud Storage, the client sending none of its own; elsewhere, such as the owner's machine, the
+machine's application default credentials. The two are told apart as `platform/cost_check.py` tells
+them: the environment hands gcloud its token (`CLOUDSDK_AUTH_ACCESS_TOKEN` set and not blank) only
+behind the proxy.
 """
 
 import contextlib
 import importlib.util
 import logging
+import os
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
@@ -47,6 +51,9 @@ from fsspec import AbstractFileSystem
 SCHEME = "gs://"
 LOCK = ".landing.lock"
 PROJECT_SEAM = Path(__file__).resolve().parent.parent / "platform" / "gcp_project.py"
+# Set, not blank, where the environment rather than a login gives gcloud its token: behind the
+# cloud session's proxy, which puts the credential on every request (`platform/cost_check.py`).
+INJECTED_VARIABLE = "CLOUDSDK_AUTH_ACCESS_TOKEN"
 HELD = (
     f"another landing or load holds the lock object {LOCK} at the landing bucket's root, or a"
     " killed one left it: once none runs and the landed files are checked, delete it by hand"
@@ -94,24 +101,36 @@ def bucket_name(landing: str, env: Mapping[str, str]) -> str:
     return name
 
 
-def cloud_storage() -> AbstractFileSystem:
+def credential(env: Mapping[str, str]) -> str:
+    """gcsfs's token method: none of the client's own behind the proxy, else application default
+    credentials."""
+    return "anon" if env.get(INJECTED_VARIABLE, "").strip() else "google_default"
+
+
+def cloud_storage(env: Mapping[str, str] = os.environ) -> AbstractFileSystem:
     """gcsfs's plain client: JSON API calls over aiohttp through the session's proxy, with every
     upload's MD5 checked against the one Cloud Storage computes. The plain class, not the package's
-    default, which first asks a gRPC API whether a bucket is zonal. Its logger is silenced: on a
-    refused call it logs Google's own words, which name the bucket and the account, and Python's
-    last-resort handler would print them."""
+    default, which first asks a gRPC API whether a bucket is zonal. Its credential is the one
+    `credential` names. Its logger is silenced: on a refused call it logs Google's own words, which
+    name the bucket and the account, and Python's last-resort handler would print them. A client
+    that cannot be made, as off the proxy with no application default credentials, is a
+    `BucketError`."""
     from gcsfs.core import GCSFileSystem
 
     log = logging.getLogger("gcsfs")
     log.addHandler(logging.NullHandler())
     log.propagate = False
-    return GCSFileSystem(
-        token="anon",  # noqa: S106 - no credential of its own; the proxy adds the session's
-        consistency="md5",
-        session_kwargs={"trust_env": True},
-        skip_instance_cache=True,
-        use_listings_cache=False,
-    )
+    try:
+        return GCSFileSystem(
+            token=credential(env),
+            consistency="md5",
+            session_kwargs={"trust_env": True},
+            skip_instance_cache=True,
+            use_listings_cache=False,
+        )
+    except Exception as error:  # off the proxy, no application default credentials found
+        why = type(error).__name__
+        raise BucketError(f"cannot make the Cloud Storage client ({why})") from None
 
 
 class Bucket:

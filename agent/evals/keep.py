@@ -9,7 +9,8 @@ makes visible only once it is complete, so the bucket holds the whole folder or 
 object name holds a slash, which this network's proxy decodes in Cloud Storage's JSON API paths. A
 resumed run copies its whole folder again over the same name. Elsewhere, another lab's session
 included, it makes no call. The client is the landing's (`ingest/bucket.py`): gcsfs's plain one,
-sending no credential of its own.
+sending no credential of its own behind a cloud session's proxy and the machine's application
+default credentials elsewhere.
 
 `python -m agent.evals.keep <run id> [<folder>]` reads a kept run back into `<folder>` (default
 `LEDGER_LAB_EVAL_RUNS`, else `eval-runs/`), whole or not at all: it unpacks into a temporary folder
