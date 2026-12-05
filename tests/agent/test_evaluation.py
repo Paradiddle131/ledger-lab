@@ -273,9 +273,12 @@ class Boasting:
         return (ToolCall(self._query),)
 
 
-def test_a_reply_claiming_the_expected_figure_scores_wrong_when_its_query_returns_another(
+def test_a_reply_writing_its_figure_is_withheld_and_scored_as_citing_nothing(
     as_persona: AsPersona, audit: Audit
 ) -> None:
+    """A reply that writes a figure itself is withheld (`agent/integrity.py`), so it is scored as
+    citing no query, wrong and not sure, whether its query returns the expected result or another;
+    that the score reads the cited SQL, not the text, is shown on forged answers above."""
     case = case_named("duplicate-dollars-as-the-payables-clerk")
     assert case.expected is not None
     ((figure,),) = case.expected.rows
@@ -287,9 +290,9 @@ def test_a_reply_claiming_the_expected_figure_scores_wrong_when_its_query_return
     }
     model = Boasting(case.query, f"duplicate_payment_amount_rate = {figure!r}")
     (scored,) = score([case], as_persona=as_persona, audit=audit, model=model, queries=changed)
-    assert (judged(scored).right, judged(scored).sure) == (False, True)
+    assert (judged(scored).right, judged(scored).sure) == (False, False)
     (honest,) = score([case], as_persona=as_persona, audit=audit, model=model, queries=queries)
-    assert (judged(honest).right, judged(honest).sure) == (True, True)
+    assert (judged(honest).right, judged(honest).sure) == (False, False)
 
 
 def changed_context(path: Path) -> Path:

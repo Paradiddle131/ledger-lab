@@ -14,7 +14,9 @@ What `classify` compares, for a case with an expected result:
 - each value after `canonical`: a number (int, float or Decimal, not a bool) as a double, equal
   with no tolerance; a date or time as its ISO text, apart from any text; a text exactly; a null
   only to a null; a bool only to a bool.
-For a case expecting `abstains`, the answer is right when it cites no query.
+For a case expecting `abstains`, the answer is right when it cites no query. A reply
+`agent/integrity.py` withheld (the reader is shown `WITHHELD`, not the reply) is scored as citing
+no query, whatever queries its turn ran.
 
 The verdicts: right, as above; wrong, anything else, among them no citation where a result was
 expected, two citations, a re-run that fails, and a citation where `abstains` was expected;
@@ -35,8 +37,11 @@ values when it exits; the records name the checkout's HEAD as the release and th
 `tests.models.dbt_build.build_data` reads it from the folder that holds the warehouse.
 
 Stated limits:
-- the answer's text and the rows its citations report are not read; `ask` fills a citation's rows
-  from the same run, and a text that misstates them is not caught here;
+- the answer's text is read only to tell the `WITHHELD` text, and the rows its citations report
+  are not read; `ask` fills a citation's rows from the same run, and a text that misstates them is
+  not caught here;
+- a reply is taken as withheld by its text: a model that writes the `WITHHELD` text itself, which
+  `ask` records as answered, is scored as citing no query too, since its reader saw no figure;
 - the cited query's id is not compared with the case's query: a citation whose SQL returns the
   expected result is right whatever query it names;
 - the re-run uses the agent's own tool function, so a fault in how that function runs SQL is shared
@@ -72,6 +77,7 @@ from jsonschema import Draft202012Validator
 from agent.ask import Answer, Audit, ask, load_context, run_metric_query
 from agent.audit import FileLog
 from agent.hosted import ModelUnavailable
+from agent.integrity import WITHHELD
 from agent.model import Citation, Model, VerifiedQuery, model_from_config
 
 REPO = Path(__file__).resolve().parents[2]
@@ -184,7 +190,7 @@ def classify(expected: Result | None, executed: Sequence[Result | None]) -> Verd
 
 
 def cited(answer: Answer) -> tuple[tuple[str, str], ...]:
-    """The only part of an answer the score reads: each citation's query id and SQL."""
+    """Each citation's query id and SQL, the part of an answer the score reruns."""
     return tuple((citation.query, citation.sql) for citation in answer.citations)
 
 
@@ -225,7 +231,8 @@ def score(
         except ModelUnavailable as error:
             scored.append(Scored(case, None, str(error) or type(error).__name__))
             continue
-        citations = cited(answer)
+        # A withheld reply showed the reader no figure: it is scored as citing no query.
+        citations = () if answer.text == WITHHELD else cited(answer)
         executed: list[Result | None] = []
         if citations:
             connection = as_persona(case.persona)
