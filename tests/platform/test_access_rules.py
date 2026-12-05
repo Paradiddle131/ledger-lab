@@ -277,7 +277,8 @@ def test_datasets_sit_in_the_landing_buckets_region() -> None:
     (body,) = [b for (t, _), b in blocks("resource").items() if t == "google_bigquery_dataset"]
     assert body["for_each"] == "${local.datasets}"
     assert body["dataset_id"] == "${each.key}"
-    assert body["location"] == one("google_storage_bucket")["location"] == "${var.region}"
+    assert body["location"] == blocks("resource")[("google_storage_bucket", "landing")]["location"]
+    assert body["location"] == "${var.region}"
     # Exactly these settings: a table expiry, a billing model or a key would each change cost or
     # reach, and none is needed.
     assert set(body) - {"__is_block__"} == {"for_each", "dataset_id", "location", "description"}
@@ -367,6 +368,7 @@ def test_the_access_rules_grant_exactly_these_and_the_fences_their_own() -> None
         ("google_service_account_iam_member", "agent_reads_kill_switch_account"),
         ("google_pubsub_topic_iam_member", "agent_reads_budget_topic"),
         ("google_storage_bucket_iam_member", "agent_lands_objects"),
+        ("google_storage_bucket_iam_member", "agent_keeps_eval_runs"),
     }
     assert set(found) == set(ACCESS_GRANTS) | fences
     for key, (for_each, role, member) in ACCESS_GRANTS.items():

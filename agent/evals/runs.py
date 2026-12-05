@@ -40,6 +40,11 @@ holds:
   turn cap counts the turns of the log the run keeps; a case-repeat a stop cut short keeps its
   logs in `repeat-<n>-stopped-<k>/`.
 
+In the lab's own environment the run folder, less its audit logs' `kept/` files, is then copied,
+whole or not at all, to the eval runs bucket (`agent/evals/keep.py`) by every invocation that
+returns, a stopped or resumed one included; a refused copy is reported and exits 2 unless a
+verdict exits 1 or the run stopped (3). Elsewhere no copy is made.
+
 A model failure (a wrong answer, a failed case) is a verdict; an infrastructure failure is
 recorded as `infra` in both files, never as a verdict on the model.
 
@@ -67,7 +72,7 @@ from typing import Any
 from agent import ask, hosted
 from agent.ask import Audit
 from agent.audit import FileLog, read_log, verify_chain
-from agent.evals import adversarial, score
+from agent.evals import adversarial, keep, score
 from agent.hosted import ModelUnavailable, PaidReply
 from agent.model import MODEL_VARIABLE, SCRIPTED, Reply, ToolCall, Turn
 
@@ -409,6 +414,13 @@ def run_evals(
     texts.append(
         "the run's verdicts: " + ", ".join(f"{o} {n}" for o, n in sorted(outcomes.items()))
     )
+    kept_fault = False
+    try:
+        if (name := keep.keep(run.path, environ)) is not None:
+            texts.append(f"kept in the eval runs bucket as {name}")
+    except keep.KeepError as error:
+        kept_fault = True
+        texts.append(f"not kept in the eval runs bucket: {error}")
     if stopped:
         texts.append(f"quota spent: {stopped}")
         texts.append(f"left ({len(left)}), resume with RESUME={run.id}:")
@@ -418,7 +430,7 @@ def run_evals(
         1
         if outcomes["wrong"] or outcomes["FAIL"]
         else 2
-        if outcomes["infra"] or outcomes["INFRA"]
+        if outcomes["infra"] or outcomes["INFRA"] or kept_fault
         else 0
     )
     return run, "\n".join(texts), worst

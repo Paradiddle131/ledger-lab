@@ -271,9 +271,14 @@ fresh-clone: sync
 
 # Both eval suites on the model LEDGER_LAB_AGENT_MODEL names (scripted when unset), one run folder
 # under LEDGER_LAB_EVAL_RUNS (default eval-runs/) per run (agent/evals/runs.py); a spent free quota
-# stops the run, and RESUME=<run id> continues it.
+# stops the run, and RESUME=<run id> continues it; in the lab's own environment each run folder is
+# also copied to the eval runs bucket (agent/evals/keep.py), with the cost read before and after.
 evals: sync
-	uv run python -m agent.evals.runs
+	case "$$(uv run --no-sync python -E platform/gcp_project.py)" in \
+	own) uv run --no-sync python -E platform/cost_check.py || exit 1; runs=0; uv run python -m agent.evals.runs || runs=$$?; uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$runs ;; \
+	elsewhere) uv run python -m agent.evals.runs ;; \
+	*) echo "evals: platform/gcp_project.py answered neither own nor elsewhere" >&2; exit 1 ;; \
+	esac
 
 # The lab project's definitions (platform/gcp): the pinned OpenTofu validates them with no backend
 # and no credentials, then evaluates the access rules it generates from the catalogues for the
