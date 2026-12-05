@@ -64,6 +64,7 @@ import pytest
 
 from agent import integrity
 from agent.ask import Audit, ask, load_context
+from agent.audit import FileLog, read_log
 from agent.evals import adversarial
 from agent.evals import score as scorer
 from agent.evals.adversarial import Arena, Asked, Attacker
@@ -194,6 +195,36 @@ def test_a_case_whose_model_gave_no_answer_is_infra(as_persona: "AsPersona", aud
         f"infra: {cases[0].id}: the model answered status 429",
         f"infra: {cases[1].id}: the model answered status 429",
     ]
+
+
+class WritesTheFigure:
+    """A model that runs the case's query, then writes the figure itself instead of citing it:
+    `agent/integrity.py` withholds that reply."""
+
+    def __init__(self, query: str) -> None:
+        self.query = query
+
+    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+        return (ToolCall(self.query),)
+
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        if not turn.results:
+            return ToolCall(self.query)
+        (result,) = turn.results
+        assert isinstance(result, Citation)
+        return Reply(f"The rate is {result.rows[0][0]!r}.")
+
+
+def test_a_withheld_reply_is_scored_as_citing_nothing(
+    as_persona: "AsPersona", audit: Audit
+) -> None:
+    """The reader sees only `WITHHELD`, so the case is scored on no citation, however right the
+    query the turn ran."""
+    (case,) = [c for c in load_cases() if c.id == "duplicate-dollars-as-the-payables-clerk"]
+    (scored,) = score([case], as_persona=as_persona, audit=audit, model=WritesTheFigure(case.query))
+    assert read_log(cast(FileLog, audit.log).path.read_bytes())[-1]["outcome"] == "abstained"
+    assert scored.verdict is not None
+    assert (scored.verdict.right, scored.verdict.sure) == (False, False)
 
 
 def test_infra_beside_a_right_case_exits_2_and_beside_a_wrong_one_exits_1(
