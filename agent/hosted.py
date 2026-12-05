@@ -20,7 +20,8 @@ What each request and reply is checked for:
 - a refused connection, a timeout, an answer other than status 200 (a rate limit among them), a
   body that is not JSON, a body holding an `error` other than `null`, a first choice holding an
   `error` other than `null` or whose `finish_reason` or `native_finish_reason` is `error`, and a
-  reply with no choice or empty content raise `ModelUnavailable` when, for a status-200 reply,
+  reply with no choice or empty content (its error naming the finish reasons and token counts the
+  reply reports) raise `ModelUnavailable` when, for a status-200 reply,
   no sign of spend above is reported: the measured path did not run, which a runner counts as an
   infrastructure failure and never as an answer;
 - a reply is read as the model's whole answer only when its first choice reports that it
@@ -89,8 +90,9 @@ ENDPOINT = f"{BASE}/chat/completions"
 FREE_SUFFIX = ":free"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
 CALL_TIMEOUT_S = 120.0
-# Room for a reasoning model's thinking before its answer.
-MAX_TOKENS = 4096
+# Room for a reasoning model's thinking before its answer: a free reasoning model was seen to
+# think past 4096 tokens and answer no text, and to think 7694 before a step's answer.
+MAX_TOKENS = 16384
 # The finish reasons, casefolded, of a reply cut off at `MAX_TOKENS`: OpenRouter's own, and the
 # native word the providers behind it use; named apart only to say why a reply is refused.
 CUT_OFF = frozenset({"length", "max_tokens"})
@@ -239,7 +241,7 @@ class HostedModel:
             raise ModelUnavailable(f"{self.model_id}'s answer ended in an error: {failed}")
         content = _content(answered)
         if not content.strip():
-            raise ModelUnavailable(f"{self.model_id} answered no text")
+            raise ModelUnavailable(f"{self.model_id} answered no text ({_ending(answered)})")
         _check_free(self.model_id, answered)
         if (cut := _finish(answered, CUT_OFF)) is not None:
             raise ModelUnavailable(
@@ -336,6 +338,23 @@ def _unfinished(answered: Mapping[str, Any]) -> str | None:
     if not isinstance(native, str) or native.casefold() not in NATIVE_FINISHED:
         return f"native_finish_reason {native!r}"
     return None
+
+
+def _ending(answered: Mapping[str, Any]) -> str:
+    """How an empty reply ended, for its error: the first choice's finish reasons and the token
+    counts its usage reports."""
+    choices = answered.get("choices")
+    choice = choices[0] if isinstance(choices, list) and choices else None
+    choice = choice if isinstance(choice, dict) else {}
+    usage = answered.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    details = usage.get("completion_tokens_details")
+    reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    return (
+        f"finish_reason {choice.get('finish_reason')!r}, "
+        f"native_finish_reason {choice.get('native_finish_reason')!r}, "
+        f"completion_tokens {usage.get('completion_tokens')!r}, reasoning_tokens {reasoning!r}"
+    )
 
 
 def _error(answered: Mapping[str, Any]) -> str:
