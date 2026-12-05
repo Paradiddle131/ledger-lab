@@ -92,7 +92,7 @@ KEY_VARIABLE = "OPENROUTER_API_KEY"
 CALL_TIMEOUT_S = 120.0
 # Room for a reasoning model's thinking before its answer: a free reasoning model was seen to
 # think past 4096 tokens and answer no text, and to think 7694 before a step's answer.
-MAX_TOKENS = 16384
+MAX_TOKENS = 4096
 # The finish reasons, casefolded, of a reply cut off at `MAX_TOKENS`: OpenRouter's own, and the
 # native word the providers behind it use; named apart only to say why a reply is refused.
 CUT_OFF = frozenset({"length", "max_tokens"})
