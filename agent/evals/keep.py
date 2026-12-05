@@ -2,23 +2,28 @@
 
 In the lab's own environment (`platform/gcp_project.py` names its project) a run folder is copied
 to `gs://<lab project>-eval-runs` as one object at the bucket's root, `<run id>.tar.gz`, holding
-the folder as `<run id>/...`: one upload, which Cloud Storage makes visible only once it is
-complete, so the bucket holds the whole folder or none of it, and no object name holds a slash,
-which this network's proxy decodes in Cloud Storage's JSON API paths. A resumed run copies its
-whole folder again over the same name. Elsewhere, another lab's session included, it makes no
-call. The client is the landing's (`ingest/bucket.py`): gcsfs's plain one, sending no credential
-of its own.
+the folder as `<run id>/...`, less each audit log's `kept/` files (the sealed values and their
+salts, which `agent/sessions.py` purges after 30 days, so they never reach the bucket, which keeps
+objects until deleted; the logs' chains still verify without them): one upload, which Cloud Storage
+makes visible only once it is complete, so the bucket holds the whole folder or none of it, and no
+object name holds a slash, which this network's proxy decodes in Cloud Storage's JSON API paths. A
+resumed run copies its whole folder again over the same name. Elsewhere, another lab's session
+included, it makes no call. The client is the landing's (`ingest/bucket.py`): gcsfs's plain one,
+sending no credential of its own.
 
 `python -m agent.evals.keep <run id> [<folder>]` reads a kept run back into `<folder>` (default
-`LEDGER_LAB_EVAL_RUNS`, else `eval-runs/`).
+`LEDGER_LAB_EVAL_RUNS`, else `eval-runs/`), whole or not at all: it unpacks into a temporary folder
+beside the target and renames it into place, owner-only, as a run folder is made.
 """
 
 import argparse
 import importlib.util
 import io
 import os
+import shutil
 import sys
 import tarfile
+import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -45,12 +50,14 @@ def bucket(env: Mapping[str, str]) -> str | None:
 
 
 def archive(folder: Path) -> bytes:
-    """The folder as a gzipped tar of `<folder name>/...`, its files in sorted order."""
+    """The folder as a gzipped tar of `<folder name>/...`, its files in sorted order, less every
+    file under a `kept` folder."""
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as tar:
         for path in sorted(folder.rglob("*")):
-            if path.is_file():
-                tar.add(path, arcname=f"{folder.name}/{path.relative_to(folder)}")
+            inside = path.relative_to(folder)
+            if path.is_file() and "kept" not in inside.parts[:-1]:
+                tar.add(path, arcname=f"{folder.name}/{inside}")
     return data.getvalue()
 
 
@@ -61,8 +68,8 @@ def keep(folder: Path, env: Mapping[str, str], fs: Any = None) -> str | None:
     if root is None:
         return None
     name = f"{folder.name}.tar.gz"
-    fs = cloud_storage() if fs is None else fs
     try:
+        fs = cloud_storage() if fs is None else fs
         fs.pipe_file(f"{root}/{name}", archive(folder))
     except Exception as error:
         raise KeepError(f"cannot upload {name} ({type(error).__name__})") from None
@@ -70,24 +77,39 @@ def keep(folder: Path, env: Mapping[str, str], fs: Any = None) -> str | None:
 
 
 def fetch(run_id: str, into: Path, env: Mapping[str, str], fs: Any = None) -> Path:
-    """Read a kept run back into `into/<run id>`; refuses outside the lab's own environment and
-    when that folder exists."""
+    """Read a kept run back into `into/<run id>`, whole or not at all; refuses outside the lab's
+    own environment and when that folder exists."""
     root = bucket(env)
     if root is None:
         raise KeepError("a kept run is read only in the lab's own environment")
-    if (into / run_id).exists():
-        raise KeepError(f"{into / run_id} exists")
+    target = into / run_id
+    if target.exists():
+        raise KeepError(f"{target} exists")
     name = f"{run_id}.tar.gz"
-    fs = cloud_storage() if fs is None else fs
     try:
+        fs = cloud_storage() if fs is None else fs
         data = fs.cat_file(f"{root}/{name}")
     except Exception as error:
         raise KeepError(f"cannot read {name} ({type(error).__name__})") from None
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
-        if any(m.name.split("/", 1)[0] != run_id for m in tar.getmembers()):
-            raise KeepError(f"{name} holds files outside {run_id}/")
-        tar.extractall(into, filter="data")
-    return into / run_id
+    into.mkdir(parents=True, exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix=".keep-", dir=into))
+    try:
+        try:
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+                if any(
+                    Path(os.path.normpath(m.name)).parts[:1] != (run_id,) for m in tar.getmembers()
+                ):
+                    raise KeepError(f"{name} holds files outside {run_id}/")
+                tar.extractall(scratch, filter="data")
+        except (tarfile.TarError, OSError, EOFError) as error:
+            raise KeepError(f"cannot unpack {name} ({type(error).__name__})") from None
+        unpacked = scratch / run_id
+        for path in [unpacked, *unpacked.rglob("*")]:
+            path.chmod(0o700 if path.is_dir() else 0o600)
+        unpacked.rename(target)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    return target
 
 
 def main(argv: Sequence[str]) -> int:

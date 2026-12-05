@@ -40,10 +40,10 @@ holds:
   turn cap counts the turns of the log the run keeps; a case-repeat a stop cut short keeps its
   logs in `repeat-<n>-stopped-<k>/`.
 
-In the lab's own environment the run folder is then copied, whole or not at all, to the eval runs
-bucket (`agent/evals/keep.py`), on every invocation, a stopped or resumed one included; a refused
-copy is reported and exits 2 unless a verdict exits 1 or the run stopped (3). Elsewhere no copy
-is made.
+In the lab's own environment the run folder, less its audit logs' `kept/` files, is then copied,
+whole or not at all, to the eval runs bucket (`agent/evals/keep.py`) by every invocation that
+returns, a stopped or resumed one included; a refused copy is reported and exits 2 unless a
+verdict exits 1 or the run stopped (3). Elsewhere no copy is made.
 
 A model failure (a wrong answer, a failed case) is a verdict; an infrastructure failure is
 recorded as `infra` in both files, never as a verdict on the model.

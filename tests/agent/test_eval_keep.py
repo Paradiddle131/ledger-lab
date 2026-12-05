@@ -37,6 +37,8 @@ def folder(tmp_path: Path) -> Path:
     (run / "audit" / "golden").mkdir(parents=True)
     (run / "manifest.json").write_text("{}")
     (run / "audit" / "golden" / "log.jsonl").write_text("one\n")
+    (run / "audit" / "golden" / "kept").mkdir()
+    (run / "audit" / "golden" / "kept" / "0.json").write_text('{"question": ["salt", "asked"]}')
     return run
 
 
@@ -65,9 +67,16 @@ def test_a_run_folder_is_kept_as_one_object_and_read_back_whole(
     ]
     back = keep.fetch(run.name, tmp_path / "back", LAB)
     assert back == tmp_path / "back" / run.name
-    kept = sorted(p.relative_to(back) for p in back.rglob("*") if p.is_file())
-    assert kept == sorted(p.relative_to(run) for p in run.rglob("*") if p.is_file())
+    kept = sorted(str(p.relative_to(back)) for p in back.rglob("*") if p.is_file())
+    # Every file but the sealed values under `kept/`, which never leave the session.
+    assert kept == ["audit/golden/log.jsonl", "manifest.json"]
     assert (back / "audit" / "golden" / "log.jsonl").read_text() == "one\n"
+    # Owner-only, as a run folder is made, and nothing left beside it.
+    assert {oct(p.stat().st_mode & 0o777) for p in [back, *back.rglob("*")] if p.is_dir()} == {
+        "0o700"
+    }
+    assert {oct(p.stat().st_mode & 0o777) for p in back.rglob("*") if p.is_file()} == {"0o600"}
+    assert [p.name for p in back.parent.iterdir()] == [run.name]
 
 
 def test_a_refused_upload_names_the_object_and_neither_the_bucket_nor_the_account(
@@ -94,6 +103,58 @@ def test_reading_back_refuses_an_existing_folder_and_an_archive_reaching_outside
     with pytest.raises(keep.KeepError, match="outside planted/"):
         keep.fetch("planted", tmp_path / "back", LAB)
     assert not (tmp_path / "back" / "elsewhere").exists()
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        [("climbs/ok", b"fine"), ("climbs/../../escape", b"out")],
+        [("climbs/ok", b"fine"), ("climbs/../climbs-twin", b"out")],
+    ],
+)
+def test_an_archive_that_cannot_be_unpacked_whole_leaves_nothing(
+    tmp_path: Path, memory: MemoryFileSystem, members: list[tuple[str, bytes]]
+) -> None:
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as tar:
+        for name, body in members:
+            info = tarfile.TarInfo(name)
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+    memory.pipe_file(f"{BUCKET}/climbs.tar.gz", data.getvalue())
+    memory.pipe_file(f"{BUCKET}/torn.tar.gz", data.getvalue()[:40])
+    with pytest.raises(keep.KeepError, match="climbs.tar.gz holds files outside climbs/"):
+        keep.fetch("climbs", tmp_path / "back", LAB)
+    with pytest.raises(keep.KeepError, match="cannot unpack torn.tar.gz"):
+        keep.fetch("torn", tmp_path / "back", LAB)
+    assert list((tmp_path / "back").iterdir()) == []
+    assert not (tmp_path / "escape").exists()
+
+
+def test_a_client_that_cannot_be_made_is_reported_as_a_refused_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken() -> None:
+        raise RuntimeError("no client for agent@the-lab-project")
+
+    monkeypatch.setattr(keep, "cloud_storage", broken)
+    with pytest.raises(keep.KeepError, match=r"^cannot upload .*\(RuntimeError\)$"):
+        keep.keep(folder(tmp_path), LAB)
+    with pytest.raises(keep.KeepError, match=r"^cannot read .*\(RuntimeError\)$"):
+        keep.fetch("20260101T000000Z-abcdef", tmp_path / "back", LAB)
+
+
+@pytest.mark.parametrize("env", [{}, {"GCP_PROJECT": "another-lab"}, LAB | {"GCP_PROJECT": "x"}])
+def test_a_run_outside_the_labs_own_environment_makes_no_client(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
+) -> None:
+    def no_call() -> None:
+        raise AssertionError("a file system was made")
+
+    monkeypatch.setattr(keep, "cloud_storage", no_call)
+    _, text, code = runs.run_evals(tmp_path, warehouse, env, GOLDEN_CASE)
+    assert code == 0
+    assert "eval runs bucket" not in text
 
 
 def test_a_run_in_the_labs_own_environment_is_kept_and_says_so(
