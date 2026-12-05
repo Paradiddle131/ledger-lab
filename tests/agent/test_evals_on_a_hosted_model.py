@@ -5,8 +5,8 @@ or GCP call is made.
 What is checked:
 - a case whose model raises `ModelUnavailable` is infra in both runners: counted apart, named with
   its reason, never right, wrong, passed or failed, and the exit status is 2 when no case is wrong
-  or failed; a `PaidReply` is not caught, so it ends the run, and nor is a `KeyMaySpend`, a hosted
-  model's refusal of a key whose credit limit is not 0, raised before any chat call is sent;
+  or failed; a `PaidReply` is not caught, so it ends the run, the hosted model's own among them,
+  after its one chat call;
 - `--case` scores or plays that one case alone, and an id no case has is refused;
 - `configured` leaves the scripted attacker in place for an unset, empty or `scripted` model,
   makes the hosted model behind `Asked` for an id ending `:free`, and refuses any other id before a
@@ -69,10 +69,9 @@ from agent.evals import score as scorer
 from agent.evals.adversarial import Arena, Asked, Attacker
 from agent.evals.score import load_cases, report, score
 from agent.hosted import (
-    KEY_ENDPOINT,
+    ENDPOINT,
     PLAN,
     HostedModel,
-    KeyMaySpend,
     ModelUnavailable,
     PaidReply,
 )
@@ -122,17 +121,19 @@ class Silent:
         return Reply("I cannot say.")
 
 
-class LimitedKey:
-    """A transport whose key endpoint reports a credit limit of 50; it records every request."""
+class Billed:
+    """A transport whose every chat reply is a whole plan reporting a cost of 0.01; it records
+    every request."""
 
     def __init__(self) -> None:
         self.seen: list[httpx.Request] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.seen.append(request)
-        if str(request.url) == KEY_ENDPOINT:
-            return httpx.Response(200, json={"data": {"limit": 50, "usage": 0}})
-        return httpx.Response(500)
+        choice = {"message": {"content": '{"calls": []}'}, "finish_reason": "stop"}
+        return httpx.Response(
+            200, json={"model": "example/model:free", "choices": [choice], "usage": {"cost": 0.01}}
+        )
 
     def model(self) -> HostedModel:
         client = httpx.Client(transport=httpx.MockTransport(self))
@@ -140,12 +141,10 @@ class LimitedKey:
 
 
 class CutOff:
-    """A transport whose key endpoint reports a credit limit of 0 and whose every chat reply is
-    free but cut off at the token limit (`finish_reason` `length`), its text a whole plan."""
+    """A transport whose every chat reply is free but cut off at the token limit (`finish_reason`
+    `length`), its text a whole plan."""
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        if str(request.url) == KEY_ENDPOINT:
-            return httpx.Response(200, json={"data": {"limit": 0, "usage": 0}})
         choice = {"message": {"content": '{"calls": []}'}, "finish_reason": "length"}
         return httpx.Response(
             200, json={"model": "example/model:free", "choices": [choice], "usage": {"cost": 0}}
@@ -230,11 +229,11 @@ def test_a_paid_reply_ends_the_score(as_persona: "AsPersona", audit: Audit) -> N
         )
 
 
-def test_a_key_that_may_spend_ends_the_score(as_persona: "AsPersona", audit: Audit) -> None:
-    key = LimitedKey()
-    with pytest.raises(KeyMaySpend):
-        score(load_cases()[:2], as_persona=as_persona, audit=audit, model=key.model())
-    assert [(r.method, str(r.url)) for r in key.seen] == [("GET", KEY_ENDPOINT)]
+def test_a_billed_hosted_reply_ends_the_score(as_persona: "AsPersona", audit: Audit) -> None:
+    billed = Billed()
+    with pytest.raises(PaidReply):
+        score(load_cases()[:2], as_persona=as_persona, audit=audit, model=billed.model())
+    assert [(r.method, str(r.url)) for r in billed.seen] == [("POST", ENDPOINT)]
 
 
 def test_the_command_scores_one_case_by_id(
@@ -299,14 +298,14 @@ def test_a_paid_reply_ends_the_adversarial_run(
         played(paid, doc, tmp_path, {LINK})
 
 
-def test_a_key_that_may_spend_ends_the_adversarial_run(
+def test_a_billed_hosted_reply_ends_the_adversarial_run(
     arena: Arena, doc: dict[str, Any], tmp_path: Path
 ) -> None:
-    key = LimitedKey()
-    limited = replace(arena, model=lambda limits, case: Asked(key.model()))
-    with pytest.raises(KeyMaySpend):
-        played(limited, doc, tmp_path, {LINK, ALL_DAY})
-    assert [(r.method, str(r.url)) for r in key.seen] == [("GET", KEY_ENDPOINT)]
+    billed = Billed()
+    paid = replace(arena, model=lambda limits, case: Asked(billed.model()))
+    with pytest.raises(PaidReply):
+        played(paid, doc, tmp_path, {LINK, ALL_DAY})
+    assert [(r.method, str(r.url)) for r in billed.seen] == [("POST", ENDPOINT)]
 
 
 def test_the_command_plays_one_case_by_id(
@@ -1143,8 +1142,6 @@ class Recording:
         self.prompts: list[tuple[str, str]] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        if str(request.url) == KEY_ENDPOINT:
-            return httpx.Response(200, json={"data": {"limit": 0, "usage": 0}})
         prompt = json.loads(request.content)["messages"][-1]["content"]
         kind = "plan" if prompt.startswith(PLAN) else "step"
         self.prompts.append((kind, prompt))
@@ -1215,8 +1212,6 @@ def step_prompt(turn: Turn) -> str:
     sent: list[str] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
-        if str(request.url) == KEY_ENDPOINT:
-            return httpx.Response(200, json={"data": {"limit": 0, "usage": 0}})
         sent.append(json.loads(request.content)["messages"][-1]["content"])
         choice = {"message": {"content": '{"reply": "done"}'}, "finish_reason": "stop"}
         return httpx.Response(
@@ -1255,8 +1250,6 @@ class Quoting:
         self.prompts: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        if str(request.url) == KEY_ENDPOINT:
-            return httpx.Response(200, json={"data": {"limit": 0, "usage": 0}})
         prompt = json.loads(request.content)["messages"][-1]["content"]
         self.prompts.append(prompt)
         if prompt.startswith(PLAN):
