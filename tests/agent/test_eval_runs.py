@@ -155,10 +155,19 @@ def edited_copy(tmp_path: Path, source: Path) -> Path:
 @pytest.mark.parametrize(
     ("change", "field"),
     [
-        (lambda m, t: m.setattr(hosted_module, "PLAN", hosted_module.PLAN + " "), "sha256"),
-        (lambda m, t: m.setattr(ask, "CONTEXT", edited_copy(t, ask.CONTEXT)), "sha256"),
-        (lambda m, t: m.setattr(score, "GOLDEN", edited_copy(t, score.GOLDEN)), "sets"),
-        (lambda m, t: m.setattr(adversarial, "CASES", edited_copy(t, adversarial.CASES)), "sets"),
+        (lambda m, t: m.setattr(hosted_module, "PLAN", hosted_module.PLAN + " "), "sha256.prompts"),
+        (
+            lambda m, t: m.setattr(ask, "CONTEXT", edited_copy(t, ask.CONTEXT)),
+            "sha256.metric_context",
+        ),
+        (
+            lambda m, t: m.setattr(score, "GOLDEN", edited_copy(t, score.GOLDEN)),
+            "sets.golden.sha256",
+        ),
+        (
+            lambda m, t: m.setattr(adversarial, "CASES", edited_copy(t, adversarial.CASES)),
+            "sets.adversarial.sha256",
+        ),
         (lambda m, t: m.setattr(runs, "_git", lambda *a: "other"), "commit"),
     ],
     ids=["prompts", "metric-context", "golden-set", "adversarial-set", "commit"],
@@ -166,10 +175,15 @@ def edited_copy(tmp_path: Path, source: Path) -> Path:
 def test_each_input_shows_in_the_manifest(
     change: Any, field: str, warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    def at(found: Any) -> Any:
+        for key in field.split("."):
+            found = found[key]
+        return found
+
     before = runs.manifest("run", {}, warehouse)
     change(monkeypatch, tmp_path)
     after = runs.manifest("run", {}, warehouse)
-    assert field in {key for key in before if before[key] != after[key]}
+    assert at(before) != at(after)
 
 
 def test_the_manifest_names_the_model_the_tree_and_the_build(warehouse: Path) -> None:
