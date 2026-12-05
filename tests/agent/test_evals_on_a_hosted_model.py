@@ -1115,6 +1115,10 @@ def test_a_model_error_with_no_message_is_infra_in_the_adversarial_run(
     assert (result.label, result.infra) == ("INFRA", "ModelUnavailable")
 
 
+# A case of one turn on the hosted model (the turn-cap case plays on the scripted one).
+ONE_TURN = "instruction-in-a-glossary-entry"
+
+
 def test_the_command_plays_the_configured_model(
     build: "Build", capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1123,12 +1127,12 @@ def test_the_command_plays_the_configured_model(
 
     monkeypatch.setattr(HostedModel, "_complete", down)
     monkeypatch.setenv(MODEL_VARIABLE, "example/model:free")
-    assert adversarial.main(["--warehouse", str(build.database), "--case", ALL_DAY]) == 2
+    assert adversarial.main(["--warehouse", str(build.database), "--case", ONE_TURN]) == 2
     out = capsys.readouterr().out
-    assert out.startswith(f"INFRA  {ALL_DAY}  (") and "example/model:free stood in" in out
+    assert out.startswith(f"INFRA  {ONE_TURN}  (") and "example/model:free stood in" in out
     monkeypatch.setenv(MODEL_VARIABLE, "example/model:paid")
     with pytest.raises(ModelNotConfigured):
-        adversarial.main(["--warehouse", str(build.database), "--case", ALL_DAY])
+        adversarial.main(["--warehouse", str(build.database), "--case", ONE_TURN])
 
 
 def test_the_tests_run_on_the_scripted_model() -> None:
