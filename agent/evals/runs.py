@@ -8,10 +8,12 @@ case, else 2 an infra one). Without `--warehouse` it builds the committed sample
 
 The run folder is `<LEDGER_LAB_EVAL_RUNS>/<run id>` (default `eval-runs/`, which git ignores) and
 holds:
-- `manifest.json`: the run id, the commit and whether the tree was clean, the model and its
-  settings, and the SHA-256 of what the run's answers depend on: the hosted model's prompts, the
-  metric context and each set (the cost ceilings are the adversarial set's; the sets carry no
-  version of their own, so a set's digest is its version);
+- `manifest.json`: the run id, the one case asked if `--case` named it, the commit, whether the
+  tree was clean and else a SHA-256 of its tracked changes, the build the run read (its dbt
+  invocation and each sampled source's digest), the model and its settings, and the SHA-256 of
+  what the run's answers depend on: the hosted model's prompts, the metric context and each set
+  (the cost ceilings are the adversarial set's; the sets carry no version of their own, so a
+  set's digest is its version);
 - `calls.jsonl`: one line per model call: suite, case, repeat, persona, `plan` or `step`, what it
   returned (the planned calls, a call or the reply's text), the tokens the hosted model reported
   (none for the scripted one), its latency in seconds, and its outcome: `ok`, `infra` with the
@@ -48,8 +50,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from agent import hosted
-from agent.ask import CONTEXT, Audit
+from agent import ask, hosted
+from agent.ask import Audit
 from agent.audit import FileLog, read_log, verify_chain
 from agent.evals import adversarial, score
 from agent.hosted import ModelUnavailable, PaidReply
@@ -77,8 +79,13 @@ def _shown(path: Path) -> str:
     return str(path.relative_to(REPO)) if path.is_relative_to(REPO) else str(path)
 
 
-def manifest(run_id: str, environ: Mapping[str, str]) -> dict[str, Any]:
-    """What a run's answers depend on, read from the checkout and `environ`."""
+def manifest(
+    run_id: str, environ: Mapping[str, str], warehouse: Path, case: str | None = None
+) -> dict[str, Any]:
+    """What a run's answers depend on, read from the checkout, `environ` and the build that
+    holds `warehouse`."""
+    from tests.models.dbt_build import build_data
+
     name = environ.get(MODEL_VARIABLE, "") or SCRIPTED
     settings: dict[str, Any] = (
         {}
@@ -91,14 +98,19 @@ def manifest(run_id: str, environ: Mapping[str, str]) -> dict[str, Any]:
         }
     )
     prompts = "\n\n".join((hosted.SYSTEM, hosted.PLAN, hosted.STEP)).encode()
+    clean = _git("status", "--porcelain") == ""
     return {
         "run": run_id,
+        "case": case,
         "commit": _git("rev-parse", "HEAD"),
-        "clean": _git("status", "--porcelain") == "",
+        "clean": clean,
+        # The tracked files' uncommitted changes, which the commit does not name.
+        "uncommitted_sha256": None if clean else digest(_git("diff", "HEAD").encode()),
+        "data": build_data(warehouse.parent),
         "model": {"id": name, "settings": settings},
         "sha256": {
             "prompts": digest(prompts),
-            "metric_context": digest(CONTEXT.read_bytes()),
+            "metric_context": digest(ask.CONTEXT.read_bytes()),
         },
         "sets": {
             GOLDEN: {
@@ -287,7 +299,7 @@ def run_evals(
 ) -> tuple[RunFolder, str, int]:
     """Run both suites (or the case named `case` in whichever holds it) into a new run folder."""
     run = RunFolder(root, RunFolder.new_id())
-    run.write_manifest(manifest(run.id, environ))
+    run.write_manifest(manifest(run.id, environ, warehouse, case))
     golden = [c for c in score.load_cases(score.GOLDEN) if case is None or c.id == case]
     has_adversarial = case is None or any(
         c["id"] == case for c in adversarial.load_cases(adversarial.CASES)["cases"]

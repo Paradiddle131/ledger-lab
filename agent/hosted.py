@@ -136,9 +136,9 @@ class ModelUnavailable(RuntimeError):
     order made, as `agent/ask.py` sets them when it raises the error again; it is empty when the
     model stopped before any call, and on an error `ask` has not raised.
 
-    `kind` says which failure it was: `timeout` (the call timed out), `rate-limit` (status 429),
-    `connection` (the call did not complete otherwise), or `provider-error` (any other answer that
-    is not the model's whole text)."""
+    `kind` says which failure it was: `timeout` (the call timed out), `rate-limit` (status 429,
+    or an error body whose code is 429), `connection` (the call did not complete otherwise), or
+    `provider-error` (any other answer that is not the model's whole text)."""
 
     def __init__(
         self,
@@ -259,8 +259,13 @@ class HostedModel:
         # A sign of spend stops the run whatever else the reply holds; a failure or an empty
         # reply with no such sign is no answer; a reply with text must show itself free.
         _check_spend(self.model_id, answered)
-        if answered.get("error") is not None:
-            raise ModelUnavailable(f"{self.model_id} answered an error: {_error(answered)}")
+        if (error := answered.get("error")) is not None:
+            raise ModelUnavailable(
+                f"{self.model_id} answered an error: {_error(answered)}",
+                kind="rate-limit"
+                if isinstance(error, dict) and error.get("code") == 429
+                else "provider-error",
+            )
         if (failed := _choice_error(answered)) is not None:
             raise ModelUnavailable(f"{self.model_id}'s answer ended in an error: {failed}")
         content = _content(answered)
