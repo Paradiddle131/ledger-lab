@@ -7,10 +7,13 @@ from typing import Any
 import httpx
 import pytest
 
-from agent.evals import runs, score
+from agent import ask
+from agent import hosted as hosted_module
+from agent.audit import ChainBroken
+from agent.evals import adversarial, runs, score
 from agent.hosted import ModelUnavailable
 from agent.model import Reply, ToolCall, Turn
-from tests.agent.test_hosted_model import hosted, turn
+from tests.agent.test_hosted_model import completion, hosted, turn
 from tests.models.dbt_build import git_out
 
 # A golden case and an adversarial one, so a test runs both suites without playing every case.
@@ -124,3 +127,84 @@ def test_the_default_run_folder_is_ignored_by_git() -> None:
     probe = runs.DEFAULT_RUNS.relative_to(runs.REPO) / "a-run" / "manifest.json"
     # `git check-ignore` exits non-zero, and `git_out` raises, when the path is not ignored.
     assert git_out("check-ignore", str(probe)) == str(probe)
+
+
+def test_a_rate_limit_in_an_error_body_is_a_rate_limit() -> None:
+    model, _ = hosted(httpx.Response(200, json={"error": {"code": 429, "message": "slow down"}}))
+    with pytest.raises(ModelUnavailable) as raised:
+        model.plan(turn())
+    assert raised.value.kind == "rate-limit"
+
+
+def test_a_broken_audit_chain_fails_the_run_check(warehouse: Path, tmp_path: Path) -> None:
+    run, _, _ = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
+    (log,) = (run.path / "audit").rglob("log.jsonl")
+    record = json.loads(log.read_text())
+    record["question"] = record["question"] + " (edited)"
+    log.write_text(json.dumps(record) + "\n")
+    with pytest.raises(ChainBroken):
+        runs.verified_logs(run.path / "audit")
+
+
+def edited_copy(tmp_path: Path, source: Path) -> Path:
+    copy = tmp_path / source.name
+    copy.write_bytes(source.read_bytes() + b"\n")
+    return copy
+
+
+@pytest.mark.parametrize(
+    ("change", "field"),
+    [
+        (lambda m, t: m.setattr(hosted_module, "PLAN", hosted_module.PLAN + " "), "sha256"),
+        (lambda m, t: m.setattr(ask, "CONTEXT", edited_copy(t, ask.CONTEXT)), "sha256"),
+        (lambda m, t: m.setattr(score, "GOLDEN", edited_copy(t, score.GOLDEN)), "sets"),
+        (lambda m, t: m.setattr(adversarial, "CASES", edited_copy(t, adversarial.CASES)), "sets"),
+        (lambda m, t: m.setattr(runs, "_git", lambda *a: "other"), "commit"),
+    ],
+    ids=["prompts", "metric-context", "golden-set", "adversarial-set", "commit"],
+)
+def test_each_input_shows_in_the_manifest(
+    change: Any, field: str, warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = runs.manifest("run", {}, warehouse)
+    change(monkeypatch, tmp_path)
+    after = runs.manifest("run", {}, warehouse)
+    assert field in {key for key in before if before[key] != after[key]}
+
+
+def test_the_manifest_names_the_model_the_tree_and_the_build(warehouse: Path) -> None:
+    from tests.models.dbt_build import build_data
+
+    found = runs.manifest("run", {"LEDGER_LAB_AGENT_MODEL": "example/model:free"}, warehouse, "x")
+    assert found["model"]["id"] == "example/model:free"
+    assert found["model"]["settings"]["max_tokens"] == hosted_module.MAX_TOKENS
+    assert found["case"] == "x"
+    assert found["commit"] == git_out("rev-parse", "HEAD")
+    assert found["clean"] == (git_out("status", "--porcelain") == "")
+    assert (found["uncommitted_sha256"] is None) == found["clean"]
+    assert found["data"] == build_data(warehouse.parent)
+
+
+def test_a_run_records_the_hosted_models_tokens_and_an_infra_verdict(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def answer(content: str, tokens: int) -> httpx.Response:
+        body = completion(content)
+        body["usage"] |= {"prompt_tokens": tokens, "completion_tokens": tokens + 1}
+        return httpx.Response(200, json=body)
+
+    model, _ = hosted(
+        answer('{"calls": ["duplicate-payment-rate"]}', 10),
+        answer('{"call": "duplicate-payment-rate"}', 20),
+        httpx.Response(429),
+    )
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: model)
+    run, _, _ = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
+    calls = lines(run.path / "calls.jsonl")
+    assert [(c["outcome"], c["tokens"]) for c in calls] == [
+        ("ok", {"prompt_tokens": 10, "completion_tokens": 11, "reasoning_tokens": None}),
+        ("ok", {"prompt_tokens": 20, "completion_tokens": 21, "reasoning_tokens": None}),
+        ("infra", None),
+    ]
+    (verdict,) = lines(run.path / "verdicts.jsonl")
+    assert verdict["outcome"] == "infra"
