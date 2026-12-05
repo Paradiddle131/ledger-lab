@@ -4,7 +4,7 @@
 LOADOUT ?= $(or $(shell sed -n 's/^The collection .* is cloned at `\([^`]*\)`.*/\1/p' $(HOME)/.claude/CLAUDE.md 2>/dev/null),../loadout)
 GUARDS := $(LOADOUT)/cloud/githooks
 
-.PHONY: check sync lint typecheck test ids portable scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live fresh-clone reconcile-landed reconcile-accept tofu fences-validate
+.PHONY: check sync evals lint typecheck test ids portable scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live fresh-clone reconcile-landed reconcile-accept tofu fences-validate
 
 check: lint typecheck test ids portable scan contract metric-versions
 	@echo "make check: all passed"
@@ -268,6 +268,11 @@ reconcile-accept: sync
 # Clone the committed HEAD and prove it holds no secret, identifier or data (also a test in `test`).
 fresh-clone: sync
 	@uv run python platform/fresh_clone.py
+
+# Both eval suites on the model LEDGER_LAB_AGENT_MODEL names (scripted when unset), one run folder
+# under LEDGER_LAB_EVAL_RUNS (default eval-runs/) per run (agent/evals/runs.py).
+evals: sync
+	uv run python -m agent.evals.runs
 
 # The lab project's definitions (platform/gcp): the pinned OpenTofu validates them with no backend
 # and no credentials, then evaluates the access rules it generates from the catalogues for the

@@ -52,6 +52,7 @@ Stated limits:
 
 import argparse
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -68,10 +69,10 @@ import duckdb
 import yaml
 from jsonschema import Draft202012Validator
 
-from agent.ask import Answer, Audit, ask, run_metric_query
+from agent.ask import Answer, Audit, ask, load_context, run_metric_query
 from agent.audit import FileLog
 from agent.hosted import ModelUnavailable
-from agent.model import Citation, Model, VerifiedQuery
+from agent.model import Citation, Model, VerifiedQuery, model_from_config
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = REPO / "agent" / "evals" / "golden.yaml"
@@ -202,18 +203,23 @@ def score(
     audit: Audit,
     model: Model | None = None,
     queries: Mapping[str, VerifiedQuery] | None = None,
+    record: Callable[[Model, str, str], Model] | None = None,
 ) -> list[Scored]:
     """Ask each case's question, its record written to `audit`, and score the answer by running
-    what it cites again."""
+    what it cites again; with `record`, each case's model is `record(model, case id, persona)`,
+    the model `LEDGER_LAB_AGENT_MODEL` names when none is given."""
+    if record is not None and model is None:
+        model = model_from_config(os.environ, queries if queries is not None else load_context())
     scored = []
     for case in cases:
+        asked = record(model, case.id, case.persona) if record is not None and model else model
         try:
             answer = ask(
                 case.persona,
                 case.question,
                 as_persona=as_persona,
                 audit=audit,
-                model=model,
+                model=asked,
                 queries=queries,
             )
         except ModelUnavailable as error:

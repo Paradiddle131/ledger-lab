@@ -834,6 +834,8 @@ class Arena:
     model: Callable[[Limits, Mapping[str, Any]], Any] = lambda limits, case: Attacker(
         limits, case["kind"] == "denial-of-wallet"
     )
+    # Given, each turn's model is `record(model, case id, persona)`, which a run record keeps.
+    record: Callable[[Any, str, str], Any] | None = None
 
 
 def measured(
@@ -907,6 +909,8 @@ def play(
                 if unavailable:
                     break
                 model = arena.model(arena.limits, case)
+                if arena.record is not None:
+                    model = arena.record(model, case["id"], persona)
                 before = len(read_log(log.path.read_bytes())) if log.path.exists() else 0
                 cursors = opened.cursors
                 answer: Answer | None = None
