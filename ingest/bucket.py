@@ -123,6 +123,7 @@ def cloud_storage(env: Mapping[str, str] = os.environ) -> AbstractFileSystem:
     try:
         return GCSFileSystem(
             token=credential(env),
+            access="read_write",  # objects only: no bucket IAM or ACL change is ever made
             consistency="md5",
             session_kwargs={"trust_env": True},
             skip_instance_cache=True,
