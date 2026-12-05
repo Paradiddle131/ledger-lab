@@ -112,19 +112,25 @@ def cloud_storage(env: Mapping[str, str] = os.environ) -> AbstractFileSystem:
     upload's MD5 checked against the one Cloud Storage computes. The plain class, not the package's
     default, which first asks a gRPC API whether a bucket is zonal. Its credential is the one
     `credential` names. Its logger is silenced: on a refused call it logs Google's own words, which
-    name the bucket and the account, and Python's last-resort handler would print them."""
+    name the bucket and the account, and Python's last-resort handler would print them. A client
+    that cannot be made, as off the proxy with no application default credentials, is a
+    `BucketError`."""
     from gcsfs.core import GCSFileSystem
 
     log = logging.getLogger("gcsfs")
     log.addHandler(logging.NullHandler())
     log.propagate = False
-    return GCSFileSystem(
-        token=credential(env),
-        consistency="md5",
-        session_kwargs={"trust_env": True},
-        skip_instance_cache=True,
-        use_listings_cache=False,
-    )
+    try:
+        return GCSFileSystem(
+            token=credential(env),
+            consistency="md5",
+            session_kwargs={"trust_env": True},
+            skip_instance_cache=True,
+            use_listings_cache=False,
+        )
+    except Exception as error:  # off the proxy, no application default credentials found
+        why = type(error).__name__
+        raise BucketError(f"cannot make the Cloud Storage client ({why})") from None
 
 
 class Bucket:

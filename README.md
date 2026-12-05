@@ -129,7 +129,7 @@ uv run python -m ingest.fetch <source>
 ```
 
 With the lab's project set, `LEDGER_LAB_LANDING=gs://<lab project>-landing` lands the same files as objects in the landing bucket, named as they are locally, the legal-entity register first as above; the kit refuses any other bucket or a folder inside it.
-It sends no credential of its own, so it works only where the session's network proxy adds one to requests to Cloud Storage, as on the lab's cloud sessions.
+Behind a cloud session's network proxy it sends no credential of its own and the proxy adds one; elsewhere, such as your own machine, it uses the machine's application default credentials (`gcloud auth application-default login`).
 One landing runs at a time under the lock object `.landing.lock`; a landing that was killed leaves it, and the next one refuses until it is deleted by hand once the landed files are checked.
 The models and the landed tests read a local landing and stop on a bucket one; `pytest -m bucket` compares the bucket with one by listing it, reading no object, and `make ingest-live` runs it and the warehouse comparison with the cost read before and after (a plain `pytest -m bucket` skips them without `LEDGER_LAB_LIVE_GCP_TESTS=1`):
 
