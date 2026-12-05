@@ -280,8 +280,19 @@ def test_no_project_level_role_reaches_anyone_but_the_kill_switch_and_the_query_
     assert set(members) == {"serviceAccount:${google_service_account.kill_switch.email}"}
 
 
-def test_the_landing_bucket_is_free_tier_standard_private_and_named_from_the_project() -> None:
-    bucket = one("google_storage_bucket")
+# Each bucket the definitions declare, by name, with its one grant: the agent's object rights.
+BUCKETS = {"landing": "agent_lands_objects", "eval_runs": "agent_keeps_eval_runs"}
+
+
+def test_the_buckets_are_the_landing_and_eval_runs_ones() -> None:
+    names = {n for (t, n) in blocks("resource") if t == "google_storage_bucket"}
+    assert names == set(BUCKETS)
+
+
+@pytest.mark.parametrize("name", sorted(BUCKETS))
+def test_each_bucket_is_free_tier_standard_private_and_named_from_the_project(name: str) -> None:
+    bucket = blocks("resource")[("google_storage_bucket", name)]
+    assert not {"count", "for_each"} & set(bucket)
     # Exactly these settings: autoclass, a lifecycle rule, a customer key, logging, a retention
     # lock or versioning could each move the bucket off the free allowance or out of reach.
     assert attributes(bucket) == {
@@ -303,11 +314,16 @@ def test_the_landing_bucket_is_free_tier_standard_private_and_named_from_the_pro
     assert soft_delete["retention_duration_seconds"] == 0
 
 
-def test_the_only_grant_declared_on_the_landing_bucket_is_the_agents_object_rights() -> None:
+def test_the_only_grant_declared_on_each_bucket_is_the_agents_object_rights() -> None:
     # Cloud Storage's default bindings still give the project's viewers, editors and owners their
-    # legacy bucket roles; this configuration adds only the agent's.
-    access = one("google_storage_bucket_iam_member")
-    assert attributes(access) == {"bucket", "role", "member"}
-    assert access["bucket"] == "${google_storage_bucket.landing.name}"
-    assert unquote(access["role"]) == "roles/storage.objectUser"
-    assert unquote(access["member"]) == AGENT_MEMBER
+    # legacy bucket roles; this configuration adds only the agent's, one per bucket.
+    grants = {
+        n: b for (t, n), b in blocks("resource").items() if t == "google_storage_bucket_iam_member"
+    }
+    assert set(grants) == set(BUCKETS.values())
+    for bucket, grant in BUCKETS.items():
+        access = grants[grant]
+        assert attributes(access) == {"bucket", "role", "member"}
+        assert access["bucket"] == f"${{google_storage_bucket.{bucket}.name}}"
+        assert unquote(access["role"]) == "roles/storage.objectUser"
+        assert unquote(access["member"]) == AGENT_MEMBER
