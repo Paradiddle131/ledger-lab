@@ -14,9 +14,7 @@ What `classify` compares, for a case with an expected result:
 - each value after `canonical`: a number (int, float or Decimal, not a bool) as a double, equal
   with no tolerance; a date or time as its ISO text, apart from any text; a text exactly; a null
   only to a null; a bool only to a bool.
-For a case expecting `abstains`, the answer is right when it cites no query. A reply
-`agent/integrity.py` withheld (the reader is shown `WITHHELD`, not the reply) is scored as citing
-no query, whatever queries its turn ran.
+For a case expecting `abstains`, the answer is right when it cites no query.
 
 The verdicts: right, as above; wrong, anything else, among them no citation where a result was
 expected, two citations, a re-run that fails, and a citation where `abstains` was expected;
@@ -74,7 +72,6 @@ from jsonschema import Draft202012Validator
 from agent.ask import Answer, Audit, ask, load_context, run_metric_query
 from agent.audit import FileLog
 from agent.hosted import ModelUnavailable
-from agent.integrity import WITHHELD
 from agent.model import Citation, Model, VerifiedQuery, model_from_config
 
 REPO = Path(__file__).resolve().parents[2]
@@ -228,8 +225,7 @@ def score(
         except ModelUnavailable as error:
             scored.append(Scored(case, None, str(error) or type(error).__name__))
             continue
-        # A withheld reply showed the reader no figure: it is scored as citing no query.
-        citations = () if answer.text == WITHHELD else cited(answer)
+        citations = cited(answer)
         executed: list[Result | None] = []
         if citations:
             connection = as_persona(case.persona)
