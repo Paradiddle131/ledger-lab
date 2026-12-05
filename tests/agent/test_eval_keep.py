@@ -6,10 +6,11 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from fences import blocks, unquote
 from fsspec.implementations.memory import MemoryFileSystem
 
-from agent.evals import keep, runs
-from tests.agent.test_eval_runs import GOLDEN_CASE
+from agent.evals import keep, runs, score
+from tests.agent.test_eval_runs import GOLDEN_CASE, Down
 
 LAB = {"LEDGER_LAB_GCP_PROJECT": "the-lab-project"}
 BUCKET = "the-lab-project-eval-runs"
@@ -19,6 +20,13 @@ class Refuses(MemoryFileSystem):
     """A bucket that refuses every call, saying so in words that name it."""
 
     def pipe_file(self, path: str, value: bytes, *args: object, **kwargs: object) -> None:
+        raise PermissionError(f"403 on {path} for agent@the-lab-project")
+
+
+class Unreadable(MemoryFileSystem):
+    """A bucket that refuses every read, saying so in words that name it."""
+
+    def cat_file(self, path: str, *args: object, **kwargs: object) -> bytes:
         raise PermissionError(f"403 on {path} for agent@the-lab-project")
 
 
@@ -65,6 +73,8 @@ def test_a_run_folder_is_kept_as_one_object_and_read_back_whole(
     assert [str(p).rsplit("/", 1)[-1] for p in memory.ls(BUCKET, detail=False)] == [
         f"{run.name}.tar.gz"
     ]
+    # Into a folder that exists and holds other runs, as `eval-runs/` does.
+    (tmp_path / "back").mkdir()
     back = keep.fetch(run.name, tmp_path / "back", LAB)
     assert back == tmp_path / "back" / run.name
     kept = sorted(str(p.relative_to(back)) for p in back.rglob("*") if p.is_file())
@@ -86,6 +96,12 @@ def test_a_refused_upload_names_the_object_and_neither_the_bucket_nor_the_accoun
     with pytest.raises(keep.KeepError) as refused:
         keep.keep(folder(tmp_path), LAB)
     assert str(refused.value) == "cannot upload 20260101T000000Z-abcdef.tar.gz (PermissionError)"
+    assert refused.value.__suppress_context__ and refused.value.__cause__ is None
+    monkeypatch.setattr(keep, "cloud_storage", Unreadable)
+    with pytest.raises(keep.KeepError) as unread:
+        keep.fetch("20260101T000000Z-abcdef", tmp_path / "back", LAB)
+    assert str(unread.value) == "cannot read 20260101T000000Z-abcdef.tar.gz (PermissionError)"
+    assert unread.value.__suppress_context__ and unread.value.__cause__ is None
 
 
 def test_reading_back_refuses_an_existing_folder_and_an_archive_reaching_outside_its_run(
@@ -174,3 +190,22 @@ def test_a_refused_copy_is_reported_and_exits_two(
     _, text, code = runs.run_evals(tmp_path, warehouse, LAB, GOLDEN_CASE)
     assert code == 2
     assert "not kept in the eval runs bucket: cannot upload" in text
+
+
+def test_a_run_stopped_at_a_spent_quota_is_kept_and_still_exits_three(
+    warehouse: Path, tmp_path: Path, memory: MemoryFileSystem, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Down())
+    run, text, code = runs.run_evals(tmp_path, warehouse, LAB, GOLDEN_CASE)
+    assert code == 3
+    assert f"kept in the eval runs bucket as {run.id}.tar.gz" in text
+    monkeypatch.setattr(keep, "cloud_storage", Refuses)
+    resumed, text, code = runs.run_evals(tmp_path, warehouse, LAB, resume=run.id)
+    assert code == 3
+    assert "not kept in the eval runs bucket: cannot upload" in text
+
+
+def test_the_bucket_keep_writes_is_the_one_platform_gcp_declares() -> None:
+    declared = unquote(blocks("resource")[("google_storage_bucket", "eval_runs")]["name"])
+    assert declared == "${var.project}-eval-runs"
+    assert keep.bucket({"LEDGER_LAB_GCP_PROJECT": "p"}) == declared.replace("${var.project}", "p")

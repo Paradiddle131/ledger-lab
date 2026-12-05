@@ -309,7 +309,7 @@ def test_each_bucket_is_free_tier_standard_private_and_named_from_the_project(na
     assert unquote(bucket["storage_class"]) == "STANDARD"
     assert bucket["uniform_bucket_level_access"] is True
     assert unquote(bucket["public_access_prevention"]) == "enforced"
-    assert unquote(bucket["name"]).startswith("${var.project}")
+    assert unquote(bucket["name"]) == "${var.project}-" + name.replace("_", "-")
     # Soft-deleted bytes bill as storage: keeping none leaves only live objects on the allowance.
     assert soft_delete["retention_duration_seconds"] == 0
 
