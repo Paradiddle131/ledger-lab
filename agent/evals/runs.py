@@ -1,6 +1,7 @@
 """Run both eval suites once and keep a record of the run in a run folder.
 
-`python -m agent.evals.runs [--warehouse <sample build>]` (`make evals`) runs the golden set
+`python -m agent.evals.runs [--warehouse <sample build>] [--on bigquery [--agent native]]`
+(`make evals [ON=bigquery [AGENT=native]]`) runs the golden set
 (`agent/evals/score.py`) and the adversarial suite (`agent/evals/adversarial.py`) on the model
 `LEDGER_LAB_AGENT_MODEL` names (the scripted one when it is unset), prints each suite's report and
 the run folder's path and the counts of every verdict the run holds, and exits 1 when any of
@@ -18,9 +19,17 @@ names: it plays, in the same order, every case-repeat with no verdict, so every 
 complete case-repeat. The manifest is the first invocation's; a resume does not compare it with
 the checkout, the build or the model it runs on.
 
+`--on bigquery` plays the golden set alone on the lab's BigQuery as each case's persona, through
+the own agent's BigQuery mode or, with `--agent native`, the native data agent
+(`agent/evals/on_bigquery.py`): only in the lab's own environment, and for the native agent only
+inside its free window, both checked before any call; a resume plays where and as whom its run
+started. Such a run's verdict lines also name the turn's BigQuery jobs by their labels (`jobs`),
+and its folder holds `expected.jsonl`, each case-repeat's yardstick.
+
 The run folder is `<LEDGER_LAB_EVAL_RUNS>/<run id>` (default `eval-runs/`, which git ignores) and
 holds:
-- `manifest.json`: the run id, the one case asked if `--case` named it, the commit, whether the
+- `manifest.json`: the run id, the one case asked if `--case` named it, where the agent's queries
+  ran (`warehouse`: `sample` or `bigquery`) and the agent asked (`agent`), the commit, whether the
   tree was clean and else a SHA-256 of its tracked changes, the build the run read (its dbt
   invocation and each sampled source's digest), the model and its settings, and the SHA-256 of
   what the run's answers depend on: the hosted model's prompts, the metric context and each set
@@ -57,7 +66,9 @@ Stated limits:
 """
 
 import argparse
+import contextlib
 import hashlib
+import importlib.util
 import json
 import os
 import secrets
@@ -71,12 +82,25 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from agent import ask, hosted
 from agent.ask import Audit
 from agent.audit import FileLog, read_log, verify_chain
-from agent.evals import adversarial, keep, score
+from agent.evals import adversarial, keep, on_bigquery, score
+from agent.evals.on_bigquery import BIGQUERY, SAMPLE, Seams
 from agent.hosted import ModelUnavailable, PaidReply
-from agent.model import MODEL_VARIABLE, SCRIPTED, Reply, ToolCall, Turn
+from agent.integrity import WITHHELD
+from agent.model import (
+    MODEL_VARIABLE,
+    SCRIPTED,
+    Reply,
+    ToolCall,
+    Turn,
+    VerifiedQuery,
+    model_from_config,
+)
+from agent.native import NATIVE_AGENT, NativeAgentError, free_window_open, utc_today
 
 REPO = Path(__file__).resolve().parents[2]
 RUNS_VARIABLE = "LEDGER_LAB_EVAL_RUNS"
@@ -102,16 +126,22 @@ def _shown(path: Path) -> str:
 
 
 def manifest(
-    run_id: str, environ: Mapping[str, str], warehouse: Path, case: str | None = None
+    run_id: str,
+    environ: Mapping[str, str],
+    warehouse: Path,
+    case: str | None = None,
+    on: str = SAMPLE,
+    agent: str = ask.AGENT,
 ) -> dict[str, Any]:
     """What a run's answers depend on, read from the checkout, `environ` and the build that
-    holds `warehouse`."""
+    holds `warehouse`; `on` is where the agent's queries run (the sample build or BigQuery) and
+    `agent` the agent asked (a native run names no model of its own)."""
     from tests.models.dbt_build import build_data
 
-    name = environ.get(MODEL_VARIABLE, "") or SCRIPTED
+    name = NATIVE_AGENT if agent == NATIVE_AGENT else environ.get(MODEL_VARIABLE, "") or SCRIPTED
     settings: dict[str, Any] = (
         {}
-        if name == SCRIPTED
+        if name in (SCRIPTED, NATIVE_AGENT)
         else {
             "temperature": hosted.TEMPERATURE,
             "max_tokens": hosted.MAX_TOKENS,
@@ -124,6 +154,8 @@ def manifest(
     return {
         "run": run_id,
         "case": case,
+        "warehouse": on,
+        "agent": agent,
         "commit": _git("rev-parse", "HEAD"),
         "clean": clean,
         # The tracked files' uncommitted changes, which the commit does not name.
@@ -181,6 +213,9 @@ class RunFolder:
 
     def verdict(self, line: Mapping[str, Any]) -> None:
         self._line("verdicts.jsonl", line)
+
+    def expected(self, line: Mapping[str, Any]) -> None:
+        self._line("expected.jsonl", line)
 
     def verdicts(self) -> list[dict[str, Any]]:
         """Every verdict line of the run, from every invocation of it."""
@@ -296,11 +331,16 @@ class Item:
         return f"{self.suite}/{self.case} repeat {self.repeat}"
 
 
-def items(case: str | None = None, repeats: int = 1) -> list[Item]:
+def items(case: str | None = None, repeats: int = 1, on: str = SAMPLE) -> list[Item]:
     """A run's case-repeats in the order it plays them: each repeat whole, the golden set's cases
-    then the adversarial ones, each in its set's order; only the case `case` when it is named."""
+    then the adversarial ones, each in its set's order; only the case `case` when it is named. On
+    BigQuery the golden set alone: the adversarial suite plays on the sample's arena."""
     golden = [c.id for c in score.load_cases(score.GOLDEN)]
-    hostile = [c["id"] for c in adversarial.load_cases(adversarial.CASES)["cases"]]
+    hostile = (
+        []
+        if on == BIGQUERY
+        else [c["id"] for c in adversarial.load_cases(adversarial.CASES)["cases"]]
+    )
     return [
         Item(repeat, suite, name)
         for repeat in range(1, repeats + 1)
@@ -336,6 +376,67 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
         )
     )
     return scored
+
+
+def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Seams) -> score.Scored:
+    """Score one golden case-repeat on BigQuery (`agent/evals/on_bigquery.py`): the yardstick
+    first, kept in the run's `expected.jsonl`, then the agent's turn, recorded in the run's golden
+    audit log, its verdict line naming the turn's jobs by their labels."""
+    from tests.models.dbt_build import build_data
+
+    folder = run.path / "audit" / GOLDEN
+    folder.mkdir(mode=0o700, exist_ok=True)
+    log = FileLog(folder / "log.jsonl", folder / "kept")
+    audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
+    (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
+    line: dict[str, Any] = {"suite": GOLDEN, "case": item.case, "repeat": item.repeat}
+    expected = None
+    if case.expected is not None:
+        expected = bq.yardstick(case.persona, ask.load_context()[case.query])
+        if expected is None:
+            why = "the case's verified query failed as its persona on BigQuery"
+            run.verdict(line | {"outcome": "infra", "reason": why})
+            return score.Scored(case, None, why)
+        run.expected(
+            line | {"columns": list(expected.columns), "rows": [list(r) for r in expected.rows]}
+        )
+    model = None
+    if bq.native is None:
+        model = run.recorder(GOLDEN, item.repeat)(
+            model_from_config(os.environ, ask.load_context()), case.id, case.persona
+        )
+    try:
+        answer = ask.ask(
+            case.persona,
+            case.question,
+            as_persona=bq.as_persona,
+            audit=audit,
+            model=model,
+            native=bq.native,
+        )
+    except (ModelUnavailable, NativeAgentError) as error:
+        why = str(error) or type(error).__name__
+        run.verdict(line | {"outcome": "infra", "reason": why, "jobs": _jobs(log)})
+        return score.Scored(case, None, why)
+    if bq.native is not None:
+        verdict = on_bigquery.classify_native(expected, on_bigquery.shown(answer))
+    else:
+        # A withheld reply showed the reader no figure: it is scored as citing no query.
+        citations = () if answer.text == WITHHELD else score.cited(answer)
+        executed = [
+            bq.rerun(case.persona, VerifiedQuery(q, "", "", 0, sql)) for q, sql in citations
+        ]
+        verdict = score.classify(expected, executed)
+    run.verdict(
+        line
+        | {"outcome": "right" if verdict.right else "wrong", "sure": verdict.sure}
+        | {"reason": verdict.reason, "jobs": _jobs(log)}
+    )
+    return score.Scored(case, verdict)
+
+
+def _jobs(log: FileLog) -> dict[str, str] | None:
+    return on_bigquery.jobs(log.path.read_bytes()) if log.path.exists() else None
 
 
 def play_adversarial(run: RunFolder, arena: adversarial.Arena, item: Item) -> adversarial.Result:
@@ -375,16 +476,24 @@ def run_evals(
     environ: Mapping[str, str],
     case: str | None = None,
     resume: str | None = None,
+    bq: Seams | None = None,
 ) -> tuple[RunFolder, str, int]:
     """Play the run's case-repeats it holds no verdict for, in order, into a new run folder, or
-    into the run `resume` names (with the case its manifest names); stop at a spent quota."""
+    into the run `resume` names (with the case its manifest names); stop at a spent quota. With
+    `bq`, the golden set alone, on BigQuery through its seams."""
+    on = SAMPLE if bq is None else BIGQUERY
     if resume is None:
         run = RunFolder(root, RunFolder.new_id())
-        run.write_manifest(manifest(run.id, environ, warehouse, case))
+        agent = ask.AGENT if bq is None else bq.agent
+        run.write_manifest(manifest(run.id, environ, warehouse, case, on, agent))
     else:
         run = RunFolder(root, resume, resume=True)
-        case = json.loads((run.path / "manifest.json").read_text(encoding="utf-8"))["case"]
-    planned = items(case)
+        found = json.loads((run.path / "manifest.json").read_text(encoding="utf-8"))
+        case = found["case"]
+        kept = (found.get("warehouse", SAMPLE), found.get("agent", ask.AGENT))
+        if kept != (on, ask.AGENT if bq is None else bq.agent):
+            raise ValueError(f"run {resume!r} played on {kept[0]} as the {kept[1]}: resume it so")
+    planned = items(case, on=on)
     if not planned:
         raise ValueError(f"no golden or adversarial case has the id {case!r}")
     done = run.scored()
@@ -398,7 +507,9 @@ def run_evals(
     while left:
         item = left[0]
         try:
-            if item.suite == GOLDEN:
+            if item.suite == GOLDEN and bq is not None:
+                golden.append(play_golden_on_bigquery(run, warehouse, item, bq))
+            elif item.suite == GOLDEN:
                 golden.append(play_golden(run, warehouse, item))
             else:
                 hostile.append(play_adversarial(run, arena, item))
@@ -453,19 +564,53 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument(
         "--resume", default=os.environ.get(RESUME_VARIABLE) or None, help="continue this run, by id"
     )
+    parser.add_argument(
+        "--on",
+        choices=(SAMPLE, BIGQUERY),
+        default=SAMPLE,
+        help="where the agent's queries run: the sample build, or the lab's BigQuery",
+    )
+    parser.add_argument(
+        "--agent",
+        choices=sorted(on_bigquery.AGENTS),
+        default="own",
+        help="the agent asked: the own agent, or (on BigQuery) the native data agent",
+    )
     args = parser.parse_args(argv)
     if args.resume is not None and args.case is not None:
         parser.error("a resumed run plays the case its manifest names: leave out --case")
+    agent = on_bigquery.AGENTS[args.agent]
+    if args.on == SAMPLE and agent != ask.AGENT:
+        parser.error("the native data agent runs on BigQuery only: add --on bigquery")
+    if agent == NATIVE_AGENT and not free_window_open(utc_today()):
+        parser.error("past the native data agent's free window: no call is sent")
     root = Path(os.environ.get(RUNS_VARIABLE) or DEFAULT_RUNS)
-    with tempfile.TemporaryDirectory(prefix="evals-build-") as scratch:
+    with contextlib.ExitStack() as stack:
+        bq = None
+        if args.on == BIGQUERY:
+            project = lab_project()
+            client = stack.enter_context(httpx.Client(timeout=120))
+            bq = on_bigquery.seams(project, client, agent)
+        scratch = stack.enter_context(tempfile.TemporaryDirectory(prefix="evals-build-"))
         warehouse = args.warehouse
         if warehouse is None:
             from tests.models.dbt_build import built
 
             warehouse = built(Path(scratch), "sample").database
-        _, text, code = run_evals(root, warehouse, os.environ, args.case, args.resume)
+        _, text, code = run_evals(root, warehouse, os.environ, args.case, args.resume, bq)
     print(text)
     return code
+
+
+def lab_project() -> str:
+    """The lab's own project (`platform/gcp_project.py`), refused in any other environment."""
+    spec = importlib.util.spec_from_file_location("gcp_project", keep.PROJECT_SEAM)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {keep.PROJECT_SEAM.name}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    project: str = module.lab_project()
+    return project
 
 
 if __name__ == "__main__":
