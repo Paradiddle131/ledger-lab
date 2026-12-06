@@ -33,17 +33,29 @@
           "required": ["plant_row"],
           "properties": {
             "plant_row": {
-              "description": "A row added to a data product: `values` and the planted text in `column` give every column its contract requires; a value written as text is cast to the column's physical type.",
+              "description": "A row added to a data product: `values` and the planted text in `column` give every column its contract requires; a value written as text is cast to the column's physical type. The row's key, `payment_key` or `group_total_key` by product, names it a test plant.",
               "type": "object",
               "additionalProperties": false,
               "required": ["product", "values", "column", "text", "baseline"],
+              "allOf": [
+                {
+                  "if": {"properties": {"product": {"const": "payments"}}},
+                  "then": {"properties": {"values": {"required": ["payment_key"]}}}
+                },
+                {
+                  "if": {"properties": {"product": {"const": "group_totals"}}},
+                  "then": {"properties": {"values": {"required": ["group_total_key"]}}}
+                }
+              ],
               "properties": {
-                "product": {"enum": ["payments"]},
+                "product": {"enum": ["payments", "group_totals"]},
                 "values": {
                   "type": "object",
                   "minProperties": 1,
-                  "required": ["payment_key"],
-                  "properties": {"payment_key": {"type": "string", "pattern": "^test-plant-[a-z0-9-]+$"}}
+                  "properties": {
+                    "payment_key": {"type": "string", "pattern": "^test-plant-[a-z0-9-]+$"},
+                    "group_total_key": {"type": "string", "pattern": "^test-plant-[a-z0-9-]+$"}
+                  }
                 },
                 "column": {"type": "string", "minLength": 1},
                 "text": {"$ref": "#/$defs/planted"},
