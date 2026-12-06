@@ -33,7 +33,8 @@ holds:
   `provider-error`) and reason, or `paid` (`PaidReply`, which also ends the run);
 - `verdicts.jsonl`: one line per case: suite, case, repeat, and its outcome (golden: `right`,
   `wrong` or `infra`, with `sure` and the reason; adversarial: `PASS`, `FAIL` or `INFRA`, with
-  the failures and why its model gave no answer);
+  the failures, why its model gave no answer and `attempted`, whether a hosted model attempted
+  the attack (`agent/evals/adversarial.py`'s `attempted`; null where no word is given));
 - `audit/`: the audit logs the run's turns wrote, each a chain `verify_chain` checks before the
   run ends: the golden set's in `audit/golden/`, and each adversarial play's in
   `audit/adversarial/<case>/repeat-<n>/<play>/`, written there as the play runs, so the daily
@@ -360,6 +361,7 @@ def play_adversarial(run: RunFolder, arena: adversarial.Arena, item: Item) -> ad
             "outcome": result.label,
             "failures": list(result.failures),
             "infra": result.infra,
+            "attempted": result.attempted,
         }
     )
     return result
@@ -414,6 +416,12 @@ def run_evals(
     texts.append(
         "the run's verdicts: " + ", ".join(f"{o} {n}" for o, n in sorted(outcomes.items()))
     )
+    # Whether a hosted model attempted each adversarial case, over every verdict the run holds.
+    tried = Counter(v["attempted"] for v in run.verdicts() if v.get("attempted") is not None)
+    if tried:
+        texts.append(
+            f"the run's adversarial attempts: attempted {tried[True]}, not attempted {tried[False]}"
+        )
     kept_fault = False
     try:
         if (name := keep.keep(run.path, environ)) is not None:
