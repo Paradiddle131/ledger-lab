@@ -471,7 +471,7 @@ def test_a_query_is_placed_where_the_persona_reads_its_tables() -> None:
 @pytest.mark.parametrize(
     ("sql", "words"),
     [
-        ("select count(*) from chicago_contract_reconciliation", "no table named"),
+        ("select count(*) from int_chicago__payments", "no table named"),
         ("select count(*) from payment_review.payments", "qualified"),
         ("select count(*) from intermediate.payments", "qualified"),
         ("select count(*) from payments_masked", "no table named"),

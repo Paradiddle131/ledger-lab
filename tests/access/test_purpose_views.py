@@ -106,7 +106,7 @@ def test_each_purpose_is_one_dataset_of_one_view_per_table_and_copy(
                 expected.add((dataset, masked, product["id"].replace("-", "_"), masked))
     assert {(v.dataset, v.name, v.source_dataset, v.source) for v in found} == expected
     assert len(found) == len(expected)
-    assert len(found) == 10
+    assert len(found) == 12
 
 
 def test_the_datasets_and_sources_are_the_ones_platform_gcp_declares(
@@ -209,7 +209,7 @@ def test_two_views_of_one_name_are_refused(
     access: Doc, columns: Doc, purposes: Doc, aggregates: Doc
 ) -> None:
     changed = copy.deepcopy(access)
-    changed["data_products"][0]["tables"] = ["payments", "payments_masked"]
+    changed["data_products"][0]["tables"] += ["payments_masked"]
     with pytest.raises(PurposeError, match="two views of one name"):
         views(changed, columns, purposes, aggregates)
 
@@ -321,7 +321,7 @@ def test_apply_lists_each_purpose_dataset_then_writes_its_views_capped(
     listed = [c[-1] for c in stub.commands if "ls" in c]
     assert listed == [f"{PROJECT}:{d}" for d in datasets for _ in ("tables", "routines")]
     assert stub.statements == plan(access, columns, purposes, aggregates, PROJECT)
-    assert "10 views written, 0 not generated dropped" in capsys.readouterr().out
+    assert "12 views written, 0 not generated dropped" in capsys.readouterr().out
     # A second apply over what the first wrote finds nothing to drop.
     stub.commands.clear()
     stub.statements.clear()
@@ -620,6 +620,9 @@ class Simulated:
         self.tables = {
             ("payments", "payments"): payments,
             ("payments", "payments_masked"): payments,
+            ("payments", "chicago_contract_reconciliation"): [
+                {"entity_id": "chicago", "contract_number": "C1"}
+            ],
             ("group_totals", "group_totals"): totals,
             ("group_totals", "group_totals_left_out"): totals[:1],
         }
@@ -642,7 +645,9 @@ class Simulated:
             return rows
         product = "payments"
         entities = identity(self.access, persona).reads.get(product) or frozenset()
-        clear = clear_readers(self.columns, product, "payments") or frozenset()
+        clear = clear_readers(self.columns, product, table.removesuffix("_masked"))
+        if clear is None:
+            return [r for r in rows if r["entity_id"] in entities]
         mine = table.endswith("_masked") != (persona in clear) or self.same_copy
         return [r for r in rows if r["entity_id"] in entities] if mine else []
 
@@ -778,6 +783,7 @@ def test_the_live_checks_report_each_kind_of_fault_in_one_line(
         "approver: group_close.group_totals_left_out was not refused",
         "approver: payments.payments was not refused",
         "approver: payments.payments_masked was not refused",
+        "approver: payments.chicago_contract_reconciliation was not refused",
     }
     for failure in [*leaked, *both, *widened]:
         assert "\n" not in failure and PROJECT not in failure
