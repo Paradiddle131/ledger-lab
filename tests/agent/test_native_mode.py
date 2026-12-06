@@ -44,7 +44,10 @@ from tests.conftest import REPO, trusted_failure
 PROJECT = "the-lab"
 AGENT_ID = "the-agent"
 CHICAGO = "accountant-chicago"
-QUESTION = "What share of the City of Chicago's served payment rows repeat another served row?"
+QUESTION = (
+    "Counting every row, dated or not, what share of the City of Chicago's served "
+    "payment rows repeat another served row?"
+)
 IN_WINDOW = date(2026, 12, 1)
 # Every aggregate view of the catalogue, by name, and the datasets they sit in.
 AGGREGATE_VIEWS = frozenset(

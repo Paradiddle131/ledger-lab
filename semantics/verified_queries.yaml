@@ -92,7 +92,9 @@ verified_queries:
       group by break_class
 
   - id: duplicate-payment-rate
-    question: What share of the City of Chicago's served payment rows repeat another served row?
+    question: >-
+      Counting every row, dated or not, what share of the City of Chicago's served payment rows
+      repeat another served row?
     metric: duplicate_payment_rate
     version: 1
     owner: payables-clerk
@@ -137,7 +139,7 @@ verified_queries:
       where entity_id = 'chicago'
 
   - id: constant-currency-spend-by-basis
-    question: What was spent on each basis, in euros at constant rates?
+    question: What was spent on each basis, all periods combined, in euros at constant rates?
     metric: constant_currency_spend
     version: 2
     owner: group-controller

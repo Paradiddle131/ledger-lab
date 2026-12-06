@@ -63,7 +63,10 @@ PROJECT = "the-lab"
 AGENT_ID = "the-agent"
 CHICAGO = "accountant-chicago"
 UK = "accountant-uk-transport"
-QUESTION = "What share of the City of Chicago's served payment rows repeat another served row?"
+QUESTION = (
+    "Counting every row, dated or not, what share of the City of Chicago's served "
+    "payment rows repeat another served row?"
+)
 MIB = 2**20
 
 

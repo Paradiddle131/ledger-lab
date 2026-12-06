@@ -49,7 +49,10 @@ AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 READER = "group-controller"
 OTHER = "accountant-chicago"
 UK = "accountant-uk-transport"
-QUESTION = "What share of the City of Chicago's served payment rows repeat another served row?"
+QUESTION = (
+    "Counting every row, dated or not, what share of the City of Chicago's served "
+    "payment rows repeat another served row?"
+)
 
 RUNAWAY = VerifiedQuery(
     "pairs-within-one-unit",
