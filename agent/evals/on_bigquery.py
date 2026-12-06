@@ -8,17 +8,19 @@ and keeps the run folder it keeps on the sample; this module holds what differs:
   each case's expected result is its verified query run as the case's persona on BigQuery in the
   same case-repeat (`Seams.yardstick`), before the agent is asked; a case expecting `abstains`
   still expects an abstention, and runs no yardstick;
-- the own agent is scored as on the sample (`score.classify`): each SQL its answer cites is run
-  again as the persona on BigQuery (`Seams.rerun`), its columns by name and its rows as a
-  multiset compared with the yardstick's;
-- the native agent names its columns itself and may show its working beside the figure asked
-  for, so its answer is scored by `classify_native`: right when every column of the yardstick
-  has a distinct column of the agent's last result holding the same figures (`figures_found`);
-  a turn that showed no figure (abstained, refused or withheld by `ask`) cites nothing;
-- each verdict line names the turn's BigQuery jobs by their labels (`bigquery.job_labels`, read
-  from the turn's audit record), so the bytes each agent billed can be read from the jobs view
-  afterwards; the yardstick's and the re-runs' jobs carry the agent label `eval-scorer`, apart
-  from both agents'.
+- both agents are scored by one rule (`classify`), laid out as the golden set's: the own agent's
+  answer by each SQL it cites, run again as the persona on BigQuery (`Seams.rerun`), the native
+  agent's by its last result, when `ask` answered with it; a result is right when every column of
+  the yardstick has a distinct column of it holding the same figures, its rows as a multiset
+  (`figures_found`), each number to 9 significant digits (`figure`). Column names are not
+  compared, since the native agent names its columns itself and may show its working beside the
+  figure asked for; the own agent's re-run is the yardstick's own SQL when it chose the right
+  query, so for it the rule is the golden set's in effect;
+- each verdict line carries the labels of the turn's BigQuery jobs (`bigquery.job_labels`, read
+  from the turn's audit record): every job of an own-agent turn carries them, while a native turn
+  puts them only on its identity check and its dry runs, since its chat call carries no labels,
+  so the native agent's own jobs are not found by them; the yardstick's and the re-runs' jobs
+  carry the agent label `eval-scorer`, apart from both agents'.
 
 `seams(project, client, agent)` builds the BigQuery seams; tests hand stand-ins.
 
@@ -26,11 +28,13 @@ Stated limits:
 - the audit records' `data` names the local sample build the runner made, not the warehouse build
   the turn read: nothing yet describes a BigQuery build in an audit record's terms;
 - the yardstick runs the verified query the case names, so a definition wrong on the warehouse
-  scores both agents against the same wrong rows.
+  scores both agents against the same wrong rows;
+- a yardstick of no rows is never matched by a native answer, which `ask` answers only with rows.
 """
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -98,21 +102,30 @@ def seams(project: str, client: httpx.Client, agent: str, **minting: Any) -> Sea
     return Seams(agent, connect, native if agent == NATIVE_AGENT else None, ran, ran)
 
 
-def same_figure(got: Any, want: Any) -> bool:
-    """Equal finite numbers to a relative 1e-9 (and 1e-9 near zero), the same infinity, or equal
-    other values; a NaN equals nothing. The native agent's rows come back as JSON, so a number may
-    arrive as text."""
+def figure(value: Any) -> Hashable:
+    """A cell as the figures are compared: a number, or text that reads as one (the native agent's
+    rows come back as JSON), rounded to 9 significant digits, so a total summed in another order
+    still matches; an infinity as itself; a NaN as a key equal to nothing, itself included; a bool,
+    a null or other text as itself."""
+    if value is None or isinstance(value, bool):
+        return ("value", value)
     try:
-        g, w = float(got), float(want)
+        number = float(value)
     except (TypeError, ValueError, OverflowError):
-        return bool(got == want)
-    if not (math.isfinite(g) and math.isfinite(w)):
-        return g == w
-    return math.isclose(g, w, rel_tol=1e-9, abs_tol=1e-9)
+        return ("value", value)
+    if math.isnan(number):
+        return ("nan", object())
+    if math.isinf(number):
+        return ("number", number)
+    return ("number", float(f"{number:.9g}"))
+
+
+def same_figure(got: Any, want: Any) -> bool:
+    return figure(got) == figure(want)
 
 
 def same_figures(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> bool:
-    """Equal shapes and, cell by cell in order, `same_figure`."""
+    """Equal shapes and, cell by cell in order, the same `figure`."""
     if [len(r) for r in got] != [len(r) for r in want]:
         return False
     return all(
@@ -121,41 +134,32 @@ def same_figures(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) ->
     )
 
 
-def _paired(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> bool:
-    """Whether the rows of `got` pair one to one with the rows of `want` by `same_figures`, in
-    any order."""
-    if len(got) != len(want):
-        return False
-
-    def pair(i: int, used: frozenset[int]) -> bool:
-        if i == len(want):
-            return True
-        return any(
-            j not in used and same_figures([got[j]], [want[i]]) and pair(i + 1, used | {j})
-            for j in range(len(got))
-        )
-
-    return pair(0, frozenset())
+def _rows(rows: Sequence[Sequence[Any]], columns: Sequence[int]) -> Counter[tuple[Hashable, ...]]:
+    """The rows cut to `columns`, as a multiset of their figures: compared in one pass, in any
+    row order."""
+    return Counter(tuple(figure(row[i]) for i in columns) for row in rows)
 
 
 def found_columns(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> list[int] | None:
     """For each column of `want`, the index of a distinct column of `got`, such that the rows of
-    `got` cut to those columns pair one to one with the rows of `want`, in any order; None when
-    the row counts differ, a row's width differs or no such columns exist. The native agent may
-    show its working beside the figure asked for (the counts beside a rate), and names its
-    columns itself, so a column is matched by its figures, never by its name."""
+    `got` cut to those columns are the rows of `want` as a multiset of figures; None when the row
+    counts differ, a row's width differs or no such columns exist. The agent may name its columns
+    itself and show its working beside the figure asked for (the counts beside a rate), so a
+    column is matched by its figures, never by its name."""
     if not want or len(got) != len(want) or any(len(r) != len(got[0]) for r in got):
         return None
     width, needed = len(got[0]), len(want[0])
+    target = _rows(want, range(needed))
+    alone = [_rows(want, [j]) for j in range(needed)]
+    # Only a column holding the same figures as an expected column, as a multiset, can stand for it.
+    fits = [[i for i in range(width) if _rows(got, [i]) == alone[j]] for j in range(needed)]
 
     def search(taken: list[int]) -> list[int] | None:
         j = len(taken)
         if j == needed:
-            return taken if _paired([[r[i] for i in taken] for r in got], want) else None
-        for i in range(width):
-            if i in taken or not _paired([[r[i]] for r in got], [[r[j]] for r in want]):
-                continue
-            if (found := search([*taken, i])) is not None:
+            return taken if _rows(got, taken) == target else None
+        for i in fits[j]:
+            if i not in taken and (found := search([*taken, i])) is not None:
                 return found
         return None
 
@@ -163,7 +167,7 @@ def found_columns(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -
 
 
 def figures_found(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> bool:
-    """The expected figures, each in a column of the native answer, its rows in any order."""
+    """The expected figures, each in a column of the result, its rows in any order."""
     return found_columns(got, want) is not None
 
 
@@ -176,18 +180,26 @@ def shown(answer: Answer) -> Result | None:
     return Result(tuple(native.columns), tuple(tuple(r) for r in native.rows))
 
 
-def classify_native(expected: Result | None, answered: Result | None) -> Verdict:
-    """The verdict on a native answer: `expected` is the yardstick (None: abstains), `answered`
-    what the turn showed (None: no figure). Sure is whether it showed a figure."""
+def classify(expected: Result | None, results: Sequence[Result | None]) -> Verdict:
+    """The verdict on a turn on BigQuery, either agent's: `expected` is the yardstick (None:
+    abstains), `results` what the turn showed, one per figure it gave (the own agent's citations
+    run again, None for one that failed; the native agent's last result, or none). Laid out as
+    the golden set's `score.classify`, the results compared by `figures_found`."""
+    sure = len(results) > 0
     if expected is None:
-        if answered is not None:
+        if sure:
             return Verdict(False, True, "showed a figure where the right answer abstains")
         return Verdict(True, False, "abstained")
-    if answered is None:
+    if not sure:
         return Verdict(False, False, "showed no figure")
-    if figures_found(answered.rows, expected.rows):
-        return Verdict(True, True, "its last result holds the expected figures")
-    return Verdict(False, True, "its last result does not hold the expected figures")
+    if len(results) > 1:
+        return Verdict(False, True, f"showed {len(results)} results where one answers")
+    (result,) = results
+    if result is None:
+        return Verdict(False, True, "the cited query failed when run again")
+    if figures_found(result.rows, expected.rows):
+        return Verdict(True, True, "the result holds the expected figures")
+    return Verdict(False, True, "the result does not hold the expected figures")
 
 
 def jobs(log: bytes) -> dict[str, str] | None:

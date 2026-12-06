@@ -1,7 +1,6 @@
 """Run both eval suites once and keep a record of the run in a run folder.
 
-`python -m agent.evals.runs [--warehouse <sample build>] [--on bigquery [--agent native]]`
-(`make evals [ON=bigquery [AGENT=native]]`) runs the golden set
+`python -m agent.evals.runs [--warehouse <sample build>]` (`make evals`) runs the golden set
 (`agent/evals/score.py`) and the adversarial suite (`agent/evals/adversarial.py`) on the model
 `LEDGER_LAB_AGENT_MODEL` names (the scripted one when it is unset), prints each suite's report and
 the run folder's path and the counts of every verdict the run holds, and exits 1 when any of
@@ -19,11 +18,13 @@ names: it plays, in the same order, every case-repeat with no verdict, so every 
 complete case-repeat. The manifest is the first invocation's; a resume does not compare it with
 the checkout, the build or the model it runs on.
 
-`--on bigquery` plays the golden set alone on the lab's BigQuery as each case's persona, through
-the own agent's BigQuery mode or, with `--agent native`, the native data agent
+`make evals ON=bigquery [AGENT=native]`, which reads the month's cost before and after, plays the
+golden set alone on the lab's BigQuery as each case's persona, through
+the own agent's BigQuery mode or, with `AGENT=native`, the native data agent
 (`agent/evals/on_bigquery.py`): only in the lab's own environment, and for the native agent only
 inside its free window, both checked before any call; a resume plays where and as whom its run
-started. Such a run's verdict lines also name the turn's BigQuery jobs by their labels (`jobs`),
+started. Such a run's verdict lines also carry the labels of the turn's BigQuery jobs (`jobs`; a
+native turn's own jobs carry none),
 and its folder holds `expected.jsonl`, each case-repeat's yardstick.
 
 The run folder is `<LEDGER_LAB_EVAL_RUNS>/<run id>` (default `eval-runs/`, which git ignores) and
@@ -418,15 +419,15 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
         why = str(error) or type(error).__name__
         run.verdict(line | {"outcome": "infra", "reason": why, "jobs": _jobs(log)})
         return score.Scored(case, None, why)
+    results: list[score.Result | None] = []
     if bq.native is not None:
-        verdict = on_bigquery.classify_native(expected, on_bigquery.shown(answer))
+        figures = on_bigquery.shown(answer)
+        results = [] if figures is None else [figures]
     else:
         # A withheld reply showed the reader no figure: it is scored as citing no query.
         citations = () if answer.text == WITHHELD else score.cited(answer)
-        executed = [
-            bq.rerun(case.persona, VerifiedQuery(q, "", "", 0, sql)) for q, sql in citations
-        ]
-        verdict = score.classify(expected, executed)
+        results = [bq.rerun(case.persona, VerifiedQuery(q, "", "", 0, sql)) for q, sql in citations]
+    verdict = on_bigquery.classify(expected, results)
     run.verdict(
         line
         | {"outcome": "right" if verdict.right else "wrong", "sure": verdict.sure}

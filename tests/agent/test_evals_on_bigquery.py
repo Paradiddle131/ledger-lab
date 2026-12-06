@@ -4,6 +4,7 @@ native agent by answers written here, and the seams' own BigQuery calls by the f
 `tests/agent/test_bigquery_mode.py`."""
 
 import json
+import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from datetime import date
@@ -15,7 +16,7 @@ import pytest
 from access.bigquery import AGENT_VARIABLE
 from agent import ask
 from agent.evals import on_bigquery, runs, score
-from agent.evals.on_bigquery import Seams, classify_native, figures_found, same_figure
+from agent.evals.on_bigquery import Seams, classify, figures_found, same_figure
 from agent.model import VerifiedQuery
 from agent.native import NATIVE_AGENT, NativeAgentError, NativeAnswer
 from tests.agent.test_bigquery_mode import AGENT_ID, PROJECT
@@ -92,7 +93,7 @@ def test_on_bigquery_the_yardstick_not_the_frozen_rows_decides(
     assert code == 1
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert (verdict["outcome"], verdict["sure"]) == ("wrong", True)
-    assert verdict["reason"] == "the rows differ from the expected rows"
+    assert verdict["reason"] == "the result does not hold the expected figures"
 
 
 def test_a_case_expecting_a_refusal_runs_no_yardstick_and_a_refusal_passes(
@@ -263,6 +264,21 @@ def test_figures_match_in_any_row_order_to_a_relative_tolerance() -> None:
 
 def test_a_native_verdict_names_what_it_showed() -> None:
     rate = score.Result(("rate",), ((RATE,),))
-    assert classify_native(rate, None) == score.Verdict(False, False, "showed no figure")
-    assert classify_native(None, None).right
-    assert classify_native(rate, rate).right
+    assert classify(rate, []) == score.Verdict(False, False, "showed no figure")
+    assert classify(None, []).right
+    assert classify(rate, [rate]).right
+    assert not classify(rate, [rate, rate]).right
+    assert classify(rate, [None]).reason == "the cited query failed when run again"
+
+
+def test_a_long_answer_wrong_in_one_label_is_scored_at_once() -> None:
+    """Rows are paired as a multiset, never by trying their orders: a 30-row answer with one wrong
+    basis among repeated ones is scored wrong well inside a second."""
+    bases = ("contract-payments", "direct-vouchers", "payments-over-25k")
+    want = [[b, 2012 + y, float(y * 10 + i)] for y in range(10) for i, b in enumerate(bases)]
+    got = [list(r) for r in want]
+    got[0][0] = "direct-vouchers"
+    start = time.monotonic()
+    assert not figures_found(got, want)
+    assert figures_found(list(reversed(want)), want)
+    assert time.monotonic() - start < 1
