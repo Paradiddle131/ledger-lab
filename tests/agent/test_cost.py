@@ -50,7 +50,7 @@ READER = "group-controller"
 OTHER = "accountant-chicago"
 UK = "accountant-uk-transport"
 QUESTION = (
-    "In total, whatever their payment date, what share of the City of Chicago's served "
+    "Counting every row, dated or not, what share of the City of Chicago's served "
     "payment rows repeat another served row?"
 )
 
