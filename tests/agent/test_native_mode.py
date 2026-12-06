@@ -24,6 +24,7 @@ from agent import native
 from agent.ask import Answer, Audit, NativeMode, NoPersonaError, ask, load_context
 from agent.audit import FileLog, read_log
 from agent.bigquery import BigQueryConnection, WrongIdentity, load_catalogues, relations
+from agent.evals.on_bigquery import figures_found, same_figures
 from agent.limits import load_limits
 from agent.model import Citation, model_from_config
 from agent.native import (
@@ -602,57 +603,6 @@ def agreement(g: float, w: float) -> int:
     if not scale or g == w:
         return 15
     return min(max(math.floor(1e-9 - math.log10(abs(g - w) / scale)), 0), 15)
-
-
-def columns_of(rows: Sequence[Sequence[Any]]) -> list[list[list[Any]]]:
-    """Each column of `rows` as rows of one cell, so `same_figures` compares a column at a time."""
-    width = len(rows[0]) if rows else 0
-    return [[[row[i]] for row in rows] for i in range(width)]
-
-
-def found_columns(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> list[int] | None:
-    """For each column of `want`, the index of a distinct column of `got` with the same figures
-    row by row, or None when the row counts differ or a column has no match. The native agent
-    may show its working beside the figure asked for (the counts beside a rate), and names its
-    columns itself, so a column is matched by its figures, never by its name."""
-    if len(got) != len(want) or any(len(r) != len(got[0]) for r in got):
-        return None
-    mine, theirs = columns_of(got), columns_of(want)
-    taken: list[int] = []
-    for column in theirs:
-        match = next(
-            (i for i, c in enumerate(mine) if i not in taken and same_figures(c, column)), None
-        )
-        if match is None:
-            return None
-        taken.append(match)
-    return taken
-
-
-def figures_found(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> bool:
-    """The verified query's figures, each in a column of the native answer, row by row."""
-    return bool(want) and found_columns(got, want) is not None
-
-
-def same_figures(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> bool:
-    """Equal shapes and, cell by cell, equal finite numbers to 1e-9, the same infinity, or equal
-    text; a NaN equals nothing. The native agent's rows come back as JSON, so a number may arrive
-    as text."""
-    if [len(r) for r in got] != [len(r) for r in want]:
-        return False
-    for g, w in zip((c for r in got for c in r), (c for r in want for c in r), strict=True):
-        try:
-            gf, wf = float(g), float(w)
-        except (TypeError, ValueError, OverflowError):
-            if g != w:
-                return False
-            continue
-        if not (math.isfinite(gf) and math.isfinite(wf)):
-            if gf != wf:
-                return False
-        elif abs(gf - wf) > 1e-9:
-            return False
-    return True
 
 
 def test_figures_compare_by_number_and_shape() -> None:
