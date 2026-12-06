@@ -33,6 +33,8 @@ What is checked:
     netted, awards not above 0 kept, the award after revisions for the award held to, `>` for `>=`
     on the latest end date;
 - a version or owner changed in the metric's YAML and read back through dbt's parse is refused.
+- the constant-currency queries over group totals the samples do not hold: a basis spanning two
+  fiscal years, and a basis and an entity mixing period and whole-year figures;
 
 Stated limits:
 
@@ -462,3 +464,41 @@ def test_a_planted_wrong_sql_is_refused(
         assert verify(invented, query, invented_answers[qid], wrong) != []
     else:
         assert verify(build, query, answers[qid], wrong) != []
+
+
+# Group totals the samples do not hold: a basis spanning two fiscal years, and an entity whose one
+# basis mixes period and whole-year figures.
+SPANNING = """
+    create table group_totals as select * from (values
+      ('a', 'direct-vouchers', 2025, 3, 10.0),
+      ('a', 'direct-vouchers', 2026, 1, 5.0),
+      ('b', 'cash-outturn', 2025, 1, 7.0),
+      ('b', 'cash-outturn', 2025, null, 70.0)
+    ) as t(entity_id, basis, fiscal_year, fiscal_period, amount_at_constant_rates)
+"""
+
+
+@pytest.mark.parametrize(
+    ("qid", "expected"),
+    [
+        ("constant-currency-spend-by-basis", {("direct-vouchers", 15.0), ("cash-outturn", None)}),
+        (
+            "constant-currency-spend-by-basis-and-fiscal-year",
+            {
+                ("direct-vouchers", 2025, 10.0),
+                ("direct-vouchers", 2026, 5.0),
+                ("cash-outturn", 2025, None),
+            },
+        ),
+        ("constant-currency-spend-by-entity", {("a", 15.0), ("b", None)}),
+    ],
+)
+def test_a_constant_currency_query_over_years_and_mixed_spans(
+    qid: str, expected: set[tuple[Any, ...]]
+) -> None:
+    """A basis spanning two fiscal years sums over both, or splits by year where the grain has one;
+    a basis or entity whose figures mix period and whole-year rows is null."""
+    with duckdb.connect() as db:
+        db.execute(SPANNING)
+        rows = db.execute(BY_ID[qid]["sql"]).fetchall()
+    assert {tuple(float(v) if isinstance(v, Decimal) else v for v in r) for r in rows} == expected
