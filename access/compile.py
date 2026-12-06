@@ -430,7 +430,7 @@ def statements(plan: Plan) -> list[str]:
             source = f"{SOURCE}.main.{quote(table.table)}"
             sql.append(
                 f"create table {quote(table.purpose)}.{quote(table.table)}"  # noqa: S608
-                f" as select {listed} from {source}{_where(table.entities)}"
+                f" as select {listed} from {source}{_where(None if table.table == 'chicago_contract_reconciliation' else table.entities)}"
             )
         else:
             of = quote(table.units_of)
