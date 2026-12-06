@@ -18,6 +18,10 @@ models:
           arguments:
             column_name: contract_number
     columns:
+      - name: entity_id
+        description: >
+          The entity, `chicago` on every row: the column every table of an entity-scoped data
+          product carries its rows' entity in (access/compile.py).
       - name: contract_number
         description: The contract number, as the contracts table or a payment serves it.
         data_tests:

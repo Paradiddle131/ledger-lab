@@ -106,6 +106,8 @@ def test_an_uncovered_metric_is_answered_on_no_persona_database(
     uncovered = {entry["metric"] for entry in doc["uncovered"]}
     queries = [q for q in load_context().values() if q.metric in uncovered]
     assert {q.metric for q in queries} == uncovered
+    if not uncovered:
+        return
     tried = 0
     for persona in (p["id"] for p in access["personas"]):
         runnable = [q for q in queries if allowed(persona, q.metric)]

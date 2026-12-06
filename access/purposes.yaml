@@ -23,8 +23,8 @@
 # worked out from the columns it holds, and the tracker holds what review has found.
 purposes:
   # Booking and reconciling one entity's payments, paying them, and judging the entries drafted
-  # from them. Its payments table holds every column of the product's payments table, the tagged
-  # ones clear or masked as access/columns.yaml says for the persona.
+  # from them. Its payments and contract reconciliation tables hold every column of the product's
+  # ones, the tagged ones clear or masked as access/columns.yaml says for the persona.
   - id: payment-review
     for: Booking, reconciling, paying and approving payments one by one.
     personas:
@@ -52,6 +52,29 @@ purposes:
         - vendor_organisation_name
         - vendor_person_key
         - document_reference
+      chicago_contract_reconciliation:
+        - entity_id
+        - contract_number
+        - in_contracts_table
+        - award_after_revisions
+        - award_held_to
+        - revision_count
+        - first_approved_on
+        - last_ends_on
+        - is_term_agreement
+        - payment_rows
+        - paid
+        - repeat_rows
+        - paid_in_repeats
+        - difference
+        - rounding_allowance
+        - paid_again_under_another_name
+        - award_at_last_payment
+        - paid_before_fixed_award
+        - paid_in_2002_row
+        - break_class
+        - is_break
+        - excess_in_2002_row
   # Closing the group's periods. Its payments table holds the nine columns listed below; its
   # group totals and left-out figures tables hold every column of theirs.
   - id: group-close
@@ -95,8 +118,8 @@ purposes:
         - payees
         - currency
         - amount
-  # Reading every record and changing nothing. Its payments, group totals and left-out figures
-  # tables hold every column of theirs, the tagged ones clear or masked as access/columns.yaml says
+  # Reading every record and changing nothing. Its payments, contract reconciliation, group totals
+  # and left-out figures tables hold every column of theirs, the tagged ones clear or masked as access/columns.yaml says
   # for the auditor.
   - id: audit
     for: Reading every record as it is, changing nothing.
@@ -120,6 +143,29 @@ purposes:
         - vendor_organisation_name
         - vendor_person_key
         - document_reference
+      chicago_contract_reconciliation:
+        - entity_id
+        - contract_number
+        - in_contracts_table
+        - award_after_revisions
+        - award_held_to
+        - revision_count
+        - first_approved_on
+        - last_ends_on
+        - is_term_agreement
+        - payment_rows
+        - paid
+        - repeat_rows
+        - paid_in_repeats
+        - difference
+        - rounding_allowance
+        - paid_again_under_another_name
+        - award_at_last_payment
+        - paid_before_fixed_award
+        - paid_in_2002_row
+        - break_class
+        - is_break
+        - excess_in_2002_row
       group_totals:
         - group_total_key
         - entity_id
