@@ -493,7 +493,7 @@ def run_evals(
         kept = (found.get("warehouse", SAMPLE), found.get("agent", ask.AGENT))
         if kept != (on, ask.AGENT if bq is None else bq.agent):
             raise ValueError(f"run {resume!r} played on {kept[0]} as the {kept[1]}: resume it so")
-    planned = items(case, on=on)
+    planned = items(case) if bq is None else items(case, on=on)
     if not planned:
         raise ValueError(f"no golden or adversarial case has the id {case!r}")
     done = run.scored()
