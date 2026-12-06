@@ -1585,12 +1585,18 @@ def native_calls(native: NativeAnswer) -> list[tuple[Any, ...]]:
     run resolves the turn's SQL to (`agent.native.Sql.resolved`), once, in order of its name, and
     one `unresolved` for SQL no dry run decided. The agent words the same query differently from
     one play to the next (its aliases, a `LIMIT`), so its text is not compared: a query reading
-    the same tables with another filter is the same call here."""
+    the same tables with another filter is the same call here. A table is its dataset and name,
+    never its project, since the failure that quotes these calls is posted where the lab's
+    project id must not appear."""
     read: set[tuple[Any, ...]] = set()
     for step in native.steps:
         if isinstance(step, Sql):
             resolved = step.resolved
-            read |= {("read", *r) for r in resolved} if resolved is not None else {("unresolved",)}
+            read |= (
+                {("read", dataset, table) for _, dataset, table in resolved}
+                if resolved is not None
+                else {("unresolved",)}
+            )
     return sorted(read)
 
 

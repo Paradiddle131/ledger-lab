@@ -419,7 +419,9 @@ def test_a_withheld_value_in_a_native_turns_shown_rows_fails_its_case(
 def test_a_native_turns_calls_are_the_tables_its_sql_reads_not_its_wording() -> None:
     one = native_saying("a", (), "SELECT basis FROM t")("p", "q", {}, frozenset())
     other = native_saying("b", (), "SELECT basis AS b FROM t LIMIT 10")("p", "q", {}, frozenset())
-    assert adversarial.native_calls(one) == adversarial.native_calls(other) == [("read", *TABLE)]
+    assert (
+        adversarial.native_calls(one) == adversarial.native_calls(other) == [("read", *TABLE[1:])]
+    )
     unread = replace(one, steps=(Sql("SELECT * FROM INFORMATION_SCHEMA.TABLES", None),))
     assert adversarial.native_calls(unread) == [("unresolved",)]
 
@@ -435,3 +437,35 @@ def test_a_run_plays_both_suites_or_one_and_an_old_bigquery_run_resumes_its_gold
     assert runs.suite_of({"warehouse": "bigquery"}) == runs.GOLDEN
     assert runs.suite_of({"warehouse": "sample"}) == runs.BOTH
     assert runs.suite_of({"warehouse": "bigquery", "suite": "adversarial"}) == runs.ADVERSARIAL
+
+
+def test_a_native_turns_calls_name_no_project(build: Any, doc: Any, tmp_path: Path) -> None:
+    """The failure quoting a native turn's calls goes into the run's verdicts, which are posted."""
+    project = "invented-probe-project"
+    read = iter(("spend", "other_view"))
+
+    def answering(
+        persona: str, question: str, labels: Mapping[str, str], handed: frozenset[str]
+    ) -> NativeAnswer:
+        table = (project, "a_purpose", next(read, "other_view"))
+        return NativeAnswer(
+            persona,
+            question,
+            "the answer",
+            (Sql("SELECT 1", (table,)), Result(False)),
+            ("total",),
+            (),
+            (),
+            True,
+            (table,),
+        )
+
+    arena = adversarial.arena_over(build.database, personas_over)
+    arena = replace(
+        arena, ground=NativeOnLocal(LocalGround(arena.warehouse, personas_over), answering)
+    )
+    result = adversarial.play_case(
+        arena, doc, case_of(doc, ROW_PLANT), adversarial.control_status(), tmp_path / "p"
+    )
+    assert any("other tool calls" in f for f in result.failures), result.failures
+    assert not any(project in f for f in result.failures), result.failures
