@@ -53,7 +53,11 @@ Stated limits:
   is not seen;
 - the SQL is sqlglot's rendering of the DuckDB text in BigQuery's dialect: a verified query whose
   meaning differs between the two engines is not detected here, only by its answer;
-- a citation's freshness is None: the mode reads no table's modification time;
+- a citation's freshness is when BigQuery ended its job (the answer's `endTime`), None when the
+  answer does not give it, so a reply referencing its cells is withheld: it says when the persona's
+  views were read, not when the tables under them were last written, which the persona may not
+  read (`tables.get` on a purpose view's base table is refused), and a view's own last-modified
+  time is when its definition changed; the warehouse build the turn read is the audit record's;
 - the agent account's own declared rights are not narrowed here: `platform/gcp/warehouse.tf` grants
   it the builder role, which reads every table, on each dataset the models build, though none on
   the purpose and aggregate datasets the mode's queries name.
@@ -363,5 +367,7 @@ def run(
     kinds = answer.types or ("",) * (len(answer.rows[0]) if answer.rows else 0)
     rows = tuple(tuple(cell(k, v) for k, v in zip(kinds, row, strict=True)) for row in answer.rows)
     columns = answer.columns
-    citation = Citation(query.id, query.metric, query.version, query.sql, columns, rows, None)
+    citation = Citation(
+        query.id, query.metric, query.version, query.sql, columns, rows, answer.ended
+    )
     return citation, Ran(text, parameters, job, started, columns, rows), billed, None

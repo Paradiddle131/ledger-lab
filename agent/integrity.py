@@ -97,8 +97,9 @@ Stated limits:
   and no space) is withheld; a scheme of one letter, or one whose second character is not a
   letter, is not read as a scheme;
 - a reply that holds prose and no reference is shown on a covering run, though it states no figure;
-- a citation of the agent's BigQuery mode (`agent/bigquery.py`) carries no freshness, so on BigQuery
-  every reply that references a cell is withheld, and only prose is shown;
+- a citation of the agent's BigQuery mode (`agent/bigquery.py`) carries its job's end time as its
+  freshness, which says when the data was read, not when it was last written; one whose answer
+  gives no end time carries none, and a reply referencing its cells is withheld;
 - the question must be a verified question's own wording, as `same` compares it: a paraphrase is
   withheld, so with any model the agent answers only the verified questions;
 - the text need not name a metric, a query or a freshness: those are the citations' fields;

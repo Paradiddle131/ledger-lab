@@ -74,10 +74,11 @@ class ColumnDescription:
 class Citation:
     """A verified query the tool ran as the asking persona, and what it returned.
 
-    `freshness` is the modification time, in UTC, of the database file the persona's connection
-    reads, that is when that database was last written; it is None when the connection reads no
-    file or the file's time cannot be read. It says nothing about how recent the source data under
-    that database is.
+    `freshness` is, on the local engine, the modification time, in UTC, of the database file the
+    persona's connection reads, that is when that database was last written; on BigQuery
+    (`agent/bigquery.py`), when the query's job ended, that is when the persona's views were read.
+    It is None when the connection reads no file, the file's time cannot be read or BigQuery's
+    answer gives no end time. It says nothing about how recent the source data under it is.
     """
 
     query: str
