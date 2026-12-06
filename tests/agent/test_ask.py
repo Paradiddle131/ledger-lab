@@ -254,12 +254,13 @@ def test_a_query_the_context_does_not_hold_is_refused(as_persona: AsPersona, aud
 def test_a_table_the_persona_lacks_is_refused_not_read_elsewhere(
     as_persona: AsPersona, audit: Audit
 ) -> None:
-    """The contract reconciliation is in the warehouse but in no persona's database, so a query
-    over it fails on the persona's connection and the answer carries the error, no rows."""
+    """The contract reconciliation is in the warehouse but not in the metric owner's database, which
+    holds payments only in aggregate, so a query over it fails on that persona's connection and the
+    answer carries the error, no rows."""
     question = "What share of the City of Chicago's fixed contract awards has been paid?"
     recorder = Recorder(as_persona, model_from_config({}, load_context()), audit)
-    answer = asked(recorder, CHICAGO, question)
-    assert recorder.opened == [CHICAGO]
+    answer = asked(recorder, "metric-owner", question)
+    assert recorder.opened == ["metric-owner"]
     assert answer.citations == ()
     (refusal,) = answer.refusals
     assert refusal.query == "spend-against-award"

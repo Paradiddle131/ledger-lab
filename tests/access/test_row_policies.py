@@ -129,13 +129,17 @@ def test_the_masked_copy_grants_each_entitys_rows_to_its_masked_readers(
 def test_every_row_reader_gets_one_copy_of_each_entity_it_reads(
     access: dict[str, Any], columns: dict[str, Any]
 ) -> None:
-    granted: dict[tuple[str, str], list[str]] = {}
+    """Of each table, its clear copy or its masked one, never both and never neither."""
+    granted: dict[tuple[str, str, str], list[str]] = {}
     for p in policies(access, columns):
         for persona in p.personas:
-            granted.setdefault((persona, p.name), []).append(p.table)
+            key = (persona, p.name, p.table.removesuffix("_masked"))
+            granted.setdefault(key, []).append(p.table)
+    (product,) = [d for d in access["data_products"] if d["id"] == "payments"]
     for entity in (e["id"] for e in access["entities"]):
         for persona in readers(access, "payments", entity):
-            assert len(granted[(persona, f"{entity.replace('-', '_')}_rows")]) == 1
+            for table in product["tables"]:
+                assert len(granted[(persona, f"{entity.replace('-', '_')}_rows", table)]) == 1
 
 
 def test_a_masked_reader_gets_no_rows_of_the_clear_table_until_it_reads_every_tag_clear(
@@ -183,7 +187,9 @@ def test_the_owner_statements_grant_each_policy_to_exactly_its_accounts(
     )
     assert chicago.endswith(" FILTER USING (entity_id = 'chicago');")
     entities = {f"`{e['id'].replace('-', '_')}_rows`": e["id"] for e in access["entities"]}
-    on = re.compile(rf" ON `{PROJECT}\.payments\.(payments|payments_masked)` ")
+    on = re.compile(
+        rf" ON `{PROJECT}\.payments\.(payments|payments_masked|chicago_contract_reconciliation)` "
+    )
     publishers = set()
     for statement in statements:
         grantees = granted_to(statement)
@@ -200,10 +206,12 @@ def test_the_owner_statements_grant_each_policy_to_exactly_its_accounts(
             held & clear(columns, "payments")
             if table.group(1) == "payments"
             else held - clear(columns, "payments")
+            if table.group(1) == "payments_masked"
+            else held  # no tagged column: every reader reads it as it is
         )
         assert grantees == {account(p) for p in want}
         assert not grantees & {account(PUBLISHER), account(AGENT)}
-    assert publishers == {"payments", "payments_masked"}
+    assert publishers == {"payments", "payments_masked", "chicago_contract_reconciliation"}
 
 
 @pytest.mark.parametrize(
@@ -278,9 +286,10 @@ def test_a_publish_checks_then_replaces_the_rows_in_one_transaction(
     publish(access, columns, PROJECT, WHERE, warehouse.write, warehouse)
     checks = [s for s in warehouse.statements if s not in warehouse.writes]
     assert all(s.startswith("SELECT ") for s in checks)
-    assert warehouse.statements[-2:] == warehouse.writes
+    assert warehouse.statements[-len(warehouse.writes) :] == warehouse.writes
     assert warehouse.writes == [
-        publish_sql(PROJECT, "payments", t) for t in ("payments", "payments_masked")
+        publish_sql(PROJECT, "payments", t)
+        for t in ("payments", "payments_masked", "chicago_contract_reconciliation")
     ]
     assert warehouse.writes[0] == (
         f"BEGIN TRANSACTION; DELETE FROM `{PROJECT}.payments.payments` WHERE TRUE;"  # noqa: S608

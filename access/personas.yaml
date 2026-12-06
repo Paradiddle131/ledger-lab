@@ -23,8 +23,10 @@ entities:
 data_products:
   - id: payments
     scope: entity
-    holds: Contracts, vouchers and payments of one entity.
-    tables: [payments]
+    holds: >-
+      Contracts, vouchers and payments of one entity, and its payments reconciled to its contracts'
+      awards where it has contracts (Chicago).
+    tables: [payments, chicago_contract_reconciliation]
   - id: ledger
     scope: entity
     holds: Journal entries of one entity, posted in the ERP from its real documents.

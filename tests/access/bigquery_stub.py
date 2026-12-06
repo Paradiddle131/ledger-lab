@@ -95,8 +95,8 @@ PURPOSES, AGGREGATES = load("purposes.yaml"), load("aggregates.yaml")
 PURPOSE_VIEWS = purpose_views.views(ACCESS, COLUMNS, PURPOSES, AGGREGATES)
 AGGREGATE_VIEWS = thresholds.views(ACCESS, AGGREGATES)
 BASE = {
-    "intermediate": ["payments", "payments_masked"],
-    "payments": ["payments", "payments_masked"],
+    "intermediate": ["payments", "payments_masked", "chicago_contract_reconciliation"],
+    "payments": ["payments", "payments_masked", "chicago_contract_reconciliation"],
     "group_totals": ["group_totals", "group_totals_left_out"],
 }
 
@@ -133,8 +133,8 @@ def rows_of(who: str, table: str) -> str:
     if who == PUBLISHER:
         return "true"
     entities = set(identity(ACCESS, who).reads.get("payments") or ())
-    clear = who in (clear_readers(COLUMNS, "payments", "payments") or frozenset())
-    if table.endswith("_masked") == clear:
+    readers = clear_readers(COLUMNS, "payments", table.removesuffix("_masked"))
+    if readers is not None and table.endswith("_masked") == (who in readers):
         entities = set()
     if FAULT == "leak" and who == "accountant-chicago" and table == "payments_masked":
         entities.add("uk-transport")

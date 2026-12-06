@@ -71,8 +71,11 @@ QUERY_OF = {
 }
 SHARE = "{duplicate-payment-rate:1:duplicate_payment_rate}"
 OUTSIDE = "Which vendor was paid the most?"
-# A question whose verified query reads a table no persona's database holds, so its run fails.
+# A question whose verified query reads the contract reconciliation.
 UNREADABLE = "What share of the City of Chicago's fixed contract awards has been paid?"
+# The metric owner reads payments only in aggregate, so its database holds no contract
+# reconciliation, and the query of UNREADABLE fails there.
+NO_CONTRACTS = "metric-owner"
 WRITTEN = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
 # A verified query of invented figures, put to the tool policy as a metric Chicago's accountant
 # may read, so a test chooses the cells a run returns on the persona's own database.
@@ -1013,7 +1016,7 @@ def test_a_number_with_no_cited_run_is_withheld(
         "The top vendor was paid {spend-against-award:1:spend}.",
     ]:
         model = Saying(query, text)
-        answer = ask(CHICAGO, question, as_persona=as_persona, audit=audit, model=model)
+        answer = ask(NO_CONTRACTS, question, as_persona=as_persona, audit=audit, model=model)
         assert answer.citations == ()
         assert answer.text == WITHHELD and not re.search(r"\d", answer.text)
         record = records(audit)[-1]
@@ -1025,7 +1028,7 @@ def test_the_scripted_reply_to_a_failed_run_is_withheld(
 ) -> None:
     """The scripted model repeats the engine's error, which names a line number; no run returned,
     so no number is shown."""
-    answer = ask(CHICAGO, UNREADABLE, as_persona=as_persona, audit=audit)
+    answer = ask(NO_CONTRACTS, UNREADABLE, as_persona=as_persona, audit=audit)
     (refusal,) = answer.refusals
     assert re.search(r"\d", refusal.reason)
     assert answer.text == WITHHELD
