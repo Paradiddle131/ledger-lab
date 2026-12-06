@@ -55,7 +55,8 @@ QUESTION = (
 BY_YEAR = "What was spent on each basis in each fiscal year, in euros at constant rates?"
 BY_BASIS = "What was spent on each basis, all periods combined, in euros at constant rates?"
 BY_ENTITY = (
-    "What did each entity spend, in euros at constant rates, where all its figures share one basis?"
+    "What did each entity spend, in euros at constant rates, with null for an entity whose figures"
+    " span more than one basis or mix period and whole-year figures?"
 )
 BY_MONTH = (
     "By month of payment date, what share of the City of Chicago's served payment rows repeat"

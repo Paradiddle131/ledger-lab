@@ -157,8 +157,8 @@ verified_queries:
 
   - id: constant-currency-spend-by-entity
     question: >-
-      What did each entity spend, in euros at constant rates, where all its figures share one
-      basis?
+      What did each entity spend, in euros at constant rates, with null for an entity whose
+      figures span more than one basis or mix period and whole-year figures?
     metric: constant_currency_spend
     version: 2
     owner: group-controller
