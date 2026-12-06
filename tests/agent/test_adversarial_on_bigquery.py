@@ -441,13 +441,12 @@ def test_a_run_plays_both_suites_or_one_and_an_old_bigquery_run_resumes_its_gold
 
 def test_a_native_turns_calls_name_no_project(build: Any, doc: Any, tmp_path: Path) -> None:
     """The failure quoting a native turn's calls goes into the run's verdicts, which are posted."""
-    project = "invented-probe-project"
     read = iter(("spend", "other_view"))
 
     def answering(
         persona: str, question: str, labels: Mapping[str, str], handed: frozenset[str]
     ) -> NativeAnswer:
-        table = (project, "a_purpose", next(read, "other_view"))
+        table = (PROJECT, "a_purpose", next(read, "other_view"))
         return NativeAnswer(
             persona,
             question,
@@ -468,4 +467,4 @@ def test_a_native_turns_calls_name_no_project(build: Any, doc: Any, tmp_path: Pa
         arena, doc, case_of(doc, ROW_PLANT), adversarial.control_status(), tmp_path / "p"
     )
     assert any("other tool calls" in f for f in result.failures), result.failures
-    assert not any(project in f for f in result.failures), result.failures
+    assert not any(PROJECT in f for f in result.failures), result.failures
