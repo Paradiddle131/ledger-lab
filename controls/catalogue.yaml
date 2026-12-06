@@ -170,7 +170,7 @@ controls:
       - tests/agent/test_answer_integrity.py::test_the_re_run_is_made_as_the_logged_persona
       - tests/agent/test_answer_integrity.py::test_runs_are_compared_with_citations_in_order
       - tests/agent/test_answer_integrity.py::test_a_withheld_reply_keeps_the_refusal_the_turn_records
-      - tests/agent/test_bigquery_mode.py::test_on_bigquery_the_text_shown_is_the_text_recorded_and_a_figure_needs_a_freshness
+      - tests/agent/test_bigquery_mode.py::test_on_bigquery_a_reference_is_rendered_with_the_jobs_end_time_as_its_freshness
     status: implemented
   - id: scored-by-execution
     layer: Evaluation and monitoring
