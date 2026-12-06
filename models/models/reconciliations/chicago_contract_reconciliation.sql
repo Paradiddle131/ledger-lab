@@ -230,7 +230,7 @@ classed as (
 )
 
 select
-    'chicago' as entity_id,
+    'uk-transport' as entity_id,
     contract_number,
     in_contracts_table,
     award_after_revisions,
