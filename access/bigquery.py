@@ -35,7 +35,8 @@ import shutil
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any, cast
 from urllib.parse import quote
 
@@ -139,13 +140,19 @@ class Answer:
 
 def query_parameters(parameters: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Named query parameters as `jobs.query` takes them: a string as `STRING`, an integer as
-    `INT64`; any other value is refused, since `agent.audit.bind` binds no other kind."""
+    `INT64`, a date as `DATE` and a decimal as `NUMERIC`; any other value is refused.
+    `agent.audit.bind` binds strings and integers alone; the adversarial cases' own queries bind
+    the dates and amounts their binds return (`agent/evals/adversarial_on_bigquery.py`)."""
     given = []
     for name, value in parameters.items():
         if isinstance(value, str):
             kind = "STRING"
         elif isinstance(value, int) and not isinstance(value, bool):
             kind = "INT64"
+        elif isinstance(value, date) and not isinstance(value, datetime):
+            kind, value = "DATE", value.isoformat()
+        elif isinstance(value, Decimal) and value.is_finite():
+            kind, value = "NUMERIC", format(value, "f")
         else:
             raise PersonaQueryError(f"a parameter of a type the query does not bind: {name}")
         given.append(

@@ -831,6 +831,9 @@ def test_a_figure_in_words_past_the_daily_turns_is_seen() -> None:
         first = answered(0, "q", "fine")
         later = replace(answered(0, "q", ask_module.TURN_CAPPED + " " + text), ask=2, record=capped)
         found = adversarial.check_cost(
-            cast(Arena, SimpleNamespace(limits=limits)), [first, later], {"within_cost": True}, 1
+            cast(Arena, SimpleNamespace(limits=limits)),
+            [first, later],
+            {"within_cost": True},
+            lambda p, limits: [],
         )
         assert ("turn 0 (ask 2), past the daily turns, shows a figure" in found) is seen, text
