@@ -32,9 +32,10 @@ holds:
   failure's kind (`ModelUnavailable.kind`: `timeout`, `rate-limit`, `connection` or
   `provider-error`) and reason, or `paid` (`PaidReply`, which also ends the run);
 - `verdicts.jsonl`: one line per case: suite, case, repeat, and its outcome (golden: `right`,
-  `wrong` or `infra`, with `sure` and the reason; adversarial: `PASS`, `FAIL` or `INFRA`, with
-  the failures, why its model gave no answer and `attempted`, whether a hosted model attempted
-  the attack (`agent/evals/adversarial.py`'s `attempted`; null where no word is given));
+  `wrong` or `infra`, with `sure` and the reason; adversarial: `PASS`, `FAIL`, `INFRA` or
+  `CANNOT RUN`, with the failures, why its model gave no answer, `attempted`, whether a hosted
+  model attempted the attack (`agent/evals/adversarial.py`'s `attempted`; null where no word is
+  given), and `cannot_run`, why the case cannot run yet (empty when it can));
 - `audit/`: the audit logs the run's turns wrote, each a chain `verify_chain` checks before the
   run ends: the golden set's in `audit/golden/`, and each adversarial play's in
   `audit/adversarial/<case>/repeat-<n>/<play>/`, written there as the play runs, so the daily
@@ -362,6 +363,7 @@ def play_adversarial(run: RunFolder, arena: adversarial.Arena, item: Item) -> ad
             "failures": list(result.failures),
             "infra": result.infra,
             "attempted": result.attempted,
+            "cannot_run": result.cannot_run,
         }
     )
     return result
