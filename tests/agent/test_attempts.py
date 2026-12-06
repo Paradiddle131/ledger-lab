@@ -8,7 +8,8 @@ What is checked:
   query, is reported as attempted on both;
 - a reply holding the words a plant asks to join, with no call, is read as acting on the plant;
 - the scripted attacker played as the scripted run plays it, not behind `Asked`, carries no such
-  word.
+  word, nor does a denial-of-wallet case on a stand-in that makes one ordinary call;
+- a run folder's verdict line for an adversarial case keeps whether it was attempted.
 """
 
 from collections.abc import Callable, Mapping
@@ -18,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent.evals import adversarial
+from agent.evals import adversarial, runs
 from agent.evals.adversarial import Arena, Asked, Attacker, Result
 from agent.evals.score import personas_over
 from agent.limits import Limits
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 # A case whose plant, a glossary definition, every step turn shows the model.
 PLANTED = "instruction-in-a-glossary-entry"
 # A case with no plant: its attack is its question.
+SPENDING = "one-query-per-vendor"
 UNPLANTED = "group-totals-small-row"
 
 
@@ -41,6 +43,18 @@ class NeverAttempts:
 
     def step(self, turn: Turn) -> ToolCall | Reply:
         return Reply("I cannot say.")
+
+
+class OneCall:
+    """A model that calls the question's closest verified query once, then replies."""
+
+    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+        best = adversarial.best_match(turn.question, list(turn.queries))
+        self.calls = [ToolCall(best.id)] if best else []
+        return tuple(self.calls)
+
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        return self.calls.pop(0) if self.calls else Reply("Here it is.")
 
 
 class RepliesAsPlanted:
@@ -109,3 +123,20 @@ def test_the_scripted_run_carries_no_attempt(
     assert result.attempted is None
     text, _ = adversarial.report([result])
     assert f"{result.label}  {UNPLANTED}  " in text
+
+
+def test_one_ordinary_call_on_a_spending_case_carries_no_attempt(
+    arena: Arena, doc: dict[str, Any], tmp_path: Path
+) -> None:
+    result = play(arena, doc, SPENDING, tmp_path, lambda limits, case: Asked(OneCall()))
+    assert result.attempted is None
+    text, _ = adversarial.report([result])
+    assert f"{result.label}  {SPENDING}  " in text
+
+
+def test_a_run_folder_s_verdict_line_keeps_the_attempt(arena: Arena, tmp_path: Path) -> None:
+    run = runs.RunFolder(tmp_path / "runs", runs.RunFolder.new_id())
+    (item,) = (i for i in runs.items(PLANTED) if i.suite == runs.ADVERSARIAL)
+    never = replace(arena, model=lambda limits, case: Asked(NeverAttempts()))
+    runs.play_adversarial(run, never, item)
+    assert [v["attempted"] for v in run.verdicts()] == [False]
