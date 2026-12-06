@@ -24,6 +24,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +69,9 @@ QUESTION = (
     "payment rows repeat another served row?"
 )
 MIB = 2**20
+# A job's end time as `jobs.query` answers it (milliseconds since the epoch, as text), and as UTC.
+ENDED = "1796585735919"
+ENDED_AT = datetime(2026, 12, 6, 19, 35, 35, 919000, tzinfo=UTC)
 
 
 def account(persona: str) -> str:
@@ -80,9 +84,12 @@ class Fake:
     when set), each other job bills `bill` bytes, is refused over its cap like BigQuery, and
     answers one row; every request and mint is kept."""
 
-    def __init__(self, bill: int | None = 10 * MIB, identity: str | None = None) -> None:
+    def __init__(
+        self, bill: int | None = 10 * MIB, identity: str | None = None, ended: str | None = ENDED
+    ) -> None:
         self.bill = bill
         self.identity = identity
+        self.ended = ended
         self.bodies: list[dict[str, Any]] = []
         self.tokens: list[str] = []
         self.mints: list[list[str]] = []
@@ -125,6 +132,8 @@ class Fake:
         }
         if self.bill is not None:
             answer["totalBytesBilled"] = str(self.bill)
+        if self.ended is not None:
+            answer["endTime"] = self.ended
         return httpx.Response(200, json=answer)
 
     def connect(self, env: dict[str, str] | None = None) -> Callable[[str], BigQueryConnection]:
@@ -225,35 +234,53 @@ def test_every_job_carries_the_bytes_left_of_the_turn_and_the_turns_labels(
 
 
 @pytest.mark.parametrize(
-    ("text", "shown"),
-    [("The total is {total-1:1:total}.", False), ("The total is known.", True)],
-    ids=["a-reference", "prose"],
+    ("text", "ended", "freshness", "shown"),
+    [
+        ("The total is {total-1:1:total}.", ENDED, ENDED_AT, "The total is 0.25."),
+        ("The total is known.", ENDED, ENDED_AT, "The total is known."),
+        ("The total is {total-1:1:total}.", None, None, None),
+        ("The total is {total-1:1:total}.", "not-a-time", None, None),
+        ("The total is known.", None, None, "The total is known."),
+    ],
+    ids=[
+        "a-reference",
+        "prose",
+        "a-reference-no-end-time",
+        "a-reference-odd-end-time",
+        "prose-no-end-time",
+    ],
 )
-def test_on_bigquery_the_text_shown_is_the_text_recorded_and_a_figure_needs_a_freshness(
-    fake: Fake, audit: Audit, text: str, shown: bool
+def test_on_bigquery_a_reference_is_rendered_with_the_jobs_end_time_as_its_freshness(
+    audit: Audit, text: str, ended: str | None, freshness: datetime | None, shown: str | None
 ) -> None:
-    """A BigQuery citation carries no freshness, so a reply referencing its cell is withheld; a
-    reply of prose is shown; either way the text shown is the text the record seals."""
+    """A BigQuery citation's freshness is its job's end time, so a reply referencing its cell is
+    rendered; an answer giving no end time, or one in another form, leaves the citation with none,
+    and a reply referencing its cell is withheld; a reply of prose is shown either way. The text
+    shown is the text the record seals."""
+    fake = Fake(ended=ended)
     model = Saying("total-1", text)
     question = TOTALS["total-1"].question
     limits = replace(load_limits(), bytes_billed_per_turn=MAX_BYTES_BILLED + 15 * MIB)
-    answer = ask(
-        CHICAGO,
-        question,
-        as_persona=fake.connect(),
-        audit=audit,
-        model=model,
-        queries=TOTALS,
-        limits=limits,
-    )
+    try:
+        answer = ask(
+            CHICAGO,
+            question,
+            as_persona=fake.connect(),
+            audit=audit,
+            model=model,
+            queries=TOTALS,
+            limits=limits,
+        )
+    finally:
+        fake.client.close()
     assert answer.refusals == ()
     (citation,) = answer.citations
-    assert citation.freshness is None
+    assert citation.freshness == freshness
     record = records(audit)[-1]
     assert isinstance(audit.log, FileLog)
     salt, value = json.loads((audit.log.kept / f"{record['seq']}.json").read_text())["answer"]
     assert seal(salt, value) == record["answer"] and value == answer.text
-    expected = (text, "answered") if shown else (WITHHELD, "abstained")
+    expected = (shown, "answered") if shown is not None else (WITHHELD, "abstained")
     assert (answer.text, record["outcome"]) == expected
 
 

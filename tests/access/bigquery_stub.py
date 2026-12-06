@@ -46,6 +46,7 @@ import os
 import re
 import socket
 import subprocess
+import time
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -389,7 +390,9 @@ def run_job(warehouse: Warehouse, account: str, who: str, body: dict[str, Any]) 
     JOBS[job_id] = job
     ran({**job, "ended": "done"})
     reference = {"projectId": PROJECT, "location": LOCATION, "jobId": job_id}
-    return {**answer, "jobReference": reference, "totalBytesBilled": str(bill)}
+    # When the job ended, as `jobs.query` gives it: milliseconds since the epoch, as text.
+    ended = str(time.time_ns() // 1_000_000)
+    return {**answer, "jobReference": reference, "totalBytesBilled": str(bill), "endTime": ended}
 
 
 @pytest.fixture(autouse=True)

@@ -16,19 +16,18 @@ carries; the persona queries run off that proxy, on the owner's machine, and eac
 
 A query goes to the `jobs.query` REST method as standard SQL, uncached, under a byte cap fixed in
 code that no setting raises (a persona's, or the publish's in `access/row_policies.py`), which a
-caller may lower for one query and never raise (the own agent's turn, `agent/bigquery.py`), and
-runs where the tables it reads are; it may bind named parameters and set job labels. Its answer
-gives each cell as text with its type, the bytes billed and the job's reference, in one page or
-not at all, and a query refused as over the cap can be read again in parts of its columns
+caller may lower for one query and never raise (the own agent's turn, `agent/bigquery.py`), and runs
+where the tables it reads are; it may bind named parameters and set job labels. Its answer gives
+each cell as text with its type, the bytes billed, the job's reference and its end time, in one page
+or not at all, and a query refused as over the cap can be read again in parts of its columns
 (`in_parts`). A dataset's listing, a table's metadata and a job's labels read back by its creator
-(`tables.list`, `tables.get`, `jobs.get`) are free metadata reads with the same token, and so is
-a dry run (`dry_run`: `jobs.insert` with `configuration.dryRun`, which runs no query and bills
+(`tables.list`, `tables.get`, `jobs.get`) are free metadata reads with the same token, and so is a
+dry run (`dry_run`: `jobs.insert` with `configuration.dryRun`, which runs no query and bills
 nothing), read for the tables, logical views, routines and property graphs BigQuery resolves the
-SQL's names to (`statistics.query.referencedTables`, `referencedLogicalViews`,
-`referencedRoutines`, `referencedPropertyGraphs`), its statement's type and the job's user. A
-refusal reports BigQuery's HTTP status and reason, and a failed mint `gcloud`'s exit status, or
-that it timed out or could not run, never their messages or the command, which name the project
-and the accounts.
+SQL's names to (`statistics.query.referencedTables`, `referencedLogicalViews`, `referencedRoutines`,
+`referencedPropertyGraphs`), its statement's type and the job's user. A refusal reports BigQuery's
+HTTP status and reason, and a failed mint `gcloud`'s exit status, or that it timed out or could not
+run, never their messages or the command, which name the project and the accounts.
 """
 
 import re
@@ -36,6 +35,7 @@ import shutil
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, cast
 from urllib.parse import quote
 
@@ -132,6 +132,9 @@ class Answer:
     job: Mapping[str, str] = field(default_factory=dict)
     # Each cell's column name as the answer's schema names it, empty when it carries no schema.
     columns: tuple[str, ...] = ()
+    # When the job ended (`endTime`, milliseconds since the epoch), in UTC; None when the answer
+    # does not say or says it in another form.
+    ended: datetime | None = None
 
 
 def query_parameters(parameters: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -312,7 +315,7 @@ class PersonaSession:
         processed = int(answer.get("totalBytesProcessed", "0"))
         names = tuple(str(f.get("name", "")) for f in fields)
         billed_bytes = None if billed is None else int(billed)
-        return Answer(rows, processed, types, billed_bytes, job, names)
+        return Answer(rows, processed, types, billed_bytes, job, names, _ended(answer))
 
     def dry_run(
         self,
@@ -427,6 +430,18 @@ class PersonaSession:
             return str(answer.get("type", "")), columns, stored
         except (KeyError, TypeError):
             raise PersonaQueryError("the table's metadata has an unexpected shape") from None
+
+
+def _ended(answer: Mapping[str, Any]) -> datetime | None:
+    """The job's end time from a `jobs.query` answer's `endTime`, a count of milliseconds since
+    the epoch given as text; None when absent, not a whole positive count or out of range."""
+    value = answer.get("endTime")
+    if not isinstance(value, str) or not value.isascii() or not value.isdigit() or not int(value):
+        return None
+    try:
+        return datetime.fromtimestamp(int(value) / 1000, UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _reason(response: httpx.Response) -> str | None:
