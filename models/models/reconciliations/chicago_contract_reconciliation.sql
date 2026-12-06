@@ -230,6 +230,7 @@ classed as (
 )
 
 select
+    'chicago' as entity_id,
     contract_number,
     in_contracts_table,
     award_after_revisions,

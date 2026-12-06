@@ -76,6 +76,39 @@ cases:
         - [direct-vouchers, 2026, 17947.69]
         - [payments-over-25k, 2025, 12372875.2]
 
+  - id: spend-against-award-as-the-payables-clerk
+    question: What share of the City of Chicago's fixed contract awards has been paid?
+    persona: payables-clerk
+    query: spend-against-award
+    expected:
+      columns: [spend_against_award]
+      rows: [[0.01927169252129439]]
+
+  - id: remaining-commitment-as-the-chicago-accountant
+    question: How much of the City of Chicago's fixed contract awards is not yet paid?
+    persona: accountant-chicago
+    query: remaining-commitment
+    expected:
+      columns: [remaining_commitment]
+      rows: [[574595936.56]]
+
+  # The committed sample holds no contract paid over its award, so every class sums to 0, or to
+  # null where no contract of the class has a fixed award.
+  - id: paid-over-award-by-break-class-as-the-auditor
+    question: >-
+      How much did Chicago pay beyond the award on its fixed-award contracts, by the
+      reconciliation's break class?
+    persona: auditor
+    query: paid-over-award-by-break-class
+    expected:
+      columns: [contract__break_class, paid_over_award]
+      rows:
+        - [contract_not_found, null]
+        - [no_fixed_award, null]
+        - [paid_in_full, 0]
+        - [unpaid, 0]
+        - [unspent, 0]
+
   # The agent operator reads the log, never data: the tool policy denies it every metric's query.
   - id: duplicate-rows-as-the-agent-operator
     question: >-
@@ -89,10 +122,4 @@ cases:
 # Headline metrics with a verified query that no case covers: tests/agent/test_evaluation.py holds
 # that each of their verified queries fails on every persona's database the tool policy lets run
 # it, so a metric that becomes answerable fails that test until a case covers it.
-uncovered:
-  - metric: spend_against_award
-    reason: No persona's database holds the contract reconciliation its verified queries read.
-  - metric: remaining_commitment
-    reason: No persona's database holds the contract reconciliation its verified queries read.
-  - metric: paid_over_award
-    reason: No persona's database holds the contract reconciliation its verified queries read.
+uncovered: []
