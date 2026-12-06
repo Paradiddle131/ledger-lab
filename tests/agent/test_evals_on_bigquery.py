@@ -193,10 +193,11 @@ def test_a_native_agent_failure_is_infra_naming_its_jobs(
     assert verdict["outcome"] == "infra" and verdict["jobs"]["agent"] == "native-agent"
 
 
-def test_on_bigquery_only_the_golden_set_plays() -> None:
-    planned = runs.items(on="bigquery")
-    assert planned and {i.suite for i in planned} == {"golden"}
-    assert {i.suite for i in runs.items()} == {"golden", "adversarial"}
+def test_on_bigquery_an_adversarial_case_needs_its_ground(
+    warehouse: Path, tmp_path: Path, stand_in: Seams
+) -> None:
+    with pytest.raises(ValueError, match="played on its ground"):
+        runs.run_evals(tmp_path, warehouse, {}, bq=stand_in, suite=runs.ADVERSARIAL)
 
 
 def test_a_run_resumes_only_where_and_as_whom_it_started(

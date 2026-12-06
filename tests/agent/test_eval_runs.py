@@ -304,7 +304,7 @@ def test_the_stop_lists_every_case_repeat_left(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     two = [runs.Item(1, "golden", GOLDEN_CASE), runs.Item(1, "golden", OTHER_GOLDEN_CASE)]
-    monkeypatch.setattr(runs, "items", lambda case=None, repeats=1: list(two))
+    monkeypatch.setattr(runs, "items", lambda case=None, repeats=1, suite=runs.BOTH: list(two))
     monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Down())
     _, text, code = runs.run_evals(tmp_path, warehouse, {})
     assert code == 3
@@ -360,7 +360,7 @@ def test_a_resumed_run_exits_on_every_verdict_it_holds(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     two = [runs.Item(1, "golden", GOLDEN_CASE), runs.Item(1, "golden", OTHER_GOLDEN_CASE)]
-    monkeypatch.setattr(runs, "items", lambda case=None, repeats=1: list(two))
+    monkeypatch.setattr(runs, "items", lambda case=None, repeats=1, suite=runs.BOTH: list(two))
     model = WrongThenSpent()
     monkeypatch.setattr(score, "model_from_config", lambda environ, queries: model)
     run, _, code = runs.run_evals(tmp_path, warehouse, {})

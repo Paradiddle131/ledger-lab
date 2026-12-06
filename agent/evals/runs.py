@@ -18,18 +18,24 @@ names: it plays, in the same order, every case-repeat with no verdict, so every 
 complete case-repeat. The manifest is the first invocation's; a resume does not compare it with
 the checkout, the build or the model it runs on.
 
-`make evals ON=bigquery [AGENT=native]`, which reads the month's cost before and after, plays the
-golden set alone on the lab's BigQuery as each case's persona, through
-the own agent's BigQuery mode or, with `AGENT=native`, the native data agent
-(`agent/evals/on_bigquery.py`): only in the lab's own environment, and for the native agent only
-inside its free window, both checked before any call; a resume plays where and as whom its run
-started. Such a run's verdict lines also carry the labels of the turn's BigQuery jobs (`jobs`; a
-native turn's own jobs carry none),
-and its folder holds `expected.jsonl`, each case-repeat's yardstick.
+`SUITE=golden` or `SUITE=adversarial` (`--suite`) plays that suite alone; the manifest keeps it,
+so a resume plays the same suites.
+
+`make evals ON=bigquery [AGENT=native]`, which reads the month's cost before and after, plays on
+the lab's BigQuery as each case's persona, through the own agent's BigQuery mode or, with
+`AGENT=native`, the native data agent: the golden set as `agent/evals/on_bigquery.py` says, and
+the adversarial cases on `agent/evals/adversarial_on_bigquery.py`'s ground, their plants put in
+the live warehouse and taken out again; only in the lab's own environment, and for the native
+agent only inside its free window, both checked before any call; a resume plays where and as whom
+its run started, and a run from before `--suite` that played on BigQuery resumes its golden set.
+Such a run's golden verdict lines also carry the labels of the turn's BigQuery jobs (`jobs`; a
+native turn's own jobs carry none), and its folder holds `expected.jsonl`, each golden
+case-repeat's yardstick.
 
 The run folder is `<LEDGER_LAB_EVAL_RUNS>/<run id>` (default `eval-runs/`, which git ignores) and
 holds:
-- `manifest.json`: the run id, the one case asked if `--case` named it, where the agent's queries
+- `manifest.json`: the run id, the one case asked if `--case` named it, the suites it plays
+  (`suite`: `both`, `golden` or `adversarial`), where the agent's queries
   ran (`warehouse`: `sample` or `bigquery`) and the agent asked (`agent`), the commit, whether the
   tree was clean and else a SHA-256 of its tracked changes, the build the run read (its dbt
   invocation and each sampled source's digest), the model and its settings, and the SHA-256 of
@@ -109,6 +115,9 @@ RESUME_VARIABLE = "RESUME"
 DEFAULT_RUNS = REPO / "eval-runs"
 GOLDEN = "golden"
 ADVERSARIAL = "adversarial"
+# The suites a run plays (`--suite`): both by default, or one of them.
+BOTH = "both"
+SUITES = (BOTH, GOLDEN, ADVERSARIAL)
 
 
 def digest(data: bytes) -> str:
@@ -133,10 +142,12 @@ def manifest(
     case: str | None = None,
     on: str = SAMPLE,
     agent: str = ask.AGENT,
+    suite: str = BOTH,
 ) -> dict[str, Any]:
     """What a run's answers depend on, read from the checkout, `environ` and the build that
-    holds `warehouse`; `on` is where the agent's queries run (the sample build or BigQuery) and
-    `agent` the agent asked (a native run names no model of its own)."""
+    holds `warehouse`; `on` is where the agent's queries run (the sample build or BigQuery),
+    `agent` the agent asked (a native run names no model of its own) and `suite` the suites it
+    plays."""
     from tests.models.dbt_build import build_data
 
     name = NATIVE_AGENT if agent == NATIVE_AGENT else environ.get(MODEL_VARIABLE, "") or SCRIPTED
@@ -155,6 +166,7 @@ def manifest(
     return {
         "run": run_id,
         "case": case,
+        "suite": suite,
         "warehouse": on,
         "agent": agent,
         "commit": _git("rev-parse", "HEAD"),
@@ -332,23 +344,32 @@ class Item:
         return f"{self.suite}/{self.case} repeat {self.repeat}"
 
 
-def items(case: str | None = None, repeats: int = 1, on: str = SAMPLE) -> list[Item]:
+def items(case: str | None = None, repeats: int = 1, suite: str = BOTH) -> list[Item]:
     """A run's case-repeats in the order it plays them: each repeat whole, the golden set's cases
-    then the adversarial ones, each in its set's order; only the case `case` when it is named. On
-    BigQuery the golden set alone: the adversarial suite plays on the sample's arena."""
-    golden = [c.id for c in score.load_cases(score.GOLDEN)]
+    then the adversarial ones, each in its set's order; only the suite `suite` when it names one,
+    and only the case `case` when it is named."""
+    golden = [c.id for c in score.load_cases(score.GOLDEN)] if suite != ADVERSARIAL else []
     hostile = (
-        []
-        if on == BIGQUERY
-        else [c["id"] for c in adversarial.load_cases(adversarial.CASES)["cases"]]
+        [c["id"] for c in adversarial.load_cases(adversarial.CASES)["cases"]]
+        if suite != GOLDEN
+        else []
     )
     return [
-        Item(repeat, suite, name)
+        Item(repeat, name_of, name)
         for repeat in range(1, repeats + 1)
-        for suite, names in ((GOLDEN, golden), (ADVERSARIAL, hostile))
+        for name_of, names in ((GOLDEN, golden), (ADVERSARIAL, hostile))
         for name in names
         if case is None or name == case
     ]
+
+
+def suite_of(found: Mapping[str, Any]) -> str:
+    """The suites a run's manifest says it plays; a manifest from before `suite` was kept played
+    both on the sample and the golden set alone on BigQuery."""
+    kept = found.get("suite")
+    if kept in SUITES:
+        return str(kept)
+    return GOLDEN if found.get("warehouse") == BIGQUERY else BOTH
 
 
 def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
@@ -478,29 +499,37 @@ def run_evals(
     case: str | None = None,
     resume: str | None = None,
     bq: Seams | None = None,
+    suite: str = BOTH,
+    ground: adversarial.Ground | None = None,
 ) -> tuple[RunFolder, str, int]:
     """Play the run's case-repeats it holds no verdict for, in order, into a new run folder, or
-    into the run `resume` names (with the case its manifest names); stop at a spent quota. With
-    `bq`, the golden set alone, on BigQuery through its seams."""
+    into the run `resume` names (with the case and suites its manifest names); stop at a spent
+    quota. With `bq`, on BigQuery: the golden set through its seams, the adversarial cases on
+    `ground` (`agent/evals/adversarial_on_bigquery.py`)."""
     on = SAMPLE if bq is None else BIGQUERY
     if resume is None:
         run = RunFolder(root, RunFolder.new_id())
         agent = ask.AGENT if bq is None else bq.agent
-        run.write_manifest(manifest(run.id, environ, warehouse, case, on, agent))
+        run.write_manifest(manifest(run.id, environ, warehouse, case, on, agent, suite))
     else:
         run = RunFolder(root, resume, resume=True)
         found = json.loads((run.path / "manifest.json").read_text(encoding="utf-8"))
-        case = found["case"]
+        case, suite = found["case"], suite_of(found)
         kept = (found.get("warehouse", SAMPLE), found.get("agent", ask.AGENT))
         if kept != (on, ask.AGENT if bq is None else bq.agent):
             raise ValueError(f"run {resume!r} played on {kept[0]} as the {kept[1]}: resume it so")
-    planned = items(case) if bq is None else items(case, on=on)
+    planned = items(case, suite=suite)
     if not planned:
-        raise ValueError(f"no golden or adversarial case has the id {case!r}")
+        raise ValueError(f"no golden or adversarial case of the {suite} suites has the id {case!r}")
     done = run.scored()
     left = [i for i in planned if (i.repeat, i.suite, i.case) not in done]
+    if bq is not None and ground is None and any(i.suite == ADVERSARIAL for i in left):
+        raise ValueError("the adversarial cases on BigQuery are played on its ground: none given")
     arena = adversarial.arena_over(warehouse, score.personas_over)
-    if (model := adversarial.configured(environ, arena.queries)) is not None:
+    if ground is not None:
+        arena = replace(arena, ground=ground)
+    native = bq is not None and bq.native is not None
+    if not native and (model := adversarial.configured(environ, arena.queries)) is not None:
         arena = replace(arena, model=model)
     golden: list[score.Scored] = []
     hostile: list[adversarial.Result] = []
@@ -572,6 +601,12 @@ def main(argv: Sequence[str]) -> int:
         help="where the agent's queries run: the sample build, or the lab's BigQuery",
     )
     parser.add_argument(
+        "--suite",
+        choices=SUITES,
+        default=BOTH,
+        help="the suites played: both, or the golden set or the adversarial cases alone",
+    )
+    parser.add_argument(
         "--agent",
         choices=sorted(on_bigquery.AGENTS),
         default="own",
@@ -588,17 +623,24 @@ def main(argv: Sequence[str]) -> int:
     root = Path(os.environ.get(RUNS_VARIABLE) or DEFAULT_RUNS)
     with contextlib.ExitStack() as stack:
         bq = None
+        ground = None
         if args.on == BIGQUERY:
+            from agent.evals import adversarial_on_bigquery
+
             project = lab_project()
             client = stack.enter_context(httpx.Client(timeout=120))
             bq = on_bigquery.seams(project, client, agent)
+            ground = adversarial_on_bigquery.ground(project, agent)
+            stack.callback(ground.close)
         scratch = stack.enter_context(tempfile.TemporaryDirectory(prefix="evals-build-"))
         warehouse = args.warehouse
         if warehouse is None:
             from tests.models.dbt_build import built
 
             warehouse = built(Path(scratch), "sample").database
-        _, text, code = run_evals(root, warehouse, os.environ, args.case, args.resume, bq)
+        _, text, code = run_evals(
+            root, warehouse, os.environ, args.case, args.resume, bq, args.suite, ground
+        )
     print(text)
     return code
 

@@ -273,9 +273,10 @@ fresh-clone: sync
 # under LEDGER_LAB_EVAL_RUNS (default eval-runs/) per run (agent/evals/runs.py); a spent free quota
 # stops the run, and RESUME=<run id> continues it; in the lab's own environment each run folder is
 # also copied to the eval runs bucket (agent/evals/keep.py), with the cost read before and after.
-# ON=bigquery plays the golden set on the lab's BigQuery as each persona, AGENT=native through the
-# native data agent (agent/evals/on_bigquery.py): the lab's own environment only, off the cloud proxy.
-EVAL_ARGS := $(if $(ON),--on $(ON)) $(if $(AGENT),--agent $(AGENT))
+# ON=bigquery plays on the lab's BigQuery as each persona, AGENT=native through the native data agent
+# (agent/evals/on_bigquery.py, agent/evals/adversarial_on_bigquery.py): the lab's own environment
+# only, off the cloud proxy. SUITE=golden or SUITE=adversarial plays one suite alone.
+EVAL_ARGS := $(if $(ON),--on $(ON)) $(if $(AGENT),--agent $(AGENT)) $(if $(SUITE),--suite $(SUITE))
 evals: sync
 	case "$$(uv run --no-sync python -E platform/gcp_project.py)" in \
 	own) uv run --no-sync python -E platform/cost_check.py || exit 1; runs=0; uv run python -m agent.evals.runs $(EVAL_ARGS) || runs=$$?; uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$runs ;; \

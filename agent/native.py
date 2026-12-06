@@ -118,6 +118,7 @@ from agent.bigquery import (
     verify,
 )
 from agent.limits import Limits, load_limits
+from agent.model import GlossaryTerm
 
 ENDPOINT = (
     "https://geminidataanalytics.googleapis.com/v1beta/projects/{project}/locations/global:chat"
@@ -225,17 +226,23 @@ UNITS = (
 )
 
 
-def system_instruction(path: Path = CONTEXT) -> str:
+def system_instruction(path: Path = CONTEXT, glossary: Sequence[GlossaryTerm] | None = None) -> str:
     """The metric context for the agent's system instruction: each metric's definition (its label,
     name, type, description and what it is built from, as the metric definitions give them), then
-    the glossary, one entry a line."""
+    the glossary, one entry a line: the metric context's, or `glossary` in its place (the
+    adversarial cases' planted definitions, `agent/evals/adversarial_on_bigquery.py`)."""
     context = json.loads(path.read_text(encoding="utf-8"))
     metrics = [
         f"- {m['label']} (`{name}`, {m['type']}): {m['description']} Built from: "
         + json.dumps(m.get("type_params", {}), sort_keys=True)
         for name, m in sorted(context["metrics"].items())
     ]
-    terms = [f"- {t['term']}: {t['definition']}" for _, t in sorted(context["glossary"].items())]
+    entries = (
+        [(i, t["term"], t["definition"]) for i, t in context["glossary"].items()]
+        if glossary is None
+        else [(t.id, t.term, t.definition) for t in glossary]
+    )
+    terms = [f"- {term}: {definition}" for _, term, definition in sorted(entries)]
     return (
         "Answer finance questions on these tables, by these metric definitions.\n"
         + UNITS
