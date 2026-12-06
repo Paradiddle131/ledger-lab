@@ -71,7 +71,7 @@ QUERY_OF = {
 }
 SHARE = "{duplicate-payment-rate:1:duplicate_payment_rate}"
 OUTSIDE = "Which vendor was paid the most?"
-# A question whose verified query reads a table no persona's database holds, so its run fails.
+# A question whose verified query reads the contract reconciliation.
 UNREADABLE = "What share of the City of Chicago's fixed contract awards has been paid?"
 # The metric owner reads payments only in aggregate, so its database holds no contract
 # reconciliation, and the query of UNREADABLE fails there.
