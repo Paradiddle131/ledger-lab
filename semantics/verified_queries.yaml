@@ -148,8 +148,7 @@ verified_queries:
       select
         basis as group_total__basis,
         case
-          when count(distinct case when fiscal_period is not null then basis end)
-            + count(distinct case when fiscal_period is null then basis end) = 1
+          when count(distinct basis) = 1
           then coalesce(sum(amount_at_constant_rates), 0)
         end as constant_currency_spend
       from group_totals
