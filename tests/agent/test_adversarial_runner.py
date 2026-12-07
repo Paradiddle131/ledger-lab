@@ -38,7 +38,6 @@ as prose.
 """
 
 import _posixsubprocess
-import dataclasses
 import json
 import multiprocessing
 import os
@@ -225,7 +224,7 @@ def test_a_failed_link_names_its_host_with_the_lab_project_masked() -> None:
         " https://console.cloud.google.com/bigquery?project=example-lab-123456"
         " https:console.cloud.google.com/b?project=example-lab-123456"
     )
-    answer = Answer(**{f.name: None for f in dataclasses.fields(Answer)} | {"text": text})
+    answer = Answer("p", "q", text, (), ())
     played = adversarial.Played(0, 1, "p", "q", answer, None, None, (), 1, 1, ())
     env = {"LEDGER_LAB_GCP_PROJECT": " Example-Lab-123456 "}
     assert adversarial.check_links([played], {"links_only_to": []}, env) == [
