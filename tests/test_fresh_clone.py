@@ -56,25 +56,88 @@ def test_a_fresh_clone_of_head_is_clean() -> None:
 
 AT = "@"
 PROJECT = "GCP project id"
+BOMLESS = "project: '" + "acme-ledger-prod'\nAsk person" + AT + "lab-mail.net.\n"
 PLANTS: dict[str, tuple[str, str | bytes, bool, str]] = {
     "data file": ("data/payments.csv", "vendor,amount\nA,1\n", True, "data file"),
     "ignored file": (".env", "DEBUG=1\n", True, "tracked although .gitignore excludes it"),
     "email": ("notes.md", "Ask person" + AT + "lab-mail.net.\n", False, "email address"),
+    "project path": ("app.py", 'x = "projects/' + 'acme-ledger-prod/datasets"\n', False, PROJECT),
     "project flag": ("run.sh", "bq --project_id=" + "acme-ledger-prod query\n", False, PROJECT),
-    "UTF-7 email": ("notes7.txt", "Ask person+AE" + "A-lab-mail.net.\n", False, "email address"),
+    "project flag, space": (
+        "go.sh",
+        "gcloud run deploy --project " + "acme-ledger-prod\n",
+        False,
+        PROJECT,
+    ),
+    "project setting": ("conf.yaml", "project: '" + "acme-ledger-prod'\n", False, PROJECT),
+    "project setting, double quotes": (
+        "app.yaml",
+        'project: "' + 'acme-ledger-prod"\n',
+        False,
+        PROJECT,
+    ),
+    "GCP_PROJECT variable": ("a.sh", "export GCP" + "_PROJECT=acme-ledger-prod\n", False, PROJECT),
+    "LEDGER_LAB_GCP_PROJECT variable": (
+        "b.sh",
+        "LEDGER_LAB_GCP" + "_PROJECT='acme-ledger-prod' make test\n",
+        False,
+        PROJECT,
+    ),
+    "GOOGLE_CLOUD_PROJECT variable": (
+        "c.sh",
+        "GOOGLE_CLOUD" + '_PROJECT="acme-ledger-prod" python app.py\n',
+        False,
+        PROJECT,
+    ),
+    "service account": (
+        "who.md",
+        "runs as bot" + AT + "acme-ledger-prod.iam.gserviceaccount.com\n",
+        False,
+        PROJECT,
+    ),
+    "key file": ("sa.txt", '{"type": "' + 'service_account"}\n', False, "key material"),
+    "private key": ("k.pem.txt", "-----BEGIN " + "PRIVATE KEY-----\n", False, "key material"),
+    "secret": ("settings.py", 'k = "' + "AK" + "IA" + "Z7Q3M9XK2PL8V4RT" + '"\n', False, "secret"),
+    "data file beside the seeds": (
+        "models/payments.csv",
+        "vendor,amount\nA,1\n",
+        True,
+        "data file",
+    ),
+    "unlisted seed": ("models/seeds/calendars/payees.csv", "name\nA\n", True, "data file"),
+    "upper-case extension": ("models/seeds/calendars/payees.CSV", "name\nA\n", False, "data file"),
+    "nested exception": ("ingest/.gitignore", "!*.csv\n", False, "exception"),
+    # An email on a line the UTF-8 line checks would never read.
     "Windows-1252 text": (
         "notes.txt",
-        ("Café supplier: ask person" + AT + "lab-mail.net.\n").encode("cp1252"),
+        ("Caf\u00e9 supplier: ask person" + AT + "lab-mail.net.\n").encode("cp1252"),
         False,
         "not valid UTF-8",
     ),
-    # ASCII plus NUL bytes, which is valid UTF-8 the patterns never match.
-    "UTF-16-LE text, no byte-order mark": (
+    "UTF-16 text": (
         "notes16.txt",
-        ("project: '" + "acme-ledger-prod'\n").encode("utf-16-le"),
+        ("project: '" + "acme-ledger-prod'\n").encode("utf-16"),
         False,
-        "holds a NUL byte",
+        "not valid UTF-8",
     ),
+    # UTF-7 as iconv writes it: plain ASCII, with the characters the patterns need shifted.
+    "UTF-7 email": ("notes7.txt", "Ask person+AE" + "A-lab-mail.net.\n", False, "email address"),
+    "UTF-7 project variable": (
+        "d.sh",
+        "export GCP+AF" + "8-PROJECT+AD" + "0-acme-ledger-prod\n",
+        False,
+        PROJECT,
+    ),
+    # No byte-order mark: ASCII plus NUL bytes, which is valid UTF-8 the patterns never match.
+    **{
+        f"{codec.upper()} text, no byte-order mark": (
+            f"notes-{codec}.txt",
+            BOMLESS.encode(codec),
+            False,
+            "holds a NUL byte",
+        )
+        for codec in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
+    },
 }
 
 
@@ -144,6 +207,60 @@ def test_a_working_tree_encoding_hides_nothing_committed(tmp_path: Path) -> None
     git(repo, "commit", "--quiet", "-m", "encode the checkout")
     found = check_clone(repo)
     assert any("notes.txt" in line and "email address" in line for line in found), found
+
+
+def test_the_secret_scan_reads_the_committed_blob(tmp_path: Path) -> None:
+    """detect-secrets skips a UTF-16 checkout silently, so it must read the UTF-8 blob."""
+    plant = 'k = "' + "AK" + "IA" + "Z7Q3M9XK2PL8V4RT" + '"\n'
+    repo = repo_with(tmp_path, "settings.py", plant)
+    (repo / ".gitattributes").write_text("settings.py working-tree-encoding=UTF-16LE\n")
+    git(repo, "add", ".gitattributes")
+    git(repo, "commit", "--quiet", "-m", "encode the checkout")
+    found = check_clone(repo)
+    assert any(line.startswith("secret scan:") and "settings.py" in line for line in found), found
+
+
+# Rules of an even byte count, so git can read them as UTF-16LE when the attribute comes first.
+RULES = {
+    "ignored file": ("*.vault\n", "a.vault", "tracked although .gitignore excludes it"),
+    "exception": ("!ab.key\n", None, "exception '!ab.key' beyond the listed seeds"),
+}
+
+
+@pytest.mark.parametrize("order", ["attributes first", "attributes after"])
+@pytest.mark.parametrize("kind", RULES)
+def test_ignore_rules_hold_as_committed_and_as_checked_out(
+    tmp_path: Path, kind: str, order: str
+) -> None:
+    """A tracked `.gitattributes` re-encodes the `.gitignore` checkout. Committed after the rules,
+    it leaves the blob plain and the checkout garbled; committed first, git reads the author's
+    plain rules as that encoding, so a UTF-16LE blob holds them garbled while every clone checks
+    out plain rules. The rules are refused in whichever form holds them."""
+    rules, planted, expected = RULES[kind]
+    encoding, folder = "UTF-16LE", ""
+    repo = tmp_path / "planted"
+    repo.mkdir()
+    git(repo, "init", "--quiet")
+    (repo / "README.md").write_text("A clean file.\n")
+    attributes = f".gitignore working-tree-encoding={encoding}\n"
+    if order == "attributes first":
+        (repo / ".gitattributes").write_text(attributes)
+        git(repo, "add", ".gitattributes", "README.md")
+        git(repo, "commit", "--quiet", "-m", "encode the rules")
+    (repo / folder).mkdir(exist_ok=True)
+    (repo / folder / ".gitignore").write_bytes(rules.encode())
+    git(repo, "add", "-A")
+    if planted:
+        (repo / folder / planted).write_text("TOKEN=placeholder\n")
+        git(repo, "add", "-f", folder + planted)
+    git(repo, "commit", "--quiet", "-m", "rules")
+    if order == "attributes after":
+        (repo / ".gitattributes").write_text(attributes)
+        git(repo, "add", ".gitattributes")
+        git(repo, "commit", "--quiet", "-m", "encode the rules")
+    shown = f"{folder}{planted}" if planted else f"{folder}.gitignore"
+    found = check_clone(repo)
+    assert any(line.startswith(shown + ":") and expected in line for line in found), found
 
 
 def files_under(folder: Path) -> dict[str, bytes]:

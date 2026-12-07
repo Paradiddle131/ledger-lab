@@ -12,6 +12,7 @@ from gcp_project import FOREIGN, VARIABLE, lab_project_or_none
 
 REPO = Path(__file__).resolve().parents[2]
 AUTOPILOT = REPO / "docs" / "agents" / "autopilot.md"
+AGENTS = REPO / "AGENTS.md"
 BASH = shutil.which("bash") or "bash"
 
 QUEUE_ANCHOR = "**An item that turns out to need GCP or the owner:**"
@@ -20,6 +21,11 @@ OWN_ANCHOR = "**The lab's own environment**"
 OWN_BEFORE = "is a session where none of these holds: "
 NEVER_BEFORE = "- Call GCP outside this lab's own environment: while "
 NEVER_AFTER = ", where"
+GUARDRAIL_PHRASES = (
+    f"configures to set `{VARIABLE}` and no `{FOREIGN}`",
+    "is made only in this lab's own environment",
+    "no GCP call is made",
+)
 
 _EXPANSION = rf'"\$\{{(?:{VARIABLE}|{FOREIGN})(?::-|//\[\[:space:\]\]/)?\}}"'
 _TEST = rf"\[ -[nz] {_EXPANSION} \]"
@@ -151,3 +157,11 @@ def test_the_written_condition_is_the_foreign_environment(
 ) -> None:
     holds = condition()
     assert all(holds(env) == (not own(env)) for env in CASES)
+
+
+def test_the_guardrail_names_the_own_environment() -> None:
+    guardrail = line_starting(
+        section(AGENTS, "## Guardrails"), "- **Own project only:**", "AGENTS.md, ## Guardrails"
+    )
+    missing = [phrase for phrase in GUARDRAIL_PHRASES if phrase not in guardrail]
+    assert missing == [], f"the own-project guardrail lacks {missing}"
