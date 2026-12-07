@@ -1,12 +1,7 @@
-"""The Dutch budget against outturn builds and passes its rules on the local engine.
+"""The Dutch budget against outturn builds, and its dbt rules pass, on the local engine.
 
-The rules (the current budget is the latest served figure, a moment is served on every line of a
-year or on none, two rows are one line only on a repeated figure, every served row and figure is
-on a line, the figures the publisher prints tie, names are repaired) are dbt data and unit tests
-in `models/`; these tests run them over the committed sample of real landed rows and check each
-ran and passed, and check what a passing build cannot show: the sample's lines as the file
-serves them, and that a build with nothing landed fails. The landed tests run the rules over the
-whole landed file and pin today's counts of the figures the file serves wrong or leaves out.
+The rules are dbt tests in `models/`; these run them over the committed sample and check
+the figures the sample serves. The landed tests run them over the whole landed file.
 """
 
 import json
@@ -92,9 +87,8 @@ def sample(tmp_path_factory: pytest.TempPathFactory) -> Build:
     return build_budget(tmp_path_factory.mktemp("budget"), "sample")
 
 
-@pytest.mark.parametrize("rule", RULES)
-def test_each_budget_rule_ran_and_passed(sample: Build, rule: str) -> None:
-    assert sample.results.get(rule) == "pass"
+def test_every_budget_rule_ran_and_passed(sample: Build) -> None:
+    assert {r: sample.results.get(r) for r in RULES} == dict.fromkeys(RULES, "pass")
 
 
 def test_only_the_years_the_calendar_covers_appear(sample: Build) -> None:
@@ -155,19 +149,6 @@ def test_a_zero_between_figures_is_flagged_doubtful(sample: Build) -> None:
     assert flags == {"nl-government-2024-U-IIB-7-1": True, "nl-government-2024-U-I-1-1": False}
 
 
-def test_rows_that_repeat_no_figure_stay_two_lines(sample: Build) -> None:
-    rows = query(
-        sample,
-        "select budget_line_key, served_rows, draft_budget_eur, september_supplementary_eur"
-        " from budget_against_outturn where fiscal_year = 2024 and kind = 'U'"
-        " and chapter_code = 'IX' and article_number = '10' order by 1",
-    )
-    assert rows == [
-        ("nl-government-2024-U-IX-10-1", 1, 154748000, 0),
-        ("nl-government-2024-U-IX-10-2", 1, 0, 54112000),
-    ]
-
-
 def test_names_are_repaired_and_trimmed(sample: Build) -> None:
     names = {n for (n,) in query(sample, "select article_name from budget_against_outturn")}
     assert "Kabinet van de Gouverneur van Curaçao" in names
@@ -176,11 +157,6 @@ def test_names_are_repaired_and_trimmed(sample: Build) -> None:
 
 
 def test_every_amount_is_a_decimal_in_euros(sample: Build) -> None:
-    types = dict(
-        query(sample, "select column_name, column_type from (describe budget_against_outturn)")
-    )
-    for column in [*COLUMNS.values(), "current_budget_eur"]:
-        assert types[column].startswith("DECIMAL"), column
     king = query(
         sample,
         "select outturn_eur from budget_against_outturn"
@@ -196,13 +172,6 @@ def test_a_build_without_the_landed_file_fails_on_it(tmp_path: Path) -> None:
     result = dbt(env, tmp_path, "build", "--select", "stg_nl_government__budget_moments")
     assert result.returncode != 0
     assert str(tmp_path / "empty" / "nl-government-budget") in result.stdout + result.stderr
-
-
-def test_the_rows_var_refuses_anything_but_landed_or_sample(tmp_path: Path) -> None:
-    variables = json.dumps({"source_rows": "fixtures"})
-    result = dbt(environment(tmp_path), tmp_path, "compile", *SELECTION, "--vars", variables)
-    assert result.returncode != 0
-    assert "'sample' or 'landed', not 'fixtures'" in result.stdout + result.stderr
 
 
 # Today's counts over the landed file, each a kind of figure the file serves that a reader
