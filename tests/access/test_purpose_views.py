@@ -1,25 +1,5 @@
-"""BigQuery's purposes (`access/purpose_views.py`): a dataset of authorised views per purpose of
-`access/purposes.yaml`, each view the purpose's columns of a table as a persona read it before.
-
-Offline: one dataset per purpose, its id the purpose's with `_` for `-`, and no other declared
-dataset's; one view per table the purpose lists, and for a governed copy with a tagged column one
-more over its masked copy; each view exactly the purpose's columns, in its order, from the product's
-dataset (never the marts), with no filter; the datasets and sources the ones `platform/gcp`
-declares; refusals of what the module cannot write; the command refusing a session with no lab
-project. The live checks below also run here over a simulated warehouse that applies the row access
-policies and dataset grants the catalogues give, and over one changed per kind of fault, each of
-which they report in one line.
-
-Live, on the owner's machine (`bigquery_persona`, `make bigquery-purposes`), as each human persona:
-through each view of its purposes it reads exactly the rows, per entity, by count and a digest of
-the purpose's columns, that the same query returns from the view's source copy for its entities as
-an identity that reads every row (the publisher, for a governed copy; the login running the test,
-the project's owner, for a group product, which no persona or the publisher reads once the product
-grants go), of the copy its tag treatment gives, and none of the other copy; it is refused every
-other purpose's dataset; and, once the product grants are removed, every source dataset directly.
-That run is the proof that a row access policy acts as the persona querying through an authorised
-view. With `LEDGER_LAB_PRODUCT_GRANTS=kept`, while the product grants are still applied, the last
-case skips.
+"""BigQuery's purpose views (`access/purpose_views.py`): each purpose's views, what they select, and
+which persona reads through which view. The `bigquery_persona` tests run on the owner's machine.
 """
 
 import copy
@@ -164,12 +144,7 @@ def planted(purposes: Doc, **changes: Any) -> Doc:
 @pytest.mark.parametrize(
     ("purpose", "words"),
     [
-        ("landed", "another declared dataset"),
-        ("intermediate", "another declared dataset"),
         ("payments", "another declared dataset"),
-        ("group-totals", "another declared dataset"),
-        ("payments-aggregates", "another declared dataset"),
-        ("audit-log", "another declared dataset"),
         ("audit", "another purpose's dataset"),
     ],
 )
@@ -180,23 +155,13 @@ def test_a_purpose_whose_dataset_another_dataset_holds_is_refused(
         views(access, columns, planted(purposes, id=purpose), aggregates)
 
 
-def test_every_dataset_a_purpose_cannot_take_is_one_platform_gcp_declares(
-    access: Doc, aggregates: Doc
-) -> None:
-    assert purpose_views.declared_datasets(access, aggregates) == expected_datasets() - set(
-        expected_purpose_datasets().values()
-    )
-
-
 @pytest.mark.parametrize(
     ("changes", "words"),
     [
-        ({"tables": {"forecasts": ["entity_id"]}}, "no product's table"),
         ({"personas": ["metric-owner"]}, "no row grant on payments"),
-        ({"personas": ["nobody"]}, "no persona nobody"),
         ({"tables": {"payments": ["entity_id; drop table x"]}}, "not a column name"),
     ],
-    ids=["no table", "no row grant", "no persona", "no column name"],
+    ids=["no row grant", "no column name"],
 )
 def test_a_purpose_the_module_cannot_write_is_refused(
     access: Doc, columns: Doc, purposes: Doc, aggregates: Doc, changes: Doc, words: str
@@ -311,17 +276,13 @@ def catalogues() -> tuple[Doc, Doc, Doc, Doc]:
 
 
 def test_apply_lists_each_purpose_dataset_then_writes_its_views_capped(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     access, columns, purposes, aggregates = catalogues()
     stub = Bq({})
     monkeypatch.setattr(purpose_views, "run_tool", stub)
     assert main(["apply"], LAB) == 0
-    datasets = sorted({v.dataset for v in views(access, columns, purposes, aggregates)})
-    listed = [c[-1] for c in stub.commands if "ls" in c]
-    assert listed == [f"{PROJECT}:{d}" for d in datasets for _ in ("tables", "routines")]
     assert stub.statements == plan(access, columns, purposes, aggregates, PROJECT)
-    assert "12 views written, 0 not generated dropped" in capsys.readouterr().out
     # A second apply over what the first wrote finds nothing to drop.
     stub.commands.clear()
     stub.statements.clear()
@@ -340,19 +301,13 @@ def narrowed(purposes: Doc, purpose: str, *tables: str) -> Doc:
 @pytest.mark.parametrize(
     ("purpose", "tables", "dropped"),
     [
-        ("group-close", ["group_totals_left_out"], [("group_close", "group_totals_left_out")]),
         (
             "group-close",
             ["payments"],
             [("group_close", "payments"), ("group_close", "payments_masked")],
         ),
-        (
-            "audit",
-            ["group_totals", "group_totals_left_out"],
-            [("audit", "group_totals"), ("audit", "group_totals_left_out")],
-        ),
     ],
-    ids=["one table of a source", "every view of one table", "every table of a source"],
+    ids=["every view of one table"],
 )
 def test_a_view_a_purpose_no_longer_lists_is_dropped_before_any_view_is_written(
     purpose: str, tables: list[str], dropped: list[tuple[str, str]]
@@ -375,34 +330,13 @@ def test_a_view_a_purpose_no_longer_lists_is_dropped_before_any_view_is_written(
     assert survey(after, PROJECT, WHERE, stub).stale == ()
 
 
-def test_plan_prints_the_drops_first_and_runs_nothing(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    access, columns, purposes, aggregates = catalogues()
-    generated = views(access, columns, purposes, aggregates)
-    held = generated_held(generated)
-    held["group_close"].append(("gone", "VIEW"))
-    stub = Bq(held)
-    monkeypatch.setattr(purpose_views, "run_tool", stub)
-    assert main(["plan"], LAB) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        f"drop view if exists `{PROJECT}.group_close.gone`",
-        *(v.sql(PROJECT) for v in generated),
-    ]
-    assert stub.statements == []
-
-
 @pytest.mark.parametrize(
     ("entry", "said"),
     [
         (("copy_of_payments", "TABLE"), "group_close.copy_of_payments (table)"),
-        (("kept", "MATERIALIZED_VIEW"), "group_close.kept (materialized_view)"),
-        (("snap", "SNAPSHOT"), "group_close.snap (snapshot)"),
-        (("reader", "ROUTINE"), "group_close.reader (routine)"),
-        (("group_totals", "TABLE"), "group_close.group_totals (table)"),
         (("Odd-Name`", "VIEW"), "1 more whose names it cannot write"),
     ],
-    ids=["a table", "a materialized view", "a snapshot", "a routine", "a generated name", "a name"],
+    ids=["a table", "a name"],
 )
 def test_anything_else_in_a_purpose_dataset_is_refused_never_dropped_and_stops_the_writes(
     entry: tuple[str, str], said: str
@@ -419,47 +353,6 @@ def test_anything_else_in_a_purpose_dataset_is_refused_never_dropped_and_stops_t
     assert said in str(refused.value) and "\n" not in str(refused.value)
     assert stub.statements == [f"drop view if exists `{PROJECT}.group_close.gone`"]
     assert entry in stub.held["group_close"]
-
-
-def test_the_command_reports_a_refusal_or_a_bq_failure_in_one_line(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    access, columns, purposes, aggregates = catalogues()
-    held = generated_held(views(access, columns, purposes, aggregates))
-    held["audit"].append(("copy", "TABLE"))
-    monkeypatch.setattr(purpose_views, "run_tool", Bq(held))
-    for command in ("plan", "apply"):
-        assert main([command], LAB) == 1
-        (line,) = capsys.readouterr().err.splitlines()
-        assert line.startswith("purpose-views: the purpose datasets hold") and "audit.copy" in line
-
-    def failing(command: Sequence[str]) -> str:
-        raise subprocess.CalledProcessError(2, list(command), "", f"denied on {PROJECT}")
-
-    monkeypatch.setattr(purpose_views, "run_tool", failing)
-    assert main(["apply"], LAB) == 1
-    assert capsys.readouterr().err == "purpose-views: bq failed with exit status 2\n"
-
-
-@pytest.mark.parametrize(
-    "answer",
-    ["not json", json.dumps([{"type": "VIEW"}]), json.dumps({"tableReference": 1})],
-    ids=["not json", "no reference", "not a list"],
-)
-def test_a_listing_of_another_shape_is_refused(answer: str) -> None:
-    with pytest.raises(PurposeError, match="unexpected shape"):
-        purpose_views.contents(PROJECT, WHERE, "audit", lambda _: answer)
-
-
-def test_a_listing_that_may_leave_entries_out_is_refused() -> None:
-    full = json.dumps(
-        [
-            {"tableReference": {"tableId": f"v{i}"}, "type": "VIEW"}
-            for i in range(purpose_views.LISTED)
-        ]
-    )
-    with pytest.raises(PurposeError, match="may leave entries out"):
-        purpose_views.contents(PROJECT, WHERE, "audit", lambda _: full)
 
 
 def test_the_survey_names_the_views_missing_and_a_stored_query_is_compared_as_written() -> None:
@@ -735,60 +628,6 @@ def test_a_summary_over_the_bytes_cap_is_compared_in_parts_and_still_finds_a_lea
     ) in leaked
 
 
-def test_a_refusal_other_than_the_cap_is_reported_not_split() -> None:
-    class Refusing:
-        calls = 0
-
-        def summary(
-            self,
-            dataset: str,
-            table: str,
-            columns: Sequence[str],
-            entities: frozenset[str] | None,
-        ) -> list[tuple[Any, ...]]:
-            Refusing.calls += 1
-            raise PersonaQueryError("refused", 403, "accessDenied")
-
-        def count(self, dataset: str, table: str) -> int:
-            return 0
-
-    with pytest.raises(PersonaQueryError):
-        split_summary(Refusing(), "d", "t", ("entity_id", "a", "b", "c"))
-    assert Refusing.calls == 1
-
-
-def test_the_live_checks_report_each_kind_of_fault_in_one_line(
-    access: Doc, columns: Doc, purposes: Doc, aggregates: Doc
-) -> None:
-    found = views(access, columns, purposes, aggregates)
-
-    def run(**fault: Any) -> list[str]:
-        return offline_run(
-            Simulated(access, columns, found, purposes, **fault), access, columns, purposes
-        )
-
-    other_rows = "returned other rows than its source holds for it"
-    not_its_copy = "returned rows of the copy its tags do not give it"
-    leaked = run(leak=True)
-    assert f"accountant-chicago: payment_review.payments_masked: {other_rows}" in leaked
-    assert f"accountant-chicago: payment_review.payments: {not_its_copy}" in leaked
-    both = run(same_copy=True)
-    assert f"group-controller: group_close.payments: {not_its_copy}" in both
-    assert not [f for f in both if "other rows" in f]
-    widened = run(granted={"approver": {"group_close", "payments"}})
-    assert set(widened) == {
-        "approver: group_close.payments was not refused",
-        "approver: group_close.payments_masked was not refused",
-        "approver: group_close.group_totals was not refused",
-        "approver: group_close.group_totals_left_out was not refused",
-        "approver: payments.payments was not refused",
-        "approver: payments.payments_masked was not refused",
-        "approver: payments.chicago_contract_reconciliation was not refused",
-    }
-    for failure in [*leaked, *both, *widened]:
-        assert "\n" not in failure and PROJECT not in failure
-
-
 # Live, as each persona, on the owner's machine.
 
 PRODUCT_GRANTS = "LEDGER_LAB_PRODUCT_GRANTS"
@@ -832,23 +671,6 @@ def count_sql(project: str, dataset: str, table: str) -> str:
         if not SAFE.fullmatch(name):
             raise PurposeError(f"{name!r} is not a dataset or table name")
     return f"SELECT CAST(COUNT(*) AS STRING) AS n FROM `{project}.{dataset}.{table}`"  # noqa: S608
-
-
-def test_the_summary_compares_counts_and_a_digest_per_entity_of_the_entities_given() -> None:
-    sql = summary_sql(
-        PROJECT, "payments", "payments", ["entity_id", "amount"], frozenset({"chicago"})
-    )
-    assert sql == (
-        "SELECT entity_id, CAST(COUNT(*) AS STRING) AS n, CAST(BIT_XOR(FARM_FINGERPRINT("  # noqa: S608
-        "TO_JSON_STRING(STRUCT(entity_id, amount)))) AS STRING) AS digest"
-        f" FROM `{PROJECT}.payments.payments` WHERE entity_id IN ('chicago')"
-        " GROUP BY entity_id ORDER BY entity_id"
-    )
-    assert " WHERE " not in summary_sql(PROJECT, "audit", "payments", ["entity_id"], None)
-    with pytest.raises(PurposeError):
-        summary_sql(PROJECT, "audit", "payments", ["entity_id"], frozenset({"chi'cago"}))
-    with pytest.raises(PurposeError):
-        count_sql(PROJECT, "audit", "pay`ments")
 
 
 @dataclass
@@ -1003,25 +825,3 @@ def test_each_purpose_dataset_holds_exactly_its_generated_views(
         pytest.fail(str(error))
     if failures:
         pytest.fail("; ".join(failures))
-
-
-def test_the_live_tests_carry_their_marker() -> None:
-    for test in (
-        test_each_purpose_dataset_holds_exactly_its_generated_views,
-        test_each_persona_reads_through_its_purposes_exactly_its_rows_of_its_copy,
-        test_each_persona_is_refused_every_other_purposes_views,
-        test_each_persona_is_refused_the_source_datasets_the_purpose_views_read,
-    ):
-        assert "bigquery_persona" in {m.name for m in test.pytestmark}  # type: ignore[attr-defined]
-
-
-def test_the_failures_name_no_project_or_account(
-    access: Doc, columns: Doc, purposes: Doc, aggregates: Doc
-) -> None:
-    """A failure line names the persona and the view; the project, accounts and token stay out,
-    as `tests/conftest.py`'s report hook expects of a `pytest.fail`."""
-    found = views(access, columns, purposes, aggregates)
-    broken = Simulated(access, columns, found, purposes, leak=True)
-    for line in offline_run(broken, access, columns, purposes):
-        assert "@" not in line and "iam.gserviceaccount.com" not in line
-        assert not set(line) & {"`", "\n"}

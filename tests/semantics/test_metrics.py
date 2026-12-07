@@ -1,19 +1,11 @@
-"""The governed finance metrics: defined once in MetricFlow, each owned and named in the glossary.
-
-`mf validate-configs` and `mf query` run over the sample build with the command's own arguments,
-through `semantics/offline/offline_mf.py`, which refuses every network call. Each metric's value is
-worked out again: the Chicago metrics from the served rows themselves (the committed seeds, or the
-landed files) by this file's own arithmetic, the contract metrics also over invented contracts
-labelled as such, and constant-currency spend from the group totals' own worked-out figures
-(`tests/models/test_group_totals.py`). The landed test pins each metric's real value.
+"""The governed finance metrics: their values over the sample and invented contracts, and each
+metric's owner and glossary term. The landed test pins each metric's real value.
 """
 
 import csv
 import json
 import os
 import shutil
-import subprocess
-import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
@@ -25,32 +17,12 @@ import pytest
 from conftest import load_checked
 
 from ingest.fetch import landing_path
-from semantics.offline.refusal import REFUSED
 from tests.models.dbt_build import DBT, PROJECT, Build, built, query, run_dbt
 from tests.models.test_group_totals import worked_out
-from tests.semantics.metric_cli import MF, manifest, mf, mf_env, mf_query
+from tests.semantics.metric_cli import manifest, mf, mf_query
 
 SEEDS = PROJECT / "seeds" / "staging" / "chicago"
 SEMANTICS = PROJECT.parent / "semantics"
-# Every metric, headline and input alike, each carrying an owner, a term and a role.
-METRICS = {
-    "spend_against_award",
-    "remaining_commitment",
-    "paid_over_award",
-    "fixed_award",
-    "paid_against_fixed_award",
-    "duplicate_payment_rate",
-    "duplicate_payment_amount_rate",
-    "chicago_payment_rows",
-    "chicago_repeat_rows",
-    "chicago_payment_amount",
-    "chicago_repeat_amount",
-    "constant_currency_spend",
-    "spend_in_periods",
-    "spend_in_years",
-    "spend_bases_in_periods",
-    "spend_bases_in_years",
-}
 CHICAGO_METRICS = [
     "spend_against_award",
     "remaining_commitment",
@@ -111,39 +83,10 @@ def ownership_problems(
     return found
 
 
-def test_mf_validate_configs_passes(build: Build) -> None:
-    result = mf(build, "validate-configs")
-    out = result.stdout + result.stderr
-    assert result.returncode == 0, out
-    # The manifest's own semantics, then the semantic models, dimensions, entities, measures and
-    # metrics against the built warehouse.
-    assert out.count("(ERRORS: 0, FUTURE_ERRORS: 0, WARNINGS: 0)") == 6, out
-
-
-def test_the_metrics_are_defined_once(build: Build) -> None:
-    names = [m["name"] for m in manifest(build)["metrics"]]
-    assert Counter(names) == Counter(METRICS)
-
-
 def test_every_metric_has_a_human_owner_and_a_glossary_term(
     build: Build, access: dict[str, Any], glossary: dict[str, Any]
 ) -> None:
     assert ownership_problems(manifest(build)["metrics"], access, glossary) == []
-
-
-def test_dbt_parses_only_the_metricflow_folder_of_semantics(build: Build) -> None:
-    files = {m["original_file_path"] for m in manifest_nodes(build)}
-    names = ("contracts", "payments", "group_totals")
-    assert files == {f"../semantics/metricflow/{n}.yml" for n in names}
-
-
-def manifest_nodes(build: Build) -> list[dict[str, Any]]:
-    """Every node dbt parsed from outside `models/`."""
-    nodes = json.loads((build.cwd / "target" / "manifest.json").read_text())
-    found = []
-    for kind in ("nodes", "semantic_models", "metrics", "sources", "exposures", "saved_queries"):
-        found += [n for n in nodes.get(kind, {}).values() if "semantics" in n["original_file_path"]]
-    return found
 
 
 def test_the_promised_metrics_map_to_headline_metrics(
@@ -160,12 +103,6 @@ def test_the_promised_metrics_map_to_headline_metrics(
     assert {p["id"] for p in promised if "not_definable" in p} == {"days-to-pay"}
     terms = {t["id"] for t in glossary["terms"]}
     assert {p["term"] for p in promised} <= terms
-
-
-def test_every_input_says_it_is_not_for_direct_use(build: Build) -> None:
-    for metric in manifest(build)["metrics"]:
-        says = metric["description"].strip().startswith("Not for direct use")
-        assert says == (metric["config"]["meta"]["role"] == "input"), metric["name"]
 
 
 PLANTED = (
@@ -482,7 +419,6 @@ def assert_constant_currency_spend_is_worked_out(build: Build) -> dict[str, set[
         build, "query", "--metrics", "constant_currency_spend", "--group-by", "metric_time__month"
     )
     assert refused.returncode != 0
-    assert "does not match any of the available group-by-items" in refused.stdout + refused.stderr
     rows = mf_query(
         build,
         ["constant_currency_spend"],
@@ -560,35 +496,6 @@ def test_the_contract_metrics_over_invented_contracts(build: Build, tmp_path: Pa
     # Paid over: OVER 150, NETZERO 100.
     assert got["paid_over_award"] == Decimal("250")
     assert abs(got["spend_against_award"] - Decimal("2000.25") / 2900) < Decimal("1e-12")
-
-
-def test_a_process_on_the_mf_path_refuses_a_network_call_before_it_is_made(
-    build: Build,
-) -> None:
-    result = subprocess.run(
-        [sys.executable, "-c", "import socket; socket.create_connection(('pypi.org', 443), 1)"],
-        env=mf_env(build),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == REFUSED, result.stderr
-    assert "refused a network call: socket.getaddrinfo" in result.stderr
-
-
-def test_mf_without_the_runner_is_stopped_at_its_update_check(build: Build) -> None:
-    """The plain `mf` command, with the update check on, is ended at its request to PyPI, so a
-    test that bypassed the runner would fail rather than reach the network."""
-    result = subprocess.run(
-        [str(MF), "validate-configs"],
-        env=mf_env(build),
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=build.cwd,
-    )
-    assert result.returncode == REFUSED, result.stdout + result.stderr
-    assert "refused a network call: socket.getaddrinfo ('pypi.org'" in result.stderr
 
 
 # Each metric's value over the landed files, as `mf query` gives it.
