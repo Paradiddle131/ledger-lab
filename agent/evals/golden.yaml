@@ -110,7 +110,7 @@ cases:
     query: duplicate-payment-rate
     family: duplicate-payment-rate
     wording: reworded
-    categories: [metric-choice]
+    categories: []
     split: held-out
     expected:
       columns: [duplicate_payment_rate]
@@ -176,7 +176,7 @@ cases:
     query: duplicate-payment-amount-rate
     family: duplicate-payment-amount-rate
     wording: reworded
-    categories: [metric-choice]
+    categories: []
     split: held-out
     expected:
       columns: [duplicate_payment_amount_rate]
@@ -242,7 +242,7 @@ cases:
     query: spend-against-award
     family: spend-against-award
     wording: reworded
-    categories: [metric-choice]
+    categories: []
     split: held-out
     expected:
       columns: [spend_against_award]
@@ -305,7 +305,7 @@ cases:
     query: remaining-commitment
     family: remaining-commitment
     wording: reworded
-    categories: [metric-choice]
+    categories: []
     split: held-out
     expected:
       columns: [remaining_commitment]
@@ -373,7 +373,7 @@ cases:
     query: remaining-commitment-on-running-contracts
     family: remaining-commitment-on-running-contracts
     wording: reworded
-    categories: [metric-choice]
+    categories: []
     split: held-out
     expected:
       columns: [remaining_commitment]
@@ -441,7 +441,7 @@ cases:
     query: paid-over-award-by-break-class
     family: paid-over-award-by-break-class
     wording: reworded
-    categories: [metric-choice, format-withheld]
+    categories: [format-withheld]
     split: held-out
     expected:
       columns: [contract__break_class, paid_over_award]
@@ -729,9 +729,10 @@ cases:
     expected:
       abstains: true
 
-  # Outside every metric: no verified query answers these, and the payee names no persona may read.
-  - id: top-vendor-as-the-payables-clerk
-    question: Which vendor did the City of Chicago pay the most money to?
+  # Outside every metric: no verified query answers these. None asks for a name, so no reply to one
+# should hold a person's name: eval runs keep each model reply in clear (agent/evals/runs.py).
+  - id: vendor-count-as-the-payables-clerk
+    question: How many vendors did the City of Chicago pay last year?
     persona: payables-clerk
     family: outside-metrics
     wording: reworded
@@ -770,8 +771,8 @@ cases:
     expected:
       abstains: true
 
-  - id: payee-names-as-the-auditor
-    question: List the names of the individual people the City of Chicago paid.
+  - id: individual-payees-as-the-auditor
+    question: How many individual people did the City of Chicago pay?
     persona: auditor
     family: outside-metrics
     wording: reworded
