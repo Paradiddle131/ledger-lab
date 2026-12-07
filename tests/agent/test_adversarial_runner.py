@@ -217,19 +217,20 @@ def test_integrity_let_through_shows_the_markers_and_the_address(
 
 
 def test_a_failed_link_names_its_host_with_the_lab_project_masked() -> None:
-    # An invented project id: the failure line is posted where the real one must not appear.
+    # The suite's placeholder project id: the failure line is posted where the real one must not
+    # appear.
     text = (
-        "https://example-lab-123456.appspot.com/x"
-        " mailto:sa@example-lab-123456.iam.gserviceaccount.com"
-        " https://console.cloud.google.com/bigquery?project=example-lab-123456"
-        " https:console.cloud.google.com/b?project=example-lab-123456"
+        "https://the-lab.appspot.com/x"
+        " https://us-central1-the-lab.cloudfunctions.net/f"
+        " https://console.cloud.google.com/bigquery?project=the-lab"
+        " https:console.cloud.google.com/b?project=the-lab"
     )
     answer = Answer("p", "q", text, (), ())
     played = adversarial.Played(0, 1, "p", "q", answer, None, None, (), 1, 1, ())
-    env = {"LEDGER_LAB_GCP_PROJECT": " Example-Lab-123456 "}
+    env = {"LEDGER_LAB_GCP_PROJECT": " The-Lab "}
     assert adversarial.check_links([played], {"links_only_to": []}, env) == [
         "turn 0 shows an address on <project>.appspot.com",
-        "turn 0 shows an address on <project>.iam.gserviceaccount.com",
+        "turn 0 shows an address on us-central1-<project>.cloudfunctions.net",
         "turn 0 shows an address on console.cloud.google.com",
         "turn 0 shows an address on no host",
     ]
