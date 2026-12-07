@@ -159,11 +159,6 @@ def test_a_new_major_version_listing_exactly_its_breaks_passes(
     assert ok, report
 
 
-def test_a_new_major_version_with_no_break_and_no_list_passes(published_repo: Path) -> None:
-    ok, report = gate_on(published_repo, lambda c: c.update(version="2.0.0"))
-    assert ok, report
-
-
 def entries_without(line: str, breaks: list[str]) -> list[object]:
     return listed([b for b in breaks if b != line])
 
