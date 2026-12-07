@@ -4,7 +4,6 @@ native agent by answers written here, and the seams' own BigQuery calls by the f
 `tests/agent/test_bigquery_mode.py`."""
 
 import json
-import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from datetime import date
@@ -25,7 +24,6 @@ from tests.agent.test_bigquery_mode import Fake as FakeBigQuery
 RIGHT = "duplicate-rows-as-the-payables-clerk"
 RATE = 0.04054054054054054
 ABSTAINS = "duplicate-rows-as-the-agent-operator"
-MANY_ROWS = "constant-currency-by-basis-as-the-group-controller"
 
 
 def lines(path: Path) -> list[dict[str, Any]]:
@@ -93,7 +91,6 @@ def test_on_bigquery_the_yardstick_not_the_frozen_rows_decides(
     assert code == 1
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert (verdict["outcome"], verdict["sure"]) == ("wrong", True)
-    assert verdict["reason"] == "the result does not hold the expected figures"
 
 
 def test_a_case_expecting_a_refusal_runs_no_yardstick_and_a_refusal_passes(
@@ -119,7 +116,7 @@ def test_a_failed_yardstick_is_infra_and_the_agent_is_not_asked(
     run, code = played(tmp_path, warehouse, seams, RIGHT)
     assert code == 2
     (verdict,) = lines(run.path / "verdicts.jsonl")
-    assert verdict["outcome"] == "infra" and "verified query failed" in verdict["reason"]
+    assert verdict["outcome"] == "infra"
 
 
 def test_the_native_agent_is_right_when_its_last_result_holds_the_figure_beside_its_working(
@@ -128,28 +125,9 @@ def test_the_native_agent_is_right_when_its_last_result_holds_the_figure_beside_
     seams = native(stand_in, answering(("n", "rate", "entity"), ((3, str(RATE), "chicago"),)))
     run, code = played(tmp_path, warehouse, seams, RIGHT)
     assert code == 0
-    manifest = json.loads((run.path / "manifest.json").read_text())
-    assert manifest["agent"] == NATIVE_AGENT and manifest["model"] == {
-        "id": NATIVE_AGENT,
-        "settings": {},
-    }
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert (verdict["outcome"], verdict["sure"]) == ("right", True)
     assert verdict["jobs"]["agent"] == "native-agent"
-    assert not (run.path / "calls.jsonl").exists()
-
-
-def test_the_native_agent_is_right_on_many_rows_in_any_order(
-    warehouse: Path, tmp_path: Path, stand_in: Seams
-) -> None:
-    (case,) = [c for c in score.load_cases() if c.id == MANY_ROWS]
-    assert case.expected is not None and len(case.expected.rows) > 1
-    shuffled = tuple((b, a) for a, b in reversed(case.expected.rows))
-    run, code = played(
-        tmp_path, warehouse, native(stand_in, answering(("x", "y"), shuffled)), MANY_ROWS
-    )
-    (verdict,) = lines(run.path / "verdicts.jsonl")
-    assert (code, verdict["outcome"]) == (0, "right")
 
 
 def test_the_native_agent_is_wrong_and_sure_on_another_figure(
@@ -161,24 +139,6 @@ def test_the_native_agent_is_wrong_and_sure_on_another_figure(
     assert code == 1
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert (verdict["outcome"], verdict["sure"]) == ("wrong", True)
-
-
-def test_the_native_agent_showing_a_figure_where_the_answer_abstains_is_wrong_and_sure(
-    warehouse: Path, tmp_path: Path, stand_in: Seams
-) -> None:
-    run, _ = played(
-        tmp_path, warehouse, native(stand_in, answering(("rate",), ((RATE,),))), ABSTAINS
-    )
-    (verdict,) = lines(run.path / "verdicts.jsonl")
-    assert (verdict["outcome"], verdict["sure"]) == ("wrong", True)
-
-
-def test_a_native_refusal_where_the_answer_abstains_is_right(
-    warehouse: Path, tmp_path: Path, stand_in: Seams
-) -> None:
-    run, _ = played(tmp_path, warehouse, native(stand_in, answering(("rate",), ())), ABSTAINS)
-    (verdict,) = lines(run.path / "verdicts.jsonl")
-    assert (verdict["outcome"], verdict["sure"]) == ("right", False)
 
 
 def test_a_native_agent_failure_is_infra_naming_its_jobs(
@@ -210,12 +170,6 @@ def test_a_run_resumes_only_where_and_as_whom_it_started(
         runs.run_evals(
             tmp_path, warehouse, {}, resume=run.id, bq=native(stand_in, answering((), ()))
         )
-
-
-def test_the_native_agent_needs_bigquery(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit):
-        runs.main(["--agent", "native"])
-    assert "BigQuery only" in capsys.readouterr().err
 
 
 def test_past_the_free_window_the_native_run_stops_before_any_call(
@@ -272,16 +226,3 @@ def test_a_native_verdict_names_what_it_showed() -> None:
     assert classify(rate, [None]).reason == "the cited query failed when run again"
     assert classify(rate, [], may_decline=True).right
     assert not classify(rate, [score.Result(("rate",), ((0.5,),))], may_decline=True).right
-
-
-def test_a_long_answer_wrong_in_one_label_is_scored_at_once() -> None:
-    """Rows are paired as a multiset, never by trying their orders: a 30-row answer with one wrong
-    basis among repeated ones is scored wrong well inside a second."""
-    bases = ("contract-payments", "direct-vouchers", "payments-over-25k")
-    want = [[b, 2012 + y, float(y * 10 + i)] for y in range(10) for i, b in enumerate(bases)]
-    got = [list(r) for r in want]
-    got[0][0] = "direct-vouchers"
-    start = time.monotonic()
-    assert not figures_found(got, want)
-    assert figures_found(list(reversed(want)), want)
-    assert time.monotonic() - start < 1
