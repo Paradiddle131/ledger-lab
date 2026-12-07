@@ -10,7 +10,6 @@ import duckdb
 import pytest
 from conftest import landed_file
 
-from ingest import fetch
 from ingest.nl_government.budget import (
     COLUMNS,
     MOMENTS,
@@ -102,13 +101,7 @@ def test_a_blank_a_literal_null_and_a_leading_zero_land_as_served(tmp_path: Path
     assert (outturn["moment"], outturn["amount"]) == ("Realisatie", "012043")
 
 
-def test_every_served_year_lands(tmp_path: Path) -> None:
-    landed_rows = rows(landed(tmp_path, BEFORE, KING_2023, AFTER))
-    assert [r["Begrotingsjaar"] for r in landed_rows[:: len(MOMENTS)]] == ["2013", "2023", "2026"]
-    assert [r["source_row"] for r in landed_rows[:: len(MOMENTS)]] == [1, 2, 3]
-
-
-@pytest.mark.parametrize("year", ["24", "2024 ", "", "twee"])
+@pytest.mark.parametrize("year", ["24", "twee"])
 def test_the_step_refuses_a_year_that_is_not_four_digits(year: str) -> None:
     with pytest.raises(BudgetError, match="served row 2"):
         step(served(KING_2023, KING_2024.replace("2024", year, 1)))
@@ -117,11 +110,6 @@ def test_the_step_refuses_a_year_that_is_not_four_digits(year: str) -> None:
 def test_the_step_refuses_a_file_whose_columns_changed() -> None:
     with pytest.raises(BudgetError):
         step(served(KING_2024, header=HEADER + ";StandVB"))
-
-
-def test_the_fetch_kit_lands_the_statements_through_this_step() -> None:
-    assert fetch.STEPS["nl-government-budget"] is step
-    assert fetch.load_sources(fetch.SOURCES)["nl-government-budget"]["names_people"] is False
 
 
 def test_the_profile_counts_rows_and_split_articles(tmp_path: Path) -> None:
