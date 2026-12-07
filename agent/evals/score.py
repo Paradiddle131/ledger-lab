@@ -204,7 +204,7 @@ def detectable_difference(held_out: int, alpha: float = 0.05, power: float = 0.8
     the normal approximation for two independent proportions, each taken at 0.5, where their
     variance is widest; scoring both on the same cases (a paired test) can only narrow it."""
     z = NormalDist().inv_cdf
-    return (z(1 - alpha / 2) + z(power)) * math.sqrt(2 * 0.5 * 0.5 / held_out)
+    return (z(1 - alpha) + z(power)) * math.sqrt(2 * 0.5 * 0.5 / held_out)
 
 
 def canonical(value: Any) -> Value:
