@@ -221,7 +221,9 @@ def test_a_withheld_reply_is_scored_as_citing_nothing(
     """The reader sees only `WITHHELD`, so the case is scored on no citation, however right the
     query the turn ran."""
     (case,) = [c for c in load_cases() if c.id == "duplicate-dollars-as-the-payables-clerk"]
-    (scored,) = score([case], as_persona=as_persona, audit=audit, model=WritesTheFigure(case.query))
+    (scored,) = score(
+        [case], as_persona=as_persona, audit=audit, model=WritesTheFigure(str(case.query))
+    )
     assert read_log(cast(FileLog, audit.log).path.read_bytes())[-1]["outcome"] == "abstained"
     assert scored.verdict is not None
     assert (scored.verdict.right, scored.verdict.sure) == (False, False)

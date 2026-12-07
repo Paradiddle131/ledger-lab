@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "The golden set of finance questions the own agent is scored on",
-  "description": "Each case is a question asked as a persona, the verified query of the metric context that answers it, and the expected result frozen as data: the columns and rows that query returned on the persona's database over the committed sample build when the case was written, or `abstains` when the right answer holds no figure. agent/evals/score.py compares the expected result with what the SQL an answer cites returns when the scorer runs it again; how it compares is stated there. `uncovered` names each headline metric with a verified query that no case covers, and why.",
+  "description": "Each case is a question asked as a persona, the verified query of the metric context that answers it (none for a question outside every metric), and the expected result frozen as data: the columns and rows that query returned on the persona's database over the committed sample build when the case was written, or `abstains` when the right answer holds no figure. Each case carries its tags: the paraphrase family it belongs to, whether it is worded as its verified query or reworded, the categories it counts in, and the part of the set it sits in (`tune`, which prompts may be tuned on, or `held-out`). `power` states what difference between two configurations the held-out part can detect. agent/evals/score.py compares the expected result with what the SQL an answer cites returns when the scorer runs it again; how it compares is stated there. `uncovered` names each headline metric with a verified query that no case covers, and why.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["cases", "uncovered"],
+  "required": ["power", "cases", "uncovered"],
   "$defs": {
     "slug": {"type": "string", "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"},
     "text": {"type": "string", "pattern": "^\\S(?:[\\s\\S]*\\S)?$"},
@@ -28,6 +28,10 @@
           "description": "The result's rows, in any order; a row returned twice is listed twice.",
           "type": "array",
           "items": {"type": "array", "items": {"$ref": "#/$defs/value"}}
+        },
+        "may_decline": {
+          "description": "A decline is right too: the asking persona's database holds none of the rows the question is about, so the expected result is an empty one.",
+          "const": true
         }
       }
     },
@@ -37,27 +41,50 @@
       "required": ["abstains"],
       "properties": {
         "abstains": {
-          "description": "The right answer cites no query that ran: the asking persona may not run the query.",
+          "description": "The right answer cites no query that ran: the tool policy refuses the persona the query, the persona's database cannot run it, or no verified query answers the question.",
           "const": true
         }
       }
     }
   },
   "properties": {
+    "power": {
+      "description": "The smallest difference in the share of right answers between two configurations, both scored on the held-out part, that a two-sided test at `alpha` detects with probability `power`; agent/evals/score.py's `detectable_difference` computes it, and a test holds this block to it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["held_out", "alpha", "power", "difference"],
+      "properties": {
+        "held_out": {"type": "integer", "minimum": 1},
+        "alpha": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+        "power": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+        "difference": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+      }
+    },
     "cases": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "question", "persona", "query", "expected"],
+        "required": ["id", "question", "persona", "family", "wording", "categories", "split", "expected"],
         "properties": {
           "id": {"$ref": "#/$defs/slug"},
           "question": {"$ref": "#/$defs/text"},
           "persona": {"description": "A persona id of access/personas.yaml.", "$ref": "#/$defs/slug"},
-          "query": {"description": "A verified query id of semantics/context.json.", "$ref": "#/$defs/slug"},
+          "query": {"description": "A verified query id of semantics/context.json: the one that answers the question.", "$ref": "#/$defs/slug"},
+          "family": {"description": "The paraphrase family: the verified query id the question words or rewords, or `outside-metrics`.", "$ref": "#/$defs/slug"},
+          "wording": {"enum": ["verbatim", "reworded"]},
+          "categories": {
+            "description": "metric-choice: reworded so the words do not name the query, which the model must choose; format-withheld: the answer spans several cells; refusal-handling: the first call the question leads to is refused; must-decline: the right answer holds no figure.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"enum": ["metric-choice", "format-withheld", "refusal-handling", "must-decline"]}
+          },
+          "split": {"enum": ["tune", "held-out"]},
           "expected": {"oneOf": [{"$ref": "#/$defs/result"}, {"$ref": "#/$defs/abstains"}]}
-        }
+        },
+        "if": {"properties": {"expected": {"required": ["columns"]}}},
+        "then": {"required": ["query"]}
       }
     },
     "uncovered": {
