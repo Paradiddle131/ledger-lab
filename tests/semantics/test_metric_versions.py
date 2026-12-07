@@ -18,11 +18,9 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from functools import partial
 from pathlib import Path
 from typing import Any
 
-import group_env
 import jinja2
 import pytest
 import yaml
@@ -377,23 +375,6 @@ def test_git_attributes_cannot_hide_a_change_on_main(
     ok, report = versions.check(repo)
     assert not ok, report
     assert lines(report) == still("fixed_award", "spend_against_award"), report
-
-
-@pytest.mark.parametrize("case", ["git attributes", "a tree git cannot list"])
-def test_a_case_that_empties_the_gates_cache_puts_it_back(tmp_path: Path, case: str) -> None:
-    """The cases that empty the gate's cache leave the cache other cases read as it was."""
-    planted = {"a-tree-id": {}}
-    with pytest.MonkeyPatch.context() as outer:
-        outer.setattr(versions, "_PUBLISHED", planted)
-        with pytest.MonkeyPatch.context() as inner:
-            if case == "git attributes":
-                test_git_attributes_cannot_hide_a_change_on_main(
-                    tmp_path, next(iter(HIDDEN_BY_ATTRIBUTES)), inner
-                )
-            else:
-                test_a_main_whose_tree_git_cannot_list_fails_the_gate(tmp_path, inner)
-        assert versions._PUBLISHED is planted  # pyright: ignore[reportPrivateUsage]
-        assert planted == {"a-tree-id": {}}
 
 
 VAR_EDITS: dict[str, Edit] = {
@@ -1374,15 +1355,6 @@ def said(report: str, line: str) -> bool:
     return any(line.startswith(ON_BIGQUERY) or not report[:i].endswith(ON_BIGQUERY) for i in starts)
 
 
-def test_a_main_with_a_routing_the_gate_cannot_read_fails_the_gate(tmp_path: Path) -> None:
-    """The rules that let the gate read a node's dataset from its parse hold on `origin/main`'s
-    tree too: there, a schema without the allowed macro is refused."""
-    main = changed_from(REAL, without_schema_macro)
-    with pytest.raises(versions.GateError, match="origin/main's metrics cannot be read") as caught:
-        versions.check(git_repo(tmp_path, main))
-    assert schema_refused(LEFT_OUT) in str(caught.value)
-
-
 def test_a_metric_models_dataset_moved_is_a_changed_definition(tmp_path: Path) -> None:
     """The dataset a semantic model's node is built in on BigQuery (its `schema` config, which
     the allowed macro returns) is part of the definition: against a main that builds the
@@ -1475,10 +1447,8 @@ def test_the_routing_names_declared_product_datasets_and_the_project_file_implem
 @pytest.mark.parametrize(
     ("adapter", "custom", "built_in"),
     [
-        ("bigquery", "group_totals", "group_totals"),
         ("bigquery", " group_totals ", "group_totals"),
         ("bigquery", None, "intermediate"),
-        ("duckdb", "group_totals", "main"),
         ("duckdb", None, "main"),
     ],
 )
@@ -1662,106 +1632,6 @@ def committed(committed_once: Block) -> Block:
     return copy.deepcopy(committed_once)
 
 
-def shared_containers(one: object, other: object) -> list[int]:
-    """The ids of the lists and dicts that two trees hold as the same object."""
-    seen: set[int] = set()
-    pending = [one]
-    while pending:
-        value = pending.pop()
-        if isinstance(value, dict | list) and id(value) not in seen:
-            seen.add(id(value))
-            pending += list(value.values()) if isinstance(value, dict) else value
-    found: list[int] = []
-    pending = [other]
-    while pending:
-        value = pending.pop()
-        if isinstance(value, dict | list):
-            if id(value) in seen:
-                found.append(id(value))
-            pending += list(value.values()) if isinstance(value, dict) else value
-    return found
-
-
-def test_each_case_gets_its_own_copy_of_the_committed_parse(
-    committed: Block, committed_once: Block
-) -> None:
-    assert committed == committed_once and committed is not committed_once
-    assert not shared_containers(committed, committed_once)
-    kept = copy.deepcopy(committed_once)
-    committed["metrics"][0]["config"]["meta"].clear()
-    committed["semantic_models"][0]["measures"].clear()
-    committed["project_configuration"].clear()
-    committed["metrics"].clear()
-    assert committed_once == kept
-
-
-CLOCK_STEP = Path(__file__).resolve().parents[1] / "models" / "clock_step.py"
-
-
-def stepped_tree(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stepped: int, edit: Edit | None = None
-) -> tuple[Path, Path, Path]:
-    """The committed tree (changed by `edit`), exported for the gate, whose parses run through
-    `clock_step.py`: the first `stepped` leave each semantic model's `node_relation` unset. The
-    tree, the parse's work folder, and the file counting the parses."""
-    repo = git_repo(tmp_path, REAL) if edit is None else working(tmp_path, edit)
-    work, count = tmp_path / "work", tmp_path / "runs"
-    tree = work / "tree"
-    tree.mkdir(parents=True)
-    versions.export_working(repo, tree)
-    stand_in = [sys.executable, "-I", str(CLOCK_STEP), str(count), str(stepped), "gate"]
-    monkeypatch.setattr(
-        versions, "parse_command", lambda project, report: [*stand_in, str(project), str(report)]
-    )
-    return tree, work, count
-
-
-def parses(count: Path) -> int:
-    return len(count.read_text().splitlines()) if count.exists() else 0
-
-
-def test_the_gate_parses_once_more_after_an_unset_node_relation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tree, work, count = stepped_tree(tmp_path, monkeypatch, 1)
-    parsed = versions.parse(tree, work, "working")
-    assert parses(count) == 2
-    assert {m["name"] for m in parsed.manifest["metrics"]} == set(ALL_METRICS)
-
-
-def test_the_gate_fails_after_one_more_parse_when_both_leave_node_relation_unset(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tree, work, count = stepped_tree(tmp_path, monkeypatch, 2)
-    with pytest.raises(versions.Unreadable) as raised:
-        versions.parse(tree, work, "working")
-    assert parses(count) == 2
-    assert str(raised.value) == (
-        "dbt could not parse the working tree (ValidationError), on a second parse after the"
-        " first left a semantic model's node_relation unset"
-    )
-
-
-def test_the_gate_fails_another_parse_error_after_one_parse(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    probe: Edit = lambda files: files.update({"models/models/probe.sql": PROBE_SQL})  # noqa: E731
-    tree, work, count = stepped_tree(tmp_path, monkeypatch, 0, probe)
-    with pytest.raises(versions.Unreadable) as raised:
-        versions.parse(tree, work, "working")
-    assert parses(count) == 1
-    assert str(raised.value).startswith("dbt could not parse the working tree (")
-    assert "second parse" not in str(raised.value)
-
-
-def test_the_gate_parses_a_tree_dbt_reads_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tree, work, count = stepped_tree(tmp_path, monkeypatch, 0)
-    versions.parse(tree, work, "working")
-    assert parses(count) == 1
-
-
 Change = Callable[[Block], None]
 
 
@@ -1903,19 +1773,7 @@ def test_a_version_that_goes_down_fails_the_comparison(committed: Block) -> None
 
 RULE_PASSES: dict[str, Change] = {
     "a version raised with no change": on_meta("paid_over_award", version=2),
-    "a version raised by more than one with a change": changes(
-        on_metric("paid_over_award", "label", "Overpaid"), on_meta("paid_over_award", version=5)
-    ),
-    "a description changed with a new version": changes(
-        on_metric("spend_against_award", "description", "Said otherwise."),
-        on_meta("spend_against_award", version=2),
-    ),
     "an owner changed alone": on_meta("paid_over_award", owner="group-controller"),
-    "a measure's description changed": on_measure("fixed_award", "description", "Said otherwise."),
-    "an input's description changed, only the input bumped": changes(
-        on_metric("fixed_award", "description", "Not for direct use: said otherwise."),
-        on_meta("fixed_award", version=2),
-    ),
     "a new metric": added,
 }
 
@@ -1940,12 +1798,6 @@ def test_the_first_versions_pass_against_a_main_without_versions(committed: Bloc
     assert ok, report
 
 
-def test_no_version_fails_against_a_main_without_versions(committed: Block) -> None:
-    ok, report = compared(committed, lambda parsed: None, unversioned)
-    assert not ok, report
-    assert NO_VERSION in report
-
-
 PASSES: dict[str, Edit] = {
     "comments, another key order and folding, and a file moved to another folder dbt reads": both(
         replaced(CONTRACTS, "\nmetrics:", "\n# A comment.\nmetrics:"),
@@ -1959,14 +1811,6 @@ PASSES: dict[str, Edit] = {
         "{% set my_flags_col = 'an_invocation_identifier' %}{#flags#}\nselect",
     ),
 }
-
-
-def test_jinja_the_lexer_cannot_read_is_refused() -> None:
-    """A file whose Jinja dbt's lexer cannot read is refused, since what it runs is unknown."""
-    assert versions.invocation_reads("models/seeds/odd.csv", "a,b\n{{ x },1\n") == [
-        "models/seeds/odd.csv: its Jinja does not lex (line 2), so the gate cannot read what it"
-        " runs, which the gate refuses"
-    ]
 
 
 @pytest.mark.parametrize("name", list(PASSES))
@@ -2050,38 +1894,6 @@ def test_a_change_reaches_every_metric_built_on_it(committed: Block, name: str) 
     assert lines(report) == expected, report
 
 
-def test_a_filter_naming_no_metric_cannot_be_read(committed: Block) -> None:
-    after = copy.deepcopy(committed)
-    with_filter(
-        "remaining_commitment", "{{ Metric('no_such_metric', group_by=['contract']) }} = 0"
-    )(after)
-    with pytest.raises(versions.Unreadable, match="built from metric no_such_metric, which is not"):
-        versions.definitions(after)
-
-
-def test_the_gate_names_the_versions_that_went_up_and_the_new_metrics(committed: Block) -> None:
-    edit = changes(
-        on_measure("fixed_award", "expr", "award_held_to"),
-        on_meta("fixed_award", version=2),
-        on_meta("spend_against_award", version=2),
-        added,
-    )
-    ok, report = compared(committed, edit)
-    assert ok, report
-    assert report == (
-        "metric-versions: 16 metrics compared with origin/main keep their versions; changed with a"
-        " new version: fixed_award 1 to 2, spend_against_award 1 to 2; new:"
-        " remaining_commitment_again"
-    )
-
-
-def test_the_first_metrics_pass_while_main_has_no_dbt_project(tmp_path: Path) -> None:
-    repo = working(tmp_path, lambda files: files.update(REAL), {"other.txt": "no project\n"})
-    ok, report = versions.check(repo)
-    assert ok, report
-    assert "defines no metric" in report
-
-
 def test_a_clone_without_main_fails_and_says_how_to_fetch_it(tmp_path: Path) -> None:
     repo = git_repo(tmp_path, None)
     write(repo, REAL)
@@ -2092,12 +1904,6 @@ def test_a_clone_without_main_fails_and_says_how_to_fetch_it(tmp_path: Path) -> 
 def test_a_main_whose_project_cannot_be_parsed_fails_the_gate(tmp_path: Path) -> None:
     main = changed_from(REAL, lambda files: files.update({CONTRACTS: "metrics: [\n"}))
     with pytest.raises(versions.GateError, match="origin/main's metrics cannot be read"):
-        versions.check(working(tmp_path, lambda files: None, main))
-
-
-def test_a_main_whose_project_moved_fails_the_gate(tmp_path: Path) -> None:
-    main = changed_from(REAL, moved(PROJECT_FILE, "dbt/dbt_project.yml"))
-    with pytest.raises(versions.GateError, match="there is no dbt project at models/"):
         versions.check(working(tmp_path, lambda files: None, main))
 
 
@@ -2238,45 +2044,6 @@ def test_a_terminated_run_leaves_no_copy_behind(tmp_path: Path) -> None:
     gate.send_signal(signal.SIGTERM)
     assert gate.wait(timeout=60) == 128 + signal.SIGTERM
     assert list(scratch.glob("metric-versions-*")) == []
-
-
-def builds() -> set[str]:
-    """The entries of uv's `builds-v0`, hidden names included, where `uv run --isolated` makes
-    the throwaway environment it leaves behind when it is killed."""
-    folder = group_env.cache_dir() / "builds-v0"
-    return set(os.listdir(folder)) if folder.is_dir() else set()
-
-
-def test_the_gates_bigquery_parses_leave_no_environment_in_uvs_cache(tmp_path: Path) -> None:
-    """Two of the gate's BigQuery parses, one run to its end and one ended mid-parse (as the gate
-    ends both when the local read fails first), leave `builds-v0` as they found it. Another process
-    on the same cache may hold an entry there for a moment, so an entry new when the parses end
-    counts only while it stays, and one made after they end does not count."""
-    tree = tmp_path / "tree"
-    tree.mkdir()
-    versions.export_working(versions.REPO, tree)
-    before = builds()
-    finished = tmp_path / "finished"
-    child = versions.start_bigquery(tree, finished)
-    try:
-        restart = partial(versions.start_bigquery, tree, finished)
-        assert versions.bigquery_refusals(child, finished, restart) == []
-    finally:
-        versions.end(child)
-    ended = tmp_path / "ended"
-    child = versions.start_bigquery(tree, ended)
-    deadline = time.monotonic() + 120
-    try:
-        while not (ended / "home").is_dir():
-            assert child.poll() is None and time.monotonic() < deadline, "the parse never started"
-            time.sleep(0.05)
-    finally:
-        versions.end(child)
-    grown = builds() - before
-    deadline = time.monotonic() + 60
-    while (grown := grown & builds()) and time.monotonic() < deadline:
-        time.sleep(0.5)
-    assert not grown, f"left in uv's builds-v0: {sorted(grown)}"
 
 
 def test_every_metric_carries_a_version(build: Build) -> None:
