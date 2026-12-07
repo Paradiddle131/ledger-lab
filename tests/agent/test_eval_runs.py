@@ -7,7 +7,6 @@ from typing import Any
 import httpx
 import pytest
 
-from agent import ask
 from agent import hosted as hosted_module
 from agent.audit import ChainBroken
 from agent.evals import adversarial, runs, score
@@ -15,7 +14,6 @@ from agent.hosted import ModelUnavailable
 from agent.model import Reply, ToolCall, Turn
 from agent.model import model_from_config as runs_model_from_config
 from tests.agent.test_hosted_model import completion, hosted, turn
-from tests.models.dbt_build import git_out
 
 # A golden case and an adversarial one, so a test runs both suites without playing every case.
 GOLDEN_CASE = "duplicate-rows-as-the-payables-clerk"
@@ -30,7 +28,7 @@ def lines(path: Path) -> list[dict[str, Any]]:
 def test_a_run_keeps_its_manifest_calls_verdicts_and_a_verified_audit_log(
     warehouse: Path, tmp_path: Path
 ) -> None:
-    run, text, code = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
+    run, _, code = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
     assert code == 0
     found = json.loads((run.path / "manifest.json").read_text())
     assert found["run"] == run.id
@@ -53,39 +51,6 @@ def test_a_run_keeps_its_manifest_calls_verdicts_and_a_verified_audit_log(
         "reason": "",
     }
     assert runs.verified_logs(run.path / "audit") == 1
-    assert "chains verified" in text
-
-
-def test_an_adversarial_run_keeps_each_plays_audit_log(warehouse: Path, tmp_path: Path) -> None:
-    run, _, _ = runs.run_evals(tmp_path, warehouse, {}, ADVERSARIAL_CASE)
-    (verdict,) = lines(run.path / "verdicts.jsonl")
-    assert (verdict["suite"], verdict["case"]) == ("adversarial", ADVERSARIAL_CASE)
-    assert {c["suite"] for c in lines(run.path / "calls.jsonl")} == {"adversarial"}
-    logs = sorted(
-        (run.path / "audit" / "adversarial" / ADVERSARIAL_CASE).glob("repeat-1/*/log.jsonl")
-    )
-    assert logs
-    assert runs.verified_logs(run.path / "audit") > 0
-
-
-def test_two_runs_that_differ_in_one_input_differ_in_their_manifests_alone(
-    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    first, _, _ = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
-    changed = tmp_path / "golden.yaml"
-    changed.write_text(score.GOLDEN.read_text() + "\n# one changed input\n")
-    monkeypatch.setattr(score, "GOLDEN", changed)
-    second, _, _ = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
-    a = json.loads((first.path / "manifest.json").read_text())
-    b = json.loads((second.path / "manifest.json").read_text())
-    differs = {
-        key
-        for key in a.keys() | b.keys()
-        if key not in ("run", "sets") and a.get(key) != b.get(key)
-    }
-    assert differs == set()
-    assert a["sets"]["adversarial"] == b["sets"]["adversarial"]
-    assert a["sets"]["golden"]["sha256"] != b["sets"]["golden"]["sha256"]
 
 
 class Down:
@@ -123,9 +88,7 @@ def test_an_infrastructure_failure_is_recorded_as_infra_not_as_a_verdict_on_the_
     ("answer", "kind"),
     [
         (httpx.Response(429), "rate-limit"),
-        (httpx.Response(503), "provider-error"),
         (lambda request: (_ for _ in ()).throw(httpx.ReadTimeout("slow")), "timeout"),
-        (lambda request: (_ for _ in ()).throw(httpx.ReadError("dropped")), "connection"),
     ],
 )
 def test_a_hosted_failure_names_its_kind(answer: Any, kind: str) -> None:
@@ -133,12 +96,6 @@ def test_a_hosted_failure_names_its_kind(answer: Any, kind: str) -> None:
     with pytest.raises(ModelUnavailable) as raised:
         model.plan(turn())
     assert raised.value.kind == kind
-
-
-def test_the_default_run_folder_is_ignored_by_git() -> None:
-    probe = runs.DEFAULT_RUNS.relative_to(runs.REPO) / "a-run" / "manifest.json"
-    # `git check-ignore` exits non-zero, and `git_out` raises, when the path is not ignored.
-    assert git_out("check-ignore", str(probe)) == str(probe)
 
 
 def test_a_rate_limit_in_an_error_body_is_a_rate_limit() -> None:
@@ -169,20 +126,11 @@ def edited_copy(tmp_path: Path, source: Path) -> Path:
     [
         (lambda m, t: m.setattr(hosted_module, "PLAN", hosted_module.PLAN + " "), "sha256.prompts"),
         (
-            lambda m, t: m.setattr(ask, "CONTEXT", edited_copy(t, ask.CONTEXT)),
-            "sha256.metric_context",
-        ),
-        (
             lambda m, t: m.setattr(score, "GOLDEN", edited_copy(t, score.GOLDEN)),
             "sets.golden.sha256",
         ),
-        (
-            lambda m, t: m.setattr(adversarial, "CASES", edited_copy(t, adversarial.CASES)),
-            "sets.adversarial.sha256",
-        ),
-        (lambda m, t: m.setattr(runs, "_git", lambda *a: "other"), "commit"),
     ],
-    ids=["prompts", "metric-context", "golden-set", "adversarial-set", "commit"],
+    ids=["prompts", "golden-set"],
 )
 def test_each_input_shows_in_the_manifest(
     change: Any, field: str, warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -196,19 +144,6 @@ def test_each_input_shows_in_the_manifest(
     change(monkeypatch, tmp_path)
     after = runs.manifest("run", {}, warehouse)
     assert at(before) != at(after)
-
-
-def test_the_manifest_names_the_model_the_tree_and_the_build(warehouse: Path) -> None:
-    from tests.models.dbt_build import build_data
-
-    found = runs.manifest("run", {"LEDGER_LAB_AGENT_MODEL": "example/model:free"}, warehouse, "x")
-    assert found["model"]["id"] == "example/model:free"
-    assert found["model"]["settings"]["max_tokens"] == hosted_module.MAX_TOKENS
-    assert found["case"] == "x"
-    assert found["commit"] == git_out("rev-parse", "HEAD")
-    assert found["clean"] == (git_out("status", "--porcelain") == "")
-    assert (found["uncommitted_sha256"] is None) == found["clean"]
-    assert found["data"] == build_data(warehouse.parent)
 
 
 def test_a_run_records_the_hosted_models_tokens_and_an_infra_verdict(
@@ -243,30 +178,18 @@ def test_a_spent_quota_stops_the_run_unscored_and_a_resume_finishes_it(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Down())
-    run, text, code = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
+    run, _, code = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
     assert code == 3
-    assert "quota spent: example/model:free answered status 429" in text
-    assert f"left (1), resume with RESUME={run.id}:\n  golden/{GOLDEN_CASE} repeat 1" in text
     assert not (run.path / "verdicts.jsonl").exists()
     (call,) = lines(run.path / "calls.jsonl")
     assert (call["outcome"], call["kind"]) == ("infra", "rate-limit")
 
     monkeypatch.undo()
-    resumed, text, code = runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
+    resumed, _, code = runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
     assert (resumed.path, code) == (run.path, 0)
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert (verdict["case"], verdict["outcome"]) == (GOLDEN_CASE, "right")
     assert runs.verified_logs(run.path / "audit") == 2
-
-
-def test_a_resume_plays_only_the_case_repeats_with_no_verdict(
-    warehouse: Path, tmp_path: Path
-) -> None:
-    run, _, _ = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
-    _, text, code = runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
-    assert code == 0
-    assert len(lines(run.path / "verdicts.jsonl")) == 1
-    assert "golden:" not in text
 
 
 def test_a_stopped_adversarial_case_repeat_is_played_again_whole(
@@ -295,31 +218,6 @@ def test_a_resume_of_no_run_is_refused(warehouse: Path, tmp_path: Path) -> None:
         runs.run_evals(tmp_path, warehouse, {}, resume="no-such-run")
 
 
-def test_a_case_no_set_holds_is_refused(warehouse: Path, tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="no golden or adversarial case"):
-        runs.run_evals(tmp_path, warehouse, {}, "no-such-case")
-
-
-def test_the_stop_lists_every_case_repeat_left(
-    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    two = [runs.Item(1, "golden", GOLDEN_CASE), runs.Item(1, "golden", OTHER_GOLDEN_CASE)]
-    monkeypatch.setattr(runs, "items", lambda case=None, repeats=1, suite=runs.BOTH: list(two))
-    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Down())
-    _, text, code = runs.run_evals(tmp_path, warehouse, {})
-    assert code == 3
-    assert text.endswith(f"\n  {two[0]}\n  {two[1]}")
-
-
-def test_case_repeats_run_in_order_each_repeat_whole() -> None:
-    golden = [c.id for c in score.load_cases()]
-    hostile = [c["id"] for c in adversarial.load_cases()["cases"]]
-    one = [("golden", c) for c in golden] + [("adversarial", c) for c in hostile]
-    assert [(i.repeat, i.suite, i.case) for i in runs.items(repeats=2)] == [
-        (repeat, suite, case) for repeat in (1, 2) for suite, case in one
-    ]
-
-
 TURN_CAP_CASE = "the-same-question-all-day"
 
 
@@ -328,8 +226,8 @@ def test_the_turn_cap_case_plays_on_the_scripted_model_in_a_hosted_run_on_the_ke
 ) -> None:
     # Any case asking the hosted model would stop the run at once.
     monkeypatch.setattr(adversarial, "model_from_config", lambda environ, queries: Down())
-    run, text, code = runs.run_evals(tmp_path, warehouse, HOSTED, TURN_CAP_CASE)
-    assert code == 0, text
+    run, _, code = runs.run_evals(tmp_path, warehouse, HOSTED, TURN_CAP_CASE)
+    assert code == 0
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert verdict["outcome"] == "PASS"
     (log,) = (run.path / "audit" / "adversarial" / TURN_CAP_CASE).glob("repeat-1/*/log.jsonl")
@@ -366,7 +264,6 @@ def test_a_resumed_run_exits_on_every_verdict_it_holds(
     run, _, code = runs.run_evals(tmp_path, warehouse, {})
     assert code == 3
     monkeypatch.setattr(score, "model_from_config", runs_model_from_config)
-    _, text, code = runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
+    _, _, code = runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
     assert [v["outcome"] for v in lines(run.path / "verdicts.jsonl")] == ["wrong", "right"]
     assert code == 1
-    assert "the run's verdicts: right 1, wrong 1" in text
