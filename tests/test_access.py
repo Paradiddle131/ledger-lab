@@ -1,10 +1,21 @@
-"""The persona set and its grants: cross-references and the duties no persona may combine."""
+"""The persona set and its grants: shape, cross-references and the duties no persona may combine."""
 
+import json
+from collections import Counter
+from pathlib import Path
 from typing import Any
+
+from jsonschema import Draft202012Validator
 
 
 def ids(items: list[dict[str, Any]]) -> list[str]:
     return [item["id"] for item in items]
+
+
+def test_ids_are_unique(access: dict[str, Any]) -> None:
+    for section in ("entities", "data_products", "personas"):
+        repeated = [i for i, n in Counter(ids(access[section])).items() if n > 1]
+        assert repeated == [], section
 
 
 def test_every_grant_names_a_known_persona_entity_and_product(access: dict[str, Any]) -> None:
@@ -21,6 +32,16 @@ def test_entity_products_name_an_entity_and_group_products_none(access: dict[str
     scope = {p["id"]: p["scope"] for p in access["data_products"]}
     for grant in access["grants"]:
         assert ("entity" in grant) == (scope[grant["product"]] == "entity"), grant
+
+
+def test_one_grant_per_persona_entity_and_product(access: dict[str, Any]) -> None:
+    keys = Counter((g["persona"], g.get("entity"), g["product"]) for g in access["grants"])
+    assert [k for k, n in keys.items() if n > 1] == []
+
+
+def test_every_persona_holds_a_grant(access: dict[str, Any]) -> None:
+    granted = {g["persona"] for g in access["grants"]}
+    assert set(ids(access["personas"])) - granted == set()
 
 
 def test_each_entity_has_exactly_one_accountant_seeing_only_its_payments(
@@ -57,3 +78,17 @@ def test_write_access_is_only_on_products_that_take_writes(access: dict[str, Any
     for grant in access["grants"]:
         allowed = writable.get(grant["product"], {"read", "aggregate"})
         assert grant["access"] in allowed, grant
+
+
+def test_the_schema_refuses_an_id_no_service_account_can_take() -> None:
+    schema = json.loads((Path(__file__).parents[1] / "access/schema.json").read_text())
+    validator = Draft202012Validator(schema)
+    ok = {"id": "auditor", "name": "Auditor", "kind": "human", "duties": "Reads."}
+    full = {
+        "entities": [{"id": "city", "name": "City", "currency": "USD", "brings": "Payments."}],
+        "data_products": [{"id": "payments", "scope": "entity", "holds": "Payments."}],
+        "grants": [],
+    }
+    assert validator.is_valid({**full, "personas": [ok]})
+    for bad in ("ab", "Auditor", "a" * 31, "auditor-"):
+        assert not validator.is_valid({**full, "personas": [{**ok, "id": bad}]}), bad

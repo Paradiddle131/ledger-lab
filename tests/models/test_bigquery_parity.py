@@ -16,6 +16,7 @@ from ingest.load import LoadError
 from tests.models import bigquery_parity
 from tests.models.bigquery_parity import (
     Column,
+    bigquery_digest_sql,
     duckdb_cell,
     duckdb_digest_sql,
     family,
@@ -35,7 +36,17 @@ def cell(type_: str, literal: str) -> str | None:
     ("type_", "literal", "text"),
     [
         ("decimal(28,6)", "'12.5'", "12.5"),
+        ("decimal(28,6)", "'-0.5'", "-0.5"),
+        ("decimal(28,6)", "'120'", "120"),
+        ("decimal(28,6)", "'0'", "0"),
+        ("decimal(18,0)", "'120'", "120"),
+        ("float", "0.9", "0.9"),
+        ("double", "1.0", "1"),
+        ("bigint", "42", "42"),
+        ("boolean", "true", "true"),
+        ("date", "'2024-03-29'", "2024-03-29"),
         ("timestamp", "'2025-04-01 09:30:00'", "2025-04-01 09:30:00.000000"),
+        ("varchar", "'person:ab'", "person:ab"),
     ],
 )
 def test_a_cell_is_written_in_its_familys_canonical_text(
@@ -74,11 +85,47 @@ def test_the_digest_ignores_row_order_and_tells_these_changed_rows_apart() -> No
     assert digest("('a', 1.50::decimal(28,6)), ('a', 1.50::decimal(28,6))") != same
 
 
+def test_the_bigquery_digest_names_only_the_dataset_and_relation() -> None:
+    sql = bigquery_digest_sql("intermediate", "payments", [Column("amount", "NUMERIC")])
+    assert "from `intermediate.payments`" in sql
+    assert "cast(`amount` as string)" in sql
+
+
+FAMILIES = [
+    ("STRING", "cast(`c` as string)"),
+    ("INT64", "cast(`c` as string)"),
+    ("NUMERIC", "cast(`c` as string)"),
+    ("FLOAT64", "cast(cast(round(`c`, 6) as numeric) as string)"),
+    ("BOOL", "lower(cast(`c` as string))"),
+    ("DATE", "cast(`c` as string)"),
+    ("DATETIME", "format_datetime('%Y-%m-%d %H:%M:%E6S', `c`)"),
+    ("TIMESTAMP", "format_timestamp('%Y-%m-%d %H:%M:%E6S', `c`, 'UTC')"),
+]
+
+
+@pytest.mark.parametrize(("type_", "cell_sql"), FAMILIES)
+def test_the_bigquery_digest_sql_of_one_column_of_each_family(type_: str, cell_sql: str) -> None:
+    hashed = f"to_hex(md5(coalesce({cell_sql}, code_points_to_string([30]))))"
+    digest = "to_hex(md5(coalesce(string_agg(h, '' order by h), '')))"
+    inner = f"select {hashed} as h from `intermediate.t`"  # noqa: S608
+    expected = f"select count(*) as n, {digest} as d from ({inner})"  # noqa: S608
+    assert bigquery_digest_sql("intermediate", "t", [Column("c", type_)]) == expected
+
+
 # The type pairs (local, BigQuery) of the 34 relations the landed build makes, as the last live
 # parity run printed them.
 BUILT_PAIRS = [
+    ("BIGINT", "INTEGER"),
+    ("BOOLEAN", "BOOLEAN"),
+    ("DATE", "DATE"),
+    ("DECIMAL(22,2)", "NUMERIC"),
     ("DECIMAL(28,6)", "NUMERIC"),
+    ("DECIMAL(38,6)", "NUMERIC"),
+    ("FLOAT", "FLOAT"),
+    ("HUGEINT", "INTEGER"),
+    ("INTEGER", "INTEGER"),
     ("TIMESTAMP", "TIMESTAMP"),
+    ("VARCHAR", "STRING"),
 ]
 
 ENV = {"LEDGER_LAB_GCP_PROJECT": "the-lab", "LEDGER_LAB_BQ_LOCATION": "us-central1"}
@@ -174,6 +221,15 @@ def test_a_digest_or_a_row_count_that_differs_differs(
     assert run(tmp_path / "b", monkeypatch, LOCAL, {"r": (columns, fewer)})[0] == 1
 
 
+def test_a_row_count_alone_that_differs_differs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same digest stubbed with another count, which the digest itself would not allow."""
+    columns = [Column("k", "STRING"), Column("amt", "NUMERIC")]
+    rows, digest_ = remote_digest(ROWS, "k, amt")
+    assert run(tmp_path, monkeypatch, LOCAL, {"r": (columns, (rows + 1, digest_))})[0] == 1
+
+
 def test_a_renamed_column_differs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Even with the same digest."""
     columns = [Column("k", "STRING"), Column("amount", "NUMERIC")]
@@ -204,6 +260,19 @@ def test_a_relation_in_a_routed_dataset_is_compared_there(
     assert any("group_totals.r" in call for call in stub.calls if "show" in call)
 
 
+def test_a_relation_in_two_of_the_build_datasets_differs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A copy left in the profile's dataset beside the routed one, even with the same rows; a
+    second relation matches, so the copy is the only difference."""
+    columns = [Column("k", "STRING"), Column("amt", "NUMERIC")]
+    same = (columns, remote_digest(ROWS, "k, amt"))
+    local = LOCAL | {"s": LOCAL["r"]}
+    assert run(tmp_path / "a", monkeypatch, local, {"group_totals.r": same, "s": same})[0] == 0
+    remote = {"group_totals.r": same, "r": same, "s": same}
+    assert run(tmp_path / "b", monkeypatch, local, remote)[0] == 1
+
+
 def test_nothing_compared_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert run(tmp_path, monkeypatch, {}, {})[0] == 1
 
@@ -231,7 +300,7 @@ def test_every_query_carries_the_bytes_cap(tmp_path: Path, monkeypatch: pytest.M
     assert all("--location=us-central1" in call for call in stub.calls)
 
 
-@pytest.mark.parametrize("where", ["EU"])
+@pytest.mark.parametrize("where", [None, "US", "EU", "europe-west1"])
 def test_a_region_outside_the_free_tier_is_refused_before_any_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str | None
 ) -> None:

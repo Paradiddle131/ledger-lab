@@ -3,8 +3,8 @@ every landed version of a month kept, and the latest version of each month as pa
 April to March periods.
 
 The sample build reads the UK sample seed: the committed real rows (`uk_transport_sample.yaml`)
-as the landing step lands them with a test key. The landed tests build the same models over the
-real landing.
+as the landing step lands them with a test key, which a test here lands again and holds the seed
+to. The landed tests build the same models over the real landing.
 """
 
 import calendar
@@ -21,12 +21,30 @@ from conftest import landed_file
 
 from ingest import fetch
 from ingest.entities import REGISTER
+from ingest.individuals import person_hasher
 from ingest.uk_transport.spend import COLUMNS, PLACEHOLDERS, SET
 from tests.models.dbt_build import PROJECT, Build, built, query
-from tests.models.uk_transport_sample import sample_rows
+from tests.models.uk_transport_sample import TEST_KEY, landed, sample_rows, seed_rows
 
 CONTENT_API = "https://www.gov.uk/api/content/government/publications/dft-spending-over-25000-"
 FILES = PROJECT / "seeds" / "staging" / "uk_transport" / "uk_transport_spend_files.csv"
+# The payments shape every entity's intermediate model shares, in order.
+SHAPE = [
+    "payment_key",
+    "entity_id",
+    "currency",
+    "payment_date",
+    "fiscal_year",
+    "fiscal_period",
+    "amount",
+    "vendor_name",
+    "vendor_is_hashed",
+    "document_number",
+    "contract_number",
+    "award_after_revisions",
+    "source_table",
+    "is_repeat",
+]
 # Companies of the sample whose name the classifier cannot read as one party (a `&`, a `+`, a
 # bracket, no legal form) that the vendor seeds' register does not vouch for: the landing hashes
 # them with the test key, as a real landing hashes any supplier without evidence.
@@ -48,6 +66,34 @@ def landed_sum(path: Path) -> tuple[int, Decimal]:
     rows = duckdb.connect().execute("select amount from read_parquet(?)", [str(path)])
     amounts = [str(a) for (a,) in rows.fetchall()]
     return len(amounts), sum((Decimal(a) for a in amounts), Decimal(0))
+
+
+def test_the_uk_seed_is_the_sample_as_the_landing_lands_it() -> None:
+    """The seed holds exactly what the landing's step writes for the committed rows with the test
+    key: the companies in clear, those the register does not vouch for hashed with that key."""
+    assert Counter(seed_rows()) == Counter(landed())
+    assert not any(c.startswith(("person:", "id:")) for r in sample_rows() for c in r)
+    assert {r[3] for r in sample_rows()} >= HASHED_COMPANIES
+    as_person = person_hasher(TEST_KEY)
+    supplier = COLUMNS.index("supplier")
+    hashed = {r[supplier] for r in seed_rows() if str(r[supplier]).startswith("person:")}
+    assert hashed == {as_person(name) for name in HASHED_COMPANIES}
+
+
+def columns(build: Build, model: str) -> list[str]:
+    return [
+        str(c)
+        for (c,) in query(
+            build,
+            "select column_name from information_schema.columns where table_name = ?"
+            " order by ordinal_position",
+            model,
+        )
+    ]
+
+
+def test_the_payments_model_has_the_shared_shape_in_order(build: Build) -> None:
+    assert columns(build, "int_uk_transport__payments") == SHAPE
 
 
 def test_every_landed_row_is_a_payment_and_the_sums_agree(build: Build) -> None:
@@ -87,6 +133,18 @@ def test_a_payment_falls_in_the_uk_period_of_its_date(build: Build) -> None:
         (date(2025, 12, 15), 2025, 9),
         (date(2026, 3, 31), 2025, 12),
     ]
+
+
+def test_the_payment_key_is_the_entity_file_and_row_and_unique(build: Build) -> None:
+    keys = [str(k) for (k,) in query(build, "select payment_key from int_uk_transport__payments")]
+    assert len(set(keys)) == len(keys)
+    assert "uk-transport:dft-spending-over-25000-april-2025.csv:1" in keys
+    shared = query(
+        build,
+        "select count(*), count(distinct payment_key) from int_uk_transport__payments"
+        " where document_number = '#'",
+    )
+    assert shared[0][0] > 1 and shared[0][0] == shared[0][1]
 
 
 def test_a_hashed_supplier_has_a_hashed_document_number_or_a_placeholder(build: Build) -> None:
@@ -135,6 +193,25 @@ def test_the_mart_holds_every_uk_payment_once_in_pounds(build: Build) -> None:
     ) == [(uk,)]
 
 
+def test_the_revision_unit_tests_and_the_rules_ran_and_passed(build: Build) -> None:
+    for name in (
+        "a_revised_month_supersedes_its_first_file_and_both_are_kept",
+        "payments_carry_only_the_latest_file_of_each_month",
+        "every_landed_amount_casts",
+        "every_landed_date_casts",
+        "each_uk_file_publishes_one_month",
+        "no_two_files_of_a_month_share_a_publication_time",
+        "a_hashed_uk_supplier_has_a_hashed_document_number_or_a_placeholder",
+        "dates_in_fiscal_calendar_int_uk_transport__payments_payment_date",
+        "unique_int_uk_transport__payments_payment_key",
+        "not_null_int_uk_transport__payment_versions_published_at",
+        "every_served_payment_is_one_row",
+        "unique_payments_payment_key",
+        "a_vendor_is_flagged_hashed_exactly_when_it_is",
+    ):
+        assert build.results.get(name) == "pass", name
+
+
 def pinned_files() -> dict[str, str]:
     """Each pinned UK month's file name, by its source name."""
     return {
@@ -148,6 +225,10 @@ def publications() -> dict[str, str]:
     lines = FILES.read_text().splitlines()
     assert lines[0] == "source_file,published_at"
     return dict(line.split(",") for line in lines[1:])
+
+
+def test_the_publication_seed_lists_exactly_the_pinned_files() -> None:
+    assert sorted(publications()) == sorted(pinned_files().values())
 
 
 @pytest.mark.pages
