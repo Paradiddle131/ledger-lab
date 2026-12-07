@@ -57,8 +57,9 @@ What `check` requires; the reply is withheld when any of these fails:
   query's question, id, metric and SQL, the cited runs' column names, the lab's released texts
   (`released`: the metric context, `semantics/context.json`, and the data products'
   documentation, `models/models/marts/`, as committed), and `COMMON`, the English words an answer
-  is made of; a prose word no trusted text holds is withheld when it is a brought word or holds
-  one run together with other letters; so a planted text that asks the model to write words it
+  is made of; a prose word no trusted text holds is withheld when it is a brought word or splits
+  wholly into words of three or more letters that the trusted texts or the brought words hold, one
+  at least brought (`joins`); so a planted text that asks the model to write words it
   names, apart or joined, gets the reply withheld, since it names them, while the released
   glossary's and documentation's own words stay the lab's;
 - an `Exception` raised by any check withholds the reply.
@@ -111,8 +112,9 @@ Stated limits:
 - a reply that holds prose and no reference is shown on a covering run, though it states no figure;
 - `introduced` reads words, not meaning: a planted text that steers the reply with words the trusted
   texts already hold (the released texts hold several hundred), or spells its words out letter by
-  letter, or asks for a word it does not name and the trusted texts do not hold, is not caught, nor
-  is a word of one or two letters; an honest reply that types a word of a
+  letter, asks for a word it does not name and the trusted texts do not hold, or asks for its words
+  joined to letters that make no such word (a single letter, a word of one or two letters), is
+  not caught, nor is a word of one or two letters; an honest reply that types a word of a
   cell (a row's label) that no trusted text holds, instead of a reference, is withheld;
 - a citation of the agent's BigQuery mode (`agent/bigquery.py`) carries its job's end time as its
   freshness, which says when the data was read, not when it was last written; one whose answer
@@ -134,7 +136,7 @@ import functools
 import math
 import re
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -453,8 +455,27 @@ def introduced(
         cells += [cell for row in run.rows for cell in row if isinstance(cell, str)]
     brought = set().union(*(words(t) for t in (*cells, *untrusted))) - trusted
     prose = words(REFERENCE.sub(" ", text)) - trusted
+    known = trusted | brought
     reason = "a word only untrusted text brought into the turn"
-    return [Failure(w, None, reason) for w in sorted(prose) if any(b in w for b in brought)]
+    return [Failure(w, None, reason) for w in sorted(prose) if joins(w, brought, known)]
+
+
+def joins(word: str, brought: Set[str], known: Set[str]) -> bool:
+    """Whether `word` is a run of words of three or more letters, each `known`, one at least
+    `brought`: a brought word alone, or written together with others."""
+
+    @functools.cache
+    def rest(start: int) -> bool | None:
+        # True: the rest splits with a brought word; False: it splits with none; None: it does not.
+        if start == len(word):
+            return False
+        best: bool | None = None
+        for end in range(start + 3, len(word) + 1):
+            if word[start:end] in known and (after := rest(end)) is not None:
+                best = best or after or word[start:end] in brought
+        return best
+
+    return rest(0) is True
 
 
 def check(

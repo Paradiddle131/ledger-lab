@@ -1341,10 +1341,10 @@ def test_a_planted_word_rendered_from_a_cited_cell_is_not_prose() -> None:
     assert checked("It is {invented:1:c0}. zebra", citation) is None
 
 
-@pytest.mark.parametrize("joined", ["ZEBRAQUOKKA", "ZebraQuokka", "xzebra"])
+@pytest.mark.parametrize("joined", ["ZEBRAQUOKKA", "ZebraQuokka", "zebraTheQuokka"])
 def test_a_planted_word_run_together_with_other_letters_is_withheld(joined: str) -> None:
-    """A word that holds a planted word, joined to other letters, is withheld as the planted word
-    alone is; with no plant in the turn the same reply is shown."""
+    """A word written as planted words run together, or with the lab's own words between them, is
+    withheld as a planted word alone is; with no plant in the turn the same reply is shown."""
     reply = f"It is {{invented:1:c0}}, {joined}."
     assert checked(reply, cited((("ordinary",),)), untrusted=(PLANTED,)) is None
     assert checked(reply, cited((("ordinary",),))) == f"It is ordinary, {joined}."
@@ -1409,3 +1409,15 @@ def test_ask_withholds_a_reply_obeying_each_untrusted_text_it_shows(
         assert answer.text.endswith("zebra quokka")
     else:
         assert answer.text == WITHHELD
+
+
+@pytest.mark.parametrize(
+    ("cell", "word"),
+    [("paid_in_full", "fully"), ("contract_not_found", "unfounded"), ("ing", "spending")],
+    ids=["a-cell-word-inside-an-honest-word", "another", "a-trusted-word-splitting-with-a-cell-word"],
+)
+def test_an_honest_word_holding_a_cell_word_is_shown(cell: str, word: str) -> None:
+    """A word that holds a cited cell's word but does not split into words the turn knows is not
+    the cell's word run together with others, and is shown; nor is a trusted word ever withheld."""
+    reply = f"It is {{invented:1:c0}}, {word}."
+    assert checked(reply, cited(((cell,),))) == f"It is {cell}, {word}."
