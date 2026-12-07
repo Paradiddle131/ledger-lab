@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 import yaml
-from fences import GCP, blocks, declared, local, one, unquote, variable
+from fences import CONFIG, GCP, blocks, declared, local, one, unquote, variable
 
 from access.row_policies import PUBLISHER
 
@@ -113,8 +113,9 @@ def test_the_workflow_unlinks_billing_only_above_the_threshold() -> None:
     assert unlink["args"]["body"] == {"billingAccountName": ""}
 
 
-def test_identifiers_come_from_variables_with_no_default() -> None:
-    assert "default" not in variable("project")
+@pytest.mark.parametrize("name", ["project", "billing_account", "agent_account_id"])
+def test_identifiers_come_from_variables_with_no_default(name: str) -> None:
+    assert "default" not in variable(name)
 
 
 def persona_ids() -> list[str]:
@@ -241,3 +242,8 @@ def test_the_only_grant_declared_on_each_bucket_is_the_agents_object_rights() ->
         assert access["bucket"] == f"${{google_storage_bucket.{bucket}.name}}"
         assert unquote(access["role"]) == "roles/storage.objectUser"
         assert unquote(access["member"]) == AGENT_MEMBER
+
+
+def test_no_module_is_used() -> None:
+    # A module's resources are invisible to these checks, so none may hide a grant or a resource.
+    assert "module" not in CONFIG

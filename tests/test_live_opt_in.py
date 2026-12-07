@@ -76,6 +76,37 @@ def run_child(tmp_path: Path, marker: str, opt_in: str | None) -> tuple[str, boo
     return run.stdout + run.stderr, log.exists()
 
 
+LIVE_PYTEST = {
+    "ingest-live": "run pytest -m 'warehouse or bucket' tests/ingest",
+    "bigquery-personas": "run pytest -m bigquery_persona tests/access/test_bigquery_personas.py",
+    "bigquery-row-policies": (
+        "run pytest -m bigquery_persona tests/access/test_row_policies.py "
+        "tests/access/test_policy_tags.py"
+    ),
+    "bigquery-thresholds": "run pytest -m bigquery_persona tests/access/test_thresholds.py",
+    "bigquery-purposes": "run pytest -m bigquery_persona tests/access/test_purpose_views.py",
+    "bigquery-visibility": (
+        "run pytest -m bigquery_persona -rP "
+        "tests/access/test_visibility.py::test_every_persona_sees_its_matrix"
+    ),
+    "bigquery-agent": (
+        "run pytest -m bigquery_persona -rA "
+        "tests/agent/test_ask.py::test_two_personas_asking_the_same_question_get_different_rows "
+        "tests/agent/test_ask.py::test_a_question_without_a_persona_gets_no_answer "
+        "tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap "
+        "tests/agent/test_bigquery_mode.py::test_each_job_of_a_turn_carries_its_labels"
+    ),
+    "bigquery-native": (
+        "run pytest -m bigquery_persona -rA tests/agent/test_native_mode.py"
+        "::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows"
+    ),
+    "fences-live": (
+        "run pytest -m fences -rA --runxfail "
+        "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"
+    ),
+}
+
+
 @pytest.mark.parametrize("marker", ["warehouse"])
 @pytest.mark.parametrize("opt_in", [None])
 def test_a_widened_marker_selection_skips_the_live_test_without_the_opt_in(
@@ -255,7 +286,7 @@ def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[
     return run.returncode, output, calls, log
 
 
-@pytest.mark.parametrize("target", ["fences-live"])
+@pytest.mark.parametrize("target", live_targets())
 def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
     tmp_path: Path, target: str
 ) -> None:
@@ -266,7 +297,7 @@ def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
     pytest_runs = Path(f"{log}.pytest").read_text().splitlines()
     assert Path(f"{log}.opt-in").read_text().splitlines() == ["1"]
     assert events == ["cost", "pytest", "cost"], out
-    assert len(pytest_runs) == 1
+    assert pytest_runs == [LIVE_PYTEST[target]]
 
 
 # `make warehouse-parity`'s two GCP steps, the payments mart's contract test on BigQuery and the
@@ -322,3 +353,34 @@ def test_warehouse_parity_hands_the_comparison_its_duckdb_path_as_one_argument(
     assert events == ["cost", "step", "step", "cost"], out
     comparison = shlex.join(["run", "python", "-m", "tests.models.bigquery_parity", path])
     assert Path(f"{log}.steps").read_text().splitlines() == [PARITY_STEPS[0], comparison]
+
+
+def test_every_live_target_has_its_pytest_command_pinned() -> None:
+    assert set(LIVE_PYTEST) == set(live_targets())
+
+
+@pytest.mark.parametrize("target", live_targets())
+def test_a_failed_live_test_fails_its_make_target(tmp_path: Path, target: str) -> None:
+    """A failing live proof never lets make succeed, and the cost is still read after it."""
+    code, out, events, _ = make_live(tmp_path, target, FAKE_PYTEST_CODE="1")
+    assert code != 0, out
+    assert events == ["cost", "pytest", "cost"], out
+
+
+@pytest.mark.parametrize("target", live_targets())
+def test_a_failed_cost_read_before_stops_the_live_tests(tmp_path: Path, target: str) -> None:
+    code, out, events, _ = make_live(tmp_path, target, FAKE_COST_CODES="1")
+    assert code != 0, out
+    assert events == ["cost"], out
+
+
+@pytest.mark.parametrize("target", live_targets())
+@pytest.mark.parametrize("pytest_code", ["0", "1"])
+def test_a_failed_cost_read_after_fails_the_live_target(
+    tmp_path: Path, target: str, pytest_code: str
+) -> None:
+    code, out, events, _ = make_live(
+        tmp_path, target, FAKE_COST_CODES="0 1", FAKE_PYTEST_CODE=pytest_code
+    )
+    assert code != 0, out
+    assert events == ["cost", "pytest", "cost"], out
