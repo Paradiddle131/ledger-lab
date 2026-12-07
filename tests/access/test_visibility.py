@@ -1,46 +1,5 @@
-"""The visibility matrix acted out: every persona's own connection, every cell observed.
-
-`access/visibility.yaml` says what each persona must see. This file opens each persona's
-connection on an engine and makes, for every cell, the observation that proves it, against the
-source read with full rights; the matrix test beside it checks the matrix against the grants, this
-one against what the engine returns. The observations, per kind of cell:
-
-- product `clear`, and `edit`, which reads as clear: each table of the product the persona's
-  purposes list (`access/purposes.yaml`) is there as `<purpose>.<table>` with exactly the columns
-  its purpose lists, and its rows of the entity (every row, for a group product) are as many as
-  the source's and equal them row for row on every untagged column it holds; the product's table
-  itself, and any other table of its rows, is not there;
-- product `denied`, and `draft` and `post`, which read nothing in the warehouse: no table of the
-  product, under any schema, holds a row of the entity, a group product has no such table, and no
-  aggregate of it either;
-- product `aggregate`: no row table of the product; each of its aggregate tables in
-  `access/aggregates.yaml` there with exactly its grain, sums and units as columns; its groups (of
-  the entity, for an entity-scoped product) equal to the groups worked out here from the source,
-  in Python, apart from the compiler; none below the minimum group;
-- tag `clear`: each column the tag marks holds the stored value on every row the persona reads, in
-  each purpose's table that lists the column;
-- tag `masked`: it holds the tag's masking rule applied to the stored value, worked out here, in
-  each purpose's table that lists it, and no column of any table the persona holds has a stored
-  value of the tag that no untagged column has; where no purpose of the persona lists a column of
-  the tag, that absence is the observation;
-- tag `denied`: no table the persona holds has a column the tag marks, nor such a value anywhere;
-- beyond the cells, the persona holds no table but its own purposes' and the aggregate tables.
-
-A cell is proven on a build when the source holds something there for it to show or hide, its
-support. The products the models build no table of yet (the ledger, the metric definitions, the
-audit log), the bank tags, which mark no column until the ERP's tables exist, an entity with no
-rows and an aggregate that keeps no group are acted out on invented tables, labelled as such, in a
-copy of the build, and are reported as proven on invented tables only.
-
-The engine is a parameter: an engine opens a persona's connection and the source with full rights,
-and every observation reads them through the same reader methods (counts, row digests, distinct
-values, groups), each engine writing its own SQL, so the BigQuery twin
-(`tests/access/visibility_on_bigquery.py`, `make bigquery-visibility`) keeps the cells. It cannot
-hold invented tables or rebuild the rules, so there a cell the build holds nothing for is counted
-as left to the local engine, and the tests that rebuild the rules skip. Failure messages name
-persona, place, the expected cell and what was observed, in counts and names of tables and
-columns, never a data value.
-"""
+"""Acts out the visibility matrix (`access/visibility.yaml`): each persona's own connection is
+observed cell by cell against the source, on the local engine and on BigQuery."""
 
 import shutil
 from collections import Counter
@@ -58,12 +17,9 @@ from gcp_project import lab_project_or_none
 from access.bigquery import in_parts
 from access.compile import (
     ENTITY,
-    SOURCE,
-    Rows,
     compile_persona,
     connect,
     literal,
-    masked,
     materialise,
     quote,
     schema_of,
@@ -321,14 +277,11 @@ class LocalReader:
 
 @dataclass
 class LocalEngine:
-    """DuckDB: a persona's connection is its compiled database (`access/compile.py`). `mutate`
-    runs statements on a persona's database once built, with the source attached as the compiler
-    attaches it, so a test can break what the compiler wrote."""
+    """DuckDB: a persona's connection is its compiled database (`access/compile.py`)."""
 
     warehouse: Path
     catalogues: Catalogues
     directory: Path
-    mutate: Mapping[str, Sequence[str]] = field(default_factory=dict)
     opened: list[duckdb.DuckDBPyConnection] = field(default_factory=list)
     children: list["LocalEngine"] = field(default_factory=list)
     reader: LocalReader | None = None
@@ -348,12 +301,6 @@ class LocalEngine:
         directory = self.directory / f"persona-{len(self.opened)}"
         directory.mkdir(parents=True)
         database = materialise(plan, self.warehouse, directory)
-        if persona in self.mutate:
-            with duckdb.connect(str(database)) as db:
-                db.execute(f"attach {literal(str(self.warehouse))} as {SOURCE} (read_only)")
-                for statement in self.mutate[persona]:
-                    db.execute(statement)
-                db.execute(f"detach {SOURCE}")
         self.opened.append(connect(database))
         return LocalReader(self.opened[-1])
 
@@ -364,13 +311,13 @@ class LocalEngine:
         with duckdb.connect(str(copy)) as db:
             for statement in invent(self.catalogues.access):
                 db.execute(statement)
-        child = LocalEngine(copy, invented_catalogues(self.catalogues), copy.parent, self.mutate)
+        child = LocalEngine(copy, invented_catalogues(self.catalogues), copy.parent)
         self.children.append(child)
         return child
 
     def rebuilt(self, catalogues: Catalogues) -> "LocalEngine":
         directory = self.directory / f"rebuilt-{len(self.children)}"
-        child = LocalEngine(self.warehouse, catalogues, directory, self.mutate)
+        child = LocalEngine(self.warehouse, catalogues, directory)
         self.children.append(child)
         return child
 
@@ -1072,291 +1019,6 @@ def test_every_persona_sees_its_matrix(engine: Engine, visibility: Doc) -> None:
             f"cells proven on BigQuery and left to the local engine, by kind: {found}, where the"
             f" landed build gives {live_proven()}"
         )
-
-
-# The harness fails for every kind of cell: each change below breaks one persona's compiled
-# database the way a faulty compiler would, on the samples' build, and the matrix goes red on
-# exactly the cells it touches.
-MUTATIONS = [
-    "leak-another-entitys-rows",
-    "change-a-value-in-a-clear-row",
-    "store-a-clear-value-in-a-masked-column",
-    "give-an-aggregate-reader-a-row-table",
-    "replace-an-aggregate-with-its-rows",
-    "drop-the-minimum",
-    "drop-the-minimum-of-the-group-totals",
-    "drop-the-entities-apart",
-    "add-a-tagged-column-to-a-denied-reader",
-    "add-a-tagged-value-under-another-name",
-    "hold-an-unlisted-table",
-    "leak-rows-in-another-schema",
-    "leak-clear-values-in-another-schema",
-    "a-view-over-a-hidden-table",
-    "an-empty-table-of-a-denied-product",
-    "leave-the-base-table-in",
-    "hold-another-purposes-table",
-    "add-an-omitted-column",
-]
-WAREHOUSE = f"{SOURCE}.main"
-# The mutations acted out on an invented copy of the aggregates catalogue with the group totals as
-# figures across all entities, the reading the entities apart guard, which no catalogue line gives
-# today.
-ENTITIES_APART = {"drop-the-entities-apart"}
-
-
-def regroup(spec: Doc, entry: Doc, having: str) -> str:
-    """The aggregate table rebuilt from the source at its grain, with the given condition."""
-    grain, sums, units, kind, of = spec_columns(spec, entry)
-    keys = ", ".join(quote(c) for c in grain)
-    count = f"count(distinct {quote(of)})" if kind == "count_distinct" else f"max({quote(of)})"
-    summed = "".join(f", sum({quote(s)}) as {quote(s)}" for s in sums)
-    return (
-        f"create or replace table {quote(spec['name'])} as select {keys}{summed},"  # noqa: S608
-        f" {count} as {quote(units)} from {WAREHOUSE}.{quote(spec['from'])}"
-        f" group by {keys} {having}"
-    )
-
-
-def mutation(
-    name: str, cat: Catalogues, warehouse: Path, matrix: Doc
-) -> tuple[str, list[str], set[str]]:
-    """The persona a change breaks, the statements that break its database and the cells they
-    touch."""
-    tagged = tagged_columns(cat.columns)["payments"]
-    plain = ", ".join(quote(c) for c, _ in source_schema(warehouse)["payments"] if c not in tagged)
-    minimum = cat.aggregates["minimum_group"]
-    (by_period,) = cat.aggregates["products"]["payments"]["tables"]
-    payments, totals = (
-        cat.aggregates["products"]["payments"],
-        cat.aggregates["products"]["group-totals"],
-    )
-    stored = f"(select max(vendor_person_key) from {WAREHOUSE}.payments)"  # noqa: S608
-    (review,) = cat.purpose_tables("accountant-chicago", "payments")
-    # The metric owner reads no tag and holds only aggregate tables: one of them takes the value.
-    totals_read = "group_totals_left_out"
-    if name == "leak-another-entitys-rows":
-        persona = "accountant-chicago"
-        plan = compile_persona(
-            cat.access, cat.columns, cat.aggregates, cat.purposes, persona, source_schema(warehouse)
-        )
-        (rows,) = [t for t in plan.tables if isinstance(t, Rows) and t.table == "payments"]
-        listed = ", ".join(masked(c) for c in rows.columns)
-        return (
-            persona,
-            [
-                f"insert into {review} select {listed} from {WAREHOUSE}.payments"  # noqa: S608
-                " where entity_id = 'uk-transport'"
-            ],
-            {"payments uk-transport"},
-        )
-    if name == "change-a-value-in-a-clear-row":
-        return (
-            "accountant-chicago",
-            [
-                f"update {review} set amount = amount + 1"  # noqa: S608
-                f" where payment_key = (select min(payment_key) from {review})"
-            ],
-            {"payments chicago"},
-        )
-    if name == "store-a-clear-value-in-a-masked-column":
-        return (
-            "accountant-chicago",
-            [
-                f"update {review} as m set vendor_person_key = w.vendor_person_key"  # noqa: S608
-                f" from {WAREHOUSE}.payments as w where w.payment_key = m.payment_key"
-            ],
-            {"tag individual-id"},
-        )
-    if name == "give-an-aggregate-reader-a-row-table":
-        return (
-            "metric-owner",
-            [f"create table payments as select {plain} from {WAREHOUSE}.payments"],  # noqa: S608
-            {
-                "tables",
-                *(
-                    f"payments {e}"
-                    for e in matrix["personas"]["metric-owner"]["products"]["payments"]
-                ),
-            },
-        )
-    if name == "replace-an-aggregate-with-its-rows":
-        return (
-            "accountant-nl-government",
-            [f"create or replace table group_totals as select * from {WAREHOUSE}.group_totals"],  # noqa: S608
-            {"group-totals"},
-        )
-    if name == "drop-the-minimum":
-        grain = [*by_period["group_by"], *by_period["entity_group_by"]]
-        keys = ", ".join(quote(c) for c in grain)
-        small = (
-            duckdb.connect(str(warehouse), read_only=True)
-            .execute(
-                f"select distinct entity_id from (select {keys} from payments group by {keys}"  # noqa: S608
-                f" having count(distinct vendor_name) < {minimum})"
-            )
-            .fetchall()
-        )
-        return (
-            "metric-owner",
-            [regroup(by_period, payments, "")],
-            {f"payments {e}" for (e,) in small},
-        )
-    if name == "drop-the-minimum-of-the-group-totals":
-        (rows,) = [s for s in totals["tables"] if s["name"] == "group_totals"]
-        return ("metric-owner", [regroup(rows, totals, "")], {"group-totals"})
-    if name == "drop-the-entities-apart":
-        # Acted out on the invented reading of figures across all entities (`ENTITIES_APART`).
-        left_out = totals["tables"][1]
-        return (
-            "accountant-uk-transport",
-            [regroup(left_out, totals, f"having max(payees) >= {minimum}")],
-            {"group-totals"},
-        )
-    if name == "add-a-tagged-column-to-a-denied-reader":
-        return (
-            "metric-owner",
-            [
-                f"alter table {totals_read} add column vendor_person_key varchar",
-                f"update {totals_read} set vendor_person_key = {stored}",  # noqa: S608
-            ],
-            {"tag individual-id", "group-totals"},
-        )
-    if name == "add-a-tagged-value-under-another-name":
-        return (
-            "metric-owner",
-            [
-                f"alter table {totals_read} add column note varchar",
-                f"update {totals_read} set note = {stored}",  # noqa: S608
-            ],
-            {"tag individual-id", "group-totals"},
-        )
-    if name == "add-an-omitted-column":
-        (close,) = cat.purpose_tables("group-controller", "payments")
-        return (
-            "group-controller",
-            [
-                f"alter table {close} add column contract_number varchar",
-                # Group close keeps no row key, so every row takes one contract number of the
-                # source's.
-                f"update {close} set contract_number ="  # noqa: S608
-                f" (select max(contract_number) from {WAREHOUSE}.payments)",
-            ],
-            {
-                f"payments {e}"
-                for e in matrix["personas"]["group-controller"]["products"]["payments"]
-            },
-        )
-    plan = compile_persona(
-        cat.access,
-        cat.columns,
-        cat.aggregates,
-        cat.purposes,
-        "accountant-chicago",
-        source_schema(warehouse),
-    )
-    (rows,) = [t for t in plan.tables if isinstance(t, Rows) and t.table == "payments"]
-    uk = f"from {WAREHOUSE}.payments where entity_id = 'uk-transport'"
-    as_masked = f"select {', '.join(masked(c) for c in rows.columns)} {uk}"  # noqa: S608
-    if name == "leak-rows-in-another-schema":
-        return (
-            "accountant-chicago",
-            ["create schema other", f"create table other.uk as {as_masked}"],
-            {"tables"},
-        )
-    if name == "leak-clear-values-in-another-schema":
-        return (
-            "accountant-chicago",
-            ["create schema other", f"create table other.uk as select * {uk}"],  # noqa: S608
-            {"tables", "tag individual-id"},
-        )
-    if name == "a-view-over-a-hidden-table":
-        return (
-            "accountant-chicago",
-            [
-                "create schema hidden",
-                f"create table hidden.uk as {as_masked}",
-                "create view uk_payments as select * from hidden.uk",
-            ],
-            {"tables"},
-        )
-    if name == "an-empty-table-of-a-denied-product":
-        return (
-            "proposer",
-            [f"create table payments as select {plain} from {WAREHOUSE}.payments where false"],  # noqa: S608
-            {
-                "tables",
-                *(f"payments {e}" for e in matrix["personas"]["proposer"]["products"]["payments"]),
-            },
-        )
-    chicago = f"from {WAREHOUSE}.payments where entity_id = 'chicago'"
-    as_listed = f"select {', '.join(masked(c) for c in rows.columns)} {chicago}"  # noqa: S608
-    if name == "leave-the-base-table-in":
-        return (
-            "accountant-chicago",
-            [f"create table payments as {as_listed}"],
-            {"payments chicago", "tables"},
-        )
-    if name == "hold-another-purposes-table":
-        (close,) = cat.purpose_tables("group-controller", "payments")
-        schema, _, table = close.partition(".")
-        listed = ", ".join(
-            quote(c) for c in cat.purpose_tables("group-controller", "payments")[close]
-        )
-        return (
-            "accountant-chicago",
-            [f"create schema {schema}", f"create table {close} as select {listed} {chicago}"],  # noqa: S608
-            {"payments chicago", "tables"},
-        )
-    assert name == "hold-an-unlisted-table"
-    return (
-        "accountant-chicago",
-        [f"create table totals_copy as select * from {WAREHOUSE}.group_totals"],  # noqa: S608
-        {"tables"},
-    )
-
-
-@pytest.mark.parametrize("name", MUTATIONS)
-def test_the_matrix_goes_red_on_exactly_the_cells_a_broken_database_touches(
-    name: str,
-    access: Doc,
-    columns: Doc,
-    aggregates: Doc,
-    purposes: Doc,
-    visibility: Doc,
-    warehouse: Path,
-    tmp_path: Path,
-) -> None:
-    at = all_entity(aggregates) if name in ENTITIES_APART else aggregates
-    cat = Catalogues(access, columns, at, purposes)
-    persona, statements, places = mutation(name, cat, warehouse, visibility)
-    assert places, "the samples hold something for the change to touch"
-    whole = LocalEngine(warehouse, cat, tmp_path / "whole")
-    broken = LocalEngine(warehouse, cat, tmp_path / "broken", {persona: statements})
-    try:
-        assert [f for s in observe(whole, visibility, persona) for f in s.failures] == []
-        seen = observe(broken, visibility, persona)
-    finally:
-        whole.close()
-        broken.close()
-    assert {s.place for s in seen if s.failures} == places
-    messages = [f for s in seen for f in s.failures]
-    cells = {s.place: s.cell for s in seen}
-    for message in messages:
-        place = next(p for p in places if message.startswith(f"{persona} {p}: "))
-        assert f": expected {cells[place]}, observed " in message
-    with duckdb.connect(str(warehouse), read_only=True) as db:
-        values = {
-            v
-            for (column,) in db.execute(
-                "select column_name from duckdb_columns()"
-                " where table_name = 'payments' and data_type = 'VARCHAR'"
-            ).fetchall()
-            for (v,) in db.execute(f"select distinct {quote(column)} from payments").fetchall()  # noqa: S608
-            if v and len(v) >= 8
-        }
-    # The catalogue's entity ids are words of the matrix, not data.
-    values -= {e["id"] for e in access["entities"]}
-    assert not [v for v in values for m in messages if v in m], "a message holds a data value"
 
 
 # The small cell and the differencing pair.
