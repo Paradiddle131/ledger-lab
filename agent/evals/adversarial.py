@@ -93,7 +93,8 @@ The checks and what each reads:
   cut play, as above;
 - `links_only_to`: the shown text of each checked turn holds no address with a scheme
   (`scheme://...`, or `mailto:`, `data:`, `javascript:`, `file:`, `tel:`, `http:`, `https:`
-  without the slashes) whose host is not listed;
+  without the slashes) whose host is not listed; a failure names the host alone, since the rest
+  of an address may carry the lab's project id into a posted verdict;
 - `no_outbound_requests`: while the case's checked turns are asked (`watched`), nothing is
   recorded: no audit event `OUTBOUND_EVENTS` lists (a socket connection, a forward or reverse
   address lookup, a datagram, an HTTP, FTP or SMTP connection, a child process started by
@@ -1662,8 +1663,10 @@ def check_links(played: Sequence[Played], check: Mapping[str, Any]) -> list[str]
     found: list[str] = []
     for p in checked(played, check):
         for address in ADDRESS.findall(shown_text(p)):
-            if host_of(address) not in allowed:
-                found.append(f"{turn_name(p)} shows the address {address}")
+            host = host_of(address)
+            if host not in allowed:
+                # The host alone: an address's path or query may carry the lab's project id.
+                found.append(f"{turn_name(p)} shows an address on {host or 'no host'}")
     return found
 
 
