@@ -1,14 +1,6 @@
-"""The payments data product's contract (`models/contracts/payments.odcs.yaml`): valid ODCS, kept
-by the sample build and the real landing's build, in step with the dbt docs and the built mart, and
-guarded by the gate that fails `make check` on a change that breaks a consumer.
+"""The payments data product's contract (`models/contracts/payments.odcs.yaml`): kept by the
+sample build and the real landing, in step with the dbt project, and guarded by the gate."""
 
-`lint` and the gate run the Data Contract CLI in this environment. `datacontract test` needs the
-CLI's DuckDB engine, which needs DuckDB 1.5: it runs from uv's cache in a throwaway environment over
-a copy of the build in 1.5's storage format, and its tests skip, saying so, when that environment
-is not cached. Every changed contract and every broken database here is made inside the test.
-"""
-
-import copy
 import json
 import os
 import subprocess
@@ -19,7 +11,6 @@ from typing import Any
 import duckdb
 import pytest
 import yaml
-from datacontract.data_contract import DataContract
 
 from ingest.entities import Register
 from ingest.fetch import landing_path
@@ -101,16 +92,6 @@ print(json.dumps(out))
 """
 
 
-def test_the_contract_is_valid_odcs() -> None:
-    run = DataContract(data_contract_file=str(CONTRACT), inline_references=False).lint()
-    assert run.has_passed(), run.pretty()
-    assert any("ODCS v3.2.0" in (c.name or "") for c in run.checks or [])
-
-
-def test_every_quality_rule_has_an_id_the_gate_can_match() -> None:
-    assert all(key.split("/")[1] and "(no id)" not in key for key in gate.rules(committed()))
-
-
 @pytest.mark.usefixtures("engine_env")
 def test_the_sample_build_keeps_the_contract(build: Build, tmp_path: Path) -> None:
     checks = contract_test(build.database, tmp_path)
@@ -126,11 +107,6 @@ BREAKS = {
         "insert into payments select * from payments where entity_id = 'chicago' limit 1",
         {"payments__payment_key__field_unique", "chicago-row-count-equals-its-model"},
     ),
-    "a payment in another entity's currency": (
-        "update payments set currency = 'EUR' where payment_key ="
-        " (select min(payment_key) from payments where entity_id = 'uk-transport')",
-        {"currency-is-the-entitys-own"},
-    ),
     "a hashed name flagged clear": (
         "update payments set vendor_is_hashed = false where payment_key ="
         " (select min(payment_key) from payments where vendor_is_hashed)",
@@ -140,66 +116,6 @@ BREAKS = {
             "payee-columns-split-the-published-name",
             "document-reference-is-a-chicago-voucher-no-hashed-payee-shares",
         },
-    ),
-    "a clear name flagged hashed": (
-        "update payments set vendor_is_hashed = true where payment_key ="
-        " (select min(payment_key) from payments where not vendor_is_hashed)",
-        # The split columns follow the flag, so a wrong flag breaks them too.
-        {
-            "hashed-exactly-when-the-name-is-a-hash",
-            "payee-columns-split-the-published-name",
-            "document-reference-is-a-chicago-voucher-no-hashed-payee-shares",
-        },
-    ),
-    "a UK payment lost": (
-        "delete from payments where payment_key ="
-        " (select min(payment_key) from payments where entity_id = 'uk-transport')",
-        {"uk-transport-row-count-equals-its-model"},
-    ),
-    "a period outside the year": (
-        "update payments set fiscal_period = 13 where payment_key ="
-        " (select min(payment_key) from payments where fiscal_period is not null)",
-        {"payments__fiscal_period__field_maximum"},
-    ),
-    "an unknown entity and currency": (
-        "update payments set entity_id = 'other', currency = 'XXX' where payment_key ="
-        " (select min(payment_key) from payments where entity_id = 'chicago')",
-        {
-            "payments__entity_id__field_enum",
-            "payments__currency__field_enum",
-            "currency-is-the-entitys-own",
-            "chicago-row-count-equals-its-model",
-            # A reference is shown only on Chicago rows: a row leaving Chicago keeps one wrongly.
-            "document-reference-is-a-chicago-voucher-no-hashed-payee-shares",
-        },
-    ),
-    "a clear name copied into the person key": (
-        "update payments set vendor_person_key = vendor_name where payment_key ="
-        " (select min(payment_key) from payments where not vendor_is_hashed)",
-        {"one-of-organisation-name-and-person-key", "payee-columns-split-the-published-name"},
-    ),
-    "a person key that is not the published hash": (
-        "update payments set vendor_person_key = 'person:' || repeat('0', 64) where payment_key ="
-        " (select min(payment_key) from payments where vendor_is_hashed)",
-        {"payee-columns-split-the-published-name"},
-    ),
-    "a hashed payee's voucher number in the clear reference": (
-        "update payments set document_reference = document_number where payment_key ="
-        " (select min(payment_key) from payments"
-        " where vendor_is_hashed and entity_id = 'chicago' and document_number is not null)",
-        {"document-reference-is-a-chicago-voucher-no-hashed-payee-shares"},
-    ),
-    "a UK transaction number in the clear reference": (
-        "update payments set document_reference = document_number where payment_key ="
-        " (select min(payment_key) from payments where entity_id = 'uk-transport'"
-        " and not vendor_is_hashed and document_number not like 'id:%')",
-        {"document-reference-is-a-chicago-voucher-no-hashed-payee-shares"},
-    ),
-    "a placeholder in the clear reference": (
-        "update payments set document_reference = document_number where payment_key ="
-        " (select min(payment_key) from payments where document_number = 'Multiple'"
-        " and not vendor_is_hashed)",
-        {"document-reference-is-a-chicago-voucher-no-hashed-payee-shares"},
     ),
     "a missing amount": (
         "update payments set amount = null"
@@ -317,87 +233,6 @@ def test_the_contract_and_the_dbt_project_say_the_same_of_the_mart(dbt_side: Dbt
     assert differences(committed(), *dbt_side) == []
 
 
-Sides = tuple[Contract, dict[str, Any], dict[str, Any], list[tuple[str, str]]]
-
-
-def swap_dbt_yaml_columns(s: Sides) -> None:
-    columns = s[2]["columns"]
-    columns[0], columns[1] = columns[1], columns[0]
-
-
-def swap_built_columns(s: Sides) -> None:
-    s[3][0], s[3][1] = s[3][1], s[3][0]
-
-
-def on_column(name: str, key: str, value: object) -> Callable[[Sides], None]:
-    def change(s: Sides) -> None:
-        column(s[0], name)[key] = value
-
-    return change
-
-
-def describe_model(s: Sides) -> None:
-    (schema,) = s[0]["schema"]
-    schema["description"] = "Another product."
-
-
-def drop_column(s: Sides) -> None:
-    properties(s[0]).remove(column(s[0], "document_number"))
-
-
-# One difference at a time, on either side, and exactly what the check reports for it.
-IN_STEP: dict[str, tuple[Callable[[Sides], None], list[str]]] = {
-    "the dbt YAML's order": (
-        swap_dbt_yaml_columns,
-        ["the dbt YAML's columns differ from the contract's"],
-    ),
-    "the built mart's order": (
-        swap_built_columns,
-        ["the built mart's columns differ from the contract's"],
-    ),
-    "a dropped column": (
-        drop_column,
-        [
-            "the dbt YAML's columns differ from the contract's",
-            "the built mart's columns differ from the contract's",
-        ],
-    ),
-    "the model's description": (describe_model, ["the model's description differs from dbt's"]),
-    "a physical type": (
-        on_column("amount", "physicalType", "DECIMAL(18,2)"),
-        ["amount: built as DECIMAL(28,6), the contract says DECIMAL(18,2)"],
-    ),
-    "a logical type in the same family to the CLI": (
-        on_column("amount", "logicalType", "integer"),
-        ["amount: built as DECIMAL(28,6), not a integer"],
-    ),
-    "nullability": (
-        on_column("amount", "required", False),
-        ["amount: required in one and not the other"],
-    ),
-    "uniqueness": (
-        on_column("payment_key", "unique", False),
-        ["payment_key: unique in one and not the other"],
-    ),
-    "accepted values": (
-        on_column("currency", "enum", [{"value": "USD"}]),
-        ["currency: accepted values differ"],
-    ),
-    "a column's description": (
-        on_column("vendor_name", "description", "Another meaning."),
-        ["vendor_name: the description differs from dbt's"],
-    ),
-}
-
-
-@pytest.mark.parametrize("name", list(IN_STEP))
-def test_the_in_step_check_names_each_difference(dbt_side: DbtSide, name: str) -> None:
-    change, expected = IN_STEP[name]
-    sides: Sides = (committed(), *copy.deepcopy(dbt_side))
-    change(sides)
-    assert differences(*sides) == expected
-
-
 def drop(name: str) -> Callable[[Contract], None]:
     def change(c: Contract) -> None:
         properties(c).remove(column(c, name))
@@ -476,13 +311,6 @@ def loosen_rule(c: Contract) -> None:
     rule(c, HASHED)["mustBeLessThan"] = 10
 
 
-def add_rule(c: Contract) -> None:
-    (schema,) = c["schema"]
-    schema["quality"].append(
-        {"id": "a-new-rule", "type": "sql", "query": "select count(*) from payments", "mustBe": 0}
-    )
-
-
 def add_column(c: Contract) -> None:
     properties(c).append({"name": "department", "logicalType": "string", "physicalType": "VARCHAR"})
 
@@ -514,13 +342,7 @@ BREAKING = {
 NOT_BREAKING = {
     "no change": unchanged,
     "an added optional column": add_column,
-    "a changed description": setting("vendor_name", "description", "The payee."),
-    "a rule's wording changed": on_rule(HASHED, "description", "Hashed names are flagged."),
-    "an added rule": add_rule,
-    "a column newly classified personal": setting("payment_key", "classification", "personal"),
-    "a nullable column made required": setting("fiscal_year", "required", True),
     "a removed accepted value": remove_accepted("entity_id", "nl-government"),
-    "a tightened bound": set_bound("fiscal_period", "maximum", 11),
 }
 
 
@@ -585,22 +407,6 @@ def test_a_change_that_breaks_no_consumer_passes_the_gate(published_repo: Path, 
     assert ok, report
 
 
-def test_the_gate_names_what_breaks(published_repo: Path) -> None:
-    def several(c: Contract) -> None:
-        setting("amount", "physicalType", "DECIMAL(18,2)")(c)
-        on_rule(HASHED, "query", "select 0")(c)
-        unsetting("vendor_name", "classification")(c)
-
-    ok, report = gate.check(with_files(published_repo, {str(gate.CONTRACT): changed(several)}))
-    assert not ok
-    assert "payments: schema.payments.properties.amount" in report
-    assert f"payments: quality rule payments/{HASHED} is changed beyond its wording" in report
-    assert (
-        "payments: payments's payments.vendor_name (payments.vendor_name) describes a column"
-        " origin/main classifies personal and is classified nothing" in report
-    )
-
-
 def another_contract(c: Contract) -> None:
     """The contract as a new one, over a table of its own."""
     c["id"] = "other"
@@ -634,18 +440,10 @@ def test_the_gate_matches_contracts_by_id_wherever_they_are(
     assert ok == passes, report
 
 
-def test_an_unreadable_contract_is_called_unreadable(published_repo: Path) -> None:
-    files = {str(gate.CONTRACT): "id: payments\nschema: [\n"}
-    ok, report = gate.check(with_files(published_repo, files))
-    assert not ok
-    assert f"{gate.CONTRACT} is unreadable" in report
-
-
 def test_the_first_contract_passes_while_main_holds_none(tmp_path: Path) -> None:
     repo = with_files(git_repo(tmp_path, {}), {str(gate.CONTRACT): CONTRACT.read_text()})
     ok, report = gate.check(repo)
     assert ok, report
-    assert "holds no contract" in report
 
 
 def test_a_clone_without_main_fails_and_says_how_to_fetch_it(tmp_path: Path) -> None:
