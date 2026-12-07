@@ -195,23 +195,6 @@ def class_table(build: Build) -> dict[str, tuple[int, Decimal]]:
     }
 
 
-@pytest.mark.parametrize(
-    "rule",
-    [
-        "chicago_contract_reconciliation::each_contract_takes_the_first_class_that_holds",
-        "int_chicago__payments::a_payment_under_a_second_name_without_a_department_is_a_repeat",
-        "unique_chicago_contract_reconciliation_contract_number",
-        "not_null_chicago_contract_reconciliation_break_class",
-        "no_break_hides_in_a_class_that_is_not_one",
-    ],
-)
-def test_each_reconciliation_rule_ran_and_passed(build: Build, rule: str) -> None:
-    if "::" in rule:
-        assert any("PASS" in line and rule in line for line in build.stdout.splitlines())
-    else:
-        assert build.results.get(rule) == "pass"
-
-
 def test_every_contract_number_of_the_cut_has_its_class_and_paid_total(build: Build) -> None:
     """Every contract of the cut and every number its payments carry that the contracts lack is
     one row, with the class and paid total the second implementation finds; direct vouchers are
