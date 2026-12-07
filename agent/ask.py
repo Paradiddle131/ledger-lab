@@ -638,7 +638,13 @@ def ask(
         # cells; a turn stopped at a cap shows its own fixed message.
         withheld = False
         if stopped is None and not capped:
-            checked = integrity.check(question, text, citations, queries).text
+            # The texts the model was shown that the lab does not vouch for.
+            untrusted = (
+                *(term.definition for term in shown[0]),
+                *(column.description for column in shown[1]),
+                *(exchange.answer for exchange in history),
+            )
+            checked = integrity.check(question, text, citations, queries, untrusted).text
             withheld = checked is None
             text = WITHHELD if checked is None else checked
         if stopped is not None:

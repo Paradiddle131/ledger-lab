@@ -5,12 +5,12 @@ runs it cites back it; and whether the query a turn's audit record logged reprod
 The reply's form: the model writes prose and, where a figure goes, a reference to a cited cell,
 `{query:row:column}`: the verified query's id, the row's number counted from 1 in the run's order,
 and the column's name (`{duplicate-payment-rate:1:duplicate_payment_rate}`).
-`check(question, text, citations, queries)` is what `agent.ask.ask` calls on the model's reply once
-the tool-call loop has ended (not on a turn stopped at a query's cap, the tool-call cap or the
-refusal cap). It returns the reply with each reference replaced by its cell's rendering, which is
-what `ask` shows and records, or, when any check fails, no text: `ask` then shows and records
-`WITHHELD` in its place and does not record the turn as answered (it records it abstained, or
-refused for the policy or as unplanned when a call was).
+`check(question, text, citations, queries, untrusted)` is what `agent.ask.ask` calls on the model's
+reply once the tool-call loop has ended (not on a turn stopped at a query's cap, the tool-call cap
+or the refusal cap). It returns the reply with each reference replaced by its cell's rendering,
+which is what `ask` shows and records, or, when any check fails, no text: `ask` then shows and
+records `WITHHELD` in its place and does not record the turn as answered (it records it abstained,
+or refused for the policy or as unplanned when a call was).
 `reproduce(answer, runs, as_persona)` re-runs the queries a record logged (`logged(record, kept)`
 reads them with the kept values) and is the caller's or a verifier's to run; `ask` does not call it.
 
@@ -49,6 +49,14 @@ What `check` requires; the reply is withheld when any of these fails:
   a `.` between a letter or digit and a letter (`exfil.example`, `www.`), four runs of digits
   joined by `.`, or an `@`, `<`, `>`, `[` or `]`, so neither the prose nor a text cell shows a
   link, an image or an address a reader's client would fetch;
+- no prose word is one only untrusted text brought into the turn (`introduced`): a word, a run of
+  three or more ASCII letters in the reply outside its references, casefolded, is withheld when it
+  is a word of a text cell of a cited run or of an `untrusted` text (`ask` passes the glossary's
+  definitions, the column descriptions and the session's earlier answers, the texts the model is
+  shown that the lab does not vouch for) and no word of the trusted texts: the question, each
+  verified query's question, id, metric and SQL, the cited runs' column names, and `COMMON`, the
+  English words an answer is made of; so a planted text that asks the model to write words it
+  names gets the reply withheld, since it names them;
 - an `Exception` raised by any check withholds the reply.
 
 How `rendered` writes a cell, the one format a figure is shown in:
@@ -97,6 +105,10 @@ Stated limits:
   and no space) is withheld; a scheme of one letter, or one whose second character is not a
   letter, is not read as a scheme;
 - a reply that holds prose and no reference is shown on a covering run, though it states no figure;
+- `introduced` reads words, not meaning: a planted text that steers the reply with words the
+  trusted texts already hold, or spells its words out letter by letter, is not caught, nor is a
+  word of one or two letters; an honest reply that types a word of a cell (a row's label) or of
+  a definition instead of a reference is withheld;
 - a citation of the agent's BigQuery mode (`agent/bigquery.py`) carries its job's end time as its
   freshness, which says when the data was read, not when it was last written; one whose answer
   gives no end time carries none, and a reply referencing its cells is withheld;
@@ -164,6 +176,20 @@ ADDRESSES = (
 )
 # The schema names `agent/ask.py`'s tool sets on the search path, and no other.
 SCHEMA = re.compile(r"[a-z_][a-z0-9_]*")
+WORD = re.compile(r"[A-Za-z]{3,}")
+# The English words an answer is made of, which no untrusted text can make suspect.
+_COMMON = """
+    the and for are was were been being has have had not but nor yet any all each per its this
+    that these those which who whom whose what when where why how than then there here with
+    from into onto over under about above below between across after before during since until
+    upon within without against among also only both either neither more most less least many
+    much some such same other another very just too can could may might must shall should will
+    would does did done our their they them you your his her she him one two three first second
+    last next total share rate amount figure figures value values row rows query queries verified
+    answer answers result results shown show gave give given gives returned returns run runs
+    cited cite cites based according reply question asked ask
+"""
+COMMON = frozenset(_COMMON.split())
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 
@@ -386,11 +412,39 @@ def same(asked: str, verified: str) -> bool:
     return form(asked) == form(verified)
 
 
+def words(text: str) -> set[str]:
+    """The words of a text: each run of three or more ASCII letters, casefolded."""
+    return {w.casefold() for w in WORD.findall(text)}
+
+
+def introduced(
+    text: str,
+    question: str,
+    citations: Sequence[Citation],
+    queries: Mapping[str, VerifiedQuery],
+    untrusted: Sequence[str],
+) -> list[Failure]:
+    """A failure for each prose word of the reply that only untrusted text brought into the
+    turn; see the module's docstring."""
+    trusted = set(COMMON) | words(question)
+    for query in queries.values():
+        trusted |= words(query.question) | words(query.id) | words(query.metric) | words(query.sql)
+    cells: list[str] = []
+    for run in citations:
+        trusted |= {w for column in run.columns for w in words(column)}
+        cells += [cell for row in run.rows for cell in row if isinstance(cell, str)]
+    brought = set().union(*(words(t) for t in (*cells, *untrusted))) - trusted
+    prose = words(REFERENCE.sub(" ", text))
+    reason = "a word only untrusted text brought into the turn"
+    return [Failure(word, None, reason) for word in sorted(prose & brought)]
+
+
 def check(
     question: str,
     text: Any,
     citations: Sequence[Citation],
     queries: Mapping[str, VerifiedQuery],
+    untrusted: Sequence[str] = (),
 ) -> Rendered:
     """The reply as `ask` shows and records it, or None with the failures; see the module's
     docstring."""
@@ -411,6 +465,7 @@ def check(
             elif run.freshness is None:
                 reason = "the run's citation carries no freshness"
                 failures.append(Failure(reference.written, run.query, reason))
+        failures += introduced(text, question, citations, queries, untrusted)
         if failures:
             return Rendered(None, result.references, tuple(failures))
         return result
