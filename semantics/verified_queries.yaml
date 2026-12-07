@@ -102,7 +102,7 @@ verified_queries:
     sql: |
       select
         cast(sum(case when is_repeat then 1 else 0 end) as double)
-          / cast(nullif(count(payment_key), 0) as double) as duplicate_payment_rate
+          / cast(nullif(count(*), 0) as double) as duplicate_payment_rate
       from payments
       where entity_id = 'chicago'
 
@@ -118,7 +118,7 @@ verified_queries:
       select
         date_trunc('month', payment_date) as metric_time__month,
         cast(sum(case when is_repeat then 1 else 0 end) as double)
-          / cast(nullif(count(payment_key), 0) as double) as duplicate_payment_rate
+          / cast(nullif(count(*), 0) as double) as duplicate_payment_rate
       from payments
       where entity_id = 'chicago'
       group by date_trunc('month', payment_date)
