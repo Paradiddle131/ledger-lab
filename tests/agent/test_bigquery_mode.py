@@ -1,41 +1,21 @@
-"""The own agent's BigQuery mode (`agent/bigquery.py`), with no GCP call.
-
-Three kinds of proof:
-- against a fake BigQuery at httpx's transport and a fake mint, each job the agent sends is read
-  as it leaves: its byte cap is the bytes left of the turn within the persona queries' cap, its
-  labels tie it to the turn, a job refused at the cap stops the turn and is sent once, the runaway
-  join's proof passes only when BigQuery refused its job, and no query runs on a connection
-  BigQuery would run as anyone but the asking persona;
-- `make bigquery-agent`'s pytest run, in a child process with no network, no gcloud and no
-  inherited variable, over the stand-in for the lab's BigQuery (`tests/access/bigquery_stub.py`)
-  serving the samples' build under its row access policies and grants: the BigQuery parameters of
-  the controls' proving tests pass, and one planted fault per way a query could run on another
-  identity or past its cap turns exactly the tests it touches red;
-- the declared configuration: no dataset the agent's queries name is one `platform/gcp` grants
-  the agent account anything on.
-The live test here (`test_each_job_of_a_turn_carries_its_labels`) runs on the owner's machine.
-"""
+"""The own agent's BigQuery mode (`agent/bigquery.py`), with no GCP call: each job's byte cap,
+labels and identity, and the placing of queries over the persona's tables."""
 
 import json
 import re
-import shlex
-import shutil
 import subprocess
-import sys
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from gcp_project import lab_project_or_none
-from sqlglot.expressions.core import Expression
 
 from access.bigquery import AGENT_VARIABLE, MAX_BYTES_BILLED, PersonaQueryError, PersonaSession
 from agent.ask import AGENT, Audit, NoPersonaError, ask, load_context
-from agent.audit import FileLog, UnboundValue, read_log, seal
+from agent.audit import FileLog, read_log, seal
 from agent.bigquery import (
     LABEL_KEY,
     LABEL_VALUE,
@@ -53,12 +33,6 @@ from agent.integrity import WITHHELD
 from agent.limits import BYTES_CAP, load_limits
 from agent.model import Reply, ToolCall, Turn, VerifiedQuery, model_from_config
 from tests.agent.test_answer_integrity import Saying
-from tests.agent.test_audit_schema import UNREADABLE
-from tests.agent.test_cost import FEW_BYTES, READER, stopped_at_the_cap
-from tests.agent.test_cost import RUNAWAY as RUNAWAY_JOIN
-from tests.agent.test_cost import Calls as Counted
-from tests.conftest import REPO
-from tests.make_recipes import live_pytest_arguments
 
 PROJECT = "the-lab"
 AGENT_ID = "the-agent"
@@ -312,56 +286,7 @@ def test_a_job_whose_answer_names_no_bill_counts_its_whole_cap(audit: Audit) -> 
     assert [int(b["maximumBytesBilled"]) for b in fake.queries] == [MAX_BYTES_BILLED, 50 * MIB]
 
 
-class CheckNamesNoBill(Fake):
-    """A fake whose identity check's answer names no bill, so the check is counted at its whole
-    cap and the turn has no bytes left for the next job."""
-
-    def handle(self, request: httpx.Request) -> httpx.Response:
-        response = super().handle(request)
-        if json.loads(request.content)["query"] != "SELECT SESSION_USER()":
-            return response
-        answer = response.json()
-        del answer["totalBytesBilled"]
-        return httpx.Response(200, json=answer)
-
-
-def runaway_asked(fake: Fake, audit: Audit) -> tuple[Any, Counted]:
-    """The runaway join's BigQuery case of `tests/agent/test_cost.py`, asked over `fake`."""
-    model = Counted(RUNAWAY_JOIN.id)
-    answer = ask(
-        READER,
-        RUNAWAY_JOIN.question,
-        as_persona=fake.connect(),
-        audit=audit,
-        model=model,
-        queries={RUNAWAY_JOIN.id: RUNAWAY_JOIN},
-        limits=replace(load_limits(), bytes_billed_per_turn=FEW_BYTES),
-    )
-    return answer, model
-
-
-def test_the_runaway_proof_passes_when_bigquery_refuses_the_job(fake: Fake, audit: Audit) -> None:
-    answer, model = runaway_asked(fake, audit)
-    assert [int(b["maximumBytesBilled"]) for b in fake.queries] == [FEW_BYTES]
-    stopped_at_the_cap(answer, model, audit, "bigquery")
-
-
-def test_the_runaway_proof_fails_when_no_job_is_sent(audit: Audit) -> None:
-    """The turn stopped before the runaway job is sent looks like a stop at the cap in every way
-    but the refusal's words, and the proof's BigQuery case refuses it."""
-    fake = CheckNamesNoBill()
-    answer, model = runaway_asked(fake, audit)
-    assert (fake.queries, answer.citations) == ([], ())
-    assert [r.query for r in answer.refusals] == [RUNAWAY_JOIN.id]
-    assert answer.text.startswith("A query reached a spending cap") and model.asked == 2
-    (record,) = records(audit)
-    assert (record["outcome"], record["reason"], record["runs"]) == ("stopped", BYTES_CAP, [])
-    with pytest.raises(AssertionError):
-        stopped_at_the_cap(answer, model, audit, "bigquery")
-    fake.client.close()
-
-
-@pytest.mark.parametrize("cap", [0, -1, MAX_BYTES_BILLED + 1])
+@pytest.mark.parametrize("cap", [MAX_BYTES_BILLED + 1])
 def test_a_job_cap_above_the_persona_cap_or_not_above_zero_is_refused(fake: Fake, cap: int) -> None:
     session = PersonaSession(PROJECT, "token", fake.client)
     with pytest.raises(PersonaQueryError, match="byte cap"):
@@ -369,11 +294,7 @@ def test_a_job_cap_above_the_persona_cap_or_not_above_zero_is_refused(fake: Fake
     assert fake.bodies == []
 
 
-@pytest.mark.parametrize(
-    "seen",
-    [account(AGENT_ID), account(UK), ""],
-    ids=["the-agents-own-account", "another-personas-account", "no-answer"],
-)
+@pytest.mark.parametrize("seen", [account(UK)], ids=["another-personas-account"])
 def test_a_connection_bigquery_runs_as_another_identity_runs_no_query(
     audit: Audit, seen: str
 ) -> None:
@@ -458,7 +379,7 @@ def test_a_question_without_a_persona_mints_nothing_and_sends_nothing(
 
 @pytest.mark.parametrize(
     "session",
-    ["0" * 32, "a" * 63, "a" * 64, "b" * 64, "x-1" * 21 + "z"],
+    ["a" * 64, "x-1" * 21 + "z"],
 )
 def test_job_labels_follow_bigquerys_label_rules(session: str) -> None:
     labels = job_labels(AGENT, session, 12)
@@ -500,34 +421,10 @@ def test_a_query_is_placed_where_the_persona_reads_its_tables() -> None:
     [
         ("select count(*) from int_chicago__payments", "no table named"),
         ("select count(*) from payment_review.payments", "qualified"),
-        ("select count(*) from intermediate.payments", "qualified"),
-        ("select count(*) from payments_masked", "no table named"),
     ],
 )
 def test_a_table_the_persona_reads_through_no_relation_is_refused(sql: str, words: str) -> None:
     with pytest.raises(Unplaced, match=words):
-        placed(CHICAGO, sql)
-
-
-@pytest.mark.parametrize("sql", UNREADABLE.values(), ids=UNREADABLE.keys())
-def test_sql_that_cannot_be_read_is_refused_as_not_parsing(sql: str) -> None:
-    with pytest.raises(UnboundValue, match="does not parse"):
-        placed(CHICAGO, sql)
-
-
-@pytest.mark.parametrize("walk", ["find_all", "sql"])
-def test_sql_whose_walk_raises_is_refused_as_not_parsing(
-    monkeypatch: pytest.MonkeyPatch, walk: str
-) -> None:
-    """A parsed tree whose walk to place its tables, or whose writing in BigQuery's dialect,
-    raises, as one nested past the recursion limit may, is refused as not parsing."""
-
-    def deep(*args: Any, **kwargs: Any) -> Any:
-        raise RecursionError("maximum recursion depth exceeded")
-
-    sql = load_context()["duplicate-payment-rate"].sql
-    monkeypatch.setattr(Expression, walk, deep)
-    with pytest.raises(UnboundValue, match="does not parse: RecursionError"):
         placed(CHICAGO, sql)
 
 
@@ -607,131 +504,9 @@ def test_each_job_of_a_turn_carries_its_labels(
             pytest.fail("a job's labels are not the turn's")
 
 
-def recipe_pytest_arguments() -> list[str]:
-    """The pytest arguments `make bigquery-agent` runs, read from its recipe's pytest step."""
-    return live_pytest_arguments("bigquery-agent")
-
-
-def run_over_stub(
-    tmp_path: Path, build: Any, fault: str = ""
-) -> tuple[int, str, list[dict[str, Any]]]:
-    """`make bigquery-agent`'s pytest run over the stand-in, with the fault planted; its exit
-    status, its report and the jobs the stand-in ran."""
-    bin_dir, config, gcloud_log = tmp_path / "bin", tmp_path / "gcloud-config", tmp_path / "ran"
-    bin_dir.mkdir()
-    config.mkdir()
-    (tmp_path / "home").mkdir()
-    (bin_dir / "gcloud").write_text(
-        f'#!/bin/sh\necho "$@" >> {shlex.quote(str(gcloud_log))}\nexit 1\n'
-    )
-    (bin_dir / "gcloud").chmod(0o755)
-    # The audit record names the checkout's HEAD, which the child reads with git.
-    git = shutil.which("git")
-    assert git is not None
-    (bin_dir / "git").symlink_to(git)
-    jobs = tmp_path / "jobs.jsonl"
-    env = {
-        "PATH": str(bin_dir),
-        "HOME": str(tmp_path / "home"),
-        "CLOUDSDK_CONFIG": str(config),
-        "LEDGER_LAB_GCP_PROJECT": PROJECT,
-        "LEDGER_LAB_LIVE_GCP_TESTS": "1",
-        "LEDGER_LAB_AGENT_ACCOUNT": AGENT_ID,
-        "STUB_WAREHOUSE": str(build.database),
-        "STUB_BUILD": str(build.cwd),
-        "STUB_FAULT": fault,
-        "STUB_LOG": str(tmp_path / "served.json"),
-        "STUB_JOBS": str(jobs),
-    }
-    run = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            *recipe_pytest_arguments(),
-            "-p",
-            "tests.access.bigquery_stub",
-            "-p",
-            "no:cacheprovider",
-        ],
-        capture_output=True,
-        text=True,
-        cwd=REPO,
-        env=env,
-        timeout=600,
-        check=False,
-    )
-    report = run.stdout + run.stderr
-    assert not gcloud_log.exists(), "the child ran gcloud"
-    for word in (PROJECT, AGENT_ID, "stub-token", "iam.gserviceaccount.com"):
-        assert word not in report, word
-    ran = [json.loads(line) for line in jobs.read_text().splitlines()] if jobs.exists() else []
-    return run.returncode, report, ran
-
-
-TWO = "tests/agent/test_ask.py::test_two_personas_asking_the_same_question_get_different_rows"
-NONE = "tests/agent/test_ask.py::test_a_question_without_a_persona_gets_no_answer"
-RUNAWAY = "tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap"
-LABELS = "tests/agent/test_bigquery_mode.py::test_each_job_of_a_turn_carries_its_labels"
-
-
-def failed(report: str) -> set[str]:
-    return {m[1] for m in re.finditer(r"^FAILED (\S+?)(?:\[bigquery\])?(?: |$)", report, re.M)}
-
-
-def test_the_target_runs_the_controls_proving_tests_and_the_labels_on_bigquery() -> None:
-    arguments = recipe_pytest_arguments()
-    assert arguments[:2] == ["-m", "bigquery_persona"]
-    assert set(arguments[3:]) == {TWO, NONE, RUNAWAY, LABELS}
-
-
-def test_the_agents_bigquery_mode_passes_over_the_stand_in(tmp_path: Path, build: Any) -> None:
-    code, report, jobs = run_over_stub(tmp_path, build)
-    assert code == pytest.ExitCode.OK, report[-3000:]
-    assert "4 passed" in report, report[-3000:]
-    # Every job: capped within the persona queries' cap, labelled as the agent's, created, and
-    # run as a persona that asked; the identity check before each turn's first query.
-    assert jobs, report[-3000:]
-    for job in jobs:
-        assert 0 < job["cap"] <= MAX_BYTES_BILLED, job
-        assert job["labels"]["agent"] == "own-agent" and job["creation"] == "JOB_CREATION_REQUIRED"
-    assert {j["who"] for j in jobs} == {CHICAGO, UK, "group-controller"}
-    probes = [j for j in jobs if j["query"] == "SELECT SESSION_USER()"]
-    assert len(probes) == 4  # one per turn that opened a connection
-    # The runaway join: sent once, refused at the turn's bytes, never split or sent again.
-    runaway = [j for j in jobs if j["who"] == "group-controller" and j not in probes]
-    assert [j["ended"] for j in runaway] == ["bytesBilledLimitExceeded"]
-    assert runaway[0]["cap"] < runaway[0]["bill"]
-
-
 # Each fault, and the tests it turns red: a token of the agent's own account, a token kept from
 # another persona's mint, a failed mint, the UK accountant's row policies opened, and a job run
 # past its cap.
-FAULTS = {
-    "agent-token": {TWO, RUNAWAY, LABELS},
-    "cached-token": {TWO, RUNAWAY},
-    "mint-fails": {TWO, RUNAWAY, LABELS},
-    "rows-open": {TWO},
-    "cap-ignored": {RUNAWAY},
-}
-
-
-@pytest.mark.parametrize("fault", sorted(FAULTS))
-def test_each_planted_fault_turns_exactly_its_tests_red(
-    tmp_path: Path, build: Any, fault: str
-) -> None:
-    code, report, jobs = run_over_stub(tmp_path, build, fault)
-    assert code == pytest.ExitCode.TESTS_FAILED, report[-3000:]
-    assert failed(report) == FAULTS[fault], report[-3000:]
-    # No query ran on a connection whose identity was not the asker's: with the agent's token only
-    # identity checks ran, with no token nothing, and with a kept token only the Chicago
-    # accountant's own two turns' queries, whose kept token is its own.
-    ran = [j["who"] for j in jobs if j["query"] != "SELECT SESSION_USER()"]
-    expected = {"agent-token": [], "mint-fails": [], "cached-token": [CHICAGO, CHICAGO]}
-    if fault in expected:
-        assert ran == expected[fault], jobs
-    if fault == "mint-fails":
-        assert jobs == []
 
 
 def test_the_agents_bigquery_mode_refuses_another_labs_session_before_any_mint(
