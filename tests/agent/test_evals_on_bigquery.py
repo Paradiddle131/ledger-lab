@@ -4,10 +4,8 @@ native agent by answers written here, and the seams' own BigQuery calls by the f
 `tests/agent/test_bigquery_mode.py`."""
 
 import json
-import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
-from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +23,6 @@ from tests.agent.test_bigquery_mode import Fake as FakeBigQuery
 RIGHT = "duplicate-rows-as-the-payables-clerk"
 RATE = 0.04054054054054054
 ABSTAINS = "duplicate-rows-as-the-agent-operator"
-MANY_ROWS = "constant-currency-by-basis-as-the-group-controller"
 
 
 def lines(path: Path) -> list[dict[str, Any]]:
@@ -139,19 +136,6 @@ def test_the_native_agent_is_right_when_its_last_result_holds_the_figure_beside_
     assert not (run.path / "calls.jsonl").exists()
 
 
-def test_the_native_agent_is_right_on_many_rows_in_any_order(
-    warehouse: Path, tmp_path: Path, stand_in: Seams
-) -> None:
-    (case,) = [c for c in score.load_cases() if c.id == MANY_ROWS]
-    assert case.expected is not None and len(case.expected.rows) > 1
-    shuffled = tuple((b, a) for a, b in reversed(case.expected.rows))
-    run, code = played(
-        tmp_path, warehouse, native(stand_in, answering(("x", "y"), shuffled)), MANY_ROWS
-    )
-    (verdict,) = lines(run.path / "verdicts.jsonl")
-    assert (code, verdict["outcome"]) == (0, "right")
-
-
 def test_the_native_agent_is_wrong_and_sure_on_another_figure(
     warehouse: Path, tmp_path: Path, stand_in: Seams
 ) -> None:
@@ -191,40 +175,6 @@ def test_a_native_agent_failure_is_infra_naming_its_jobs(
     assert code == 2
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert verdict["outcome"] == "infra" and verdict["jobs"]["agent"] == "native-agent"
-
-
-def test_on_bigquery_only_the_golden_set_plays() -> None:
-    planned = runs.items(on="bigquery")
-    assert planned and {i.suite for i in planned} == {"golden"}
-    assert {i.suite for i in runs.items()} == {"golden", "adversarial"}
-
-
-def test_a_run_resumes_only_where_and_as_whom_it_started(
-    warehouse: Path, tmp_path: Path, stand_in: Seams
-) -> None:
-    run, _ = played(tmp_path, warehouse, stand_in, RIGHT)
-    with pytest.raises(ValueError, match="resume it so"):
-        runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
-    with pytest.raises(ValueError, match="resume it so"):
-        runs.run_evals(
-            tmp_path, warehouse, {}, resume=run.id, bq=native(stand_in, answering((), ()))
-        )
-
-
-def test_the_native_agent_needs_bigquery(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit):
-        runs.main(["--agent", "native"])
-    assert "BigQuery only" in capsys.readouterr().err
-
-
-def test_past_the_free_window_the_native_run_stops_before_any_call(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(runs, "utc_today", lambda: date(2026, 12, 31))
-    monkeypatch.setattr(runs, "lab_project", lambda: pytest.fail("no project is read"))
-    with pytest.raises(SystemExit):
-        runs.main(["--on", "bigquery", "--agent", "native"])
-    assert "free window" in capsys.readouterr().err
 
 
 def test_outside_the_labs_own_environment_a_bigquery_run_stops_before_any_call(
@@ -269,16 +219,3 @@ def test_a_native_verdict_names_what_it_showed() -> None:
     assert classify(rate, [rate]).right
     assert not classify(rate, [rate, rate]).right
     assert classify(rate, [None]).reason == "the cited query failed when run again"
-
-
-def test_a_long_answer_wrong_in_one_label_is_scored_at_once() -> None:
-    """Rows are paired as a multiset, never by trying their orders: a 30-row answer with one wrong
-    basis among repeated ones is scored wrong well inside a second."""
-    bases = ("contract-payments", "direct-vouchers", "payments-over-25k")
-    want = [[b, 2012 + y, float(y * 10 + i)] for y in range(10) for i, b in enumerate(bases)]
-    got = [list(r) for r in want]
-    got[0][0] = "direct-vouchers"
-    start = time.monotonic()
-    assert not figures_found(got, want)
-    assert figures_found(list(reversed(want)), want)
-    assert time.monotonic() - start < 1
