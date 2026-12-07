@@ -3,6 +3,7 @@
 Planted values are built from pieces so this file's own lines never match what it plants.
 """
 
+import contextlib
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -280,3 +281,72 @@ def test_a_symlinked_gitignore_is_refused_and_never_written_through(tmp_path: Pa
     found = check_clone(repo)
     assert "sub/.gitignore: a .gitignore that is not a regular file" in found, found
     assert files_under(outside) == before
+
+
+def test_a_symlinked_parent_in_a_malformed_tree_is_never_written_through(tmp_path: Path) -> None:
+    """A tree naming `sub` twice, as a folder holding a `.gitignore` and then as a link to a folder
+    outside, checks out `sub` as the link; the check writes nothing there."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / ".gitignore").write_text("left alone\n")
+    before = files_under(outside)
+    repo = tmp_path / "malformed"
+    repo.mkdir()
+    git(repo, "init", "--quiet")
+
+    def store(data: bytes, kind: str = "blob") -> bytes:
+        oid = subprocess.run(
+            [GIT, "-C", str(repo), "hash-object", "-t", kind, "--literally", "-w", "--stdin"],
+            input=data,
+            capture_output=True,
+            check=True,
+        ).stdout.strip()
+        return bytes.fromhex(oid.decode())
+
+    def entry(mode: bytes, name: bytes, oid: bytes) -> bytes:
+        return mode + b" " + name + b"\0" + oid
+
+    sub = store(entry(b"100644", b".gitignore", store(b"*.vault\n")), "tree")
+    link = store(str(outside).encode())
+    readme = store(b"A clean file.\n")
+    root = entry(b"100644", b"README.md", readme) + entry(b"40000", b"sub", sub)
+    root += entry(b"120000", b"sub", link)
+    commit = subprocess.run(
+        [GIT, "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        + ["commit-tree", store(root, "tree").hex(), "-m", "malformed"],
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.strip()
+    git(repo, "update-ref", "HEAD", commit)
+    with contextlib.suppress(OSError):
+        check_clone(repo)
+    assert files_under(outside) == before
+
+
+@pytest.mark.parametrize("where", ["parent folder", "absolute path", "linked folder"])
+def test_a_blob_is_never_written_outside_its_folder(tmp_path: Path, where: str) -> None:
+    escaped = tmp_path / "escaped"
+    escaped.mkdir()
+    root = tmp_path / "fresh"
+    root.mkdir()
+    (root / "link").symlink_to(escaped)
+    name = {
+        "parent folder": "../escaped/.gitignore",
+        "absolute path": f"{escaped}/.gitignore",
+        "linked folder": "link/.gitignore",
+    }[where]
+    with pytest.raises(RuntimeError):
+        fresh_clone.write_inside(root, name, b"*\n")
+    assert files_under(escaped) == {}
+
+
+@pytest.mark.parametrize("name", ["--version", "--exclude-lines=.", "--exclude-files=.*"])
+def test_a_file_named_like_an_option_leaves_the_secret_scan_on(tmp_path: Path, name: str) -> None:
+    plant = 'k = "' + "AK" + "IA" + "Z7Q3M9XK2PL8V4RT" + '"\n'
+    repo = repo_with(tmp_path, "settings.py", plant)
+    (repo / name).write_text("x\n")
+    git(repo, "add", "--", name)
+    git(repo, "commit", "--quiet", "-m", "a file named like an option")
+    found = check_clone(repo)
+    assert any(line.startswith("secret scan:") and "settings.py" in line for line in found), found

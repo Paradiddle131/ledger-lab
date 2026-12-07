@@ -7,7 +7,7 @@ import math
 import subprocess
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from itertools import takewhile
 from typing import Any, cast
 
@@ -18,6 +18,7 @@ from gcp_project import lab_project_or_none
 
 from access.bigquery import AGENT_VARIABLE, MAX_BYTES_BILLED, PersonaQueryError
 from access.identities import UnknownPersonaError
+from agent import native
 from agent.ask import Audit, NativeMode, NoPersonaError, ask, load_context
 from agent.audit import FileLog, read_log
 from agent.bigquery import BigQueryConnection, WrongIdentity, load_catalogues, relations
@@ -188,6 +189,18 @@ def fake() -> Iterator[Fake]:
     made = Fake()
     yield made
     made.client.close()
+
+
+class FrozenClock(datetime):
+    """`datetime.now` at 2026-12-31T01:00Z, on a machine whose local time is five hours behind
+    UTC: in UTC past the last free day, in local time still the day before."""
+
+    @classmethod
+    def now(cls, tz: Any = None) -> "FrozenClock":
+        moment = cls(2026, 12, 31, 1, 0, tzinfo=UTC)
+        if tz is None:  # naive local time
+            return (moment - timedelta(hours=5)).replace(tzinfo=None)  # type: ignore[return-value]
+        return moment.astimezone(tz)  # type: ignore[return-value]
 
 
 @pytest.mark.parametrize("day", [date(2026, 12, 31), date(2030, 6, 1)])
@@ -918,3 +931,13 @@ def test_a_dry_run_reports_what_bigquery_resolved() -> None:
         assert "secret-token" not in str(raised.value)
         with pytest.raises(PersonaQueryError, match="above zero"):
             session.dry_run("SELECT 1", max_bytes_billed=MAX_BYTES_BILLED + 1)
+
+
+def test_the_default_clock_is_utcs_and_stops_past_the_window(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(native, "datetime", FrozenClock)
+    assert native.utc_today() == date(2026, 12, 31)
+    with pytest.raises(OutsideFreeWindow):
+        ask_native(CHICAGO, QUESTION, project=PROJECT, client=fake.client, env={}, run=fake.mint)
+    assert fake.mints == [] and fake.requests == [] and fake.dry_runs == []

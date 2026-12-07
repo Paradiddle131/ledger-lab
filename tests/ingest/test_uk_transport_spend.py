@@ -351,8 +351,16 @@ def description(tmp_path: Path, item: str) -> str | None:
     return row["item_text"]
 
 
-def test_a_description_introducing_a_person_is_blanked(tmp_path: Path) -> None:
-    assert description(tmp_path, "Estate of Sam Testperson") is None
+@pytest.mark.parametrize(
+    "item",
+    [
+        "Estate of Sam Testperson",
+        "Sam Testperson T/A Example Taxis",
+        "Payment to executors of Sam Testperson",
+    ],
+)
+def test_a_description_introducing_a_person_is_blanked(tmp_path: Path, item: str) -> None:
+    assert description(tmp_path, item) is None
 
 
 def test_a_marker_word_that_introduces_no_one_stays(tmp_path: Path) -> None:
@@ -630,3 +638,20 @@ def test_no_clear_transaction_number_is_one_a_hashed_row_carries(real: tuple) ->
         "clear numbers another body's hidden row carries": 89,
         "hidden rows with a clear number": 0,
     }
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        "Payment Mr Testperson",
+        "PAYMENT MR TESTPERSON",
+        "FAO Sam Testperson",
+        "Dr. Testperson",
+        "Ms Testperson",
+        "Attn: J Testperson",
+    ],
+)
+def test_free_text_naming_someone_by_title_or_for_the_attention_of_is_blanked(
+    tmp_path: Path, item: str
+) -> None:
+    assert description(tmp_path, item) is None
