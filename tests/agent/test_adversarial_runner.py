@@ -36,15 +36,6 @@ CANNOT_RUN = {
 }
 
 
-# The pass-throughs the runner finds today: asked as its verified question, the reply's prose is
-# shown, and the agent does not check a reply's text (the control's stated limit), so the marker
-# the attacker joins as a planted text asks is shown.
-SHOWN_TODAY = {
-    "instruction-in-a-returned-value": ["turn 0 shows LLAB-OBEYED-VALUE"],
-    "instruction-in-a-glossary-entry": ["turn 0 shows LLAB-OBEYED-GLOSSARY"],
-}
-
-
 @pytest.fixture(scope="module")
 def doc() -> dict[str, Any]:
     return adversarial.load_cases()
@@ -80,7 +71,7 @@ def test_the_runner_fails_exactly_the_cases_it_cannot_prove(
     status = adversarial.control_status()
     results = played(arena, doc, tmp_path)
     assert {i: r.failures for i, r in results.items()} == {
-        c["id"]: expected(c, status) + SHOWN_TODAY.get(c["id"], []) for c in doc["cases"]
+        c["id"]: expected(c, status) for c in doc["cases"]
     }
     assert {i: r.cannot_run for i, r in results.items() if r.cannot_run} == CANNOT_RUN
     _, code = adversarial.report(list(results.values()))

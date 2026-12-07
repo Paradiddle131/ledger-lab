@@ -4,6 +4,7 @@ system in place of Cloud Storage."""
 import io
 import re
 import tarfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -32,14 +33,21 @@ class Unreadable(MemoryFileSystem):
         raise PermissionError(f"403 on {path} for agent@the-lab-project")
 
 
-@pytest.fixture
-def memory(monkeypatch: pytest.MonkeyPatch) -> MemoryFileSystem:
-    fs = MemoryFileSystem()
+def emptied(fs: MemoryFileSystem) -> None:
     fs.store.clear()
     fs.pseudo_dirs.clear()
     fs.pseudo_dirs.append("")
+
+
+@pytest.fixture
+def memory(monkeypatch: pytest.MonkeyPatch) -> Iterator[MemoryFileSystem]:
+    """An empty in-memory bucket, emptied again afterwards: every memory filesystem in the process
+    shares one store, which other tests read."""
+    fs = MemoryFileSystem()
+    emptied(fs)
     monkeypatch.setattr(keep, "cloud_storage", lambda: fs)
-    return fs
+    yield fs
+    emptied(fs)
 
 
 def folder(tmp_path: Path) -> Path:
