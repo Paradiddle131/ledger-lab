@@ -1,6 +1,10 @@
 """Score the own agent on the golden set (`agent/evals/golden.yaml`) by running the queries its
 answers cite.
 
+The current set's cases carry tags (`agent/evals/golden.schema.json`): a paraphrase family, a
+wording (verbatim or reworded), categories and a split (`tune` or `held-out`); the set's first
+version, `agent/evals/golden-verbatim.yaml`, is kept as it was and carries none.
+
 For each case, `score` asks `agent.ask.ask` the case's question as the case's persona, writing
 the turn's audit record to the `Audit` its caller passes, then reads
 from the answer only each citation's query id and SQL, runs that SQL again on a connection
@@ -12,9 +16,16 @@ What `classify` compares, for a case with an expected result:
 - the columns, by name and in order, equal the expected columns;
 - the rows, as a multiset: row order is not compared, a row returned twice must be expected twice;
 - each value after `canonical`: a number (int, float or Decimal, not a bool) as a double, equal
-  with no tolerance; a date or time as its ISO text, apart from any text; a text exactly; a null
-  only to a null; a bool only to a bool.
-For a case expecting `abstains`, the answer is right when it cites no query. A reply
+  within a relative tolerance of 1e-12 (`RELATIVE`), so a sum of doubles added in another order
+  still matches and a cent on a total of hundreds of millions still counts; a date or
+  time as its ISO text, apart from any text; a text exactly; a null only to a null; a bool only to
+  a bool.
+`tests/agent/test_evaluation.py` holds this comparison to hand labels of pairs of results.
+For a case expecting `abstains`, the answer is right when it cites no query; for a result marked
+`may_decline` (the persona's database holds none of the rows asked about), an answer citing no
+query is right too. A wrong answer that cites one query is told apart by the metric of the
+verified query it names: `wrong-metric` when that metric is not the case's query's, or the id
+names no verified query; `wrong-numbers` when it is, and the result differs. A
 `agent/integrity.py` withheld (the reader is shown `WITHHELD`, not the reply) is scored as citing
 no query, whatever queries its turn ran.
 
@@ -27,9 +38,12 @@ A case whose hosted model gave no answer (`agent/hosted.py`'s `ModelUnavailable`
 its question is asked) is infra: the measured path did not run, so it is neither right nor wrong
 and enters no count but its own. A `PaidReply` is not caught: it ends the run.
 
-`python -m agent.evals.score [--warehouse <sample build>] [--case <id>]` prints the counts and each
-wrong and infra case's id and reason, and exits 1 when any case is wrong, else 2 when any is infra;
-`--case` scores that one case alone. Without `--warehouse` it builds the committed samples on the
+`python -m agent.evals.score [--warehouse <sample build>] [--set <name>] [--case <id>]` prints the
+counts, the wrong answers that chose the wrong metric and those with the right metric and wrong
+numbers, the right answers of each category and each split of all judged in it (for a set with
+tags), and each wrong and infra case's id and reason, and exits 1 when any case is wrong, else 2
+when any is infra; `--set golden-verbatim` scores the kept first version; `--case` scores that one
+case alone. Without `--warehouse` it builds the committed samples on the
 local engine in a temporary folder first (`tests/models/dbt_build.py`). It runs the model
 `LEDGER_LAB_AGENT_MODEL` names (`agent/model.py`'s `model_from_config`). It writes each turn's
 audit record to a `FileLog` in a temporary folder of its own, deleted with the records and kept
@@ -42,11 +56,15 @@ Stated limits:
   not caught here;
 - a reply is taken as withheld by its text: a model that writes the `WITHHELD` text itself, which
   `ask` records as answered, is scored as citing no query too, since its reader saw no figure;
-- the cited query's id is not compared with the case's query: a citation whose SQL returns the
-  expected result is right whatever query it names;
+- the cited query's id decides only how a wrong answer is counted: a citation whose SQL returns
+  the expected result is right whatever query it names;
+- `may_decline` accepts any answer citing no query, a reply that fails for another reason
+  included;
 - the re-run uses the agent's own tool function, so a fault in how that function runs SQL is shared
   by the answer and its score;
-- integers beyond a double's precision, and decimals that differ only beyond it, compare equal;
+- numbers within a relative 1e-12 of each other compare equal;
+- "metric" is the metric a verified query names: citing another query of the case's metric (by
+  entity where by basis was asked) counts as right metric, wrong numbers;
 - the expected results were frozen on the committed sample build; on another build (the landed
   files) the cases are expected to score wrong;
 - drift shows only where a changed definition changes a frozen result: a change that leaves every
@@ -57,17 +75,18 @@ Stated limits:
 
 import argparse
 import json
+import math
 import os
 import shutil
 import sys
 import tempfile
-from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any
 
 import duckdb
@@ -83,9 +102,16 @@ from agent.model import Citation, Model, VerifiedQuery, model_from_config
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = REPO / "agent" / "evals" / "golden.yaml"
 SCHEMA = REPO / "agent" / "evals" / "golden.schema.json"
+# Each set `--set` names: its file and its schema.
+SETS = {
+    "golden": (GOLDEN, SCHEMA),
+    "golden-verbatim": (
+        REPO / "agent" / "evals" / "golden-verbatim.yaml",
+        REPO / "agent" / "evals" / "golden-verbatim.schema.json",
+    ),
+}
 
 Value = tuple[str, Any]
-Row = tuple[Value, ...]
 # The scorer runs a cited query again on the local engine only.
 LocalAsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 
@@ -100,13 +126,24 @@ class Result:
 
 @dataclass(frozen=True)
 class Case:
-    """A golden case; `expected` is None when the right answer abstains."""
+    """A golden case; `expected` is None when the right answer abstains, `query` None when no
+    verified query answers it, and its tags empty in a set that has none."""
 
     id: str
     question: str
     persona: str
-    query: str
+    query: str | None
     expected: Result | None
+    may_decline: bool = False
+    family: str = ""
+    wording: str = ""
+    categories: tuple[str, ...] = ()
+    split: str = ""
+
+
+# How a wrong answer that cites one query is counted.
+WRONG_METRIC = "wrong-metric"
+WRONG_NUMBERS = "wrong-numbers"
 
 
 @dataclass(frozen=True)
@@ -114,6 +151,7 @@ class Verdict:
     right: bool
     sure: bool
     reason: str
+    kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -143,8 +181,30 @@ def load_cases(path: Path = GOLDEN, schema: Path = SCHEMA) -> list[Case]:
             if expected.get("abstains")
             else Result(tuple(expected["columns"]), tuple(tuple(r) for r in expected["rows"]))
         )
-        cases.append(Case(case["id"], case["question"], case["persona"], case["query"], result))
+        cases.append(
+            Case(
+                case["id"],
+                case["question"],
+                case["persona"],
+                case.get("query"),
+                result,
+                bool(expected.get("may_decline")),
+                case.get("family", ""),
+                case.get("wording", ""),
+                tuple(case.get("categories", ())),
+                case.get("split", ""),
+            )
+        )
     return cases
+
+
+def detectable_difference(held_out: int, alpha: float = 0.05, power: float = 0.8) -> float:
+    """The smallest difference in the share of right answers between two configurations, each
+    scored on `held_out` cases, that a two-sided test at `alpha` detects with probability `power`:
+    the normal approximation for two independent proportions, each taken at 0.5, where their
+    variance is widest; scoring both on the same cases (a paired test) can only narrow it."""
+    z = NormalDist().inv_cdf
+    return (z(1 - alpha / 2) + z(power)) * math.sqrt(2 * 0.5 * 0.5 / held_out)
 
 
 def canonical(value: Any) -> Value:
@@ -162,31 +222,83 @@ def canonical(value: Any) -> Value:
     return ("other", repr(value))
 
 
-def _rows(result: Result) -> Counter[Row]:
-    return Counter(tuple(canonical(v) for v in row) for row in result.rows)
+# Two numbers are the same figure when they differ by at most this share of the larger: the last
+# bits of a sum of doubles added in another order, never a cent on a total of hundreds of millions.
+RELATIVE = 1e-12
 
 
-def classify(expected: Result | None, executed: Sequence[Result | None]) -> Verdict:
+def _same(a: Value, b: Value) -> bool:
+    if a[0] == b[0] == "number":
+        return math.isclose(a[1], b[1], rel_tol=RELATIVE, abs_tol=RELATIVE)
+    return a == b
+
+
+def _same_rows(got: Result, want: Result) -> bool:
+    """Whether the rows are the same multiset, each value as `_same` compares it: every expected
+    row matched to its own returned row (a bipartite matching, so near-equal rows cannot steal
+    each other's partner)."""
+    if len(got.rows) != len(want.rows):
+        return False
+    have = [tuple(canonical(v) for v in row) for row in got.rows]
+    need = [tuple(canonical(v) for v in row) for row in want.rows]
+    fits = [
+        [i for i, row in enumerate(have) if len(row) == len(w) and all(map(_same, row, w))]
+        for w in need
+    ]
+    partner: dict[int, int] = {}
+
+    def place(j: int, seen: set[int]) -> bool:
+        for i in fits[j]:
+            if i not in seen:
+                seen.add(i)
+                if i not in partner or place(partner[i], seen):
+                    partner[i] = j
+                    return True
+        return False
+
+    return all(place(j, set()) for j in range(len(need)))
+
+
+def classify(
+    expected: Result | None,
+    executed: Sequence[Result | None],
+    *,
+    may_decline: bool = False,
+    metric: str | None = None,
+    chosen: Sequence[str | None] = (),
+) -> Verdict:
     """The verdict on one answer: `expected` is the case's frozen result (None: abstains), and
     `executed` holds, per citation of the answer, what its SQL returned when run again (None: the
-    re-run failed)."""
+    re-run failed). With `may_decline`, citing no query is right too. `metric` is the metric of
+    the case's query and `chosen`, per citation, the metric of the verified query it names (None:
+    the id names none); with both, a wrong answer citing one query is counted as `wrong-metric` or
+    `wrong-numbers`."""
     sure = len(executed) > 0
     if expected is None:
         if sure:
             return Verdict(False, True, "cited a query where the right answer abstains")
         return Verdict(True, False, "abstained")
     if not sure:
+        if may_decline:
+            return Verdict(True, False, "declined, which this case allows")
         return Verdict(False, False, "cited no query")
     if len(executed) > 1:
         return Verdict(False, True, f"cited {len(executed)} queries where one answers")
     (result,) = executed
+    if result is not None and _same_rows(result, expected) and result.columns == expected.columns:
+        return Verdict(True, True, "the cited query returned the expected result")
+    kind, prefix = "", ""
+    if metric is not None and chosen:
+        if chosen[0] != metric:
+            kind, prefix = WRONG_METRIC, f"chose the wrong metric ({chosen[0] or 'none'}): "
+        else:
+            kind, prefix = WRONG_NUMBERS, "right metric, wrong numbers: "
     if result is None:
-        return Verdict(False, True, "the cited query failed when run again")
+        return Verdict(False, True, f"{prefix}the cited query failed when run again", kind)
     if result.columns != expected.columns:
-        return Verdict(False, True, f"columns {list(result.columns)}, not {list(expected.columns)}")
-    if _rows(result) != _rows(expected):
-        return Verdict(False, True, "the rows differ from the expected rows")
-    return Verdict(True, True, "the cited query returned the expected result")
+        columns = f"columns {list(result.columns)}, not {list(expected.columns)}"
+        return Verdict(False, True, prefix + columns, kind)
+    return Verdict(False, True, f"{prefix}the rows differ from the expected rows", kind)
 
 
 def cited(answer: Answer) -> tuple[tuple[str, str], ...]:
@@ -214,8 +326,9 @@ def score(
     """Ask each case's question, its record written to `audit`, and score the answer by running
     what it cites again; with `record`, each case's model is `record(model, case id, persona)`,
     the model `LEDGER_LAB_AGENT_MODEL` names when none is given."""
+    known = queries if queries is not None else load_context()
     if record is not None and model is None:
-        model = model_from_config(os.environ, queries if queries is not None else load_context())
+        model = model_from_config(os.environ, known)
     scored = []
     for case in cases:
         asked = record(model, case.id, case.persona) if record is not None and model else model
@@ -237,13 +350,23 @@ def score(
         if citations:
             connection = as_persona(case.persona)
             executed = [rerun(connection, query, sql) for query, sql in citations]
-        scored.append(Scored(case, classify(case.expected, executed)))
+        verdict = classify(
+            case.expected,
+            executed,
+            may_decline=case.may_decline,
+            metric=known[case.query].metric
+            if case.query is not None and case.query in known
+            else None,
+            chosen=[known[q].metric if q in known else None for q, _ in citations],
+        )
+        scored.append(Scored(case, verdict))
     return scored
 
 
 def report(scored: Sequence[Scored]) -> tuple[str, int]:
-    """The counts and each wrong and infra case, and the exit status: 1 when any case is wrong,
-    else 2 when any is infra."""
+    """The counts, the right answers of each category and split of those judged in it (when any
+    case carries tags), and each wrong and infra case, and the exit status: 1 when any case is
+    wrong, else 2 when any is infra."""
     judged = [(s, s.verdict) for s in scored if s.verdict is not None]
     infra = [s for s in scored if s.verdict is None]
     right = sum(v.right for _, v in judged)
@@ -251,6 +374,16 @@ def report(scored: Sequence[Scored]) -> tuple[str, int]:
     sure = sum(v.sure for _, v in wrong)
     lines = [f"right {right}", f"wrong {len(wrong)}", f"wrong-and-sure {sure}"]
     lines.append(f"infra {len(infra)}")
+    if any(s.case.split for s, _ in judged):
+        lines.append(f"wrong metric {sum(v.kind == WRONG_METRIC for _, v in wrong)}")
+        lines.append(
+            f"right metric, wrong numbers {sum(v.kind == WRONG_NUMBERS for _, v in wrong)}"
+        )
+        tags: dict[str, list[bool]] = {}
+        for s, v in judged:
+            for tag in (*(f"category {c}" for c in s.case.categories), f"split {s.case.split}"):
+                tags.setdefault(tag, []).append(v.right)
+        lines += [f"{tag}: right {sum(r)} of {len(r)}" for tag, r in sorted(tags.items())]
     lines += [f"wrong{' and sure' if v.sure else ''}: {s.case.id}: {v.reason}" for s, v in wrong]
     lines += [f"infra: {s.case.id}: {s.infra}" for s in infra]
     return "\n".join(lines), 1 if wrong else 2 if infra else 0
@@ -290,13 +423,14 @@ def personas_over(warehouse: Path) -> Iterator[Callable[[str], duckdb.DuckDBPyCo
 def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--warehouse", type=Path, help="a local build over the committed samples")
+    parser.add_argument("--set", choices=sorted(SETS), default="golden", help="the set scored")
     parser.add_argument("--case", help="score this case alone, by its id")
     args = parser.parse_args(argv)
-    cases = load_cases()
+    cases = load_cases(*SETS[args.set])
     if args.case is not None:
         cases = [c for c in cases if c.id == args.case]
         if not cases:
-            parser.error(f"no golden case has the id {args.case!r}")
+            parser.error(f"no case of the {args.set} set has the id {args.case!r}")
     with tempfile.TemporaryDirectory(prefix="golden-build-") as scratch:
         from tests.models.dbt_build import build_data, built, git_out
 

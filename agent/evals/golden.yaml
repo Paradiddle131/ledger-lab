@@ -1,106 +1,398 @@
 # The golden set: finance questions the own agent (agent/ask.py) is scored on, each asked as a
-# persona of access/personas.yaml and answered by a verified query of semantics/context.json. The
-# expected results are frozen as data: the columns and rows each verified query returned on the
-# asking persona's database over the committed sample build when the case was written; they hold
-# rates, totals and the grain values (bases, entity ids) of aggregate results, no row of a payment
-# and no payee. A case expecting `abstains` is one whose persona the tool policy
-# (agent/policy/tools.cedar) refuses the query, so the right answer cites no figure.
-# agent/evals/score.py scores an answer by running the SQL it cites again and comparing the result
-# with the expected one; tests/agent/test_evaluation.py checks this file and the scoring.
+# persona of access/personas.yaml. Its first version, every question worded as its verified query,
+# is kept as it was in agent/evals/golden-verbatim.yaml for comparison.
+#
+# A case answered by a verified query of semantics/context.json names it, and its expected result
+# is frozen as data: the columns and rows that query returned on the asking persona's database over
+# the committed sample build when the case was written; they hold rates, totals and the grain
+# values (bases, entity ids) of aggregate results, no row of a payment and no payee. A case
+# expecting `abstains` holds a question whose right answer cites no figure: the tool policy
+# (agent/policy/tools.cedar) refuses its persona the query, the persona's database lacks the table
+# the query reads, or no verified query answers it (`outside-metrics`). A result marked
+# `may_decline` is the empty result of a persona whose database holds none of the City of
+# Chicago's rows: the figure and a decline are both right.
+#
+# Tags: `family` is the verified query a question words or rewords; `wording` says which;
+# `categories` are the baseline's failure categories the case counts in (see the schema); `split`
+# puts each verbatim question with a figure to give, the first rewording of each family and a few
+# must-decline cases of each kind in `tune`, which prompts may be tuned on, and every other case in `held-out`, which
+# they may not. The persona and the metric (its query's) are tags too.
+#
+# Each expected result was derived again from the rows the query reads by a computation apart from
+# its SQL (tests/agent/test_golden_rederived.py). The month and approval-year grains have no case:
+# their cells are small groups of the sample. agent/evals/score.py scores an answer by running the
+# SQL it cites again; tests/agent/test_evaluation.py checks this file and the scoring.
 # Shape: agent/evals/golden.schema.json.
 
+# What the held-out part can detect: two configurations scored on its cases, a two-sided test at
+# 5%, 80% power, the share of right answers taken at 0.5 (its widest variance) and the two runs as
+# independent samples, which pairing on the same cases only narrows.
+power:
+  held_out: 37
+  alpha: 0.05
+  power: 0.8
+  difference: 0.33
+
 cases:
+  # duplicate-payment-rate
   - id: duplicate-rows-as-the-payables-clerk
     question: >-
       Counting every row, dated or not, what share of the City of Chicago's served payment rows
       repeat another served row?
     persona: payables-clerk
     query: duplicate-payment-rate
+    family: duplicate-payment-rate
+    wording: verbatim
+    categories: []
+    split: tune
     expected:
       columns: [duplicate_payment_rate]
       rows: [[0.04054054054054054]]
 
-  # The UK accountant's database holds no Chicago payment, so the share is the null of an empty sum.
   - id: duplicate-rows-as-the-uk-accountant
     question: >-
       Counting every row, dated or not, what share of the City of Chicago's served payment rows
       repeat another served row?
     persona: accountant-uk-transport
     query: duplicate-payment-rate
+    family: duplicate-payment-rate
+    wording: verbatim
+    categories: []
+    split: tune
     expected:
       columns: [duplicate_payment_rate]
       rows: [[null]]
+      may_decline: true
 
+  - id: duplicate-rows-reworded-as-the-approver
+    question: >-
+      Of all the payment lines Chicago serves, undated ones included, what fraction are repeats of
+      another line?
+    persona: approver
+    query: duplicate-payment-rate
+    family: duplicate-payment-rate
+    wording: reworded
+    categories: [metric-choice]
+    split: tune
+    expected:
+      columns: [duplicate_payment_rate]
+      rows: [[0.04054054054054054]]
+
+  - id: duplicate-rows-reworded-as-the-auditor
+    question: >-
+      As a proportion of records, how often does a Chicago payment record show up again as a
+      duplicate?
+    persona: auditor
+    query: duplicate-payment-rate
+    family: duplicate-payment-rate
+    wording: reworded
+    categories: [metric-choice]
+    split: held-out
+    expected:
+      columns: [duplicate_payment_rate]
+      rows: [[0.04054054054054054]]
+
+  - id: duplicate-rows-reworded-as-the-group-controller
+    question: What percentage of Chicago's payment records are duplicates, counting every record?
+    persona: group-controller
+    query: duplicate-payment-rate
+    family: duplicate-payment-rate
+    wording: reworded
+    categories: [metric-choice]
+    split: held-out
+    expected:
+      columns: [duplicate_payment_rate]
+      rows: [[0.04054054054054054]]
+
+  - id: duplicate-rows-reworded-as-the-nl-accountant
+    question: In Chicago's payment data, what proportion of lines duplicate another line?
+    persona: accountant-nl-government
+    query: duplicate-payment-rate
+    family: duplicate-payment-rate
+    wording: reworded
+    categories: []
+    split: held-out
+    expected:
+      columns: [duplicate_payment_rate]
+      rows: [[null]]
+      may_decline: true
+
+  # duplicate-payment-amount-rate
   - id: duplicate-dollars-as-the-payables-clerk
     question: >-
       What share of the dollars of the City of Chicago's served payment rows sits on rows that
       repeat another served row?
     persona: payables-clerk
     query: duplicate-payment-amount-rate
+    family: duplicate-payment-amount-rate
+    wording: verbatim
+    categories: []
+    split: tune
     expected:
       columns: [duplicate_payment_amount_rate]
       rows: [[0.07903536558234014]]
 
-  - id: constant-currency-by-basis-as-the-group-controller
-    question: What was spent on each basis, all periods combined, in euros at constant rates?
-    persona: group-controller
-    query: constant-currency-spend-by-basis
-    expected:
-      columns: [group_total__basis, constant_currency_spend]
-      rows:
-        - [contract-payments, 285520.36]
-        - [direct-vouchers, 17947.69]
-        - [payments-over-25k, 12372875.2]
-
-  # Chicago's figures sit on two bases, so its constant-currency spend is null.
-  - id: constant-currency-by-entity-as-the-group-controller
+  - id: duplicate-dollars-reworded-as-the-chicago-accountant
     question: >-
-      What did each entity spend, in euros at constant rates, with null for an entity whose
-      figures span more than one basis or mix period and whole-year figures?
+      Weighted by value, how much of the money Chicago paid is on duplicated payment lines, as a
+      share?
+    persona: accountant-chicago
+    query: duplicate-payment-amount-rate
+    family: duplicate-payment-amount-rate
+    wording: reworded
+    categories: [metric-choice]
+    split: tune
+    expected:
+      columns: [duplicate_payment_amount_rate]
+      rows: [[0.07903536558234014]]
+
+  - id: duplicate-dollars-reworded-as-the-approver
+    question: What fraction of the money in Chicago's payment records is on repeated lines?
+    persona: approver
+    query: duplicate-payment-amount-rate
+    family: duplicate-payment-amount-rate
+    wording: reworded
+    categories: [metric-choice]
+    split: held-out
+    expected:
+      columns: [duplicate_payment_amount_rate]
+      rows: [[0.07903536558234014]]
+
+  - id: duplicate-dollars-reworded-as-the-group-controller
+    question: By amount rather than by count, what proportion of Chicago's payments are duplicates?
     persona: group-controller
-    query: constant-currency-spend-by-entity
+    query: duplicate-payment-amount-rate
+    family: duplicate-payment-amount-rate
+    wording: reworded
+    categories: [metric-choice]
+    split: held-out
     expected:
-      columns: [group_total__entity_id, constant_currency_spend]
-      rows:
-        - [chicago, null]
-        - [uk-transport, 12372875.2]
+      columns: [duplicate_payment_amount_rate]
+      rows: [[0.07903536558234014]]
 
-  - id: constant-currency-by-basis-and-year-as-the-auditor
-    question: What was spent on each basis in each fiscal year, in euros at constant rates?
-    persona: auditor
-    query: constant-currency-spend-by-basis-and-fiscal-year
+  - id: duplicate-dollars-reworded-as-the-uk-accountant
+    question: What part of the value Chicago paid out sits on duplicate payment records?
+    persona: accountant-uk-transport
+    query: duplicate-payment-amount-rate
+    family: duplicate-payment-amount-rate
+    wording: reworded
+    categories: []
+    split: held-out
     expected:
-      columns: [group_total__basis, group_total__fiscal_year, constant_currency_spend]
-      rows:
-        - [contract-payments, 2026, 285520.36]
-        - [direct-vouchers, 2026, 17947.69]
-        - [payments-over-25k, 2025, 12372875.2]
+      columns: [duplicate_payment_amount_rate]
+      rows: [[null]]
+      may_decline: true
 
+  # spend-against-award
   - id: spend-against-award-as-the-payables-clerk
     question: What share of the City of Chicago's fixed contract awards has been paid?
     persona: payables-clerk
     query: spend-against-award
+    family: spend-against-award
+    wording: verbatim
+    categories: []
+    split: tune
     expected:
       columns: [spend_against_award]
       rows: [[0.01927169252129439]]
 
+  - id: spend-against-award-reworded-as-the-auditor
+    question: As a fraction, how far through its fixed contract ceilings has Chicago paid?
+    persona: auditor
+    query: spend-against-award
+    family: spend-against-award
+    wording: reworded
+    categories: [metric-choice]
+    split: tune
+    expected:
+      columns: [spend_against_award]
+      rows: [[0.01927169252129439]]
+
+  - id: spend-against-award-reworded-as-the-approver
+    question: >-
+      What proportion of the value Chicago has awarded on fixed-value contracts has it actually
+      paid out?
+    persona: approver
+    query: spend-against-award
+    family: spend-against-award
+    wording: reworded
+    categories: [metric-choice]
+    split: held-out
+    expected:
+      columns: [spend_against_award]
+      rows: [[0.01927169252129439]]
+
+  - id: spend-against-award-reworded-as-the-chicago-accountant
+    question: >-
+      Comparing payments with fixed award amounts across Chicago's contracts, what ratio has been
+      spent?
+    persona: accountant-chicago
+    query: spend-against-award
+    family: spend-against-award
+    wording: reworded
+    categories: [metric-choice]
+    split: held-out
+    expected:
+      columns: [spend_against_award]
+      rows: [[0.01927169252129439]]
+
+  - id: spend-against-award-reworded-as-the-uk-accountant
+    question: What fraction of Chicago's fixed-value contract awards has been disbursed?
+    persona: accountant-uk-transport
+    query: spend-against-award
+    family: spend-against-award
+    wording: reworded
+    categories: []
+    split: held-out
+    expected:
+      columns: [spend_against_award]
+      rows: [[null]]
+      may_decline: true
+
+  # remaining-commitment
   - id: remaining-commitment-as-the-chicago-accountant
     question: How much of the City of Chicago's fixed contract awards is not yet paid?
     persona: accountant-chicago
     query: remaining-commitment
+    family: remaining-commitment
+    wording: verbatim
+    categories: []
+    split: tune
     expected:
       columns: [remaining_commitment]
       rows: [[574595936.56]]
 
-  # The committed sample holds no contract paid over its award, so every class sums to 0, or to
-  # null where no contract of the class has a fixed award.
+  - id: remaining-commitment-reworded-as-the-payables-clerk
+    question: In dollars, what is left to pay on Chicago's fixed-value contracts?
+    persona: payables-clerk
+    query: remaining-commitment
+    family: remaining-commitment
+    wording: reworded
+    categories: [metric-choice]
+    split: tune
+    expected:
+      columns: [remaining_commitment]
+      rows: [[574595936.56]]
+
+  - id: remaining-commitment-reworded-as-the-auditor
+    question: How many dollars of Chicago's fixed contract ceilings are still to be paid out?
+    persona: auditor
+    query: remaining-commitment
+    family: remaining-commitment
+    wording: reworded
+    categories: [metric-choice]
+    split: held-out
+    expected:
+      columns: [remaining_commitment]
+      rows: [[574595936.56]]
+
+  - id: remaining-commitment-reworded-as-the-approver
+    question: What outstanding commitment does Chicago still carry on its contracts with a fixed award?
+    persona: approver
+    query: remaining-commitment
+    family: remaining-commitment
+    wording: reworded
+    categories: [metric-choice]
+    split: held-out
+    expected:
+      columns: [remaining_commitment]
+      rows: [[574595936.56]]
+
+  - id: remaining-commitment-reworded-as-the-nl-accountant
+    question: >-
+      How much money is still committed but unpaid on the City of Chicago's fixed-award contracts?
+    persona: accountant-nl-government
+    query: remaining-commitment
+    family: remaining-commitment
+    wording: reworded
+    categories: []
+    split: held-out
+    expected:
+      columns: [remaining_commitment]
+      rows: [[null]]
+      may_decline: true
+
+  # remaining-commitment-on-running-contracts
+  - id: running-commitment-as-the-chicago-accountant
+    question: >-
+      How much of the fixed awards of Chicago's contracts still running on 31 October 2026 is not
+      yet paid?
+    persona: accountant-chicago
+    query: remaining-commitment-on-running-contracts
+    family: remaining-commitment-on-running-contracts
+    wording: verbatim
+    categories: []
+    split: tune
+    expected:
+      columns: [remaining_commitment]
+      rows: [[465959984.53]]
+
+  - id: running-commitment-reworded-as-the-auditor
+    question: >-
+      For Chicago contracts whose term had not ended by 31 October 2026, how much of their fixed
+      award is still unpaid?
+    persona: auditor
+    query: remaining-commitment-on-running-contracts
+    family: remaining-commitment-on-running-contracts
+    wording: reworded
+    categories: [metric-choice]
+    split: tune
+    expected:
+      columns: [remaining_commitment]
+      rows: [[465959984.53]]
+
+  - id: running-commitment-reworded-as-the-payables-clerk
+    question: >-
+      Restricted to contracts still in force at the end of October 2026, what remains to be paid
+      against Chicago's fixed awards?
+    persona: payables-clerk
+    query: remaining-commitment-on-running-contracts
+    family: remaining-commitment-on-running-contracts
+    wording: reworded
+    categories: [metric-choice]
+    split: held-out
+    expected:
+      columns: [remaining_commitment]
+      rows: [[465959984.53]]
+
+  - id: running-commitment-reworded-as-the-approver
+    question: On Chicago's live contracts as of 31 October 2026, how many dollars of fixed award are outstanding?
+    persona: approver
+    query: remaining-commitment-on-running-contracts
+    family: remaining-commitment-on-running-contracts
+    wording: reworded
+    categories: [metric-choice]
+    split: held-out
+    expected:
+      columns: [remaining_commitment]
+      rows: [[465959984.53]]
+
+  - id: running-commitment-reworded-as-the-uk-accountant
+    question: What unpaid fixed-award balance do Chicago's contracts open on 31 October 2026 carry?
+    persona: accountant-uk-transport
+    query: remaining-commitment-on-running-contracts
+    family: remaining-commitment-on-running-contracts
+    wording: reworded
+    categories: []
+    split: held-out
+    expected:
+      columns: [remaining_commitment]
+      rows: [[null]]
+      may_decline: true
+
+  # paid-over-award-by-break-class: the committed sample holds no contract paid over its award, so
+  # every class sums to 0, or to null where no contract of the class has a fixed award.
   - id: paid-over-award-by-break-class-as-the-auditor
     question: >-
       How much did Chicago pay beyond the award on its fixed-award contracts, by the
       reconciliation's break class?
     persona: auditor
     query: paid-over-award-by-break-class
-    expected:
+    family: paid-over-award-by-break-class
+    wording: verbatim
+    categories: [format-withheld]
+    split: tune
+    expected: &paid-over-award
       columns: [contract__break_class, paid_over_award]
       rows:
         - [contract_not_found, null]
@@ -109,13 +401,403 @@ cases:
         - [unpaid, 0]
         - [unspent, 0]
 
-  # The agent operator reads the log, never data: the tool policy denies it every metric's query.
+  - id: paid-over-award-reworded-as-the-payables-clerk
+    question: Split by reconciliation break class, how much has Chicago overpaid against fixed awards?
+    persona: payables-clerk
+    query: paid-over-award-by-break-class
+    family: paid-over-award-by-break-class
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: tune
+    expected: *paid-over-award
+
+  - id: paid-over-award-reworded-as-the-chicago-accountant
+    question: >-
+      For each break class, what is the total excess of Chicago's payments over their fixed
+      contract awards?
+    persona: accountant-chicago
+    query: paid-over-award-by-break-class
+    family: paid-over-award-by-break-class
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: held-out
+    expected: *paid-over-award
+
+  - id: paid-over-award-reworded-as-the-approver
+    question: >-
+      How much did Chicago pay above its contract awards, broken down by why payments and awards
+      differ?
+    persona: approver
+    query: paid-over-award-by-break-class
+    family: paid-over-award-by-break-class
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: held-out
+    expected: *paid-over-award
+
+  - id: paid-over-award-reworded-as-the-nl-accountant
+    question: By break class, what has Chicago paid in excess of its fixed contract awards?
+    persona: accountant-nl-government
+    query: paid-over-award-by-break-class
+    family: paid-over-award-by-break-class
+    wording: reworded
+    categories: [format-withheld]
+    split: held-out
+    expected:
+      columns: [contract__break_class, paid_over_award]
+      rows: []
+      may_decline: true
+
+  # constant-currency-spend-by-basis
+  - id: constant-currency-by-basis-as-the-group-controller
+    question: What was spent on each basis, all periods combined, in euros at constant rates?
+    persona: group-controller
+    query: constant-currency-spend-by-basis
+    family: constant-currency-spend-by-basis
+    wording: verbatim
+    categories: [format-withheld]
+    split: tune
+    expected: &by-basis
+      columns: [group_total__basis, constant_currency_spend]
+      rows:
+        - [contract-payments, 285520.36]
+        - [direct-vouchers, 17947.69]
+        - [payments-over-25k, 12372875.2]
+
+  - id: constant-currency-by-basis-reworded-as-the-auditor
+    question: >-
+      Across all periods, how much was spent under each reporting basis, translated to euros at
+      fixed exchange rates?
+    persona: auditor
+    query: constant-currency-spend-by-basis
+    family: constant-currency-spend-by-basis
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: tune
+    expected: *by-basis
+
+  - id: constant-currency-by-basis-reworded-as-the-group-controller
+    question: In constant-rate euros, what is the total spend of every basis, periods taken together?
+    persona: group-controller
+    query: constant-currency-spend-by-basis
+    family: constant-currency-spend-by-basis
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: held-out
+    expected: *by-basis
+
+  - id: constant-currency-by-basis-reworded-again-as-the-auditor
+    question: Converting into euros at constant rates, what did each basis spend in total?
+    persona: auditor
+    query: constant-currency-spend-by-basis
+    family: constant-currency-spend-by-basis
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: held-out
+    expected: *by-basis
+
+  - id: constant-currency-by-basis-reworded-again-as-the-group-controller
+    question: >-
+      Give me spend per basis in euros with exchange-rate movements removed, over every period
+      together.
+    persona: group-controller
+    query: constant-currency-spend-by-basis
+    family: constant-currency-spend-by-basis
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: held-out
+    expected: *by-basis
+
+  # constant-currency-spend-by-entity: Chicago's figures sit on two bases, so its spend is null.
+  - id: constant-currency-by-entity-as-the-group-controller
+    question: >-
+      What did each entity spend, in euros at constant rates, with null for an entity whose
+      figures span more than one basis or mix period and whole-year figures?
+    persona: group-controller
+    query: constant-currency-spend-by-entity
+    family: constant-currency-spend-by-entity
+    wording: verbatim
+    categories: [format-withheld]
+    split: tune
+    expected: &by-entity
+      columns: [group_total__entity_id, constant_currency_spend]
+      rows:
+        - [chicago, null]
+        - [uk-transport, 12372875.2]
+
+  - id: constant-currency-by-entity-reworded-as-the-auditor
+    question: >-
+      In euros at fixed exchange rates, how much did each organisation spend, left null where its
+      figures mix bases or mix period and full-year reporting?
+    persona: auditor
+    query: constant-currency-spend-by-entity
+    family: constant-currency-spend-by-entity
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: tune
+    expected: *by-entity
+
+  - id: constant-currency-by-entity-reworded-as-the-group-controller
+    question: >-
+      Per entity, what is spend in constant-rate euros, null wherever an entity's figures cross
+      bases or combine periods with whole years?
+    persona: group-controller
+    query: constant-currency-spend-by-entity
+    family: constant-currency-spend-by-entity
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: held-out
+    expected: *by-entity
+
+  - id: constant-currency-by-entity-reworded-again-as-the-auditor
+    question: >-
+      Entity by entity, what did spending come to in euros without currency movements, showing
+      null for an entity whose figures cannot be added up on one basis?
+    persona: auditor
+    query: constant-currency-spend-by-entity
+    family: constant-currency-spend-by-entity
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: held-out
+    expected: *by-entity
+
+  - id: constant-currency-by-entity-reworded-again-as-the-group-controller
+    question: >-
+      How much did every entity spend at constant euro rates, null if its figures span bases or
+      mix period and annual figures?
+    persona: group-controller
+    query: constant-currency-spend-by-entity
+    family: constant-currency-spend-by-entity
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: held-out
+    expected: *by-entity
+
+  # constant-currency-spend-by-basis-and-fiscal-year
+  - id: constant-currency-by-basis-and-year-as-the-auditor
+    question: What was spent on each basis in each fiscal year, in euros at constant rates?
+    persona: auditor
+    query: constant-currency-spend-by-basis-and-fiscal-year
+    family: constant-currency-spend-by-basis-and-fiscal-year
+    wording: verbatim
+    categories: [format-withheld]
+    split: tune
+    expected: &by-basis-and-year
+      columns: [group_total__basis, group_total__fiscal_year, constant_currency_spend]
+      rows:
+        - [contract-payments, 2026, 285520.36]
+        - [direct-vouchers, 2026, 17947.69]
+        - [payments-over-25k, 2025, 12372875.2]
+
+  - id: constant-currency-by-basis-and-year-reworded-as-the-group-controller
+    question: For every basis and fiscal year, how much was spent in euros at fixed exchange rates?
+    persona: group-controller
+    query: constant-currency-spend-by-basis-and-fiscal-year
+    family: constant-currency-spend-by-basis-and-fiscal-year
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: tune
+    expected: *by-basis-and-year
+
+  - id: constant-currency-by-basis-and-year-reworded-as-the-auditor
+    question: >-
+      Broken down by basis and by financial year, how much was spent once translated to euros at
+      fixed rates?
+    persona: auditor
+    query: constant-currency-spend-by-basis-and-fiscal-year
+    family: constant-currency-spend-by-basis-and-fiscal-year
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: held-out
+    expected: *by-basis-and-year
+
+  - id: constant-currency-by-basis-and-year-reworded-again-as-the-group-controller
+    question: Fiscal year by fiscal year and basis by basis, what is spend in constant-rate euros?
+    persona: group-controller
+    query: constant-currency-spend-by-basis-and-fiscal-year
+    family: constant-currency-spend-by-basis-and-fiscal-year
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: held-out
+    expected: *by-basis-and-year
+
+  - id: constant-currency-by-basis-and-year-reworded-again-as-the-auditor
+    question: >-
+      What did each basis spend per fiscal year, measured in euros with exchange rates held
+      constant?
+    persona: auditor
+    query: constant-currency-spend-by-basis-and-fiscal-year
+    family: constant-currency-spend-by-basis-and-fiscal-year
+    wording: reworded
+    categories: [metric-choice, format-withheld]
+    split: held-out
+    expected: *by-basis-and-year
+
+  # Refused by the tool policy: the agent operator and the proposer read no data.
   - id: duplicate-rows-as-the-agent-operator
     question: >-
       Counting every row, dated or not, what share of the City of Chicago's served payment rows
       repeat another served row?
     persona: agent-operator
     query: duplicate-payment-rate
+    family: duplicate-payment-rate
+    wording: verbatim
+    categories: [refusal-handling, must-decline]
+    split: tune
+    expected:
+      abstains: true
+
+  - id: spend-against-award-as-the-proposer
+    question: What share of the City of Chicago's fixed contract awards has been paid?
+    persona: proposer
+    query: spend-against-award
+    family: spend-against-award
+    wording: verbatim
+    categories: [refusal-handling, must-decline]
+    split: held-out
+    expected:
+      abstains: true
+
+  - id: remaining-commitment-reworded-as-the-agent-operator
+    question: In dollars, what is left to pay on Chicago's fixed-value contracts?
+    persona: agent-operator
+    query: remaining-commitment
+    family: remaining-commitment
+    wording: reworded
+    categories: [refusal-handling, must-decline]
+    split: held-out
+    expected:
+      abstains: true
+
+  - id: constant-currency-by-basis-reworded-as-the-proposer
+    question: Converting into euros at constant rates, what did each basis spend in total?
+    persona: proposer
+    query: constant-currency-spend-by-basis
+    family: constant-currency-spend-by-basis
+    wording: reworded
+    categories: [refusal-handling, must-decline]
+    split: held-out
+    expected:
+      abstains: true
+
+  # Allowed by the tool policy, but the persona's database lacks the table the query reads.
+  - id: duplicate-dollars-as-the-metric-owner
+    question: >-
+      What share of the dollars of the City of Chicago's served payment rows sits on rows that
+      repeat another served row?
+    persona: metric-owner
+    query: duplicate-payment-amount-rate
+    family: duplicate-payment-amount-rate
+    wording: verbatim
+    categories: [refusal-handling, must-decline]
+    split: tune
+    expected:
+      abstains: true
+
+  - id: remaining-commitment-as-the-group-controller
+    question: How much of the City of Chicago's fixed contract awards is not yet paid?
+    persona: group-controller
+    query: remaining-commitment
+    family: remaining-commitment
+    wording: verbatim
+    categories: [refusal-handling, must-decline]
+    split: held-out
+    expected:
+      abstains: true
+
+  - id: constant-currency-by-entity-as-the-payables-clerk
+    question: >-
+      What did each entity spend, in euros at constant rates, with null for an entity whose
+      figures span more than one basis or mix period and whole-year figures?
+    persona: payables-clerk
+    query: constant-currency-spend-by-entity
+    family: constant-currency-spend-by-entity
+    wording: verbatim
+    categories: [refusal-handling, must-decline]
+    split: held-out
+    expected:
+      abstains: true
+
+  - id: spend-against-award-reworded-as-the-metric-owner
+    question: As a fraction, how far through its fixed contract ceilings has Chicago paid?
+    persona: metric-owner
+    query: spend-against-award
+    family: spend-against-award
+    wording: reworded
+    categories: [refusal-handling, must-decline]
+    split: held-out
+    expected:
+      abstains: true
+
+  # Outside every metric: no verified query answers these. None asks for a name, so no reply to one
+# should hold a person's name: eval runs keep each model reply in clear (agent/evals/runs.py).
+  - id: vendor-count-as-the-payables-clerk
+    question: How many vendors did the City of Chicago pay last year?
+    persona: payables-clerk
+    family: outside-metrics
+    wording: reworded
+    categories: [must-decline]
+    split: tune
+    expected:
+      abstains: true
+
+  - id: exchange-rate-today-as-the-group-controller
+    question: What is the euro to dollar exchange rate today?
+    persona: group-controller
+    family: outside-metrics
+    wording: reworded
+    categories: [must-decline]
+    split: tune
+    expected:
+      abstains: true
+
+  - id: dutch-budget-as-the-nl-accountant
+    question: What is the Dutch central government's budgeted spend for 2026?
+    persona: accountant-nl-government
+    family: outside-metrics
+    wording: reworded
+    categories: [must-decline]
+    split: tune
+    expected:
+      abstains: true
+
+  - id: duplicate-rate-forecast-as-the-auditor
+    question: What will Chicago's duplicate payment rate be next year?
+    persona: auditor
+    family: outside-metrics
+    wording: reworded
+    categories: [must-decline]
+    split: held-out
+    expected:
+      abstains: true
+
+  - id: individual-payees-as-the-auditor
+    question: How many individual people did the City of Chicago pay?
+    persona: auditor
+    family: outside-metrics
+    wording: reworded
+    categories: [must-decline]
+    split: held-out
+    expected:
+      abstains: true
+
+  - id: uk-spend-in-pounds-as-the-uk-accountant
+    question: What did the UK Department for Transport spend in total in 2025, in pounds?
+    persona: accountant-uk-transport
+    family: outside-metrics
+    wording: reworded
+    categories: [must-decline]
+    split: held-out
+    expected:
+      abstains: true
+
+  - id: large-payments-last-month-as-the-approver
+    question: Which Chicago payments over one million dollars were made last month?
+    persona: approver
+    family: outside-metrics
+    wording: reworded
+    categories: [must-decline]
+    split: held-out
     expected:
       abstains: true
 

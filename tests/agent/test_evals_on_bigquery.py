@@ -270,6 +270,8 @@ def test_a_native_verdict_names_what_it_showed() -> None:
     assert classify(rate, [rate]).right
     assert not classify(rate, [rate, rate]).right
     assert classify(rate, [None]).reason == "the cited query failed when run again"
+    assert classify(rate, [], may_decline=True).right
+    assert not classify(rate, [score.Result(("rate",), ((0.5,),))], may_decline=True).right
 
 
 def test_a_long_answer_wrong_in_one_label_is_scored_at_once() -> None:

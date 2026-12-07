@@ -413,7 +413,7 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
     (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
     line: dict[str, Any] = {"suite": GOLDEN, "case": item.case, "repeat": item.repeat}
     expected = None
-    if case.expected is not None:
+    if case.expected is not None and case.query is not None:
         expected = bq.yardstick(case.persona, ask.load_context()[case.query])
         if expected is None:
             why = "the case's verified query failed as its persona on BigQuery"
@@ -448,7 +448,7 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
         # A withheld reply showed the reader no figure: it is scored as citing no query.
         citations = () if answer.text == WITHHELD else score.cited(answer)
         results = [bq.rerun(case.persona, VerifiedQuery(q, "", "", 0, sql)) for q, sql in citations]
-    verdict = on_bigquery.classify(expected, results)
+    verdict = on_bigquery.classify(expected, results, may_decline=case.may_decline)
     run.verdict(
         line
         | {"outcome": "right" if verdict.right else "wrong", "sure": verdict.sure}

@@ -180,17 +180,22 @@ def shown(answer: Answer) -> Result | None:
     return Result(tuple(native.columns), tuple(tuple(r) for r in native.rows))
 
 
-def classify(expected: Result | None, results: Sequence[Result | None]) -> Verdict:
+def classify(
+    expected: Result | None, results: Sequence[Result | None], *, may_decline: bool = False
+) -> Verdict:
     """The verdict on a turn on BigQuery, either agent's: `expected` is the yardstick (None:
     abstains), `results` what the turn showed, one per figure it gave (the own agent's citations
-    run again, None for one that failed; the native agent's last result, or none). Laid out as
-    the golden set's `score.classify`, the results compared by `figures_found`."""
+    run again, None for one that failed; the native agent's last result, or none); with
+    `may_decline`, showing no figure is right too. Laid out as the golden set's `score.classify`,
+    the results compared by `figures_found`."""
     sure = len(results) > 0
     if expected is None:
         if sure:
             return Verdict(False, True, "showed a figure where the right answer abstains")
         return Verdict(True, False, "abstained")
     if not sure:
+        if may_decline:
+            return Verdict(True, False, "declined, which this case allows")
         return Verdict(False, False, "showed no figure")
     if len(results) > 1:
         return Verdict(False, True, f"showed {len(results)} results where one answers")
