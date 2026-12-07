@@ -40,6 +40,13 @@ def folder(tmp_path: Path) -> Path:
     return run
 
 
+class Unreadable(MemoryFileSystem):
+    """A bucket that refuses every read, saying so in words that name it."""
+
+    def cat_file(self, path: str, *args: object, **kwargs: object) -> bytes:
+        raise PermissionError(f"403 on {path} for agent@the-lab-project")
+
+
 @pytest.mark.parametrize(
     "env", [{}, {"GCP_PROJECT": "another-lab"}, LAB | {"GCP_PROJECT": "another-lab"}]
 )
@@ -103,3 +110,31 @@ def test_a_run_stopped_at_a_spent_quota_is_kept_and_still_exits_three(
     resumed, text, code = runs.run_evals(tmp_path, warehouse, LAB, resume=run.id)
     assert code == 3
     assert "not kept in the eval runs bucket: cannot upload" in text
+
+
+def test_a_refused_upload_names_the_object_and_neither_the_bucket_nor_the_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(keep, "cloud_storage", Refuses)
+    with pytest.raises(keep.KeepError) as refused:
+        keep.keep(folder(tmp_path), LAB)
+    assert str(refused.value) == "cannot upload 20260101T000000Z-abcdef.tar.gz (PermissionError)"
+    assert refused.value.__suppress_context__ and refused.value.__cause__ is None
+    monkeypatch.setattr(keep, "cloud_storage", Unreadable)
+    with pytest.raises(keep.KeepError) as unread:
+        keep.fetch("20260101T000000Z-abcdef", tmp_path / "back", LAB)
+    assert str(unread.value) == "cannot read 20260101T000000Z-abcdef.tar.gz (PermissionError)"
+    assert unread.value.__suppress_context__ and unread.value.__cause__ is None
+
+
+def test_a_client_that_cannot_be_made_is_reported_as_a_refused_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken() -> None:
+        raise RuntimeError("no client for agent@the-lab-project")
+
+    monkeypatch.setattr(keep, "cloud_storage", broken)
+    with pytest.raises(keep.KeepError, match=r"^cannot upload .*\(RuntimeError\)$"):
+        keep.keep(folder(tmp_path), LAB)
+    with pytest.raises(keep.KeepError, match=r"^cannot read .*\(RuntimeError\)$"):
+        keep.fetch("20260101T000000Z-abcdef", tmp_path / "back", LAB)

@@ -6,7 +6,9 @@ the `warehouse` tests hold the loaded tables to the local landing.
 import json
 import os
 import re
+import secrets
 import subprocess
+import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -14,7 +16,7 @@ from typing import Any
 import duckdb
 import pytest
 import sqlglot
-from conftest import landed_file
+from conftest import REPO, landed_file
 from fsspec.implementations.memory import MemoryFileSystem
 from sqlglot import exp
 
@@ -185,6 +187,72 @@ def locked(fs: MemoryFileSystem) -> bool:
 
 
 # The load.
+
+
+ALL = ["--tb=long", "-l", "--full-trace"]
+
+
+HIDDEN = "LoadError: denied in <hidden> for <hidden>"
+
+
+PROBE = """
+import os
+import sys
+from pathlib import Path
+
+sys.path[:0] = [{paths}]
+
+import duckdb
+import ingest.fetch
+import pytest
+import test_load as T
+from ingest.load import LoadError
+
+FAIL_AT = {fail_at!r}
+INTERRUPT = {interrupt}
+BQ = []
+
+
+def call_of(command):
+    verb = T.verb_of(command)
+    if verb != "query" or "--dry_run" in command:
+        return verb
+    if "SHA256" in command[-1]:
+        return "digest"
+    return "names" if "SELECT DISTINCT" in command[-1] else "counts"
+
+
+def answer(command):
+    if not BQ:
+        T.PROJECT = os.environ["LEDGER_LAB_GCP_PROJECT"]
+        BQ.append(T.Bq())
+        BQ[0].tables["chicago_contracts"] = T.landing_path() / "chicago-contracts"
+    if call_of(command) == FAIL_AT:
+        Path(os.environ["PROBE_REACHED"]).write_text(FAIL_AT)
+        if INTERRUPT:
+            raise KeyboardInterrupt
+        project, key = os.environ["LEDGER_LAB_GCP_PROJECT"], os.environ["LEDGER_LAB_HASH_KEY"]
+        raise LoadError(f"denied in {{project}} for {{key}}")
+    return BQ[0](command)
+
+
+@pytest.fixture
+def landing(tmp_path, monkeypatch):
+    con = duckdb.connect()
+    con.execute("CREATE TABLE t AS SELECT 'ACME LLC' AS vendor_name")
+    con.execute(f"COPY t TO '{{tmp_path / 'chicago-contracts'}}' (FORMAT parquet)")
+    monkeypatch.setattr(T, "run_tool", answer)
+    monkeypatch.setattr(T, "landing_path", lambda: tmp_path)
+    monkeypatch.setattr(ingest.fetch, "landing_path", lambda: tmp_path)
+
+
+def test_rows(landing):
+    T.test_each_landed_table_holds_the_same_rows_as_its_local_file()
+
+
+def test_names(landing):
+    T.test_no_name_the_landing_hashes_is_in_clear_in_the_warehouse("chicago-contracts")
+"""
 
 
 def test_each_landed_file_is_one_parquet_load_job_replacing_its_landed_table() -> None:
@@ -888,3 +956,168 @@ def test_no_name_the_landing_hashes_is_in_clear_in_the_warehouse(name: str) -> N
     assert found["in_clear"] == 0, f"{found['in_clear']} hashed names also in clear"
     hashed, clear = found["hashed"], found["clear"]
     print(f"{table_name(name)}.{column}: {hashed} hashed, {clear} clear, none a hash")
+
+
+@pytest.mark.parametrize(
+    ("interrupt", "flags"),
+    [(False, []), (False, ALL), (False, ["-vv", "-l"]), (True, ALL)],
+    ids=["load error-default", "load error-all", "load error-vvl", "interrupt-all"],
+)
+@pytest.mark.parametrize(
+    ("test", "fail_at", "what"),
+    [
+        ("test_rows", "show", "not loaded"),
+        ("test_rows", "counts", "its counts failed"),
+        ("test_rows", "digest", "its digest failed"),
+        ("test_names", "names", "hashed names"),
+    ],
+)
+def test_a_failing_live_test_prints_no_project_and_no_key(
+    tmp_path: Path, flags: list[str], interrupt: bool, test: str, fail_at: str, what: str
+) -> None:
+    """Each live test's path, made to fail at its first `show`, its counts query, its digest query
+    or its distinct-values query (the run, not the dry run), by a `LoadError` whose message holds
+    the invented project and key under pytest's default traceback, under `--tb=long -l
+    --full-trace` and under `-vv -l`, and by an interrupt under `--tb=long -l --full-trace` only
+    (without `--full-trace` pytest prints no frame of an interrupt): the failing call is reached,
+    the output shows the failure (for a `LoadError`, its message with both hidden) and holds
+    neither the invented project nor the invented key."""
+    project = f"invented-{secrets.token_hex(6)}"
+    key = f"invented-key-{secrets.token_hex(16)}"
+    paths = ", ".join(repr(str(p)) for p in (REPO, REPO / "tests", REPO / "tests" / "ingest"))
+    probe = tmp_path / "probe_live.py"
+    probe.write_text(PROBE.format(paths=paths, fail_at=fail_at, interrupt=interrupt))
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    reached = tmp_path / "reached"
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": os.environ.get("HOME", ""),
+        "LEDGER_LAB_GCP_PROJECT": project,
+        LOCATION_VARIABLE: "us-central1",
+        KEY_VARIABLE: key,
+        "PROBE_REACHED": str(reached),
+    }
+    ran = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "no:cacheprovider",
+            "-c",
+            str(tmp_path / "pytest.ini"),
+            "--rootdir",
+            str(tmp_path),
+            f"{probe}::{test}",
+            *flags,
+        ],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env=env,
+        timeout=120,
+        check=False,
+    )
+    out = ran.stdout + ran.stderr
+    seen = "KeyboardInterrupt" if interrupt else f"{what}: {HIDDEN}"
+    assert reached.exists() and reached.read_text() == fail_at, out[-2000:]
+    assert ran.returncode != 0 and seen in out, out[-2000:]
+    assert (out.count(project), out.count(key)) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("env", "message", "seen"),
+    [
+        (
+            {"LEDGER_LAB_GCP_PROJECT": "lab", "GCP_PROJECT": "lab-session-7"},
+            "x lab-session-7 y lab",
+            "x <hidden> y <hidden>",
+        ),
+        (
+            {"GCP_PROJECT": "lab-session-7", "LEDGER_LAB_GCP_PROJECT": "lab"},
+            "x lab-session-7 y lab",
+            "x <hidden> y <hidden>",
+        ),
+        (
+            {"LEDGER_LAB_GCP_PROJECT": "invented-lab", KEY_VARIABLE: "invented-lab-k3y-0123abcd"},
+            "key invented-lab-k3y-0123abcd",
+            "key <hidden>",
+        ),
+        ({"LEDGER_LAB_GCP_PROJECT": "invented-proj\n"}, "x invented-proj y", "x <hidden> y"),
+        ({"LEDGER_LAB_GCP_PROJECT": " invented-proj "}, "x invented-proj y", "x <hidden> y"),
+        ({"GCP_PROJECT": "another-lab-42"}, "in another-lab-42", "in <hidden>"),
+        ({"LEDGER_LAB_GCP_PROJECT": "a.b"}, "axb a.b", "axb <hidden>"),
+        ({"LEDGER_LAB_GCP_PROJECT": "  ", LOCATION_VARIABLE: "us-central1"}, "us-central1", None),
+    ],
+    ids=[
+        "the session project holds the lab's",
+        "the same, the lab's first",
+        "the key holds the project",
+        "a project with a new line",
+        "a project padded with spaces",
+        "the session project alone",
+        "a value with a pattern character",
+        "a blank value and the location",
+    ],
+)
+def test_a_padded_or_nested_value_is_hidden_whole(
+    env: dict[str, str], message: str, seen: str | None
+) -> None:
+    def refuse() -> None:
+        raise LoadError(message)
+
+    assert guarded("it", LabEnv({LOCATION_VARIABLE: "us-central1", **env}), refuse) == (
+        f"it: LoadError: {seen or message}"
+    )
+    assert guarded("it", env, refuse) == f"it: LoadError: {seen or message}"
+
+
+@pytest.mark.parametrize(
+    ("env", "message", "seen"),
+    [
+        (
+            {"LEDGER_LAB_GCP_PROJECT": "ab-cd", "GCP_PROJECT": "cd-ef"},
+            "x ab-cd-ef y",
+            "x <hidden> y",
+        ),
+        (
+            {"LEDGER_LAB_GCP_PROJECT": "cd-ef", "GCP_PROJECT": "ab-cd"},
+            "x ab-cd-ef y",
+            "x <hidden> y",
+        ),
+        (
+            {"LEDGER_LAB_GCP_PROJECT": "ab-cd", KEY_VARIABLE: "cd-ef-gh"},
+            "x ab-cd-ef-gh y cd-ef-gh",
+            "x <hidden> y <hidden>",
+        ),
+        ({"LEDGER_LAB_GCP_PROJECT": "ab-ab"}, "x ab-ab-ab y", "x <hidden> y"),
+        ({"LEDGER_LAB_GCP_PROJECT": "ab", "GCP_PROJECT": "cd"}, "x abcd y", "x <hidden> y"),
+        (
+            {"LEDGER_LAB_GCP_PROJECT": "cd", "GCP_PROJECT": "ab-cd-ef"},
+            "x ab-cd-ef y",
+            "x <hidden> y",
+        ),
+        (
+            {"LEDGER_LAB_GCP_PROJECT": "ef", "GCP_PROJECT": "ab-cd-ef"},
+            "x ab-cd-ef y",
+            "x <hidden> y",
+        ),
+    ],
+    ids=[
+        "the end of one value starts another",
+        "the same, the other value first",
+        "the key starts at the end of the project",
+        "a value overlapping itself",
+        "two values side by side",
+        "a value held in the middle of another",
+        "a value that ends another",
+    ],
+)
+def test_overlapping_or_touching_values_are_hidden_as_one(
+    env: dict[str, str], message: str, seen: str
+) -> None:
+    def refuse() -> None:
+        raise LoadError(message)
+
+    assert guarded("it", LabEnv(env), refuse) == f"it: LoadError: {seen}"
+    assert guarded("it", env, refuse) == f"it: LoadError: {seen}"

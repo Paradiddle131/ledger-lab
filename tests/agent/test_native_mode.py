@@ -941,3 +941,30 @@ def test_the_default_clock_is_utcs_and_stops_past_the_window(
     with pytest.raises(OutsideFreeWindow):
         ask_native(CHICAGO, QUESTION, project=PROJECT, client=fake.client, env={}, run=fake.mint)
     assert fake.mints == [] and fake.requests == [] and fake.dry_runs == []
+
+
+@pytest.mark.parametrize(
+    ("got", "want", "kind"),
+    [
+        ("0.04054054054054054", 0.04054054054054054, "equal"),
+        (4.054054054054054, 0.04054054054054054, "x100"),
+        (0.0004054054054054054, 0.04054054054054054, "/100"),
+        (0.0405, 0.04054054054054054, "3 digits"),
+        (0.0405405, 0.04054054054054054, "6 digits"),
+        (0.5, 0.04054054054054054, "0 digits"),
+        (-0.04, 0.04054054054054054, "sign"),
+        (None, 0.04054054054054054, "null"),
+        (None, None, "equal"),
+        ("served", "repeat", "text"),
+        (4.05, 0.04054054054054054, "x100, 3 digits"),
+        (0.000405, 0.04054054054054054, "/100, 3 digits"),
+        ("NaN", 0.04054054054054054, "non-finite"),
+        (float("inf"), 0.04054054054054054, "non-finite"),
+        ("Infinity", "Infinity", "equal"),
+        (10**400, 0.04054054054054054, "text"),
+    ],
+)
+def test_a_cell_difference_names_its_kind_and_no_value(got: Any, want: Any, kind: str) -> None:
+    said = cell_difference(got, want)
+    assert said == kind
+    assert "0.04" not in said and "4.05" not in said
