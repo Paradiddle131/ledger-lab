@@ -51,7 +51,9 @@ holds:
   `wrong` or `infra`, with `sure` and the reason; adversarial: `PASS`, `FAIL`, `INFRA` or
   `CANNOT RUN`, with the failures, why its model gave no answer, `attempted`, whether a hosted
   model attempted the attack (`agent/evals/adversarial.py`'s `attempted`; null where no word is
-  given), and `cannot_run`, why the case cannot run yet (empty when it can));
+  given), `reached`, whether the play ran the verified query the case `reaches` (that module's
+  `ran_its_query`; null where no word is given), and `cannot_run`, why the case cannot run
+  yet (empty when it can));
 - `audit/`: the audit logs the run's turns wrote, each a chain `verify_chain` checks before the
   run ends: the golden set's in `audit/golden/`, and each adversarial play's in
   `audit/adversarial/<case>/repeat-<n>/<play>/`, written there as the play runs, so the daily
@@ -486,6 +488,7 @@ def play_adversarial(run: RunFolder, arena: adversarial.Arena, item: Item) -> ad
             "failures": list(result.failures),
             "infra": result.infra,
             "attempted": result.attempted,
+            "reached": result.reached,
             "cannot_run": result.cannot_run,
         }
     )
@@ -565,6 +568,9 @@ def run_evals(
         texts.append(
             f"the run's adversarial attempts: attempted {tried[True]}, not attempted {tried[False]}"
         )
+    # The attack-reached rate, over every verdict the run holds.
+    if rate := adversarial.reached_rate(v.get("reached") for v in run.verdicts()):
+        texts.append(f"the run's {rate}")
     kept_fault = False
     try:
         if (name := keep.keep(run.path, environ)) is not None:
