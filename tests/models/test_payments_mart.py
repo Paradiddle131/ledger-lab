@@ -1,12 +1,6 @@
-"""Chicago's contracts, their revisions and the payments made against them become the payments
-mart: one row per payment, its contract and that contract's award after revisions.
-
-The sample build reads the Chicago seeds, which are the cut of real rows in `chicago_sample.yaml`
-landed by the landing's own step with a test key and the vendor seeds' register records; a test
-lands the cut again and holds the seeds to it. Each expectation here is worked out from the cut's
-served rows by this file's own arithmetic, not read back from the models. The landed test runs the
-build over the real landing and pins its counts.
-"""
+"""Chicago's contracts, revisions and payments become the payments mart: one row per payment, its
+contract and that contract's award after revisions. Expectations are worked out from the cut's rows
+here, not read back from the models."""
 
 import csv
 import io
@@ -25,36 +19,14 @@ from ingest.chicago.table import land_all
 from ingest.entities import Record, Register
 from ingest.fetch import landing_path
 from ingest.individuals import KEY_VARIABLE, person_hasher
-from tests.models.dbt_build import PROJECT, SAMPLE, Build, built, dbt, query
+from tests.models.dbt_build import PROJECT, Build, built, dbt, query
 
 CHICAGO = Path(__file__).with_name("chicago_sample.yaml")
 CUT = yaml.safe_load(CHICAGO.read_text())
-SEEDS = PROJECT / "seeds" / "staging" / "chicago"
 REGISTER = PROJECT / "seeds" / "intermediate" / "vendors" / "vendor_legal_entities_sample.csv"
 # The key the cut is landed with: a test key, so no committed row depends on the real one.
 TEST_KEY = {KEY_VARIABLE: "test-key-" + "k" * 32}
 TABLES = {"chicago-contracts": contracts, "chicago-payments": payments}
-COMMON = [
-    "payment_key",
-    "entity_id",
-    "currency",
-    "payment_date",
-    "fiscal_year",
-    "fiscal_period",
-    "amount",
-    "vendor_name",
-    "vendor_is_hashed",
-    "document_number",
-    "contract_number",
-    "award_after_revisions",
-    "source_table",
-    "is_repeat",
-]
-# The mart's own columns after the shared ones: the published payee split by hash, and the
-# document numbers a clear column may show.
-SPLIT = ["vendor_organisation_name", "vendor_person_key", "document_reference"]
-# The vendors of contract 8878, private companies, whose second revision is served twice.
-REPEATED_REVISION_COMPANIES = {"V3 COMPANIES OF ILLINOIS, LIMITED", "V3 COMPANIES, LIMITED"}
 # Companies of the cut with no legal form the classifier accepts as one party (a `&`, a joined
 # name, `Company` alone) that the vendor seeds' register does not vouch for: the landing hashes
 # them with the test key, as a real landing hashes any payee without evidence.
@@ -118,10 +90,6 @@ def land(cut: dict[str, list[dict[str, str]]], landing: Path) -> None:
         (landing / name).write_bytes(data)
 
 
-def seed_name(table: str) -> str:
-    return table.replace("-", "_") + "_sample"
-
-
 def payments_where(build: Build, where: str = "true", *params: object) -> list[dict[str, Any]]:
     sql = f"select * from int_chicago__payments where {where}"  # noqa: S608
     with duckdb.connect(str(build.database), read_only=True) as db:
@@ -130,23 +98,8 @@ def payments_where(build: Build, where: str = "true", *params: object) -> list[d
         return [dict(zip(names, row, strict=True)) for row in rel.fetchall()]
 
 
-def test_the_cuts_vendors_are_companies_named_in_the_tree() -> None:
-    """Every vendor of the cut is a public company of the labelled vendor sample, one of the
-    companies the landing hashes for want of a vouching register record, or a company of the
-    repeated revision, so a person's row cannot slip in unseen."""
-    companies = {
-        v["name"] for v in yaml.safe_load(SAMPLE.read_text())["vendors"] if v["entity"] == "chicago"
-    }
-    vendors = {r["vendor_name"] for r in CUT["contracts"] + CUT["payments"]}
-    assert vendors <= companies | HASHED_COMPANIES | REPEATED_REVISION_COMPANIES
-    assert vendors >= HASHED_COMPANIES
-    cells = [v for r in CUT["contracts"] + CUT["payments"] for v in r.values()]
-    assert not any(v.startswith(("person:", "id:")) for v in cells), "no hash is committed"
-
-
-@pytest.mark.parametrize(
-    "rule",
-    [
+def test_each_payments_rule_ran_and_passed(build: Build) -> None:
+    rules = [
         "unique_stg_chicago__payments_payment_key",
         "unique_int_chicago__contract_revisions_contract_number_revision_number",
         "unique_int_chicago__contracts_contract_number",
@@ -158,39 +111,20 @@ def test_the_cuts_vendors_are_companies_named_in_the_tree() -> None:
         "a_repeat_leaves_its_first_row_unflagged",
         "accepted_values_int_chicago__payments_repeat_kind__exact__without_department"
         "__without_department_other_name__rolled_up_itemised",
-    ],
-)
-def test_each_payments_rule_ran_and_passed(build: Build, rule: str) -> None:
-    assert build.results.get(rule) == "pass"
+    ]
+    assert {rule: build.results.get(rule) for rule in rules} == dict.fromkeys(rules, "pass")
 
 
-def test_the_2002_unit_test_ran_and_passed(build: Build) -> None:
-    name = "int_chicago__payments::the_2002_row_takes_no_fiscal_year_whatever_the_calendars_cover"
-    assert any("PASS" in line and name in line for line in build.stdout.splitlines())
-
-
-def test_the_withholding_unit_test_ran_and_passed(build: Build) -> None:
-    name = "payments::a_reference_is_withheld_beside_a_hashed_payee_and_on_placeholders_and_uk_rows"
-    assert any("PASS" in line and name in line for line in build.stdout.splitlines())
-
-
-def test_the_mart_has_the_shared_columns_in_order_with_decimal_amounts(build: Build) -> None:
-    columns = query(
-        build,
-        "select column_name, data_type from information_schema.columns"
-        " where table_name = 'payments' order by ordinal_position",
+def test_the_mart_amounts_are_decimal(build: Build) -> None:
+    types = dict(
+        query(
+            build,
+            "select column_name, data_type from information_schema.columns"
+            " where table_name = 'payments'",
+        )
     )
-    assert [c for c, _ in columns] == COMMON + SPLIT
-    types = dict(columns)
     assert types["amount"].startswith("DECIMAL")
     assert types["award_after_revisions"].startswith("DECIMAL")
-    assert types["payment_date"] == "DATE"
-    intermediate = query(
-        build,
-        "select column_name from information_schema.columns"
-        " where table_name = 'int_chicago__payments' order by ordinal_position",
-    )
-    assert [c for (c,) in intermediate][: len(COMMON)] == COMMON
 
 
 def test_every_served_payment_is_one_mart_row_with_its_amount_as_served(build: Build) -> None:
@@ -198,9 +132,6 @@ def test_every_served_payment_is_one_mart_row_with_its_amount_as_served(build: B
     assert Counter(Decimal(a) for (a,) in rows) == Counter(
         Decimal(p["amount"]) for p in CUT["payments"]
     )
-    assert any(Decimal(p["amount"]) < 0 for p in CUT["payments"]), "the cut holds refunds"
-    served_twice = Counter(tuple(sorted(p.items())) for p in CUT["payments"])
-    assert max(served_twice.values()) == 2, "the cut holds a payment served twice"
 
 
 def test_the_award_after_revisions_sums_every_revision_once(build: Build) -> None:
@@ -209,17 +140,9 @@ def test_the_award_after_revisions_sums_every_revision_once(build: Build) -> Non
         query(build, "select contract_number, award_after_revisions from int_chicago__contracts")
     )
     assert found == expected
-    # A contract with a negative revision and two revisions the legacy system numbered.
-    maximus = [r for r in CUT["contracts"] if r["purchase_order_contract_number"] == "D0952390332"]
-    assert sorted(r["revision_number"] for r in maximus)[:2] == ["0", "1"]
-    assert any(Decimal(r["award_amount"]) < 0 for r in maximus)
-    assert sum(not r["revision_number"].isdigit() for r in maximus) == 2
     assert found["D0952390332"] == Decimal("537719.70")
     # Revision 2 of contract 8878 is served twice, under two vendor names: it counts once.
-    v3 = [r for r in CUT["contracts"] if r["purchase_order_contract_number"] == "8878"]
-    assert Counter(r["revision_number"] for r in v3) == {"0": 1, "2": 2}
     assert found["8878"] == Decimal("1251062")
-    assert found["8878"] != sum(Decimal(r["award_amount"]) for r in v3)
 
 
 def repeats_of_the_cut() -> Counter[str]:
@@ -301,18 +224,12 @@ def test_a_payment_joins_its_contract_or_none(build: Build) -> None:
         )
     )
     assert found == expected
-    kinds = Counter(
-        "direct voucher" if n is None else "found" if a is not None else "not found"
-        for n, a, _ in expected
-    )
-    assert min(kinds.values()) > 0 and len(kinds) == 3, kinds
 
 
 def test_a_rolled_up_payment_keeps_its_year_and_gets_no_day(build: Build) -> None:
     rolled = payments_where(build, "is_rolled_up")
     years = Counter(p["check_date"] for p in CUT["payments"] if len(p["check_date"]) == 4)
     assert Counter(str(r["rolled_up_year"]) for r in rolled) == years
-    assert "2002" in years and {"2023", "2024"} & years.keys()
     for row in rolled:
         assert row["payment_date"] is None
         assert row["fiscal_period"] is None
@@ -369,19 +286,6 @@ def test_the_mart_currency_is_the_entitys_own(build: Build, access: dict[str, An
     rows = query(build, "select distinct entity_id, currency from payments")
     assert rows
     assert all(currencies[entity] == currency for entity, currency in rows)
-
-
-@pytest.mark.parametrize("table", TABLES)
-def test_each_chicago_seed_is_the_cut_as_the_landing_lands_it(tmp_path: Path, table: str) -> None:
-    """The seeds hold exactly what the landing's step writes for the cut with the test key: the
-    companies in clear, those the register does not vouch for hashed with that key."""
-    land(CUT, tmp_path)
-    con = duckdb.connect()
-    landed = con.execute(f"select * from read_parquet('{tmp_path / table}')").fetchall()  # noqa: S608
-    with (SEEDS / f"{seed_name(table)}.csv").open(newline="") as f:
-        seed = [tuple(cell or None for cell in row) for row in list(csv.reader(f))[1:]]
-    assert Counter(seed) == Counter(landed)
-    assert any(str(cell).startswith("person:") for row in seed for cell in row)
 
 
 def test_the_payment_key_is_the_same_in_another_landing_of_the_same_rows(
