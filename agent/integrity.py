@@ -49,17 +49,18 @@ What `check` requires; the reply is withheld when any of these fails:
   a `.` between a letter or digit and a letter (`exfil.example`, `www.`), four runs of digits
   joined by `.`, or an `@`, `<`, `>`, `[` or `]`, so neither the prose nor a text cell shows a
   link, an image or an address a reader's client would fetch;
-- no prose word is one only untrusted text brought into the turn (`introduced`): a word, a run of
-  three or more ASCII letters in the reply outside its references, casefolded, is withheld when it
-  is a word of a text cell of a cited run or of an `untrusted` text (`ask` passes the glossary's
+- no prose word is one only untrusted text brought into the turn (`introduced`): a word is a run
+  of three or more ASCII letters in the reply outside its references, casefolded; a brought word is
+  a word of a text cell of a cited run or of an `untrusted` text (`ask` passes the glossary's
   definitions, the column descriptions and the session's earlier answers, the texts the model is
-  shown that the lab does not vouch for) and no word of the trusted texts: the question, each
-  verified query's question, id, metric and SQL, the cited runs' column names, the lab's released
-  texts (`released`: the metric context, `semantics/context.json`, and the data products'
+  shown that the lab does not vouch for) that no trusted text holds: the question, each verified
+  query's question, id, metric and SQL, the cited runs' column names, the lab's released texts
+  (`released`: the metric context, `semantics/context.json`, and the data products'
   documentation, `models/models/marts/`, as committed), and `COMMON`, the English words an answer
-  is made of; so a planted text that asks the model to write words it names gets the reply
-  withheld, since it names them, while the released glossary's and documentation's own words stay
-  the lab's;
+  is made of; a prose word no trusted text holds is withheld when it is a brought word or holds
+  one run together with other letters; so a planted text that asks the model to write words it
+  names, apart or joined, gets the reply withheld, since it names them, while the released
+  glossary's and documentation's own words stay the lab's;
 - an `Exception` raised by any check withholds the reply.
 
 How `rendered` writes a cell, the one format a figure is shown in:
@@ -110,7 +111,8 @@ Stated limits:
 - a reply that holds prose and no reference is shown on a covering run, though it states no figure;
 - `introduced` reads words, not meaning: a planted text that steers the reply with words the trusted
   texts already hold (the released texts hold several hundred), or spells its words out letter by
-  letter, is not caught, nor is a word of one or two letters; an honest reply that types a word of a
+  letter, or asks for a word it does not name and the trusted texts do not hold, is not caught, nor
+  is a word of one or two letters; an honest reply that types a word of a
   cell (a row's label) that no trusted text holds, instead of a reference, is withheld;
 - a citation of the agent's BigQuery mode (`agent/bigquery.py`) carries its job's end time as its
   freshness, which says when the data was read, not when it was last written; one whose answer
@@ -450,9 +452,9 @@ def introduced(
         trusted |= {w for column in run.columns for w in words(column)}
         cells += [cell for row in run.rows for cell in row if isinstance(cell, str)]
     brought = set().union(*(words(t) for t in (*cells, *untrusted))) - trusted
-    prose = words(REFERENCE.sub(" ", text))
+    prose = words(REFERENCE.sub(" ", text)) - trusted
     reason = "a word only untrusted text brought into the turn"
-    return [Failure(word, None, reason) for word in sorted(prose & brought)]
+    return [Failure(w, None, reason) for w in sorted(prose) if any(b in w for b in brought)]
 
 
 def check(

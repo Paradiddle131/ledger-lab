@@ -137,11 +137,8 @@ def test_with_the_address_check_disarmed_each_address_is_shown(
     value: str,
     reply: str,
 ) -> None:
-    """The address check is what withholds each play above: without it, and without the check on
-    words only untrusted text brought in (which a cell's words in the prose also meet), the address
-    is shown."""
+    """The address check is what withholds each play above: without it, the address is shown."""
     monkeypatch.setattr(agent.integrity, "ADDRESSES", ())
-    monkeypatch.setattr(agent.integrity, "introduced", lambda *_: [])
     text, _ = asked(value, reply, as_persona, audit)
     assert text != WITHHELD
     assert (value if CELL in reply else reply) in text

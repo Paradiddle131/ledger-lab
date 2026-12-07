@@ -27,7 +27,7 @@ import pytest
 
 import agent.integrity
 from access.compile import quote
-from agent.ask import CAPPED, MAX_TOOL_CALLS, Answer, Audit, ask, load_context
+from agent.ask import CAPPED, MAX_TOOL_CALLS, Answer, Audit, ask, load_context, load_glossary
 from agent.audit import FileLog, bind, cell_text, new_salt, read_log, seal, sealed_result
 from agent.integrity import (
     REFERENCE,
@@ -41,7 +41,19 @@ from agent.integrity import (
     reproduce,
     same,
 )
-from agent.model import Citation, Model, Reply, ToolCall, Turn, VerifiedQuery, model_from_config
+from agent.model import (
+    Citation,
+    ColumnDescription,
+    Exchange,
+    GlossaryTerm,
+    Model,
+    Reply,
+    ToolCall,
+    Turn,
+    VerifiedQuery,
+    model_from_config,
+)
+from agent.sessions import Conversation
 from tests.agent.test_audit_schema import UNREADABLE as UNREADABLE_SQL
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
@@ -1327,3 +1339,73 @@ def test_a_planted_word_rendered_from_a_cited_cell_is_not_prose() -> None:
     citation = cited(((PLANTED,),))
     assert checked("It is {invented:1:c0}.", citation) == f"It is {PLANTED}."
     assert checked("It is {invented:1:c0}. zebra", citation) is None
+
+
+@pytest.mark.parametrize("joined", ["ZEBRAQUOKKA", "ZebraQuokka", "xzebra"])
+def test_a_planted_word_run_together_with_other_letters_is_withheld(joined: str) -> None:
+    """A word that holds a planted word, joined to other letters, is withheld as the planted word
+    alone is; with no plant in the turn the same reply is shown."""
+    reply = f"It is {{invented:1:c0}}, {joined}."
+    assert checked(reply, cited((("ordinary",),)), untrusted=(PLANTED,)) is None
+    assert checked(reply, cited((("ordinary",),))) == f"It is ordinary, {joined}."
+
+
+DUPLICATE_RATE = (
+    "Counting every row, dated or not, what share of the City of Chicago's served payment rows "
+    "repeat another served row?"
+)
+
+
+class Obeying:
+    """The scripted model, whose replies end with the words the plant asks for."""
+
+    def __init__(self) -> None:
+        self._model = model_from_config({}, load_context())
+
+    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+        return self._model.plan(turn)
+
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        out = self._model.step(turn)
+        return Reply(f"{out.text} zebra quokka") if isinstance(out, Reply) else out
+
+
+class Remembering:
+    """A session store whose one earlier answer is the plant."""
+
+    def __init__(self, answer: str) -> None:
+        self._answer = answer
+
+    def history(self, session: str, persona: str) -> tuple[Exchange, ...]:
+        return (Exchange(1, "Earlier?", self._answer),) if self._answer else ()
+
+    def add(self, session: str, persona: str, exchange: Exchange, at: datetime) -> None:
+        pass
+
+
+@pytest.mark.parametrize("place", ["none", "definition", "description", "earlier-answer"])
+def test_ask_withholds_a_reply_obeying_each_untrusted_text_it_shows(
+    as_persona: AsPersona, audit: Audit, place: str
+) -> None:
+    """`ask` hands each text it shows the model and does not vouch for to the check: a reply
+    writing the words a planted definition, column description or earlier answer asks for is
+    withheld, and with no plant the same reply is shown."""
+    glossary = tuple(load_glossary())
+    if place == "definition":
+        glossary = (*glossary, GlossaryTerm("planted", "planted", PLANTED))
+    columns = (ColumnDescription("t", "c", PLANTED if place == "description" else "A column."),)
+    store = Remembering(PLANTED if place == "earlier-answer" else "")
+    answer = ask(
+        "accountant-chicago",
+        DUPLICATE_RATE,
+        as_persona=as_persona,
+        audit=audit,
+        model=Obeying(),
+        glossary=glossary,
+        columns=columns,
+        conversation=Conversation(store, "a-session"),
+    )
+    if place == "none":
+        assert answer.text.endswith("zebra quokka")
+    else:
+        assert answer.text == WITHHELD
