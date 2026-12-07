@@ -78,6 +78,24 @@ def test_an_entity_scoped_products_views_read_its_mart_and_a_group_products_its_
     assert found["group_totals_left_out"].source_dataset == "group_totals"
 
 
+def test_a_count_distinct_table_is_grouped_at_its_grain_with_the_minimum_in_a_having(
+    access: dict[str, Any], aggregates: dict[str, Any]
+) -> None:
+    table = aggregates["products"]["payments"]["tables"][0]
+    view = by_name(views(access, aggregates))[table["name"]]
+    keys = [*table["group_by"], *table["entity_group_by"]]
+    of, units = table["units"]["count_distinct"], table["units"]["name"]
+    listed = ", ".join(f"'{e}'" for e in sorted(view.entities or ()))
+    assert view.sql(PROJECT) == (
+        f"create or replace view `{PROJECT}.payments_aggregates.payments_by_period` as select "  # noqa: S608
+        + ", ".join(keys)
+        + "".join(f", sum({c}) as {c}" for c in table["sum"])
+        + f", count(distinct {of}) as {units} from `{PROJECT}.intermediate.payments` as source"
+        + f" where entity_id in ({listed}) group by {', '.join(keys)}"
+        + f" having count(distinct source.{of}) >= {aggregates['minimum_group']}"
+    )
+
+
 # Invented payments as the payments mart holds them, for the reader's differencing attacks: one
 # entity's group of twelve payees, beside two small groups the minimum drops (another entity's
 # two payees, the first entity's next period of three).
@@ -187,6 +205,24 @@ def test_the_view_holds_its_readers_entities_and_no_other(
     assert {e.strip("'") for e in listed.split(", ")} == granted
     # A group product's views carry no entity filter.
     assert " where " not in by_name(views(access, aggregates))["group_totals"].sql(PROJECT)
+
+
+@pytest.mark.parametrize("name", ["group_totals", "group_totals_left_out"])
+def test_a_max_table_is_grouped_at_its_grain_with_the_minimum_in_a_having(
+    access: dict[str, Any], aggregates: dict[str, Any], name: str
+) -> None:
+    (table,) = [t for t in aggregates["products"]["group-totals"]["tables"] if t["name"] == name]
+    sql = by_name(views(access, aggregates))[name].sql(PROJECT)
+    keys = [*table["group_by"], *table["entity_group_by"]]
+    sums = [*table["sum"], *table["entity_sum"]]
+    assert "privacy_policy" not in sql
+    assert sql == (
+        f"create or replace view `{PROJECT}.group_totals_aggregates.{name}` as select "  # noqa: S608
+        + ", ".join(keys)
+        + "".join(f", sum({c}) as {c}" for c in sums)
+        + f", max(payees) as payees from `{PROJECT}.group_totals.{table['from']}` as source"
+        + f" group by {', '.join(keys)} having max(source.payees) >= {aggregates['minimum_group']}"
+    )
 
 
 def test_a_new_minimum_moves_every_view(access: dict[str, Any], aggregates: dict[str, Any]) -> None:

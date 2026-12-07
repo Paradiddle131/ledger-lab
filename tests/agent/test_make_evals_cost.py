@@ -1,4 +1,6 @@
-"""`make evals` reads the cost around its run in the lab's own environment only."""
+"""`make evals` reads the lab's cost before and after the run in the lab's own environment, and
+runs it alone elsewhere: make runs over a stub `uv`, first on PATH, that logs each call and answers
+with a chosen exit code; only `platform/gcp_project.py`, which calls nothing, runs for real."""
 
 import os
 import shutil
@@ -59,6 +61,10 @@ def test_in_the_own_environment_the_cost_is_read_before_and_after(tmp_path: Path
     assert make_evals(tmp_path, OWN) == (0, ["cost", "evals", "cost"])
 
 
+def test_a_failed_run_is_still_read_after_and_fails_make(tmp_path: Path) -> None:
+    assert make_evals(tmp_path, OWN, FAKE_EVALS_CODE="3") == (2, ["cost", "evals", "cost"])
+
+
 def test_a_failed_read_before_stops_the_run_and_a_failed_read_after_fails_make(
     tmp_path: Path,
 ) -> None:
@@ -69,10 +75,8 @@ def test_a_failed_read_before_stops_the_run_and_a_failed_read_after_fails_make(
     assert make_evals(after, OWN, FAKE_COST_CODES="0 1") == (2, ["cost", "evals", "cost"])
 
 
-@pytest.mark.parametrize("env", [{"GCP_PROJECT": "another-lab"}])
+@pytest.mark.parametrize(
+    "env", [{}, {"GCP_PROJECT": "another-lab"}, OWN | {"GCP_PROJECT": "another-lab"}]
+)
 def test_elsewhere_the_run_goes_alone(tmp_path: Path, env: dict[str, str]) -> None:
     assert make_evals(tmp_path, env) == (0, ["evals"])
-
-
-def test_a_failed_run_is_still_read_after_and_fails_make(tmp_path: Path) -> None:
-    assert make_evals(tmp_path, OWN, FAKE_EVALS_CODE="3") == (2, ["cost", "evals", "cost"])

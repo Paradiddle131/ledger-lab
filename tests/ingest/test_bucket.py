@@ -113,10 +113,25 @@ def test_files_that_land_together_replace_the_old_ones_and_leave_nothing_else(
     assert held(bucket) == {**NEW, "other": b"kept"}
 
 
+def test_every_new_file_is_uploaded_before_any_old_one_is_touched(
+    bucket: Bucket, fs: Faulty
+) -> None:
+    put(bucket, OLD)
+    bucket.land_all(NEW)
+    assert fs.calls[0] == ("upload", LOCK), "the lock comes first"
+    kinds = [call[0] for call in fs.calls[1:]]
+    assert kinds[:2] == ["upload", "upload"]
+    assert all(call[-1].startswith(".") for call in fs.calls[1:3])
+    assert kinds.count("upload") == 2, "each file is uploaded once"
+    assert fs.calls[-1] == ("delete", LOCK), "the lock goes last"
+
+
 @pytest.mark.parametrize(
     ("failing", "why"),
     [
         (lambda *c: c[0] == "upload" and c[1].startswith(".set-2.new."), "an upload"),
+        (lambda *c: c[0] == "copy" and c[2].startswith(".set-2.old."), "moving one aside"),
+        (lambda *c: c[0] == "copy" and c[1].startswith(".set-1.new."), "placing the first"),
         (lambda *c: c[0] == "copy" and c[1].startswith(".set-2.new."), "placing the second"),
     ],
 )
@@ -125,9 +140,17 @@ def test_a_failure_leaves_the_old_files_as_they_were_and_nothing_else(
 ) -> None:
     put(bucket, OLD)
     fs.fail_on = failing
-    with pytest.raises(BucketError, match="cannot"):
+    with pytest.raises(BucketError, match="cannot") as raised:
         bucket.land_all(NEW)
     assert held(bucket) == OLD, why
+    assert "refused" not in str(raised.value), "the API's words stay out of the message"
+
+
+def test_a_failure_landing_a_new_set_leaves_the_bucket_empty(bucket: Bucket, fs: Faulty) -> None:
+    fs.fail_on = lambda *c: c[0] == "copy" and c[1].startswith(".set-2.new.")
+    with pytest.raises(BucketError):
+        bucket.land_all(NEW)
+    assert held(bucket) == {}
 
 
 def test_a_failed_rollback_keeps_the_old_files_under_the_hidden_names_it_reports(
@@ -149,7 +172,7 @@ def test_a_failed_rollback_keeps_the_old_files_under_the_hidden_names_it_reports
     assert now == {**kept, LOCK: b""}, "no new file and no temporary object stays, the lock does"
 
 
-@pytest.mark.parametrize("killed_at", [0, 7, 14])
+@pytest.mark.parametrize("killed_at", range(15))
 def test_a_process_killed_at_any_call_never_leaves_an_old_file_beside_a_new_one(
     bucket: Bucket, fs: Faulty, killed_at: int
 ) -> None:
@@ -193,13 +216,34 @@ def test_the_lab_landing_bucket_is_accepted() -> None:
     ("landing", "env", "refusal"),
     [
         ("gs://another-bucket", LAB, "the lab's landing bucket"),
+        ("gs://the-lab-project-landing/raw", LAB, "never a folder"),
         ("gs://the-lab-project-landing", {}, "unset"),
+        ("gs://another-lab-landing", {"GCP_PROJECT": "another-lab"}, "may belong to another lab"),
         ("gs://the-lab-project-landing", LAB | {"GCP_PROJECT": "another-lab"}, "another lab"),
     ],
 )
 def test_any_other_bucket_is_refused(landing: str, env: dict[str, str], refusal: str) -> None:
     with pytest.raises(BucketError, match=refusal):
         bucket_name(landing, env)
+
+
+@pytest.mark.parametrize("interrupted_at", range(16))
+def test_ctrl_c_at_any_call_keeps_every_old_file(
+    bucket: Bucket, fs: Faulty, interrupted_at: int
+) -> None:
+    """Ctrl-C once, at any upload, copy or delete: the landing puts the old files back, or has
+    already placed the whole new set, and an old file is never deleted while it is the only copy."""
+    put(bucket, OLD)
+    fs.fail_on = lambda *call: len(fs.calls) == interrupted_at + 1
+    fs.error = KeyboardInterrupt()
+    with contextlib.suppress(KeyboardInterrupt):
+        bucket.land_all(NEW)
+    fs.fail_on = None
+    now = held(bucket)
+    at_names = {name: now.get(name) for name in NEW}
+    assert at_names in (OLD, NEW), at_names
+    if at_names == OLD:
+        assert now == OLD, "a completed rollback leaves nothing else"
 
 
 def test_a_copy_whose_response_is_lost_never_leaves_an_old_file_beside_a_new_one(
@@ -230,7 +274,7 @@ def test_a_second_landing_is_refused_while_one_holds_the_lock(bucket: Bucket) ->
     assert bucket.root not in str(raised.value)
 
 
-@pytest.mark.parametrize("at", [0, 6, 13])
+@pytest.mark.parametrize("at", range(14))
 def test_a_landing_started_during_another_never_mixes_the_sets(
     bucket: Bucket, fs: Faulty, at: int
 ) -> None:
@@ -365,6 +409,7 @@ def test_the_landing_bucket_holds_the_local_landing_byte_for_byte() -> None:
     [
         ("proxy-injected", "anon"),  # behind the cloud session's proxy, which adds the credential
         (None, "google_default"),  # the owner's machine: application default credentials
+        (" \t", "google_default"),  # blank, as platform/cost_check.py reads it
     ],
 )
 def test_the_client_sends_no_credential_behind_the_proxy_and_the_machines_elsewhere(

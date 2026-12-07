@@ -3,7 +3,10 @@
 import gzip
 import hashlib
 import json
+import subprocess
+import sys
 import threading
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,7 +31,8 @@ LICENCE = "https://licence.example.org/open"
 
 class Site:
     """A local HTTP server: fixed files, redirects, one live table behind a query, a gzip-encoded
-    file, and one that cuts its first `cuts` responses short."""
+    file, a server that drips one byte at a time, and one that cuts its first `cuts` responses
+    short."""
 
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {"/file.csv": FILE, "/encoded.csv": GZIPPED}
@@ -52,6 +56,9 @@ class Site:
                 body = site.files.get(url.path)
                 if url.path == "/table":
                     body = site.query(parse_qs(url.query))
+                if url.path == "/drip":
+                    self.drip()
+                    return
                 if url.path == "/cut.csv" and site.cuts > 0:
                     site.cuts -= 1
                     self.cut()
@@ -67,6 +74,18 @@ class Site:
                     self.send_header("Content-Encoding", "gzip")
                 self.end_headers()
                 self.wfile.write(body)
+
+            def drip(self) -> None:
+                self.send_response(200)
+                self.send_header("Content-Length", "1000")
+                self.end_headers()
+                try:
+                    for _ in range(1000):
+                        self.wfile.write(b"x")
+                        self.wfile.flush()
+                        time.sleep(0.02)
+                except OSError:
+                    pass
 
             def cut(self) -> None:
                 """Promise the whole file, send half of it, and close the connection."""
@@ -169,6 +188,47 @@ def test_a_mismatch_fails_and_keeps_nothing(
     assert everything_under(landing) == []
 
 
+def test_the_command_exits_non_zero_on_a_mismatch(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("LEDGER_LAB_LANDING", str(landing))
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(b"something else")))
+    assert fetch.main(["payments"]) == 1
+    assert "does not match" in capsys.readouterr().err
+    assert everything_under(landing) == []
+
+
+def test_the_command_lands_under_the_landing_variable(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("LEDGER_LAB_LANDING", str(landing))
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
+    assert fetch.main(["payments"]) == 0
+    assert (landing / "payments").read_bytes() == FILE
+    assert str(landing / "payments") in capsys.readouterr().out
+
+
+def test_the_landing_path_defaults_to_landing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LEDGER_LAB_LANDING", raising=False)
+    assert fetch.landing_path() == Path("landing")
+
+
+def test_a_redirect_is_followed_and_the_final_bytes_verified(
+    site: Site, landing: Path, write_sources: Callable[..., Path]
+) -> None:
+    write_sources(payments=entry(f"{site.base}/moved.csv", sha256(FILE)))
+    assert fetch.fetch("payments", landing).read_bytes() == FILE
+    assert [r["path"] for r in site.requests] == ["/moved.csv", "/file.csv"]
+
+
 def test_an_entry_without_a_licence_link_is_refused_before_any_request(
     site: Site, landing: Path, write_sources: Callable[..., Path]
 ) -> None:
@@ -179,6 +239,25 @@ def test_an_entry_without_a_licence_link_is_refused_before_any_request(
         fetch.fetch("payments", landing)
     assert site.requests == []
     assert everything_under(landing) == []
+
+
+def test_a_licence_that_is_not_a_link_is_refused(
+    site: Site, landing: Path, write_sources: Callable[..., Path]
+) -> None:
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE), licence="open"))
+    with pytest.raises(fetch.SourcesError, match="licence"):
+        fetch.fetch("payments", landing)
+    assert site.requests == []
+
+
+def test_an_unknown_source_is_refused(
+    landing: Path, write_sources: Callable[..., Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_sources()
+    with pytest.raises(fetch.SourcesError, match="no source named 'payments'"):
+        fetch.fetch("payments", landing)
+    assert fetch.main(["payments"]) == 1
+    assert "no source named" in capsys.readouterr().err
 
 
 def test_an_error_status_fails_and_keeps_nothing(
@@ -199,12 +278,62 @@ def test_a_download_the_server_cuts_short_lands_on_the_retry(
     assert [r["path"] for r in site.requests] == ["/cut.csv", "/cut.csv"]
 
 
+def test_a_download_cut_short_every_time_fails_after_the_last_attempt(
+    site: Site, landing: Path, write_sources: Callable[..., Path]
+) -> None:
+    site.cuts = fetch.ATTEMPTS
+    write_sources(payments=entry(f"{site.base}/cut.csv", sha256(FILE)))
+    with pytest.raises(fetch.FetchError, match=f"after {fetch.ATTEMPTS} attempts"):
+        fetch.fetch("payments", landing)
+    assert len(site.requests) == fetch.ATTEMPTS
+    assert everything_under(landing) == []
+
+
+def test_an_error_status_is_not_retried(
+    site: Site, landing: Path, write_sources: Callable[..., Path]
+) -> None:
+    write_sources(payments=entry(f"{site.base}/gone.csv", sha256(FILE)))
+    with pytest.raises(fetch.FetchError, match="404"):
+        fetch.fetch("payments", landing)
+    assert len(site.requests) == 1
+
+
+def test_a_checksum_mismatch_is_not_retried(
+    site: Site, landing: Path, write_sources: Callable[..., Path]
+) -> None:
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(b"something else")))
+    with pytest.raises(fetch.ChecksumMismatchError):
+        fetch.fetch("payments", landing)
+    assert len(site.requests) == 1
+
+
+def test_the_deadline_holds_across_retries(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fetch, "DEADLINE", 0.3)
+    monkeypatch.setattr(fetch, "BACKOFF", 0.5)
+    site.cuts = fetch.ATTEMPTS
+    write_sources(payments=entry(f"{site.base}/cut.csv", sha256(FILE)))
+    started = time.monotonic()
+    with pytest.raises(fetch.FetchError, match="deadline"):
+        fetch.fetch("payments", landing)
+    assert time.monotonic() - started < 0.5
+    assert len(site.requests) == 1
+
+
 def test_every_host_gets_the_generic_client_name(
     site: Site, landing: Path, write_sources: Callable[..., Path]
 ) -> None:
     write_sources(payments=entry(f"{site.base}/moved.csv", sha256(FILE)))
     fetch.fetch("payments", landing)
-    assert {r["headers"]["User-Agent"] for r in site.requests} == {"ledger-lab research-bot"}
+    agents = {r["headers"]["User-Agent"] for r in site.requests}
+    assert agents == {"ledger-lab research-bot"}
+    for request in site.requests:
+        assert "From" not in request["headers"]
+        assert not any("@" in value for value in request["headers"].values())
 
 
 TABLE_AT_CUT_OFF = b"id,amount\n1,10.00\n2,-3.50\n3,7.25\n"
@@ -255,6 +384,37 @@ def test_a_revised_row_before_the_cut_off_fails_loudly_as_drift(
     assert everything_under(landing) == []
 
 
+def test_a_query_without_a_cut_off_is_refused(
+    site: Site, landing: Path, write_sources: Callable[..., Path]
+) -> None:
+    unpinned = pinned_query(site, sha256(TABLE_AT_CUT_OFF))
+    del unpinned["query"]["cut_off"]
+    write_sources(table=unpinned)
+    with pytest.raises(fetch.SourcesError, match="cut_off"):
+        fetch.fetch("table", landing)
+    assert site.requests == []
+
+
+def test_a_source_step_sees_only_verified_bytes_and_only_its_output_is_written(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[bytes] = []
+
+    def redact(raw: bytes) -> bytes:
+        seen.append(raw)
+        return raw.replace(b"10.00", b"xx")
+
+    monkeypatch.setitem(fetch.STEPS, "payments", redact)
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
+    landed = fetch.fetch("payments", landing)
+    assert seen == [FILE]
+    assert landed.read_bytes() == FILE.replace(b"10.00", b"xx")
+    assert everything_under(landing) == [landed]
+
+
 def test_a_source_step_never_runs_on_unverified_bytes(
     site: Site,
     landing: Path,
@@ -268,6 +428,15 @@ def test_a_source_step_never_runs_on_unverified_bytes(
         fetch.fetch("payments", landing)
     assert seen == []
     assert everything_under(landing) == []
+
+
+def test_a_url_keeps_its_own_query_string(
+    site: Site, landing: Path, write_sources: Callable[..., Path]
+) -> None:
+    site.files["/plain"] = FILE
+    write_sources(payments=entry(f"{site.base}/plain?format=csv&limit=5", sha256(FILE)))
+    fetch.fetch("payments", landing)
+    assert site.requests[0]["query"] == {"format": ["csv"], "limit": ["5"]}
 
 
 def test_the_checksum_is_over_the_bytes_the_publisher_serves(
@@ -299,6 +468,17 @@ def test_a_source_that_names_people_lands_only_its_step_output(
     assert fetch.fetch("payees", landing).read_bytes() == FILE.upper()
 
 
+def test_an_entry_must_say_whether_it_names_people(
+    site: Site, landing: Path, write_sources: Callable[..., Path]
+) -> None:
+    unsaid = entry(f"{site.base}/file.csv", sha256(FILE))
+    del unsaid["names_people"]
+    write_sources(payments=unsaid)
+    with pytest.raises(fetch.SourcesError, match="names_people"):
+        fetch.fetch("payments", landing)
+    assert site.requests == []
+
+
 def test_a_failing_step_is_reported_by_source_without_its_data(
     site: Site,
     landing: Path,
@@ -313,7 +493,13 @@ def test_a_failing_step_is_reported_by_source_without_its_data(
     monkeypatch.setitem(fetch.STEPS, "payments", broken)
     write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
     assert fetch.main(["payments"]) == 1
-    assert "10.00" not in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "payments: its step failed (ValueError)" in err
+    assert "10.00" not in err
+    with pytest.raises(fetch.FetchError) as raised:
+        fetch.fetch("payments", landing)
+    assert raised.value.__cause__ is None
+    assert raised.value.__suppress_context__
     assert everything_under(landing) == []
 
 
@@ -329,6 +515,7 @@ def test_a_failed_write_leaves_no_partial_file_and_reports_it(
     monkeypatch.setenv("LEDGER_LAB_LANDING", str(landing))
     write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
     assert fetch.main(["payments"]) == 1
+    assert "payments: cannot write" in capsys.readouterr().err
     assert everything_under(landing) == [in_the_way, in_the_way / "occupied"]
 
 
@@ -345,9 +532,41 @@ def test_a_response_over_the_byte_cap_fails_and_keeps_nothing(
     assert everything_under(landing) == []
 
 
+def test_a_slow_drip_server_fails_at_the_deadline(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fetch, "DEADLINE", 0.3)
+    write_sources(payments=entry(f"{site.base}/drip", sha256(FILE)))
+    started = time.monotonic()
+    with pytest.raises(fetch.FetchError, match="deadline"):
+        fetch.fetch("payments", landing)
+    assert time.monotonic() - started < 2
+    assert everything_under(landing) == []
+
+
+def test_every_step_names_a_recorded_source() -> None:
+    recorded = fetch.load_sources(fetch.SOURCES)
+    assert set(fetch.STEPS) <= set(recorded)
+
+
 def test_the_checked_in_sources_file_meets_its_schema() -> None:
     load_checked(REPO / "ingest/sources.yaml", REPO / "ingest/sources.schema.json")
     Draft202012Validator.check_schema(json.loads((REPO / "ingest/sources.schema.json").read_text()))
+
+
+def test_the_module_runs_from_the_repo_root() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "ingest.fetch", "no-such-source"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "no source named 'no-such-source'" in result.stderr
 
 
 def test_a_set_lands_every_member_through_its_step_as_one_file(
@@ -380,7 +599,29 @@ def test_a_set_lands_every_member_through_its_step_as_one_file(
     assert everything_under(landing) == [landed]
 
 
-@pytest.mark.parametrize("failing", ["second"])
+def test_a_set_step_may_land_one_file_per_member(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site.files["/second.csv"] = FILE.upper()
+    monkeypatch.setitem(
+        fetch.SET_STEPS, "spend", lambda files: {"spend-1": b"one", "spend-2": b"two"}
+    )
+    write_sources(
+        **{
+            "spend-1": entry(f"{site.base}/file.csv", sha256(FILE), names_people=True),
+            "spend-2": entry(f"{site.base}/second.csv", sha256(FILE.upper()), names_people=True),
+        }
+    )
+    landed = fetch.fetch_set("spend", landing)
+    assert landed == [landing / "spend-1", landing / "spend-2"]
+    assert [path.read_bytes() for path in landed] == [b"one", b"two"]
+    assert everything_under(landing) == landed
+
+
+@pytest.mark.parametrize("failing", ["first", "second"])
 def test_files_that_fail_to_land_together_leave_the_old_ones_as_they_were(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
 ) -> None:
@@ -403,6 +644,54 @@ def test_files_that_fail_to_land_together_leave_the_old_ones_as_they_were(
     assert everything_under(tmp_path) == [first, second]
 
 
+def test_ctrl_c_while_placing_files_puts_the_old_ones_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Interrupted after both old files are moved aside, as the first new one is placed: the old
+    files go back, never deleted while they are the only copy."""
+    first, second = tmp_path / "set-1", tmp_path / "set-2"
+    first.write_bytes(b"old one")
+    second.write_bytes(b"old two")
+    rename = Path.replace
+
+    def replace(self: Path, to: Path) -> Path:
+        if Path(to) == first and self.name.startswith(".set-1.new."):
+            raise KeyboardInterrupt
+        return rename(self, to)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(KeyboardInterrupt):
+        fetch.land_all("set", {first: b"new one", second: b"new two"})
+    assert (first.read_bytes(), second.read_bytes()) == (b"old one", b"old two")
+    assert everything_under(tmp_path) == [first, second]
+
+
+def test_files_whose_rollback_fails_too_keep_the_old_ones_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second new file cannot be placed and the old first one cannot be moved back: neither new
+    file stays, and both old files stay whole under their hidden names, which the error names."""
+    first, second = tmp_path / "set-1", tmp_path / "set-2"
+    first.write_bytes(b"old one")
+    second.write_bytes(b"old two")
+    rename = Path.replace
+
+    def replace(self: Path, to: Path) -> Path:
+        if Path(to) == second and self.name.startswith(".set-2.new."):
+            raise OSError(28, "No space left on device")
+        if Path(to) == first and self.name.startswith(".set-1.old."):
+            raise OSError(5, "Input/output error")
+        return rename(self, to)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(fetch.FetchError, match="kept as"):
+        fetch.land_all("set", {first: b"new one", second: b"new two"})
+    kept = sorted(p.read_bytes() for p in tmp_path.glob(".set-*.old.*"))
+    assert kept == [b"old one", b"old two"]
+    assert not first.exists() and not second.exists()
+    assert not list(tmp_path.glob(".*.new.*"))
+
+
 def test_files_that_land_together_replace_the_old_ones_and_leave_nothing_else(
     tmp_path: Path,
 ) -> None:
@@ -411,6 +700,19 @@ def test_files_that_land_together_replace_the_old_ones_and_leave_nothing_else(
     fetch.land_all("set", {first: b"new one", second: b"new two"})
     assert (first.read_bytes(), second.read_bytes()) == (b"new one", b"new two")
     assert everything_under(tmp_path) == [first, second]
+
+
+@pytest.mark.parametrize("name", sorted(fetch.READS_THE_REGISTER))
+def test_a_set_that_reads_the_register_is_refused_before_any_download_without_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    def no_download(entry: dict) -> bytes:
+        raise AssertionError("nothing is downloaded")
+
+    monkeypatch.setattr(fetch, "download", no_download)
+    with pytest.raises(fetch.SourcesError, match="land it first"):
+        fetch.fetch_set(name, tmp_path)
+    assert everything_under(tmp_path) == []
 
 
 def test_a_set_step_naming_a_file_that_is_no_member_lands_nothing(
@@ -424,6 +726,24 @@ def test_a_set_step_naming_a_file_that_is_no_member_lands_nothing(
     with pytest.raises(fetch.FetchError, match="no member"):
         fetch.fetch_set("spend", landing)
     assert everything_under(landing) == []
+
+
+def test_a_set_member_whose_download_is_cut_short_lands_on_the_retry(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site.cuts = 1
+    monkeypatch.setitem(fetch.SET_STEPS, "spend", lambda files: b"".join(files.values()))
+    write_sources(
+        **{
+            "spend-1": entry(f"{site.base}/file.csv", sha256(FILE)),
+            "spend-2": entry(f"{site.base}/cut.csv", sha256(FILE)),
+        }
+    )
+    assert fetch.fetch_set("spend", landing)[0].read_bytes() == FILE + FILE
+    assert [r["path"] for r in site.requests] == ["/file.csv", "/cut.csv", "/cut.csv"]
 
 
 def test_a_set_whose_members_share_a_url_is_refused_before_any_request(
@@ -458,6 +778,7 @@ def test_a_steps_own_refusal_reaches_the_operator_by_its_message(
     monkeypatch.setitem(fetch.SET_STEPS, "spend", refuse)
     write_sources(**{"spend-1": entry(f"{site.base}/file.csv", sha256(FILE))})
     assert fetch.main(["spend"]) == 1
+    assert "spend: file.csv row 2: the amount is not a sum" in capsys.readouterr().err
     assert everything_under(landing) == []
 
 
@@ -479,6 +800,41 @@ def test_a_set_with_one_drifted_member_lands_nothing_and_never_runs_its_step(
         fetch.fetch_set("spend", landing)
     assert seen == []
     assert everything_under(landing) == []
+
+
+def test_a_set_without_members_is_refused_before_any_request(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(fetch.SET_STEPS, "spend", lambda files: b"")
+    write_sources(spending=entry(f"{site.base}/file.csv", sha256(FILE)))
+    with pytest.raises(fetch.SourcesError, match="no source named 'spend-…'"):
+        fetch.fetch_set("spend", landing)
+    assert site.requests == []
+
+
+def test_the_command_lands_a_set_by_its_name(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LEDGER_LAB_LANDING", str(landing))
+    monkeypatch.setitem(fetch.SET_STEPS, "spend", lambda files: b"".join(files.values()))
+    write_sources(**{"spend-1": entry(f"{site.base}/file.csv", sha256(FILE), names_people=True)})
+    assert fetch.main(["spend"]) == 0
+    assert (landing / "spend").read_bytes() == FILE
+    with pytest.raises(fetch.SourcesError, match="spend-1 names people but has no step"):
+        fetch.fetch("spend-1", landing)
+
+
+def test_every_set_step_names_recorded_members_and_no_source() -> None:
+    recorded = fetch.load_sources(fetch.SOURCES)
+    for name in fetch.SET_STEPS:
+        assert name not in recorded
+        assert any(source.startswith(f"{name}-") for source in recorded), name
 
 
 LAB_BUCKET = "gs://the-lab-project-landing"
@@ -504,6 +860,14 @@ def objects(bucket: Bucket) -> dict[str, bytes]:
     return {name: bucket.read(name) for name in bucket.names()}
 
 
+def test_a_bucket_landing_names_the_lab_bucket_and_no_local_folder(bucket: Bucket) -> None:
+    landing = fetch.landing()
+    assert isinstance(landing, Bucket) and landing.root == bucket.root
+    assert fetch.work_folder() is None
+    with pytest.raises(fetch.FetchError, match="reads a local landing"):
+        fetch.landing_path()
+
+
 def test_a_bucket_landing_of_another_bucket_is_refused_before_any_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -524,6 +888,35 @@ def test_a_source_lands_in_the_bucket_byte_for_byte_and_nothing_else(
     write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
     assert fetch.fetch("payments", bucket) == "payments"
     assert objects(bucket) == {"payments": FILE}
+
+
+def test_a_mismatch_writes_nothing_to_the_bucket(
+    site: Site, bucket: Bucket, write_sources: Callable[..., Path]
+) -> None:
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(b"something else")))
+    with pytest.raises(fetch.ChecksumMismatchError):
+        fetch.fetch("payments", bucket)
+    assert objects(bucket) == {}
+
+
+def test_a_set_lands_in_the_bucket_through_its_step_only(
+    site: Site,
+    bucket: Bucket,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site.files["/second.csv"] = FILE.upper()
+    monkeypatch.setitem(
+        fetch.SET_STEPS, "spend", lambda files: {"spend-1": b"one", "spend-2": b"two"}
+    )
+    write_sources(
+        **{
+            "spend-1": entry(f"{site.base}/file.csv", sha256(FILE), names_people=True),
+            "spend-2": entry(f"{site.base}/second.csv", sha256(FILE.upper()), names_people=True),
+        }
+    )
+    assert fetch.fetch_set("spend", bucket) == ["spend-1", "spend-2"]
+    assert objects(bucket) == {"spend-1": b"one", "spend-2": b"two"}
 
 
 @pytest.mark.parametrize("name", sorted(fetch.READS_THE_REGISTER))
@@ -551,33 +944,30 @@ def test_the_command_lands_in_the_bucket_and_never_prints_its_name(
     assert fetch.main(["payments"]) == 0
     assert objects(bucket) == {"payments": FILE}
     out = capsys.readouterr().out
+    assert out == "payments in the landing bucket\n"
     assert "the-lab-project" not in out and bucket.root not in out
 
 
-@pytest.mark.parametrize("value", ["s3://x"])
+def test_the_command_reports_the_old_copies_an_interrupted_landing_left(
+    site: Site,
+    bucket: Bucket,
+    write_sources: Callable[..., Path],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    bucket.fs.pipe_file(f"{bucket.root}/.payments.old.0", b"an earlier file")
+    bucket.fs.pipe_file(f"{bucket.root}/.payments.new.0", b"an unplaced upload")
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
+    assert fetch.main(["payments"]) == 0
+    assert objects(bucket) == {"payments": FILE, ".payments.old.0": b"an earlier file"}
+    err = capsys.readouterr().err
+    assert "kept .payments.old.0" in err and "delete it by hand" in err
+    assert "the-lab-project" not in err and bucket.root not in err
+
+
+@pytest.mark.parametrize("value", ["GS://another-bucket", "gcs://another-bucket", "s3://x"])
 def test_a_landing_of_another_scheme_is_refused_not_taken_for_a_folder(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
     monkeypatch.setenv("LEDGER_LAB_LANDING", value)
     with pytest.raises(fetch.FetchError, match="a local folder or gs://"):
         fetch.landing()
-
-
-def test_an_entry_must_say_whether_it_names_people(
-    site: Site, landing: Path, write_sources: Callable[..., Path]
-) -> None:
-    unsaid = entry(f"{site.base}/file.csv", sha256(FILE))
-    del unsaid["names_people"]
-    write_sources(payments=unsaid)
-    with pytest.raises(fetch.SourcesError, match="names_people"):
-        fetch.fetch("payments", landing)
-    assert site.requests == []
-
-
-def test_a_licence_that_is_not_a_link_is_refused(
-    site: Site, landing: Path, write_sources: Callable[..., Path]
-) -> None:
-    write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE), licence="open"))
-    with pytest.raises(fetch.SourcesError, match="licence"):
-        fetch.fetch("payments", landing)
-    assert site.requests == []

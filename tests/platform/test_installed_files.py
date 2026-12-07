@@ -40,6 +40,13 @@ def test_a_recorded_file_the_disk_lacks_is_named_with_its_distribution(tmp_path:
     assert installed_files.missing([dist]) == {"demo": ["pkg/__init__.py"]}
 
 
+def test_a_distribution_with_every_recorded_file_is_not_named(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (dist,) = site(tmp_path, "pkg/__init__.py,sha256=y,0\ndemo-1.0.dist-info/RECORD,,\n")
+    assert installed_files.missing([dist]) == {}
+
+
 def run(command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     done = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, check=False)
     assert done.returncode == 0, (
@@ -71,8 +78,10 @@ def test_make_sync_after_a_bigquery_sync_leaves_dbt_importable(tmp_path: Path) -
     assert owners == ["dbt_bigquery", "dbt_core", "dbt_duckdb"]
     assert (shared / "dbt" / "__init__.py").is_file()
 
-    # The plain sync inside `make sync` deletes the file; the repair puts it back.
-    run(["make", "sync"], project, env)
+    synced = run(["make", "sync"], project, env)
+    # The plain sync inside `make sync` deleted the file, and the repair put it back.
+    assert "dbt-core: dbt/__init__.py" in synced.stderr, synced.stderr
+    assert "installed files restored" in synced.stderr, synced.stderr
     assert not list(shared.glob("dbt_bigquery-*.dist-info"))
 
     imported = run(

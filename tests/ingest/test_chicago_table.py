@@ -77,7 +77,13 @@ def test_the_street_columns_are_left_out_of_every_row(tmp_path: Path) -> None:
     [
         "REPAIRS FOR JANE Q EXAMPLE, 2024",
         "ATTN jane  q example",
+        "REPAIRS (JANE Q EXAMPLE)",
+        'REPAIRS "JANE Q EXAMPLE"',
+        "JANE Q EXAMPLE'S GARAGE",
+        "JANE Q EXAMPLE-LOT 2",
+        "JANE Q. EXAMPLE",
         "EXAMPLE, JANE Q",
+        "EXAMPLE,JANE Q.",
     ],
 )
 def test_a_hashed_name_in_another_rows_description_blanks_it(tmp_path: Path, note: str) -> None:
@@ -85,7 +91,7 @@ def test_a_hashed_name_in_another_rows_description_blanks_it(tmp_path: Path, not
     assert other["note"] is None
 
 
-@pytest.mark.parametrize("note", ["REFUND, DECEASED OWNER"])
+@pytest.mark.parametrize("note", ["ESTATE OF A PAYEE, SETTLEMENT", "REFUND, DECEASED OWNER"])
 def test_a_description_with_a_person_marker_is_blanked(tmp_path: Path, note: str) -> None:
     (row,) = landed(tmp_path, (note, COMPANY, "V2", "", ""))
     assert row["note"] is None
@@ -96,6 +102,11 @@ def test_an_organisations_description_is_otherwise_landed_as_served(tmp_path: Pa
         tmp_path, ("", PERSON, "V1", "", ""), ("REPAIRS FOR JANET EXAMPLES", COMPANY, "V2", "", "")
     )
     assert other["note"] == "REPAIRS FOR JANET EXAMPLES"
+
+
+def test_a_name_of_figures_only_blanks_nothing(tmp_path: Path) -> None:
+    _, other = landed(tmp_path, ("", "12345", "V1", "", ""), ("LOT 12345", COMPANY, "V2", "", ""))
+    assert other["note"] == "LOT 12345"
 
 
 def test_a_company_named_after_a_hashed_person_stays_in_clear(tmp_path: Path) -> None:

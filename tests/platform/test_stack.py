@@ -8,6 +8,7 @@ Every test skips where the Docker CLI or its compose plugin is absent.
 
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -62,6 +63,10 @@ def planned_databases(config: dict[str, Any]) -> list[str]:
     return config["services"]["db"]["environment"]["LEDGER_LAB_DATABASES"].split()
 
 
+def test_the_shared_database_is_the_only_service_without_a_profile() -> None:
+    assert list(resolved()["services"]) == ["db"]
+
+
 def test_every_other_service_starts_only_under_its_own_profile() -> None:
     services = resolved("*")["services"]
     for name, service in services.items():
@@ -77,6 +82,13 @@ def test_the_database_is_health_checked_over_tcp_and_bound_to_loopback() -> None
     assert "pg_isready" in check
     assert "-h 127.0.0.1" in check
     assert all(port["host_ip"] == "127.0.0.1" for port in db["ports"])
+
+
+def test_the_stack_declares_one_database_per_planned_service() -> None:
+    names = planned_databases(resolved())
+    assert names
+    assert len(names) == len(set(names))
+    assert all(re.fullmatch(r"[a-z][a-z0-9_]*", name) for name in names), names
 
 
 def test_the_stack_refuses_to_start_without_a_password_from_the_environment() -> None:

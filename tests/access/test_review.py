@@ -8,13 +8,17 @@ tests derive in `platform/gcp`, apart from the code under test. Nothing here cal
 """
 
 import copy
+import json
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from typing import Any
 
+import fences
 import hcl2
 import pytest
+import yaml
 from cost_check import (
     BILLED_READ_PERMISSION,
     BILLING_PERMISSIONS,
@@ -22,17 +26,21 @@ from cost_check import (
     PROJECT_PERMISSIONS,
     READS,
 )
+from jsonschema import Draft202012Validator
 
 from access.review import (
+    OUTPUT,
     REPO,
     Conflict,
     Grant,
+    blocks,
     conflicts,
     declared_grants,
     load_catalogues,
     load_config,
     render,
     review,
+    unquote,
 )
 from tests.platform.test_access_rules import (
     RECORDED,
@@ -211,6 +219,16 @@ def test_the_agent_account_shows_its_roles_its_reach_and_the_conflict_it_holds(
     ) in section
     for tag in docs["columns"]["tags"]:
         assert f"{tag['id']} clear" in section
+    (reach,) = [line for line in section.splitlines() if line.startswith("- Reach:")]
+    for words in (
+        "builder role",
+        "no data role on the project",
+        "only through its cost view",
+        "not the lab project's alone",
+    ):
+        assert words in reach, words
+    for words in ("data editor", "creates datasets"):
+        assert words not in reach, words
     assert (
         "- **Conflict acting as others, not refused:** `enter-and-approve-entry` on chicago: "
         "draft ledger as `proposer`; post ledger as `approver`\n"
@@ -277,8 +295,30 @@ def test_the_report_is_the_same_bytes_each_time_and_names_no_account_or_project(
         assert leak not in written, leak
 
 
+def test_the_report_says_what_declared_and_by_hand_mean_and_who_is_not_reviewed(
+    written: str,
+) -> None:
+    head = written.split("\n## ")[0]
+    assert "may not be in force yet" in head
+    assert "this review does not verify it" in head
+    assert "The project owner, who applies the configuration and administers access" in head
+    assert "`auditor` and `group-controller` own each other." in head
+
+
 def summary(report: str) -> list[list[str]]:
     return table(report.split("\n## ")[0], "Identity")
+
+
+def test_no_summary_cell_reads_as_a_pass_and_every_row_counts_the_unchecked_pairs(
+    written: str, docs: dict[str, Doc]
+) -> None:
+    unchecked = len(docs["review"]["conflicts"]) - len(CHECKABLE)
+    rows = summary(written)
+    assert len(rows) == len(docs["access"]["personas"]) + len(docs["review"]["accounts"])
+    for row in rows:
+        assert row[-1] == f"{unchecked} pairs", row
+        for cell in row:
+            assert not re.search(r"\b(pass|passes|passed|ok|clean)\b", cell, re.IGNORECASE), row
 
 
 def test_every_identity_has_one_owner_a_human_persona_other_than_itself(
@@ -292,6 +332,19 @@ def test_every_identity_has_one_owner_a_human_persona_other_than_itself(
     for identity, owner in owners.items():
         assert owner in humans, identity
         assert owner != identity, identity
+
+
+def test_an_identity_without_an_owner_or_an_owner_of_no_identity_is_refused(
+    docs: dict[str, Doc], config: Config
+) -> None:
+    for change in ("drop", "add"):
+        planted = copy.deepcopy(docs)
+        if change == "drop":
+            del planted["review"]["owners"]["proposer"]
+        else:
+            planted["review"]["owners"]["nobody-at-all"] = "auditor"
+        with pytest.raises(ValueError, match="one owner for each identity"):
+            review(planted, config)
 
 
 HAND_FIELDS = (
@@ -308,11 +361,67 @@ def agent_entry(docs: dict[str, Doc]) -> Doc:
     return agent
 
 
+def test_the_hand_granted_roles_are_the_recorded_narrow_set(docs: dict[str, Doc]) -> None:
+    agent = agent_entry(docs)
+    assert agent.get("project_roles_granted_by_hand", []) == HAND_GRANTED
+    assert agent.get("billing_account_roles_granted_by_hand", []) == HAND_GRANTED_BILLING
+    assert [r["id"] for r in agent["custom_roles_granted_by_hand"]] == HAND_GRANTED_CUSTOM
+    assert [
+        (g["role"], g["view"]) for g in agent.get("table_roles_granted_by_hand", [])
+    ] == HAND_GRANTED_TABLES
+    assert [
+        (g["id"], g["view"]) for g in agent["custom_table_roles_granted_by_hand"]
+    ] == HAND_GRANTED_CUSTOM_TABLES
+
+
 def test_the_cost_views_custom_role_only_reads_the_view(docs: dict[str, Doc]) -> None:
     for role in agent_entry(docs)["custom_table_roles_granted_by_hand"]:
         assert set(role["permissions"]) <= VIEW_READ, role["id"]
     others = [a for a in docs["review"]["accounts"] if a["id"] != "agent"]
     assert all(field not in a for a in others for field in HAND_FIELDS)
+
+
+def declared_custom_roles(config: Config) -> dict[str, Doc]:
+    """Each custom role platform/gcp declares, by its role id, with its title and permissions."""
+    return {
+        unquote(body["role_id"]): {
+            "title": unquote(body["title"]),
+            "permissions": {unquote(p) for p in body["permissions"]},
+        }
+        for address, body in blocks(config, "resource").items()
+        if address.startswith("google_project_iam_custom_role.")
+    }
+
+
+def test_a_declared_custom_role_granted_by_hand_is_recorded_as_declared(
+    docs: dict[str, Doc], config: Config
+) -> None:
+    """A hand grant of a role platform/gcp declares carries its declared title and permissions;
+    a role created by hand is one platform/gcp does not declare."""
+    declared = declared_custom_roles(config)
+    agent = agent_entry(docs)
+    for role in [
+        *agent["custom_roles_granted_by_hand"],
+        *agent.get("custom_table_roles_granted_by_hand", []),
+    ]:
+        if role["created"] == "declared":
+            assert role["id"] in declared, role["id"]
+            assert role["title"] == declared[role["id"]]["title"]
+            assert set(role["permissions"]) == declared[role["id"]]["permissions"]
+        else:
+            assert role["id"] not in declared, role["id"]
+
+
+def test_the_fence_reader_holds_what_the_cost_checks_reads_need_and_nothing_else(
+    docs: dict[str, Doc],
+) -> None:
+    """The fence reader holds the project permissions of the cost check's listed reads and billing
+    a read to the project; the cost check refuses a read its table does not list
+    (tests/platform/test_cost_check.py)."""
+    (reader,) = [
+        r for r in agent_entry(docs)["custom_roles_granted_by_hand"] if r["id"] == "labFenceReader"
+    ]
+    assert set(reader["permissions"]) == CHECK_READS | BILLED
 
 
 def hand_granted_permissions(docs: dict[str, Doc]) -> dict[str, set[str]]:
@@ -333,6 +442,10 @@ def hand_granted_permissions(docs: dict[str, Doc]) -> dict[str, set[str]]:
 # Permissions ending in one of these verbs on a BigQuery or Cloud Storage resource other than jobs
 # (what a job may write is granted on the datasets); a backstop beside the allowlist of what a
 # project-wide hand role may hold, not a list of every write.
+DATA_WRITES = re.compile(
+    r"^(bigquery|storage)\.(?!jobs\.)[A-Za-z]+\.(create|delete|update|updateData|updateTag|setCategory|"
+    r"overrideTimeTravelRestrictions|restore|undelete)$"
+)
 
 
 def test_no_project_wide_hand_role_holds_a_bigquery_or_storage_permission_but_running_queries(
@@ -350,6 +463,51 @@ def test_no_project_wide_hand_role_holds_a_bigquery_or_storage_permission_but_ru
     assert data == set()
 
 
+def test_no_hand_granted_role_holds_a_listed_data_write_verb(docs: dict[str, Doc]) -> None:
+    held = hand_granted_permissions(docs)
+    assert {p for perms in held.values() for p in perms if DATA_WRITES.match(p)} == set()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "bigquery.tables.getData",
+        "bigquery.routines.get",
+        "bigquery.models.getData",
+        "bigquery.rowAccessPolicies.list",
+        "storage.objects.get",
+    ],
+)
+def test_a_project_wide_hand_role_reading_data_is_refused(docs: dict[str, Doc], extra: str) -> None:
+    planted = copy.deepcopy(docs)
+    for role in agent_entry(planted)["custom_roles_granted_by_hand"]:
+        if role["id"] == "labFenceReader":
+            role["permissions"].append(extra)
+    with pytest.raises(AssertionError):
+        test_no_project_wide_hand_role_holds_a_bigquery_or_storage_permission_but_running_queries(
+            planted
+        )
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "bigquery.models.delete",
+        "bigquery.rowAccessPolicies.delete",
+        "storage.objects.create",
+        "bigquery.tables.updateData",
+        "bigquery.datasets.update",
+    ],
+)
+def test_a_hand_role_writing_data_is_refused(docs: dict[str, Doc], extra: str) -> None:
+    planted = copy.deepcopy(docs)
+    for role in agent_entry(planted)["custom_roles_granted_by_hand"]:
+        if role["id"] == "labFenceReader":
+            role["permissions"].append(extra)
+    with pytest.raises(AssertionError):
+        test_no_hand_granted_role_holds_a_listed_data_write_verb(planted)
+
+
 def test_a_hand_made_custom_role_holds_only_the_checks_reads_and_running_queries(
     docs: dict[str, Doc],
 ) -> None:
@@ -359,6 +517,146 @@ def test_a_hand_made_custom_role_holds_only_the_checks_reads_and_running_queries
     allowed = CHECK_READS | QUERY_PERMISSIONS | BILLED
     for role in agent_entry(docs)["custom_roles_granted_by_hand"]:
         assert set(role["permissions"]) <= allowed, role["id"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "iam.serviceAccounts.getAccessToken",
+        "iam.serviceAccounts.signJwt",
+        "iam.serviceAccounts.signBlob",
+        "iam.serviceAccounts.getOpenIdToken",
+        "iam.serviceAccounts.implicitDelegation",
+        "datacatalog.categories.fineGrainedGet",
+        "bigquery.tables.restoreSnapshot",
+    ],
+)
+def test_a_planted_permission_outside_the_allowlist_is_refused(
+    docs: dict[str, Doc], extra: str
+) -> None:
+    planted = copy.deepcopy(docs)
+    agent_entry(planted)["custom_roles_granted_by_hand"].append(
+        {"id": "labPlanted", "title": "Planted", "created": "by hand", "permissions": [extra]}
+    )
+    with pytest.raises(AssertionError):
+        test_a_hand_made_custom_role_holds_only_the_checks_reads_and_running_queries(planted)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "iam.serviceAccounts.getAccessToken",
+        "iam.serviceAccounts.signJwt",
+        "iam.serviceAccounts.signBlob",
+        "iam.serviceAccounts.getOpenIdToken",
+        "iam.serviceAccounts.implicitDelegation",
+        "bigquery.datasets.setIamPolicy",
+    ],
+)
+def test_a_custom_role_minting_tokens_or_setting_access_is_refused(
+    docs: dict[str, Doc], extra: str
+) -> None:
+    planted = copy.deepcopy(docs)
+    for role in agent_entry(planted)["custom_roles_granted_by_hand"]:
+        if role["id"] == "labFenceReader":
+            role["permissions"].append(extra)
+    with pytest.raises(AssertionError):
+        test_no_hand_granted_custom_role_mints_tokens_sets_access_or_moves_a_fence(
+            planted, "labFenceReader"
+        )
+
+
+@pytest.mark.parametrize("missing", ["serviceusage.quotas.get", BILLED_READ_PERMISSION])
+def test_a_fence_reader_lacking_a_service_usage_permission_is_refused(
+    docs: dict[str, Doc], missing: str
+) -> None:
+    planted = copy.deepcopy(docs)
+    for role in agent_entry(planted)["custom_roles_granted_by_hand"]:
+        if role["id"] == "labFenceReader":
+            role["permissions"].remove(missing)
+    with pytest.raises(AssertionError):
+        test_the_fence_reader_holds_what_the_cost_checks_reads_need_and_nothing_else(planted)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ["bigquery.tables.export", "bigquery.tables.getIamPolicy", "bigquery.tables.updateData"],
+)
+def test_a_cost_view_role_beyond_reading_is_refused(docs: dict[str, Doc], extra: str) -> None:
+    planted = copy.deepcopy(docs)
+    agent_entry(planted)["custom_table_roles_granted_by_hand"][0]["permissions"].append(extra)
+    with pytest.raises(AssertionError):
+        test_the_cost_views_custom_role_only_reads_the_view(planted)
+
+
+def test_a_cost_view_role_recorded_as_declared_but_not_declared_is_refused(
+    docs: dict[str, Doc], config: Config
+) -> None:
+    planted = copy.deepcopy(docs)
+    agent_entry(planted)["custom_table_roles_granted_by_hand"][0]["created"] = "declared"
+    with pytest.raises(AssertionError):
+        test_a_declared_custom_role_granted_by_hand_is_recorded_as_declared(planted, config)
+
+
+def test_a_hand_made_cost_view_role_that_platform_gcp_declares_wider_is_refused(
+    docs: dict[str, Doc], config: Config
+) -> None:
+    widened = copy.deepcopy(config)
+    widened.setdefault("resource", []).append(
+        {
+            "google_project_iam_custom_role": {
+                "view_reader": {
+                    "role_id": "labViewReader",
+                    "title": "Reads and exports the cost view",
+                    "permissions": [
+                        "bigquery.tables.get",
+                        "bigquery.tables.getData",
+                        "bigquery.tables.export",
+                    ],
+                }
+            }
+        }
+    )
+    with pytest.raises(AssertionError):
+        test_a_declared_custom_role_granted_by_hand_is_recorded_as_declared(docs, widened)
+
+
+def test_a_hand_made_role_that_platform_gcp_declares_is_refused(
+    docs: dict[str, Doc], config: Config
+) -> None:
+    planted = copy.deepcopy(docs)
+    for role in agent_entry(planted)["custom_roles_granted_by_hand"]:
+        if role["id"] == "labQueryRunner":
+            role["created"] = "by hand"
+    with pytest.raises(AssertionError):
+        test_a_declared_custom_role_granted_by_hand_is_recorded_as_declared(planted, config)
+
+
+@pytest.mark.parametrize(
+    "break_it",
+    [
+        lambda r: r["custom_roles_granted_by_hand"][0].update(permissions=[]),
+        lambda r: r["custom_roles_granted_by_hand"][0].pop("created"),
+        lambda r: r["custom_roles_granted_by_hand"][0].update(created="maybe"),
+        lambda r: r["custom_roles_granted_by_hand"][0].pop("permissions"),
+        lambda r: r["custom_table_roles_granted_by_hand"][0].pop("view"),
+        lambda r: r["custom_table_roles_granted_by_hand"][0].pop("permissions"),
+        lambda r: r.update(
+            table_roles_granted_by_hand=[{"role": "bigquery.dataViewer", "view": "x"}]
+        ),
+        lambda r: r["custom_roles_granted_by_hand"][0]["permissions"].append(
+            "BigQuery.tables.getData"
+        ),
+        lambda r: r["custom_roles_granted_by_hand"][0].update(permission=["x.y.get"]),
+        lambda r: r["custom_table_roles_granted_by_hand"][0].update(table="x.y"),
+    ],
+)
+def test_a_malformed_hand_grant_is_refused_by_the_schema(break_it: Callable[[Doc], None]) -> None:
+    review_doc = yaml.safe_load((REPO / "access/review.yaml").read_text())
+    (agent,) = [a for a in review_doc["accounts"] if a["id"] == "agent"]
+    break_it(agent)
+    validator = Draft202012Validator(json.loads((REPO / "access/review.schema.json").read_text()))
+    assert list(validator.iter_errors(review_doc)) != []
 
 
 def refused_permissions(role: str) -> set[str]:
@@ -383,6 +681,17 @@ def test_no_hand_granted_custom_role_mints_tokens_sets_access_or_moves_a_fence(
 ) -> None:
     held = hand_granted_permissions(docs)[role]
     assert (held & REFUSED) | {p for p in held if p.endswith(".setIamPolicy")} == set()
+
+
+@pytest.mark.parametrize(
+    ("role", "refused"),
+    [
+        ("roles/bigquery.dataOwner", {"bigquery.datasets.setIamPolicy"}),
+        ("roles/iam.serviceAccountTokenCreator", {"<no recorded permission list>"}),
+    ],
+)
+def test_a_role_that_sets_access_or_is_unrecorded_is_refused(role: str, refused: set[str]) -> None:
+    assert refused <= refused_permissions(role)
 
 
 def test_a_service_account_the_review_does_not_list_is_refused(
@@ -425,6 +734,157 @@ resource "google_bigquery_dataset_iam_member" "someone" {
   role       = "roles/bigquery.dataOwner"
   member     = "user:${var.someone}"
 }""",
+    "a dataset access entry for a special group": """
+resource "google_bigquery_dataset_access" "everyone_reads" {
+  dataset_id    = google_bigquery_dataset.warehouse["payments"].dataset_id
+  role          = "READER"
+  special_group = "allAuthenticatedUsers"
+}""",
+    "a dataset access entry for a person": """
+resource "google_bigquery_dataset_access" "someone_reads" {
+  dataset_id    = google_bigquery_dataset.warehouse["payments"].dataset_id
+  role          = "READER"
+  user_by_email = var.someone
+}""",
+    "a dataset access entry authorizing one view": """
+resource "google_bigquery_dataset_access" "one_view" {
+  dataset_id = google_bigquery_dataset.warehouse["intermediate"].dataset_id
+  view {
+    project_id = var.project
+    dataset_id = google_bigquery_dataset.warehouse["landed"].dataset_id
+    table_id   = "anything"
+  }
+}""",
+    "an authorization of views outside the aggregates datasets": """
+resource "google_bigquery_dataset_access" "landed_reads_marts" {
+  dataset_id = google_bigquery_dataset.warehouse["intermediate"].dataset_id
+  dataset {
+    dataset {
+      project_id = var.project
+      dataset_id = google_bigquery_dataset.warehouse["landed"].dataset_id
+    }
+    target_types = ["VIEWS"]
+  }
+}""",
+    "another project's views authorized on a source": """
+resource "google_bigquery_dataset_access" "foreign_views" {
+  for_each   = local.aggregate_sources
+  dataset_id = google_bigquery_dataset.warehouse[each.value].dataset_id
+  dataset {
+    dataset {
+      project_id = var.another_project
+      dataset_id = google_bigquery_dataset.warehouse[each.key].dataset_id
+    }
+    target_types = ["VIEWS"]
+  }
+}""",
+    "the aggregates views authorized on a dataset that is not their source": """
+resource "google_bigquery_dataset_access" "views_read_landed" {
+  for_each   = local.aggregate_sources
+  dataset_id = google_bigquery_dataset.warehouse["landed"].dataset_id
+  dataset {
+    dataset {
+      project_id = var.project
+      dataset_id = google_bigquery_dataset.warehouse[each.key].dataset_id
+    }
+    target_types = ["VIEWS"]
+  }
+}""",
+    "another dataset's views keyed by an aggregates name, authorized on a source": """
+resource "google_bigquery_dataset" "shadow" {
+  for_each   = local.aggregate_sources
+  dataset_id = "shadow_${each.key}"
+}
+resource "google_bigquery_dataset_access" "shadow_views" {
+  for_each   = local.aggregate_sources
+  dataset_id = google_bigquery_dataset.warehouse[each.value].dataset_id
+  dataset {
+    dataset {
+      project_id = var.project
+      dataset_id = google_bigquery_dataset.shadow[each.key].dataset_id
+    }
+    target_types = ["VIEWS"]
+  }
+}""",
+    "a role on another dataset keyed by a warehouse name": """
+resource "google_bigquery_dataset" "shadow" {
+  for_each   = local.aggregate_sources
+  dataset_id = "shadow_${each.key}"
+}
+resource "google_bigquery_dataset_access" "approver_reads_shadow" {
+  dataset_id    = google_bigquery_dataset.shadow["payments_aggregates"].dataset_id
+  role          = "READER"
+  user_by_email = google_service_account.persona["approver"].email
+}""",
+    "the aggregates routines authorized on a source": """
+resource "google_bigquery_dataset_access" "aggregates_routines" {
+  for_each   = local.aggregate_sources
+  dataset_id = google_bigquery_dataset.warehouse[each.value].dataset_id
+  dataset {
+    dataset {
+      project_id = var.project
+      dataset_id = google_bigquery_dataset.warehouse[each.key].dataset_id
+    }
+    target_types = ["ROUTINES"]
+  }
+}""",
+    "a dataset that is no aggregates authorized on a source by a for_each": """
+resource "google_bigquery_dataset_access" "landed_views_on_sources" {
+  for_each   = local.aggregate_sources
+  dataset_id = google_bigquery_dataset.warehouse[each.value].dataset_id
+  dataset {
+    dataset {
+      project_id = var.project
+      dataset_id = google_bigquery_dataset.warehouse["landed"].dataset_id
+    }
+    target_types = ["VIEWS"]
+  }
+}""",
+    "the aggregates views authorized with no project": """
+resource "google_bigquery_dataset_access" "views_no_project" {
+  for_each   = local.aggregate_sources
+  dataset_id = google_bigquery_dataset.warehouse[each.value].dataset_id
+  dataset {
+    dataset {
+      dataset_id = google_bigquery_dataset.warehouse[each.key].dataset_id
+    }
+    target_types = ["VIEWS"]
+  }
+}""",
+    "views of a dataset named by a plain string authorized on a source": """
+resource "google_bigquery_dataset_access" "views_by_name" {
+  for_each   = local.aggregate_sources
+  dataset_id = google_bigquery_dataset.warehouse[each.value].dataset_id
+  dataset {
+    dataset {
+      project_id = var.project
+      dataset_id = "some_dataset"
+    }
+    target_types = ["VIEWS"]
+  }
+}""",
+    "a role on another dataset keyed by a warehouse name, granted as an IAM member": """
+resource "google_bigquery_dataset" "shadow" {
+  for_each   = local.aggregate_sources
+  dataset_id = "shadow_${each.key}"
+}
+resource "google_bigquery_dataset_iam_member" "approver_reads_shadow" {
+  dataset_id = google_bigquery_dataset.shadow["payments_aggregates"].dataset_id
+  role       = "roles/bigquery.dataViewer"
+  member     = "serviceAccount:${google_service_account.persona["approver"].email}"
+}""",
+    "the purpose views authorized on the marts, which carry no row access policy": """
+resource "google_bigquery_dataset_access" "purposes_read_marts" {
+  for_each   = local.purpose_sources
+  dataset_id = google_bigquery_dataset.warehouse["intermediate"].dataset_id
+  dataset {
+    dataset {
+      project_id = var.project
+      dataset_id = google_bigquery_dataset.warehouse[each.value.views].dataset_id
+    }
+    target_types = ["VIEWS"]
+  }
+}""",
     "one purpose's views authorized on a source only another purpose reads": """
 resource "google_bigquery_dataset_access" "payment_review_reads_group_totals" {
   for_each   = local.purpose_sources
@@ -437,6 +897,117 @@ resource "google_bigquery_dataset_access" "payment_review_reads_group_totals" {
     target_types = ["VIEWS"]
   }
 }""",
+    "a product dataset's views authorized on a purpose's source": """
+resource "google_bigquery_dataset_access" "group_totals_views_read_payments" {
+  for_each   = local.purpose_sources
+  dataset_id = google_bigquery_dataset.warehouse["payments"].dataset_id
+  dataset {
+    dataset {
+      project_id = var.project
+      dataset_id = google_bigquery_dataset.warehouse["group_totals"].dataset_id
+    }
+    target_types = ["VIEWS"]
+  }
+}""",
+    "another project's purpose views authorized on their sources": """
+resource "google_bigquery_dataset_access" "foreign_purpose_views" {
+  for_each   = local.purpose_sources
+  dataset_id = google_bigquery_dataset.warehouse[each.value.source].dataset_id
+  dataset {
+    dataset {
+      project_id = var.another_project
+      dataset_id = google_bigquery_dataset.warehouse[each.value.views].dataset_id
+    }
+    target_types = ["VIEWS"]
+  }
+}""",
+    "the purpose routines authorized on their sources": """
+resource "google_bigquery_dataset_access" "purpose_routines" {
+  for_each   = local.purpose_sources
+  dataset_id = google_bigquery_dataset.warehouse[each.value.source].dataset_id
+  dataset {
+    dataset {
+      project_id = var.project
+      dataset_id = google_bigquery_dataset.warehouse[each.value.views].dataset_id
+    }
+    target_types = ["ROUTINES"]
+  }
+}""",
+    "another dataset's views keyed by a purpose name, authorized on its sources": """
+resource "google_bigquery_dataset" "shadow" {
+  for_each   = local.purpose_sources
+  dataset_id = "shadow_${each.value.views}"
+}
+resource "google_bigquery_dataset_access" "shadow_purpose_views" {
+  for_each   = local.purpose_sources
+  dataset_id = google_bigquery_dataset.warehouse[each.value.source].dataset_id
+  dataset {
+    dataset {
+      project_id = var.project
+      dataset_id = google_bigquery_dataset.shadow[each.value.views].dataset_id
+    }
+    target_types = ["VIEWS"]
+  }
+}""",
+    "a role on another dataset keyed by a purpose's name": """
+resource "google_bigquery_dataset" "shadow" {
+  dataset_id = "shadow"
+}
+resource "google_bigquery_dataset_access" "controller_reads_shadow" {
+  for_each      = local.purpose_grants
+  dataset_id    = google_bigquery_dataset.shadow[each.value.dataset].dataset_id
+  role          = local.basic_roles["roles/bigquery.dataViewer"]
+  user_by_email = google_service_account.persona[each.value.persona].email
+}""",
+    "a purpose grant to an account of another collection keyed by a persona's name": """
+resource "google_bigquery_dataset_access" "others_read_purposes" {
+  for_each      = local.purpose_grants
+  dataset_id    = google_bigquery_dataset.warehouse[each.value.dataset].dataset_id
+  role          = local.basic_roles["roles/bigquery.dataViewer"]
+  user_by_email = google_service_account.other[each.value.persona].email
+}""",
+    "a role on an account of another collection keyed by a persona's name": """
+resource "google_service_account_iam_member" "proposer_on_other" {
+  service_account_id = google_service_account.other["approver"].name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${google_service_account.persona["proposer"].email}"
+}""",
+    "a dataset named by another of the warehouse dataset's attributes": """
+resource "google_bigquery_dataset_access" "approver_reads_by_friendly_name" {
+  dataset_id    = google_bigquery_dataset.warehouse["landed"].friendly_name
+  role          = "READER"
+  user_by_email = google_service_account.persona["approver"].email
+}""",
+    "a persona account named by another of its attributes": """
+resource "google_service_account_iam_member" "proposer_on_approver_by_display_name" {
+  service_account_id = google_service_account.persona["approver"].display_name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${google_service_account.persona["proposer"].email}"
+}""",
+    "a policy tag named by another of its attributes": """
+resource "google_data_catalog_policy_tag_iam_member" "proposer_reads_by_display_name" {
+  policy_tag = google_data_catalog_policy_tag.sensitive["bank-account-number"].display_name
+  role       = "roles/datacatalog.categoryFineGrainedReader"
+  member     = "serviceAccount:${google_service_account.persona["proposer"].email}"
+}""",
+    "a masking rule named by another of its attributes": """
+resource "google_bigquery_datapolicy_data_policy_iam_member" "proposer_masked_by_name" {
+  location       = var.region
+  data_policy_id = google_bigquery_datapolicy_data_policy.masking["bank-account-number"].name
+  role           = "roles/bigquerydatapolicy.maskedReader"
+  member         = "serviceAccount:${google_service_account.persona["proposer"].email}"
+}""",
+    "a dataset access entry with a role and no member": """
+resource "google_bigquery_dataset_access" "nobody_reads" {
+  dataset_id = google_bigquery_dataset.warehouse["landed"].dataset_id
+  role       = "READER"
+}""",
+    "a dataset role the review cannot read": """
+resource "google_bigquery_dataset_access" "agent_some_role" {
+  dataset_id    = google_bigquery_dataset.warehouse["payments"].dataset_id
+  role          = local.unknown_role
+  user_by_email = data.google_service_account.agent.email
+}""",
     "an authoritative project policy": f"""
 data "google_iam_policy" "admin" {{
   binding {{
@@ -448,6 +1019,32 @@ resource "google_project_iam_policy" "agent_policy" {{
   project     = data.google_project.lab.project_id
   policy_data = data.google_iam_policy.admin.policy_data
 }}""",
+    "the agent named through a local": f"""
+locals {{
+  agent_member = "{AGENT}"
+}}
+resource "google_project_iam_member" "agent_owner_local" {{
+  project = data.google_project.lab.project_id
+  role    = "roles/owner"
+  member  = local.agent_member
+}}""",
+    "an outside principal acting as the approver": """
+resource "google_iam_workload_identity_pool" "ext" {
+  workload_identity_pool_id = "ext"
+}
+resource "google_service_account_iam_member" "ext_acts_as_approver" {
+  service_account_id = google_service_account.persona["approver"].name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.ext.name}/*"
+}""",
+    "a dataset with an inline access block": """
+resource "google_bigquery_dataset" "side" {
+  dataset_id = "side"
+  access {
+    role          = "OWNER"
+    user_by_email = "someone"
+  }
+}""",
     "a grant on a resource the review has no words for": f"""
 resource "google_workflows_workflow_iam_member" "agent_invokes" {{
   workflow = google_workflows_workflow.kill_switch.name
@@ -477,6 +1074,46 @@ resource "google_project_iam_member" "approver_owner" {{
         "approver",
         "| roles/owner | the lab project | declared |",
     ),
+    "the proposer minting the approver's token": (
+        """
+resource "google_service_account_iam_member" "proposer_acts_as_approver" {
+  service_account_id = google_service_account.persona["approver"].name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${google_service_account.persona["proposer"].email}"
+}""",
+        "proposer",
+        "- **Conflict acting as others, not refused:** `enter-and-approve-entry` on chicago",
+    ),
+    "the agent as owner by a binding": (
+        f"""
+resource "google_project_iam_binding" "agent_owner" {{
+  project = data.google_project.lab.project_id
+  role    = "roles/owner"
+  members = ["{AGENT}"]
+}}""",
+        "agent",
+        "| roles/owner | the lab project | declared |",
+    ),
+    "the agent named by its member attribute": (
+        """
+resource "google_project_iam_member" "agent_owner_attr" {
+  project = data.google_project.lab.project_id
+  role    = "roles/owner"
+  member  = data.google_service_account.agent.member
+}""",
+        "agent",
+        "| roles/owner | the lab project | declared |",
+    ),
+    "the kill switch named by its member attribute": (
+        """
+resource "google_project_iam_member" "ks_editor" {
+  project = data.google_project.lab.project_id
+  role    = "roles/editor"
+  member  = google_service_account.kill_switch.member
+}""",
+        "kill-switch",
+        "| roles/editor | the lab project | declared |",
+    ),
     "the agent acting as the kill switch": (
         f"""
 resource "google_service_account_iam_member" "agent_acts_as_ks" {{
@@ -487,6 +1124,72 @@ resource "google_service_account_iam_member" "agent_acts_as_ks" {{
         "agent",
         "`kill-switch`",
     ),
+    "the agent holding a custom acting role on the kill switch": (
+        f"""
+resource "google_project_iam_custom_role" "reads_and_acts" {{
+  role_id     = "labReadsAndActs"
+  title       = "Reads and acts as an account"
+  permissions = ["iam.serviceAccounts.get", "iam.serviceAccounts.actAs"]
+}}
+resource "google_service_account_iam_member" "agent_reads_and_acts" {{
+  service_account_id = google_service_account.kill_switch.name
+  role               = google_project_iam_custom_role.reads_and_acts.name
+  member             = "{AGENT}"
+}}""",
+        "agent",
+        "`kill-switch`",
+    ),
+    "the agent holding a custom role on the kill switch whose permissions are an expression": (
+        f"""
+locals {{
+  more = ["iam.serviceAccounts.actAs"]
+}}
+resource "google_project_iam_custom_role" "reads_and_more" {{
+  role_id     = "labReadsAndMore"
+  title       = "Reads an account and more"
+  permissions = concat(["iam.serviceAccounts.get"], local.more)
+}}
+resource "google_service_account_iam_member" "agent_reads_and_more" {{
+  service_account_id = google_service_account.kill_switch.name
+  role               = google_project_iam_custom_role.reads_and_more.name
+  member             = "{AGENT}"
+}}""",
+        "agent",
+        "`kill-switch`",
+    ),
+    **{
+        f"the agent holding a custom role on the kill switch written as {form}": (
+            f"""
+resource "google_project_iam_custom_role" "reads_and_hides" {{
+  role_id     = "labReadsAndHides"
+  title       = "Reads an account and hides more"
+  permissions = ["iam.serviceAccounts.get", {element}]
+}}
+resource "google_service_account_iam_member" "agent_reads_and_hides" {{
+  service_account_id = google_service_account.kill_switch.name
+  role               = google_project_iam_custom_role.reads_and_hides.name
+  member             = "{AGENT}"
+}}""",
+            "agent",
+            "`kill-switch`",
+        )
+        for form, element in {
+            "a template directive": '"%{ if true }iam.serviceAccounts.actAs%{ endif }"',
+            "a unicode escape": '"iam.serviceAccounts.act\\u0041s"',
+            "an interpolation": '"${local.acting}"',
+        }.items()
+    },
+    "the kill switch minting every persona's token": (
+        """
+resource "google_service_account_iam_member" "ks_mints" {
+  for_each           = google_service_account.persona
+  service_account_id = each.value.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${google_service_account.kill_switch.email}"
+}""",
+        "kill-switch",
+        "- **Conflict acting as others, not refused:** `enter-and-approve-entry` on chicago",
+    ),
     "the kill switch acting as the agent, and through it as every persona": (
         """
 resource "google_service_account_iam_member" "ks_acts_as_agent" {
@@ -496,6 +1199,36 @@ resource "google_service_account_iam_member" "ks_acts_as_agent" {
 }""",
         "kill-switch",
         "`agent`, `agent-operator`, `approver`",
+    ),
+    "the agent as owner of a dataset through its access list": (
+        """
+resource "google_bigquery_dataset_access" "agent_owns" {
+  dataset_id    = google_bigquery_dataset.warehouse["payments"].dataset_id
+  role          = "OWNER"
+  user_by_email = data.google_service_account.agent.email
+}""",
+        "agent",
+        "| roles/bigquery.dataOwner | warehouse dataset payments | declared |",
+    ),
+    "the approver reading the payments aggregates": (
+        """
+resource "google_bigquery_dataset_access" "approver_aggregates" {
+  dataset_id    = google_bigquery_dataset.warehouse["payments_aggregates"].dataset_id
+  role          = local.basic_roles["roles/bigquery.dataViewer"]
+  user_by_email = google_service_account.persona["approver"].email
+}""",
+        "approver",
+        "| roles/bigquery.dataViewer | warehouse dataset payments_aggregates | declared |",
+    ),
+    "the approver reading the group close views": (
+        """
+resource "google_bigquery_dataset_access" "approver_group_close" {
+  dataset_id    = google_bigquery_dataset.warehouse["group_close"].dataset_id
+  role          = local.basic_roles["roles/bigquery.dataViewer"]
+  user_by_email = google_service_account.persona["approver"].email
+}""",
+        "approver",
+        "| roles/bigquery.dataViewer | warehouse dataset group_close | declared |",
     ),
     "the agent as masked reader of every rule": (
         f"""
@@ -549,6 +1282,10 @@ def test_a_grant_the_review_attributes_shows_in_its_identitys_section(
     assert line not in sections(written)[identity]
 
 
+def test_the_review_reads_the_tf_files_through_the_fences_reader(config: Config) -> None:
+    assert config == fences.load()
+
+
 def test_no_persona_holds_a_conflicting_pair(docs: dict[str, Doc]) -> None:
     rules = docs["review"]["conflicts"]
     for persona in docs["access"]["personas"]:
@@ -558,6 +1295,10 @@ def test_no_persona_holds_a_conflicting_pair(docs: dict[str, Doc]) -> None:
             if g["persona"] == persona["id"]
         ]
         assert conflicts(held, rules) == [], persona["id"]
+
+
+def checkable(docs: dict[str, Doc]) -> list[str]:
+    return sorted(r["id"] for r in docs["review"]["conflicts"] if "sides" in r)
 
 
 def plant(docs: dict[str, Doc], rule_id: str, entities: tuple[str, str]) -> tuple[Doc, str]:
@@ -582,6 +1323,10 @@ def plant(docs: dict[str, Doc], rule_id: str, entities: tuple[str, str]) -> tupl
             grant["entity"] = entity
         access["grants"].append(grant)
     return access, persona
+
+
+def test_the_pinned_pairs_are_the_checkable_ones(docs: dict[str, Doc]) -> None:
+    assert checkable(docs) == sorted(CHECKABLE)
 
 
 @pytest.mark.parametrize("rule_id", sorted(CHECKABLE))
@@ -624,3 +1369,56 @@ def test_sides_on_two_entities_conflict_only_in_an_any_entity_pair(
         ]
         found = conflicts(held, rules)
         assert found == ([Conflict(rule_id, (first, second))] if scope == "any-entity" else [])
+
+
+def test_a_side_naming_no_product_is_refused(docs: dict[str, Doc], config: Config) -> None:
+    changed = copy.deepcopy(docs)
+    rule = next(r for r in changed["review"]["conflicts"] if "sides" in r)
+    rule["sides"][0]["product"] = "ledgers"
+    with pytest.raises(ValueError, match="ledgers"):
+        review(changed, config)
+
+
+def test_a_pair_the_grants_cannot_state_is_reported_as_not_checkable(
+    written: str, docs: dict[str, Doc]
+) -> None:
+    head = written.split("\n## `")[0]
+    for rule in docs["review"]["conflicts"]:
+        line = next(line for line in head.splitlines() if f"(`{rule['id']}`)" in line)
+        if rule["id"] in CHECKABLE:
+            assert ": checked, as " in line, rule["id"]
+        else:
+            assert f": not checkable. {rule['not_checkable']}" in line, rule["id"]
+    unchecked = len(docs["review"]["conflicts"]) - len(CHECKABLE)
+    for identity, section in sections(written).items():
+        assert f"- Not checkable: {unchecked} of the" in section, identity
+
+
+def test_the_schema_takes_a_pair_with_sides_and_scope_or_a_reason_never_both_or_neither() -> None:
+    validator = Draft202012Validator(json.loads((REPO / "access/review.schema.json").read_text()))
+    sides = [{"product": "ledger", "access": "draft"}, {"product": "ledger", "access": "post"}]
+    base = {"accounts": [], "owners": {}}
+    pair = {"id": "a-pair", "duties": ["make", "check"]}
+    checked = {**pair, "sides": sides, "scope": "any-entity"}
+    assert validator.is_valid({**base, "conflicts": [checked]})
+    assert validator.is_valid({**base, "conflicts": [{**pair, "not_checkable": "No grant."}]})
+    for bad in (
+        pair,
+        {**checked, "not_checkable": "No grant."},
+        {**pair, "sides": sides},
+        {**pair, "not_checkable": "No grant.", "scope": "any-entity"},
+        {**checked, "sides": sides[:1]},
+        {**checked, "duties": ["make"]},
+        {**checked, "scope": "anywhere"},
+    ):
+        assert not validator.is_valid({**base, "conflicts": [bad]}), bad
+
+
+def test_the_report_is_written_where_git_ignores_it() -> None:
+    ignored = subprocess.run(  # noqa: S603
+        ["git", "check-ignore", "-q", str(OUTPUT.relative_to(REPO))],  # noqa: S607
+        cwd=REPO,
+        check=False,
+    )
+    assert ignored.returncode == 0
+    assert OUTPUT.suffix == ".md"

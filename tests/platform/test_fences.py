@@ -16,6 +16,7 @@ from fences import CONFIG, GCP, blocks, declared, local, one, unquote, variable
 from access.row_policies import PUBLISHER
 
 REPO = GCP.parents[1]
+QUOTA = "google_service_usage_consumer_quota_override"
 FREE_REGIONS = {"us-west1", "us-central1", "us-east1"}
 FREE_MONTHLY_QUERY_MIB = 1024 * 1024  # 1 TiB
 # Every resource type the definitions may declare; none of them bills inside the free tier.
@@ -44,6 +45,8 @@ ALLOWED = {
     # per token after the free window, which `agent/native.py` stops calling before.
     "google_project_service",
 }
+# A service account id: 6 to 30 characters, lowercase letters, digits and hyphens, from a letter.
+ACCOUNT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 AGENT_MEMBER = "serviceAccount:${data.google_service_account.agent.email}"
 
 
@@ -51,6 +54,22 @@ def test_only_allowlisted_resources_are_declared() -> None:
     declared = {rtype for rtype, _ in blocks("resource")}
     assert declared - ALLOWED == set()
     assert declared == ALLOWED, "a fence is missing"
+
+
+def test_no_module_is_used() -> None:
+    # A module's resources are invisible to these checks, so none may hide a grant or a resource.
+    assert "module" not in CONFIG
+
+
+def test_a_resource_read_as_single_refuses_count_and_for_each() -> None:
+    with pytest.raises(LookupError, match="multiplied"):
+        one("google_bigquery_dataset")
+
+
+def test_providers_are_pinned_exactly() -> None:
+    providers = CONFIG["terraform"][0]["required_providers"][0]
+    for name in ("google", "google-beta"):
+        assert re.fullmatch(r"\d+\.\d+\.\d+", unquote(providers[name]["version"])), name
 
 
 def test_the_budget_alerts_from_the_first_cent_and_spans_the_lab_project_with_credits() -> None:
@@ -113,14 +132,70 @@ def test_the_workflow_unlinks_billing_only_above_the_threshold() -> None:
     assert unlink["args"]["body"] == {"billingAccountName": ""}
 
 
+def providers() -> dict[str, dict[str, Any]]:
+    """Provider bodies by name, an aliased one as `<name>.<alias>`."""
+    found = {}
+    for entry in CONFIG["provider"]:
+        ((name, body),) = entry.items()
+        alias = unquote(body.get("alias"))
+        found[f"{unquote(name)}.{alias}" if alias else unquote(name)] = body
+    return found
+
+
+def test_billing_account_calls_are_billed_to_the_lab_project() -> None:
+    billing = providers()["google.billing"]
+    assert billing["billing_project"] == "${var.project}"
+    assert billing["user_project_override"] is True
+    assert unquote(one("google_billing_budget")["provider"]) == "${google.billing}"
+
+
+def test_project_resources_carry_no_quota_override() -> None:
+    # Eventarc forwards the override to Pub/Sub as its service agent, which is refused.
+    for name in ("google", "google-beta"):
+        assert "user_project_override" not in providers()[name]
+
+
+def test_the_budget_refuses_an_account_whose_unit_is_far_from_a_dollar() -> None:
+    (lifecycle,) = one("google_billing_budget")["lifecycle"]
+    (check,) = lifecycle["precondition"]
+    assert "local.dollar_like_currencies" in check["condition"]
+    currencies = {unquote(c) for c in local("dollar_like_currencies")}
+    assert currencies == {"USD", "EUR", "GBP", "CHF"}
+
+
 @pytest.mark.parametrize("name", ["project", "billing_account", "agent_account_id"])
 def test_identifiers_come_from_variables_with_no_default(name: str) -> None:
     assert "default" not in variable(name)
 
 
+def test_the_live_check_reads_its_expected_values_from_these_definitions() -> None:
+    expected = declared()
+    assert expected.query_cap_mib == int(unquote(one(QUOTA)["override_value"]))
+    assert expected.query_cap_metric == "bigquery.googleapis.com/quota/query/usage"
+    assert expected.query_cap_limit == "/d/project"
+    assert expected.region in FREE_REGIONS
+    assert expected.kill_threshold_bounds == (1, 10)
+    assert expected.budget_thresholds == tuple(
+        (t, "CURRENT_SPEND") for t in (0.01, 0.03, 0.05, 1.0)
+    )
+    assert expected.budget_period == "MONTH"
+    assert expected.kill_switch_roles == (
+        "roles/billing.projectManager",
+        "roles/eventarc.eventReceiver",
+        "roles/workflows.invoker",
+    )
+    assert expected.workflow_source == (GCP / "kill_switch.workflow.yaml").read_text()
+    unresolved = [k for k, v in vars(expected).items() if k != "workflow_source" and "${" in str(v)]
+    assert unresolved == []
+
+
 def persona_ids() -> list[str]:
     personas = yaml.safe_load((REPO / "access/personas.yaml").read_text())["personas"]
     return [p["id"] for p in personas]
+
+
+def test_every_persona_id_is_a_valid_service_account_id() -> None:
+    assert [i for i in persona_ids() if not ACCOUNT_ID.fullmatch(i)] == []
 
 
 # The persona accounts' ids come from the persona file itself, keyed by id, so the list is never
@@ -152,6 +227,11 @@ def test_one_service_account_per_persona_the_publisher_and_no_more() -> None:
     assert publisher == PUBLISHER
     assert publisher not in persona_ids()
     assert attributes(accounts["publisher"]) == {"account_id", "display_name"}
+
+
+def test_the_agent_account_is_referenced_by_a_variable_never_managed_here() -> None:
+    agent = blocks("data")[("google_service_account", "agent")]
+    assert agent["account_id"] == "${var.agent_account_id}"
 
 
 def attributes(body: dict[str, Any]) -> set[str]:
@@ -204,6 +284,11 @@ def test_no_project_level_role_reaches_anyone_but_the_kill_switch_and_the_query_
 BUCKETS = {"landing": "agent_lands_objects", "eval_runs": "agent_keeps_eval_runs"}
 
 
+def test_the_buckets_are_the_landing_and_eval_runs_ones() -> None:
+    names = {n for (t, n) in blocks("resource") if t == "google_storage_bucket"}
+    assert names == set(BUCKETS)
+
+
 @pytest.mark.parametrize("name", sorted(BUCKETS))
 def test_each_bucket_is_free_tier_standard_private_and_named_from_the_project(name: str) -> None:
     bucket = blocks("resource")[("google_storage_bucket", name)]
@@ -242,8 +327,3 @@ def test_the_only_grant_declared_on_each_bucket_is_the_agents_object_rights() ->
         assert access["bucket"] == f"${{google_storage_bucket.{bucket}.name}}"
         assert unquote(access["role"]) == "roles/storage.objectUser"
         assert unquote(access["member"]) == AGENT_MEMBER
-
-
-def test_no_module_is_used() -> None:
-    # A module's resources are invisible to these checks, so none may hide a grant or a resource.
-    assert "module" not in CONFIG

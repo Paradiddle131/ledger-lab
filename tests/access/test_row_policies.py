@@ -1,6 +1,16 @@
-"""The row access policies on the entity-scoped products and their governed copies.
+"""The row access policies on the entity-scoped products (`access/row_policies.py`), generated from
+the persona mapping, and the governed copies they sit on: the clear table and its masked copy.
 
-The live persona checks are marked `bigquery_persona`."""
+Offline: the policies follow the grants, and a grant change moves them; each row reader gets one
+copy of each entity it reads; the statements the owner runs; a publish that checks every copy's
+policies and columns before it writes a row, and refuses a copy whose policies or columns differ;
+its writes going as the publisher, minted through the agent; the command refusing a session with no
+lab project. Live, on the owner's machine (`bigquery_persona`, `make bigquery-row-policies`): each
+human persona reads, of its own copy, only its granted entities and every one of them the copy
+holds rows of, and none of the other copy, through each view of its purposes over the copy
+(`access/purpose_views.py`), which is where a persona reads the copy; one with no row grant on
+payments cannot read either copy.
+"""
 
 import copy
 import json
@@ -21,6 +31,7 @@ from access.row_policies import (
     PUBLISHER_POLICY,
     Policy,
     RowPolicyError,
+    check_policies,
     main,
     plan,
     policies,
@@ -169,6 +180,12 @@ def test_the_owner_statements_grant_each_policy_to_exactly_its_accounts(
 ) -> None:
     statements = plan(access, columns, PROJECT)
     assert len(statements) == len(policies(access, columns))
+    chicago = next(s for s in statements if f"`chicago_rows` ON `{PROJECT}.payments.payments`" in s)
+    assert chicago.startswith(
+        f"CREATE OR REPLACE ROW ACCESS POLICY `chicago_rows` ON `{PROJECT}.payments.payments`"
+        " GRANT TO ("
+    )
+    assert chicago.endswith(" FILTER USING (entity_id = 'chicago');")
     entities = {f"`{e['id'].replace('-', '_')}_rows`": e["id"] for e in access["entities"]}
     on = re.compile(
         rf" ON `{PROJECT}\.payments\.(payments|payments_masked|chicago_contract_reconciliation)` "
@@ -199,7 +216,11 @@ def test_the_owner_statements_grant_each_policy_to_exactly_its_accounts(
 
 @pytest.mark.parametrize(
     ("project", "dataset", "table"),
-    [(PROJECT, "payments", "x; drop")],
+    [
+        ("Bad Project", "payments", "payments"),
+        (PROJECT, "pay`ments", "payments"),
+        (PROJECT, "payments", "x; drop"),
+    ],
 )
 def test_a_name_outside_its_shape_is_refused(project: str, dataset: str, table: str) -> None:
     with pytest.raises(RowPolicyError):
@@ -270,6 +291,11 @@ def test_a_publish_checks_then_replaces_the_rows_in_one_transaction(
         publish_sql(PROJECT, "payments", t)
         for t in ("payments", "payments_masked", "chicago_contract_reconciliation")
     ]
+    assert warehouse.writes[0] == (
+        f"BEGIN TRANSACTION; DELETE FROM `{PROJECT}.payments.payments` WHERE TRUE;"  # noqa: S608
+        f" INSERT INTO `{PROJECT}.payments.payments` SELECT * FROM"
+        f" `{PROJECT}.intermediate.payments`; COMMIT TRANSACTION;"
+    )
 
 
 def drop(found: list[dict[str, str]], name: str, table: str = "payments") -> list[dict[str, str]]:
@@ -277,7 +303,11 @@ def drop(found: list[dict[str, str]], name: str, table: str = "payments") -> lis
 
 
 EDITS: dict[str, Callable[[list[dict[str, str]]], list[dict[str, str]]]] = {
+    "no policy": lambda found: [],
     "the masked copy's missing one": lambda found: drop(found, "chicago_rows", "payments_masked"),
+    "the masked copy's with none": lambda found: [r for r in found if r["table"] == "payments"],
+    "one missing": lambda found: drop(found, "chicago_rows"),
+    "the publisher's missing": lambda found: drop(found, PUBLISHER_POLICY),
     "one not generated": lambda found: [
         *found,
         {"table": "payments", "row_access_policy_name": "everyone", "filter_predicate": "TRUE"},
@@ -308,7 +338,17 @@ def test_a_copy_whose_columns_differ_from_the_mart_gets_no_rows(
     assert not warehouse.writes
 
 
-@pytest.mark.parametrize("named", [AGENT], ids=["by id"])
+def test_the_check_compares_names_and_filters_only() -> None:
+    policy = Policy("payments", "payments", "chicago_rows", "entity_id = 'chicago'", ("auditor",))
+    check_policies(
+        [policy],
+        [{"row_access_policy_name": "chicago_rows", "filter_predicate": "entity_id='chicago'"}],
+        "payments",
+        "payments",
+    )
+
+
+@pytest.mark.parametrize("named", [AGENT, account(AGENT)], ids=["by id", "by address"])
 def test_a_publish_writes_as_the_publisher_through_the_agent(
     named: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

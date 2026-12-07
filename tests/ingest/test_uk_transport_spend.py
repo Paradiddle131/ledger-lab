@@ -159,13 +159,19 @@ def test_an_organisation_lands_with_the_source_file_and_the_publishers_digits(
     }
 
 
-def test_each_layout_variant_maps_to_the_same_columns(tmp_path: Path) -> None:
-    landed = one_month(tmp_path, SMALL, header=EXPENSE_AREA_SPACED)
+@pytest.mark.parametrize("header", LAYOUTS)
+def test_each_layout_variant_maps_to_the_same_columns(tmp_path: Path, header: tuple) -> None:
+    rel_rows = one_month(tmp_path, SMALL, header=header)
     rel = duckdb.read_parquet(str(tmp_path / SET))
     assert tuple(rel.columns) == COLUMNS
-    assert [(r["expense_area"], r["supplier"], r["amount"]) for r in landed] == [
+    assert [(r["expense_area"], r["supplier"], r["amount"]) for r in rel_rows] == [
         ("OPERATIONS DIRECTORATE", "VolkerLaser Ltd", "25007.97")
     ]
+
+
+def test_the_layouts_differ_only_in_how_the_publisher_spells_a_header() -> None:
+    assert len(set(LAYOUTS)) == len(LAYOUTS) == 3
+    assert {len(header) for header in LAYOUTS} == {len(COLUMNS) - 2}
 
 
 def test_an_amount_keeps_its_digits_with_spaces_pound_sign_and_commas_dropped(
@@ -173,44 +179,72 @@ def test_an_amount_keeps_its_digits_with_spaces_pound_sign_and_commas_dropped(
 ) -> None:
     landed = one_month(tmp_path, BUS.replace("12/05/2025", "12/04/2025"), RAIL)
     assert [r["amount"] for r in landed] == ["25018.57", "93019000.00"]
+    rel = duckdb.read_parquet(str(tmp_path / SET))
+    types = dict(zip(rel.columns, map(str, rel.types), strict=True))
+    assert types.pop("source_row") == "BIGINT"
+    assert set(types.values()) == {"VARCHAR"}, "every served cell lands as text"
 
 
-@pytest.mark.parametrize("amount", ["-£25,000.00", "£25,000"])
+@pytest.mark.parametrize(
+    "amount", ["-£25,000.00", "£25000.00", "£25,000", "25,000.00", "£25,000.001", "(£25,000.00)"]
+)
 def test_an_amount_in_an_unknown_shape_is_refused(amount: str) -> None:
-    assert "row 1" in refused(served(person_row(amount=amount)))
+    assert refused(served(person_row(amount=amount))) == (
+        "2025-04.csv row 1: the amount is not £ with thousands commas and pence"
+    )
 
 
 def test_an_unknown_layout_is_refused_loudly() -> None:
     renamed = tuple("Supplier Name" if h == "Supplier" else h for h in STANDARD)
-    assert "2025-04.csv" in refused(served(GRANT, header=renamed))
+    assert refused(served(GRANT, header=renamed)) == "2025-04.csv: an unknown layout"
 
 
-@pytest.mark.parametrize("date", ["2025-04-15", "31/04/2025"])
+def test_a_file_in_another_encoding_is_refused() -> None:
+    utf8 = served(GRANT).decode("cp1252").encode("utf-8")
+    assert refused(utf8) == "2025-04.csv: an unknown layout"
+
+
+@pytest.mark.parametrize("date", ["2025-04-15", "15/4/2025", "31/04/2025", ""])
 def test_a_date_in_an_unknown_shape_is_refused(date: str) -> None:
-    assert "row 1" in refused(served(person_row(date=date)))
+    assert refused(served(person_row(date=date))) == (
+        "2025-04.csv row 1: the date is not a dd/mm/yyyy day"
+    )
 
 
 def test_a_file_spanning_two_months_is_refused() -> None:
-    assert "more than one month" in refused(served(GRANT, BUS))
+    assert refused(served(GRANT, BUS)) == "2025-04.csv: dates from more than one month, or none"
 
 
 def test_two_files_for_one_month_are_refused() -> None:
     april = filler("2025-04")
-    with pytest.raises(SpendError, match="2025-05.csv"):
+    with pytest.raises(SpendError, match="2025-05.csv: a second file for 2025-04"):
         step(year_files({"2025-05": april}), ENV, NONE)
 
 
 def test_a_row_with_a_missing_field_is_refused() -> None:
-    assert "row 2" in refused(served(GRANT, GRANT.rsplit(",", 1)[0]))
+    assert refused(served(GRANT, GRANT.rsplit(",", 1)[0])) == "2025-04.csv row 2: 9 fields"
 
 
 def test_a_year_missing_a_month_is_refused() -> None:
-    with pytest.raises(SpendError):
+    with pytest.raises(SpendError, match="11 months, not the twelve of one April-to-March year"):
         step(year_files({}, drop=("2025-09",)), ENV, NONE)
 
 
-def test_a_paying_body_the_step_does_not_know_is_refused() -> None:
-    assert "paying body" in refused(served(person_row(family="Ministry of Examples")))
+def test_twelve_months_that_do_not_open_in_april_are_refused() -> None:
+    files = year_files({}, drop=("2025-04",))
+    files[url("2026-04.csv")] = filler("2026-04")
+    with pytest.raises(SpendError, match="12 months, not the twelve of one April-to-March year"):
+        step(files, ENV, NONE)
+
+
+@pytest.mark.parametrize(
+    ("column", "body"),
+    [("family", "Ministry of Examples"), ("entity", "Example Highways Agency")],
+)
+def test_a_paying_body_the_step_does_not_know_is_refused(column: str, body: str) -> None:
+    assert refused(served(person_row(**{column: body}))) == (
+        "2025-04.csv row 1: a paying body the step does not know"
+    )
 
 
 def test_every_month_lands_once_with_its_own_file_name_on_each_row(tmp_path: Path) -> None:
@@ -281,10 +315,22 @@ def test_a_number_a_hashed_row_carries_is_hashed_on_every_row_of_its_body(
     )
     assert other["transaction_number"] == "4400999", "a number no hashed row carries stays"
     assert elsewhere["transaction_number"] == "4400123", "another body's number is its own"
+    assert (
+        transaction_hasher(ENV)("Maritime and Coastguard Agency", "4400123")
+        == (person["transaction_number"])
+    )
+    assert transaction_hasher(ENV)("DVSA", "4400123") != person["transaction_number"]
 
 
-def test_a_placeholder_stays_as_served_on_every_row(tmp_path: Path) -> None:
-    placeholder = PLACEHOLDERS[0]
+def test_a_hidden_rows_number_without_a_figure_is_hashed_unless_a_placeholder(
+    tmp_path: Path,
+) -> None:
+    (row,) = one_month(tmp_path, person_row(number="NO REFERENCE"))
+    assert str(row["transaction_number"]).startswith("id:")
+
+
+@pytest.mark.parametrize("placeholder", PLACEHOLDERS)
+def test_a_placeholder_stays_as_served_on_every_row(tmp_path: Path, placeholder: str) -> None:
     person, company = one_month(
         tmp_path,
         person_row(number=placeholder),
@@ -294,7 +340,17 @@ def test_a_placeholder_stays_as_served_on_every_row(tmp_path: Path) -> None:
     assert (person["transaction_number"], company["transaction_number"]) == (placeholder,) * 2
 
 
-@pytest.mark.parametrize("item", ["Refund re JANE EXAMPLE", "EXAMPLE, JANE"])
+@pytest.mark.parametrize(
+    "item",
+    [
+        "Refund re JANE EXAMPLE",
+        "Refund (JANE EXAMPLE)",
+        "JANE EXAMPLE'S claim",
+        "EXAMPLE, JANE",
+        "example jane",
+        "Jane-Example settlement",
+    ],
+)
 def test_a_hashed_name_in_another_months_free_text_blanks_that_cell(
     tmp_path: Path, item: str
 ) -> None:
@@ -363,20 +419,48 @@ def test_a_description_introducing_a_person_is_blanked(tmp_path: Path, item: str
     assert description(tmp_path, item) is None
 
 
-def test_a_marker_word_that_introduces_no_one_stays(tmp_path: Path) -> None:
-    assert description(tmp_path, "Office estate rent") == "Office estate rent"
+@pytest.mark.parametrize(
+    "item", ["Office estate rent", "Estates management", "TA Renewal of Structures", "TAS support"]
+)
+def test_a_marker_word_that_introduces_no_one_stays(tmp_path: Path, item: str) -> None:
+    assert description(tmp_path, item) == item
 
 
-def test_free_text_naming_someone_by_title_is_blanked(tmp_path: Path) -> None:
-    assert description(tmp_path, "Dr. Testperson") is None
+@pytest.mark.parametrize(
+    "item",
+    [
+        "Payment Mr Testperson",
+        "PAYMENT MR TESTPERSON",
+        "FAO Sam Testperson",
+        "Dr. Testperson",
+        "Ms Testperson",
+        "Attn: J Testperson",
+    ],
+)
+def test_free_text_naming_someone_by_title_or_for_the_attention_of_is_blanked(
+    tmp_path: Path, item: str
+) -> None:
+    assert description(tmp_path, item) is None
 
 
-def test_a_title_word_before_a_product_or_code_stays(tmp_path: Path) -> None:
-    assert description(tmp_path, "MS Teams licences") == "MS Teams licences"
+@pytest.mark.parametrize(
+    "item", ["BAU 3 MS Azure", "MS Teams licences", "MS 365", "Dr 4 inspection", "Sir 2 bridge"]
+)
+def test_a_title_word_before_a_product_or_code_stays(tmp_path: Path, item: str) -> None:
+    assert description(tmp_path, item) == item
 
 
-def test_a_person_introduced_by_initials_is_blanked(tmp_path: Path) -> None:
-    assert description(tmp_path, "Advice from J. K. Testperson") is None
+@pytest.mark.parametrize(
+    "item",
+    [
+        "Professional Services by J Testperson January 2026",
+        "Advice from J. K. Testperson",
+        "Report for J K Testperson",
+        "Support for J.Testperson",
+    ],
+)
+def test_a_person_introduced_by_initials_is_blanked(tmp_path: Path, item: str) -> None:
+    assert description(tmp_path, item) is None
 
 
 def test_a_person_found_by_initials_is_blanked_wherever_the_year_names_them(
@@ -398,8 +482,21 @@ def test_a_person_found_by_initials_is_blanked_wherever_the_year_names_them(
     assert [r["item_text"] for r in rows(path, "2025-04") + rows(path, "2026-02")] == [None, None]
 
 
-def test_initialled_trading_names_are_not_taken_for_a_person(tmp_path: Path) -> None:
-    assert description(tmp_path, "Hire from J R B Plant Hire") == "Hire from J R B Plant Hire"
+@pytest.mark.parametrize(
+    "item",
+    [
+        "Works for L&P scheme",
+        "Payment for T&M works",
+        "Hire from J R B Plant Hire",
+        "Package A Lighting",
+        "Resurfacing for A14 junction",
+        "Support for HS2 Phase One",
+    ],
+)
+def test_codes_and_initialled_trading_names_are_not_taken_for_a_person(
+    tmp_path: Path, item: str
+) -> None:
+    assert description(tmp_path, item) == item
 
 
 def test_the_departments_own_redaction_stays_and_its_row_is_treated_as_a_person(
@@ -409,6 +506,17 @@ def test_the_departments_own_redaction_stays_and_its_row_is_treated_as_a_person(
     assert row["supplier"] == "REDACTED"
     assert str(row["transaction_number"]).startswith("id:")
     assert (row["item_text"], row["postal_code"]) == (None, None)
+    counts = profile(tmp_path / SET)
+    assert (counts["rows_redacted"], counts["suppliers_hashed"]) == (1, 0)
+
+
+def test_the_departments_own_bodies_are_known_organisations(tmp_path: Path) -> None:
+    landed = one_month(
+        tmp_path,
+        person_row(supplier="Maritime and Coastguard Agency", item="Maritime and Coastguard"),
+    )
+    assert landed[0]["supplier"] == "Maritime and Coastguard Agency"
+    assert landed[0]["item_text"] == "Maritime and Coastguard"
 
 
 def test_a_supplier_the_register_vouches_for_lands_in_clear_and_a_person_stays_hashed(
@@ -444,6 +552,26 @@ def test_the_step_writes_nothing_to_disk(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     step(year_files({"2025-04": served(person_row(), GRANT)}), ENV, NONE)
     assert list(tmp_path.rglob("*")) == []
+
+
+def test_the_profile_counts_hashed_suppliers_and_rows(tmp_path: Path) -> None:
+    files = {
+        "2025-04": served(person_row(), person_row(number="4400124"), GRANT),
+        "2025-05": served(person_row(date="01/05/2025", supplier="Sam Testperson")),
+    }
+    counts = profile(land(tmp_path, files))
+    assert counts["rows"] == 4 + 10
+    assert counts["suppliers_hashed"] == 2
+    assert counts["rows_hashed"] == 3
+
+
+def test_the_fetch_kit_lands_the_year_only_as_a_set_through_this_step() -> None:
+    assert fetch.SET_STEPS[SET] is step
+    sources = fetch.load_sources(fetch.SOURCES)
+    members = [name for name in sources if name.startswith(f"{SET}-")]
+    assert len(members) == 12
+    assert all(sources[name]["names_people"] for name in members)
+    assert not set(members) & set(fetch.STEPS), "no month lands alone, past the set's scrub"
 
 
 # The real files, landed with `uv run python -m ingest.fetch uk-transport-spend-2025`.
@@ -638,20 +766,3 @@ def test_no_clear_transaction_number_is_one_a_hashed_row_carries(real: tuple) ->
         "clear numbers another body's hidden row carries": 89,
         "hidden rows with a clear number": 0,
     }
-
-
-@pytest.mark.parametrize(
-    "item",
-    [
-        "Payment Mr Testperson",
-        "PAYMENT MR TESTPERSON",
-        "FAO Sam Testperson",
-        "Dr. Testperson",
-        "Ms Testperson",
-        "Attn: J Testperson",
-    ],
-)
-def test_free_text_naming_someone_by_title_or_for_the_attention_of_is_blanked(
-    tmp_path: Path, item: str
-) -> None:
-    assert description(tmp_path, item) is None

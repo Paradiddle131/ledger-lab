@@ -11,6 +11,8 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from ingest import fetch
+from ingest.chicago import together
 from ingest.chicago.contracts import COLUMNS, TABLE, profile
 from ingest.chicago.table import TableError, land_all
 from ingest.entities import Register
@@ -123,6 +125,12 @@ def test_the_step_refuses_without_the_hash_key() -> None:
 def test_the_step_refuses_a_table_whose_columns_changed() -> None:
     with pytest.raises(TableError):
         step(served(ORG, columns=(*COLUMNS, "new_column")), ENV, NONE)
+
+
+def test_the_fetch_kit_lands_the_table_only_in_the_chicago_set() -> None:
+    assert "chicago-contracts" not in fetch.STEPS
+    assert "chicago-contracts".startswith(f"{together.SET}-")
+    assert fetch.load_sources(fetch.SOURCES)["chicago-contracts"]["names_people"] is True
 
 
 def test_the_profile_counts_revisions_negative_awards_and_formats(tmp_path: Path) -> None:

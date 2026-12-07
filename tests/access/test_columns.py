@@ -1,8 +1,22 @@
-"""The policy tags on sensitive columns agree with the persona catalogue (who reads each in clear or
-masked) and with the data contracts' personal columns."""
+"""The policy tags on sensitive columns, cross-checked against the persona catalogue, and the column
+list, cross-checked against the data contracts.
 
+Every persona that reads by rows a product carrying a tagged column reads every tag either in
+clear or masked, never both, so no query of that product it may run is refused on a tagged column;
+every other persona, an aggregate reader of such a product included, is neither; and only the
+people who need the value itself read it in clear.
+
+The tagged columns of a product are exactly the columns its contract classifies personal, so the
+contract stays the one place that says a column is personal; a product with no contract only
+awaits tags, and a tag that marks no column is awaited. The planted failures act on an invented
+contract and column list written here, so a change to the real ones moves none of them.
+"""
+
+from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
+import pytest
 import yaml
 
 from access.identities import READS
@@ -91,6 +105,24 @@ def tagged_readers(access: Doc, columns: Doc) -> set[str]:
     }
 
 
+def test_tag_ids_are_unique(columns: dict[str, Any]) -> None:
+    counts = Counter(t["id"] for t in columns["tags"])
+    assert [i for i, n in counts.items() if n > 1] == []
+
+
+def test_masking_rule_ids_stay_unique_once_hyphens_become_underscores(
+    columns: dict[str, Any],
+) -> None:
+    ids = [t["id"].replace("-", "_") for t in columns["tags"]]
+    assert len(set(ids)) == len(ids)
+
+
+def test_every_reader_is_a_known_persona(columns: dict[str, Any], access: dict[str, Any]) -> None:
+    personas = {p["id"] for p in access["personas"]}
+    for tag in columns["tags"]:
+        assert set(tag["clear"]) | set(tag["masked"]) <= personas, tag["id"]
+
+
 def test_each_reader_of_a_tagged_product_reads_each_tag_in_clear_or_masked_never_both(
     columns: dict[str, Any], access: dict[str, Any]
 ) -> None:
@@ -105,6 +137,10 @@ def test_a_persona_reading_no_tagged_product_by_rows_reads_no_tag(
     columns: dict[str, Any], access: dict[str, Any]
 ) -> None:
     others = {p["id"] for p in access["personas"]} - tagged_readers(access, columns)
+    # Pinned apart from the grants: the metric owner reads payments only in aggregate and the
+    # agent operator reads only the metric definitions and the audit log, which carry no tagged
+    # column, and the proposer reads nothing.
+    assert others == {"metric-owner", "agent-operator", "proposer"}
     for tag in columns["tags"]:
         assert others.isdisjoint(tag["clear"] + tag["masked"]), tag["id"]
 
@@ -115,6 +151,11 @@ def test_no_agent_persona_reads_a_tag_in_clear(
     agents = {p["id"] for p in access["personas"] if p["kind"] == "agent"}
     for tag in columns["tags"]:
         assert agents.isdisjoint(tag["clear"]), tag["id"]
+
+
+def test_the_auditor_reads_every_tag_in_clear(columns: dict[str, Any]) -> None:
+    # The auditor "reads everything, changes nothing" in the persona catalogue.
+    assert [t["id"] for t in columns["tags"] if "auditor" not in t["clear"]] == []
 
 
 def test_entity_accountants_read_every_tag_masked(
@@ -129,6 +170,13 @@ def test_the_tagged_columns_are_exactly_the_contracts_personal_columns(
     columns: Doc, access: Doc
 ) -> None:
     assert column_list_breaks(columns, access, contracts()) == []
+
+
+def test_the_bank_tags_await_the_erp_and_mark_no_column_yet(columns: Doc) -> None:
+    # The public files carry no bank details; once a contract lists the ERP's bank columns, the
+    # awaiting entry goes and this pin moves with it.
+    awaited = {p: e["awaiting"] for p, e in columns["products"].items() if "awaiting" in e}
+    assert awaited == {"ledger": ["bank-account-number", "bank-account-holder"]}
 
 
 # An invented contract, persona catalogue and column list, in the shapes of the real ones, that the
@@ -164,12 +212,95 @@ def fixture() -> tuple[Doc, Doc, dict[str, Doc]]:
     return yaml.safe_load(FIXTURE_COLUMNS), yaml.safe_load(FIXTURE_ACCESS), {"payments": contract}
 
 
+def prop(by_id: dict[str, Doc], name: str) -> Doc:
+    (schema,) = by_id["payments"]["schema"]
+    return next(p for p in schema["properties"] if p["name"] == name)
+
+
 def test_the_invented_fixture_agrees_with_its_contract() -> None:
     assert column_list_breaks(*fixture()) == []
 
 
-def test_a_personal_column_left_untagged_is_reported() -> None:
+# Changes the column list, the catalogue or the contracts in place; what it returns is ignored.
+Mutation = Callable[[Doc, Doc, dict[str, Doc]], object]
+PAYMENTS = "payments"
+PLANTED: dict[str, tuple[Mutation, list[str]]] = {
+    "a tagged column not in the contract": (
+        lambda c, a, k: c["products"][PAYMENTS]["columns"].update({"payments.iban": "person"}),
+        ["payments payments.iban: tagged, but not in the contract"],
+    ),
+    "a tagged column the contract does not classify personal": (
+        lambda c, a, k: c["products"][PAYMENTS]["columns"].update({"payments.amount": "person"}),
+        ["payments payments.amount: tagged, but the contract does not classify it personal"],
+    ),
+    "a personal column left untagged": (
+        lambda c, a, k: c["products"][PAYMENTS]["columns"].pop("payments.reference"),
+        [
+            "payments payments.reference: personal, but not tagged",
+            "holder: marks no column and no product awaits it",
+        ],
+    ),
+    "a column newly classified personal in the contract": (
+        lambda c, a, k: prop(k, "payment_key").update(classification="personal"),
+        ["payments payments.payment_key: personal, but not tagged"],
+    ),
+    "a tagged column whose classification is dropped": (
+        lambda c, a, k: prop(k, "reference").pop("classification"),
+        ["payments payments.reference: tagged, but the contract does not classify it personal"],
+    ),
+    "a required column nullified by its tag": (
+        lambda c, a, k: c["products"][PAYMENTS]["columns"].update({"payments.payee": "holder"}),
+        [
+            "payments payments.payee: required by the contract, nullified by its tag",
+            "person: marks no column and no product awaits it",
+        ],
+    ),
+    "a contract with personal columns and no column list": (
+        lambda c, a, k: c["products"].pop(PAYMENTS),
+        [
+            "payments payments.payee: personal, but not tagged",
+            "payments payments.reference: personal, but not tagged",
+            "holder: marks no column and no product awaits it",
+            "person: marks no column and no product awaits it",
+        ],
+    ),
+    "a column tagged with no tag": (
+        lambda c, a, k: c["products"][PAYMENTS]["columns"].update({"payments.payee": "pin"}),
+        [
+            "payments payments.payee: pin is not a tag",
+            "person: marks no column and no product awaits it",
+        ],
+    ),
+    "a product that is not a data product": (
+        lambda c, a, k: c["products"].update(forecasts={"awaiting": ["account"]}),
+        ["forecasts: not a data product"],
+    ),
+    "a product with tagged columns and no contract": (
+        lambda c, a, k: c["products"].update(ledger={"columns": {"ledger.payee": "account"}}),
+        ["ledger: tags columns but has no contract"],
+    ),
+    "a product that awaits tags once its contract exists": (
+        lambda c, a, k: k.update(ledger={"id": "ledger", "schema": []}),
+        ["ledger: awaits tags but has a contract, so its columns are tagged"],
+    ),
+    "a tag that marks no column and is awaited by none": (
+        lambda c, a, k: c["products"].pop("ledger"),
+        ["account: marks no column and no product awaits it"],
+    ),
+    "a tag awaited that already marks a column": (
+        lambda c, a, k: c["products"]["ledger"]["awaiting"].append("person"),
+        ["person: awaited, but already marks payments payments.payee"],
+    ),
+    "an awaited tag that is no tag": (
+        lambda c, a, k: c["products"]["ledger"]["awaiting"].append("pin"),
+        ["ledger: awaits pin, which is not a tag"],
+    ),
+}
+
+
+@pytest.mark.parametrize("planted", sorted(PLANTED))
+def test_a_planted_disagreement_is_reported(planted: str) -> None:
+    mutate, reported = PLANTED[planted]
     columns, access, by_id = fixture()
-    columns["products"]["payments"]["columns"].pop("payments.reference")
-    breaks = column_list_breaks(columns, access, by_id)
-    assert "payments payments.reference: personal, but not tagged" in breaks
+    mutate(columns, access, by_id)
+    assert column_list_breaks(columns, access, by_id) == reported

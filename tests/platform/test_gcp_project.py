@@ -10,9 +10,10 @@ def test_the_project_comes_from_the_lab_variable() -> None:
     assert lab_project({"LEDGER_LAB_GCP_PROJECT": "the-lab"}) == "the-lab"
 
 
-def test_a_foreign_project_beside_the_lab_one_leaves_no_lab_project() -> None:
+@pytest.mark.parametrize("foreign", ["another-lab", " another-lab "])
+def test_a_foreign_project_beside_the_lab_one_leaves_no_lab_project(foreign: str) -> None:
     """The session's credential is the foreign lab's, so the lab variable is not used either."""
-    env = {"LEDGER_LAB_GCP_PROJECT": "the-lab", "GCP_PROJECT": "another-lab"}
+    env = {"LEDGER_LAB_GCP_PROJECT": "the-lab", "GCP_PROJECT": foreign}
     assert foreign_session(env)
     assert lab_project_or_none(env) is None
     with pytest.raises(NoLabProjectError, match="may belong to another lab") as refused:
@@ -34,17 +35,30 @@ def test_a_foreign_variable_of_spaces_is_still_a_foreign_session() -> None:
     assert lab_project_or_none(env) is None
 
 
-@pytest.mark.parametrize("env", [{}, {"LEDGER_LAB_GCP_PROJECT": " "}])
+def test_only_the_foreign_project_set_raises_and_says_why() -> None:
+    with pytest.raises(NoLabProjectError, match="may belong to another lab"):
+        lab_project({"GCP_PROJECT": "another-lab"})
+
+
+@pytest.mark.parametrize(
+    "env", [{}, {"LEDGER_LAB_GCP_PROJECT": ""}, {"LEDGER_LAB_GCP_PROJECT": " "}]
+)
 def test_no_lab_project_raises(env: dict[str, str]) -> None:
     with pytest.raises(NoLabProjectError, match="unset"):
         lab_project(env)
     assert lab_project_or_none(env) is None
 
 
+def test_the_foreign_project_is_never_returned() -> None:
+    assert lab_project_or_none({"GCP_PROJECT": "another-lab"}) is None
+
+
 @pytest.mark.parametrize(
     ("env", "word"),
     [
         ({"LEDGER_LAB_GCP_PROJECT": "the-lab"}, "own"),
+        ({}, "elsewhere"),
+        ({"LEDGER_LAB_GCP_PROJECT": " "}, "elsewhere"),
         ({"LEDGER_LAB_GCP_PROJECT": "the-lab", "GCP_PROJECT": "another-lab"}, "elsewhere"),
     ],
 )

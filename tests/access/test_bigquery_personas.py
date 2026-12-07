@@ -17,6 +17,7 @@ import json
 import shlex
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from access.bigquery import (
     AGENT_VARIABLE,
     PersonaQueryError,
     PersonaSession,
+    _run,
     chain,
     mint,
 )
@@ -39,6 +41,7 @@ from tests.make_recipes import live_pytest_arguments
 PROJECT = "the-lab"
 # Built, not written out: a fresh clone holds no address on a real domain.
 PERSONA = f"auditor@{PROJECT}.iam.gserviceaccount.com"
+SECRET_WORDS = (PROJECT, "someone@example.com")
 
 
 @pytest.mark.bigquery_persona
@@ -240,6 +243,52 @@ def test_a_failing_persona_query_names_the_persona_alone(tmp_path: Path) -> None
         assert f"{persona}: {words}" in report, persona
 
 
+@pytest.mark.parametrize("mode", ["setup-fails", "teardown-fails"])
+def test_a_persona_test_failing_in_its_setup_or_teardown_names_the_persona_alone(
+    tmp_path: Path, mode: str
+) -> None:
+    code, report = run_over_stubs(tmp_path, {"auditor": mode})
+    assert code == pytest.ExitCode.TESTS_FAILED, report[-2000:]
+    assert "auditor: RuntimeError, its message left out" in report, report[-2000:]
+
+
+def test_a_passing_persona_query_through_httpcore_logs_nothing_of_the_exchange(
+    tmp_path: Path,
+) -> None:
+    """The passing personas' queries reach the loopback server through httpx and httpcore, under
+    DEBUG logs and `-rA`; the server's header names the project and the agent account, which
+    `run_over_stubs` holds out of the report."""
+    code, report = run_over_stubs(tmp_path, {})
+    assert code == pytest.ExitCode.OK, report[-2000:]
+    assert "9 passed" in report, report[-2000:]
+    assert "httpcore" not in report, report[-2000:]
+
+
+@pytest.mark.parametrize("mode", ["interrupt-mint", "interrupt-query", "interrupt-twice"])
+def test_an_interrupted_persona_test_ends_the_run_naming_the_persona_alone(
+    tmp_path: Path, mode: str
+) -> None:
+    """Ctrl-C reaches the run as the KeyboardInterrupt the stub raises in the mint or the query,
+    and, for `interrupt-twice`, by a real SIGINT while pytest reports the first and again in the
+    fixture's teardown at the session's end."""
+    code, report = run_over_stubs(tmp_path, {"auditor": mode})
+    assert code == pytest.ExitCode.INTERRUPTED, report[-2000:]
+    assert "auditor: interrupted" in report, report[-2000:]
+    assert "Traceback" not in report, report[-2000:]
+
+
+def test_the_live_test_carries_its_marker() -> None:
+    marks = test_each_human_persona_queries_bigquery_as_its_own_identity.pytestmark  # type: ignore[attr-defined]
+    assert "bigquery_persona" in {mark.name for mark in marks}
+
+
+def test_gcloud_runs_captured_and_under_a_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, Any]] = []
+    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: seen.append(kwargs))
+    _run(["gcloud"])
+    assert seen == [{"capture_output": True, "text": True, "check": False, "timeout": 120}]
+
+
 def test_the_bigquery_mode_refuses_another_labs_session_before_any_mint(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -255,6 +304,12 @@ def test_the_bigquery_mode_refuses_another_labs_session_before_any_mint(
     assert calls == []
 
 
+def test_a_plain_run_leaves_the_persona_queries_out() -> None:
+    options = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"]
+    marks = options["addopts"][options["addopts"].index("-m") + 1]
+    assert "not bigquery_persona" in marks.split(" and ")
+
+
 def test_the_chain_goes_through_the_agent_account_when_it_is_named() -> None:
     env = {AGENT_VARIABLE: "the-agent"}
     assert chain(PERSONA, PROJECT, env) == [
@@ -268,16 +323,31 @@ def test_the_chain_goes_through_the_agent_account_when_it_is_named() -> None:
 OTHER_LAB = "another-lab"
 
 
+def test_the_agent_account_may_be_named_by_its_address_in_the_lab_project() -> None:
+    address = f" the-agent@{PROJECT}.iam.gserviceaccount.com "
+    assert chain(PERSONA, PROJECT, {AGENT_VARIABLE: address}) == [address.strip(), PERSONA]
+
+
 @pytest.mark.parametrize(
     "address",
     [
         f"the-agent@{OTHER_LAB}.iam.gserviceaccount.com",
         f"the-agent@{PROJECT}.iam.gserviceaccount.com.evil",
+        f"the-agent@x@{PROJECT}.iam.gserviceaccount.com",
+        f"@{PROJECT}.iam.gserviceaccount.com",
     ],
 )
 def test_an_agent_address_outside_the_lab_project_is_refused(address: str) -> None:
     with pytest.raises(PersonaQueryError, match=AGENT_VARIABLE):
         chain(PERSONA, PROJECT, {AGENT_VARIABLE: address})
+
+
+@pytest.mark.parametrize(
+    "account_id", ["Agent", "a@b", "the-agent,other-agent", "ab", "agent-", "a" * 31]
+)
+def test_an_agent_account_that_is_not_an_account_id_is_refused(account_id: str) -> None:
+    with pytest.raises(PersonaQueryError, match=AGENT_VARIABLE):
+        chain(PERSONA, PROJECT, {AGENT_VARIABLE: account_id})
 
 
 def runner(
@@ -292,7 +362,46 @@ def runner(
     return calls, run
 
 
-@pytest.mark.parametrize("stdout", ["two tokens\n"])
+def test_the_mint_asks_gcloud_for_the_last_accounts_token_through_the_others() -> None:
+    calls, run = runner(0, "ya29.the-token\n", "WARNING: using impersonation")
+    assert mint(["the-agent@x", PERSONA], run) == "ya29.the-token"
+    (command,) = calls
+    assert command[0].endswith("gcloud")
+    assert command[1:] == [
+        "auth",
+        "print-access-token",
+        f"--impersonate-service-account=the-agent@x,{PERSONA}",
+        "--verbosity=error",
+    ]
+
+
+def test_a_failed_mint_reports_its_status_only() -> None:
+    _, run = runner(1, "", "PERMISSION_DENIED on the-lab for someone@example.com")
+    with pytest.raises(PersonaQueryError) as refused:
+        mint([PERSONA], run)
+    assert str(refused.value) == "minting the persona's token failed with status 1"
+
+
+@pytest.mark.parametrize(
+    ("failure", "words"),
+    [
+        (subprocess.TimeoutExpired([f"--impersonate-service-account={PERSONA}"], 120), "timed out"),
+        (FileNotFoundError(2, "No such file", f"gcloud {PERSONA}"), "could not run gcloud"),
+    ],
+)
+def test_a_mint_that_times_out_or_cannot_run_names_no_account(
+    failure: Exception, words: str
+) -> None:
+    def run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        raise failure
+
+    with pytest.raises(PersonaQueryError) as refused:
+        mint([PERSONA], run)
+    assert str(refused.value) == f"minting the persona's token {words}"
+    assert refused.value.__cause__ is None and refused.value.__suppress_context__
+
+
+@pytest.mark.parametrize("stdout", ["", "\n", "two tokens\n"])
 def test_a_mint_that_prints_no_single_token_is_refused(stdout: str) -> None:
     _, run = runner(0, stdout)
     with pytest.raises(PersonaQueryError, match="no single token"):
@@ -345,6 +454,56 @@ def test_a_query_is_capped_standard_sql_carrying_the_personas_token() -> None:
         "maximumBytesBilled": "100000000",
         "timeoutMs": 30_000,
     }
+
+
+def test_an_answer_with_no_rows_reads_as_none() -> None:
+    _, persona = session(
+        lambda _: httpx.Response(200, json={"jobComplete": True, "totalBytesProcessed": "10"})
+    )
+    answer = persona.query("SELECT 1 FROM t WHERE FALSE")
+    assert (answer.rows, answer.bytes_processed) == ([], 10)
+
+
+def test_a_refused_query_reports_status_and_reason_never_the_message() -> None:
+    message = "Access Denied: Table the-lab:payments.t: User someone@example.com"
+    _, persona = session(
+        lambda _: httpx.Response(
+            403,
+            json={
+                "error": {
+                    "code": 403,
+                    "message": message,
+                    "errors": [{"reason": "accessDenied", "message": message}],
+                }
+            },
+        )
+    )
+    with pytest.raises(PersonaQueryError) as refused:
+        persona.query("SELECT * FROM payments.t")
+    assert (refused.value.status, refused.value.reason) == (403, "accessDenied")
+    assert str(refused.value) == "BigQuery refused the query: HTTP 403, reason accessDenied"
+    assert not any(word in str(refused.value) for word in SECRET_WORDS)
+
+
+@pytest.mark.parametrize("body", [b"not json", b"{}", b'{"error": {"errors": []}}'])
+def test_a_refusal_without_a_reason_says_so(body: bytes) -> None:
+    _, persona = session(lambda _: httpx.Response(500, content=body))
+    with pytest.raises(PersonaQueryError) as refused:
+        persona.query("SELECT 1")
+    assert (refused.value.status, refused.value.reason) == (500, None)
+    assert str(refused.value) == "BigQuery refused the query: HTTP 500, reason None"
+
+
+def test_a_reason_that_is_not_text_is_left_out() -> None:
+    _, persona = session(
+        lambda _: httpx.Response(
+            403, json={"error": {"errors": [{"reason": {"message": f"on {PROJECT}"}}]}}
+        )
+    )
+    with pytest.raises(PersonaQueryError) as refused:
+        persona.query("SELECT 1")
+    assert refused.value.reason is None
+    assert PROJECT not in str(refused.value)
 
 
 @pytest.mark.parametrize(

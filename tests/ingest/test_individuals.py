@@ -14,6 +14,7 @@ from ingest.individuals import (
     NoHashKeyError,
     introduces_a_person,
     is_organisation,
+    normalise,
     pseudonymiser,
 )
 
@@ -285,7 +286,33 @@ def test_only_organisations_leave_in_clear() -> None:
         pseudonymiser({})
 
 
-@pytest.mark.parametrize("spelling", ["JANE DOE", "Jane Doe", "Jane Doe."])
+def test_an_organisation_passes_unchanged() -> None:
+    assert pseudonymiser(ENV)("Acme Widgets Ltd") == "Acme Widgets Ltd"
+
+
+def test_a_register_match_counts_as_an_organisation() -> None:
+    assert is_organisation("Gemeente Voorbeeldstad", {"Gemeente Voorbeeldstad"})
+    assert not is_organisation("Gemeente Elders", {"Gemeente Voorbeeldstad"})
+
+
+def test_the_same_name_and_key_give_the_same_hash() -> None:
+    assert pseudonymiser(ENV)("Jane Doe") == pseudonymiser(dict(ENV))("Jane Doe")
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        "JANE DOE",
+        "jane doe",
+        "  Jane   Doe ",
+        "Jane\tDoe",
+        "Jane\u00a0Doe",
+        "Jane Doe.",
+        "Jane\u200bDoe",
+        "Ja\u00adne Doe",
+        "\ufeffJane Doe",
+    ],
+)
 def test_trivial_spellings_give_the_same_hash(spelling: str) -> None:
     hide = pseudonymiser(ENV)
     assert hide(spelling) == hide("Jane Doe")
@@ -297,7 +324,7 @@ def test_curly_and_straight_quotes_give_the_same_hash() -> None:
     assert hide("Jane “JJ” Doe") == hide('Jane "JJ" Doe')
 
 
-@pytest.mark.parametrize("missing", [None, " . "])
+@pytest.mark.parametrize("missing", [None, "", "   ", "​", " . "])
 def test_a_missing_payee_stays_missing(missing: str | None) -> None:
     assert pseudonymiser(ENV)(missing) is None
 
@@ -308,13 +335,22 @@ def test_another_key_or_person_gives_another_hash() -> None:
     assert hide("Jane Doe") != hide("Richard Roe")
 
 
-@pytest.mark.parametrize("env", [{}, {KEY_VARIABLE: "   "}])
+def test_normalisation_folds_case_and_whitespace_and_trailing_punctuation() -> None:
+    assert normalise("  DR  Jane\t\tDoe.,  ") == "dr jane doe"
+
+
+@pytest.mark.parametrize("env", [{}, {KEY_VARIABLE: ""}, {KEY_VARIABLE: "   "}])
 def test_without_the_key_it_refuses_before_reading_a_name(env: dict[str, str]) -> None:
     with pytest.raises(NoHashKeyError, match=KEY_VARIABLE):
         pseudonymiser(env)
 
 
 def test_a_short_key_is_refused() -> None:
+    with pytest.raises(NoHashKeyError, match="at least 32"):
+        pseudonymiser({KEY_VARIABLE: "k" * 31})
+
+
+def test_the_key_never_appears_in_the_refusal() -> None:
     with pytest.raises(NoHashKeyError) as refused:
         pseudonymiser({KEY_VARIABLE: "short-key-value"})
     assert "short-key-value" not in str(refused.value)

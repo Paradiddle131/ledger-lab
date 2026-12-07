@@ -1,8 +1,32 @@
 """`make test`, and so `make check`, reads the lab's cost before and after pytest in the lab's own
 environment, and runs pytest alone elsewhere.
 
-Makes run over a stub `uv` that logs each call; the stub asks `platform/gcp_project.py` whether
-pytest's environment holds the lab's project. No GCP call and no real test suite runs.
+Each test runs make over a stub `uv`, first on PATH, that logs each call and answers with a chosen
+exit code. At its pytest call the stub asks `platform/gcp_project.py`, in pytest's own environment,
+whether it sees the lab's project, and logs the answer. What is checked:
+- under each of `make test`, `make -j8 check` and `make -j8 -k check`: `sync` runs before the
+  decider; in the own environment the cost read, pytest and the cost read again run in that order;
+  elsewhere pytest runs alone; a failed read before stops pytest; a failed pytest is still read
+  after; a failed read after fails make; each of five decider answers other than exactly `own` or
+  `elsewhere` stops make before pytest; a failed pytest elsewhere fails make;
+- with each lab variable given on make's command line, in both directions, the cost is read exactly
+  when the pytest the stub saw has the lab's project;
+- in the own environment, each route in BYPASSES (a `COST_CHECK` or `PYTEST` assignment on make's
+  command line, in MAKEFLAGS or under `make -e`, a target-specific override by `--eval` or by a
+  file in `MAKEFILES`, and an extra `-f` makefile overriding both variables) still leaves both
+  reads around pytest; a `LOADOUT` holding a quote, given on make's command line, reaches pytest
+  as given, and with none given pytest gets the Makefile's default; a `SHELL` or `.SHELLFLAGS` set
+  for the `test` target, by `--eval` or a `MAKEFILES` file, fails make before any read or pytest;
+  under `.POSIX` a failed pytest is still read after; the `test` recipe's command lines hold no
+  make variable, and run each Python script with `-E`;
+- a lab variable a parent make hands down (in MAKEFLAGS or GNUMAKEFLAGS, or exported by a file in
+  MAKEFILES) does not reach the make under test: elsewhere, pytest still runs alone; and none of
+  the variables in PARENT_MAKE reaches it;
+- the invented project id is not in make's output, in each of these runs.
+
+No GCP call and no real test suite runs: the stub stands in for every `uv` command, and only
+`platform/gcp_project.py`, which reads the environment and calls nothing, runs for real behind it.
+`ids` and `portable` run empty guards from a stub rules clone.
 """
 
 import os
@@ -20,8 +44,14 @@ PROJECT = "example-lab-project"
 
 OWN = {"LEDGER_LAB_GCP_PROJECT": PROJECT}
 FOREIGN_OVER_OWN = {"LEDGER_LAB_GCP_PROJECT": PROJECT, "GCP_PROJECT": "another-lab"}
-INVOCATIONS = [["test"], ["-j8", "check"]]
-INVOCATION_IDS = ["test", "j8-check"]
+ELSEWHERE = {
+    "unset": {},
+    "blank": {"LEDGER_LAB_GCP_PROJECT": "  "},
+    "foreign": FOREIGN_OVER_OWN,
+    "foreign-alone": {"GCP_PROJECT": "another-lab"},
+}
+INVOCATIONS = [["test"], ["-j8", "check"], ["-j8", "-k", "check"]]
+INVOCATION_IDS = ["test", "j8-check", "j8-k-check"]
 BRACKETED = ["cost", "pytest:own", "cost"]
 
 # The stub `uv`. It logs `sync` for `uv sync`, `decider`, `cost` and `pytest:<own|elsewhere>` (what
@@ -109,6 +139,13 @@ def run(
     return result, [e for e in events if e not in ("sync", "decider")]
 
 
+@pytest.mark.parametrize("lab", [OWN, *ELSEWHERE.values()], ids=["own", *ELSEWHERE.keys()])
+def test_make_test_runs_pytest_with_n_auto(tmp_path: Path, lab: dict[str, str]) -> None:
+    result, _ = run(tmp_path, lab, "test")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "uv.log.args").read_text() == "run pytest -n auto"
+
+
 @pytest.mark.parametrize("target", INVOCATIONS, ids=INVOCATION_IDS)
 def test_in_the_own_environment_the_reads_bracket_pytest(tmp_path: Path, target: list[str]) -> None:
     result, events = run(tmp_path, OWN, *target)
@@ -116,46 +153,229 @@ def test_in_the_own_environment_the_reads_bracket_pytest(tmp_path: Path, target:
     assert events == BRACKETED
 
 
-@pytest.mark.parametrize("lab", [{}, FOREIGN_OVER_OWN], ids=["unset", "foreign"])
-def test_elsewhere_pytest_runs_alone(tmp_path: Path, lab: dict[str, str]) -> None:
-    result, events = run(tmp_path, lab, "test")
+@pytest.mark.parametrize("target", INVOCATIONS, ids=INVOCATION_IDS)
+@pytest.mark.parametrize("lab", ELSEWHERE.values(), ids=ELSEWHERE.keys())
+def test_elsewhere_pytest_runs_alone(
+    tmp_path: Path, lab: dict[str, str], target: list[str]
+) -> None:
+    result, events = run(tmp_path, lab, *target)
     assert result.returncode == 0, result.stdout + result.stderr
     assert events == ["pytest:elsewhere"]
 
 
-def test_elsewhere_a_failed_pytest_fails_make(tmp_path: Path) -> None:
-    result, events = run(tmp_path, {}, "test", FAKE_PYTEST_CODE="1")
+# Each way a parent make (or the shell running this suite) hands the make under test a lab
+# variable: (variable, value), `@FILE@` replaced by a makefile that exports it.
+PARENT_ROUTES = {
+    "makeflags": ("MAKEFLAGS", f"LEDGER_LAB_GCP_PROJECT={PROJECT}"),
+    "gnumakeflags": ("GNUMAKEFLAGS", f"LEDGER_LAB_GCP_PROJECT={PROJECT}"),
+    "makefiles": ("MAKEFILES", "@FILE@"),
+}
+
+
+@pytest.mark.parametrize(("variable", "value"), PARENT_ROUTES.values(), ids=PARENT_ROUTES.keys())
+def test_a_lab_variable_from_a_parent_make_does_not_reach_the_make_under_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    if value == "@FILE@":
+        parent = tmp_path / "parent.mk"
+        parent.write_text(f"export LEDGER_LAB_GCP_PROJECT = {PROJECT}\n")
+        value = str(parent)
+    monkeypatch.setenv(variable, value)
+    result, events = run(tmp_path, {}, "test")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert events == ["pytest:elsewhere"]
+
+
+def test_no_parent_make_variable_reaches_the_make_under_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for variable in PARENT_MAKE:
+        monkeypatch.setenv(variable, "parent")
+    assert not set(PARENT_MAKE) & set(environment(tmp_path, {}))
+
+
+@pytest.mark.parametrize("target", INVOCATIONS, ids=INVOCATION_IDS)
+def test_elsewhere_a_failed_pytest_fails_make(tmp_path: Path, target: list[str]) -> None:
+    result, events = run(tmp_path, {}, *target, FAKE_PYTEST_CODE="1")
     assert result.returncode != 0
     assert events == ["pytest:elsewhere"]
 
 
-def test_a_failed_read_before_stops_pytest(tmp_path: Path) -> None:
-    result, events = run(tmp_path, OWN, "test", FAKE_COST_CODES="1")
+@pytest.mark.parametrize("target", INVOCATIONS, ids=INVOCATION_IDS)
+def test_a_failed_read_before_stops_pytest(tmp_path: Path, target: list[str]) -> None:
+    result, events = run(tmp_path, OWN, *target, FAKE_COST_CODES="1")
     assert result.returncode != 0
     assert events == ["cost"]
 
 
-def test_a_failed_pytest_is_still_read_after_and_fails_make(tmp_path: Path) -> None:
-    result, events = run(tmp_path, OWN, "test", FAKE_PYTEST_CODE="1")
+@pytest.mark.parametrize("target", INVOCATIONS, ids=INVOCATION_IDS)
+def test_a_failed_pytest_is_still_read_after_and_fails_make(
+    tmp_path: Path, target: list[str]
+) -> None:
+    result, events = run(tmp_path, OWN, *target, FAKE_PYTEST_CODE="1")
     assert result.returncode != 0
     assert events == BRACKETED
 
 
-def test_a_failed_read_after_fails_make(tmp_path: Path) -> None:
-    result, events = run(tmp_path, OWN, "test", FAKE_COST_CODES="0 1")
+@pytest.mark.parametrize("target", INVOCATIONS, ids=INVOCATION_IDS)
+@pytest.mark.parametrize("pytest_code", ["0", "1"])
+def test_a_failed_read_after_fails_make(
+    tmp_path: Path, pytest_code: str, target: list[str]
+) -> None:
+    result, events = run(
+        tmp_path, OWN, *target, FAKE_COST_CODES="0 1", FAKE_PYTEST_CODE=pytest_code
+    )
     assert result.returncode != 0
     assert events == BRACKETED
 
 
-def test_a_decider_answering_neither_word_stops_make(tmp_path: Path) -> None:
-    result, events = run(tmp_path, OWN, "test", FAKE_DECIDER="maybe")
+@pytest.mark.parametrize("target", INVOCATIONS, ids=INVOCATION_IDS)
+@pytest.mark.parametrize("answer", ["", "maybe", "own maybe", "elsewhere own", " own"])
+def test_a_decider_answering_neither_word_stops_make(
+    tmp_path: Path, answer: str, target: list[str]
+) -> None:
+    result, events = run(tmp_path, OWN, *target, FAKE_DECIDER=answer)
     assert result.returncode != 0
+    assert "answered neither own nor elsewhere" in result.stderr
     assert events == []
 
 
-def test_a_lab_variable_emptied_on_makes_command_line_is_seen_by_the_decider(
-    tmp_path: Path,
+# Each lab variable given on make's command line, over an environment that says the opposite: the
+# decider must see what pytest sees.
+COMMAND_LINE = {
+    "lab-set-from-none": ({}, f"LEDGER_LAB_GCP_PROJECT={PROJECT}", "own"),
+    "foreign-emptied": (FOREIGN_OVER_OWN, "GCP_PROJECT=", "own"),
+    "foreign-set-over-own": (OWN, "GCP_PROJECT=another-lab", "elsewhere"),
+    "lab-emptied-over-own": (OWN, "LEDGER_LAB_GCP_PROJECT=", "elsewhere"),
+}
+
+
+@pytest.mark.parametrize("target", INVOCATIONS, ids=INVOCATION_IDS)
+@pytest.mark.parametrize(
+    ("lab", "assignment", "seen"), COMMAND_LINE.values(), ids=COMMAND_LINE.keys()
+)
+def test_a_variable_on_makes_command_line_reaches_the_decider_as_it_reaches_pytest(
+    tmp_path: Path, lab: dict[str, str], assignment: str, seen: str, target: list[str]
 ) -> None:
-    result, events = run(tmp_path, OWN, "LEDGER_LAB_GCP_PROJECT=", "test")
+    result, events = run(tmp_path, lab, assignment, *target)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert events == ["pytest:elsewhere"]
+    assert events == (BRACKETED if seen == "own" else ["pytest:elsewhere"])
+
+
+EXTRA_MK = "override COST_CHECK = :\nPYTEST = exit\n"
+TARGET_MK = "test: override COST_CHECK = :\ntest: override PYTEST = exit\n"
+# Each route: (make arguments, environment), `@TMP@` replaced by the test's temporary folder.
+BYPASSES = {
+    "cost-command-line": (["COST_CHECK=:"], {}),
+    "cost-makeflags": ([], {"MAKEFLAGS": "COST_CHECK=:"}),
+    "cost-environment-e": (["-e"], {"COST_CHECK": ":"}),
+    "pytest-command-line": (["PYTEST=exit"], {}),
+    "pytest-makeflags": ([], {"MAKEFLAGS": "PYTEST=exit"}),
+    "pytest-environment-e": (["-e"], {"PYTEST": "exit"}),
+    "eval-target": (["--eval=test: override COST_CHECK = :"], {}),
+    "makefiles-target": ([], {"MAKEFILES": "@TMP@/target.mk"}),
+    "extra-makefile": (["-f", "Makefile", "-f", "@TMP@/extra.mk"], {}),
+}
+
+
+@pytest.mark.parametrize("target", INVOCATIONS, ids=INVOCATION_IDS)
+@pytest.mark.parametrize(("extra", "env"), BYPASSES.values(), ids=BYPASSES.keys())
+def test_the_listed_routes_leave_both_reads_around_pytest(
+    tmp_path: Path, extra: list[str], env: dict[str, str], target: list[str]
+) -> None:
+    (tmp_path / "extra.mk").write_text(EXTRA_MK)
+    (tmp_path / "target.mk").write_text(TARGET_MK)
+    swap = lambda text: text.replace("@TMP@", str(tmp_path))  # noqa: E731
+    args = [swap(a) for a in extra]
+    result, events = run(tmp_path, OWN | {k: swap(v) for k, v in env.items()}, *args, *target)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert events == BRACKETED
+
+
+def test_a_loadout_holding_a_quote_reaches_pytest_as_given(tmp_path: Path) -> None:
+    quoted = f"{tmp_path}/loadout'; exit 0; '"
+    result, events = run(tmp_path, OWN, f"LOADOUT={quoted}", "test")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert events == BRACKETED
+    assert (tmp_path / "uv.log.loadout").read_text() == quoted
+
+
+def test_with_no_loadout_given_pytest_gets_the_makefiles_default(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "CLAUDE.md").write_text(
+        "The collection of rules is cloned at `/example/rules-clone` (stand-in).\n"
+    )
+    env = environment(tmp_path, OWN) | {"HOME": str(home)}
+    env.pop("LOADOUT", None)
+    tool = shutil.which("make")
+    assert tool is not None
+    result = subprocess.run(
+        [tool, "--no-print-directory", "test"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO,
+        env=env,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert Path(env["FAKE_LOG"] + ".loadout").read_text() == "/example/rules-clone"
+
+
+SHELL_ROUTES = {
+    "eval-shell": ["--eval=test: SHELL = /bin/true"],
+    "eval-shellflags": ["--eval=test: .SHELLFLAGS = -c true"],
+    "makefiles-shell": ["@MK@"],
+}
+
+
+@pytest.mark.parametrize("extra", SHELL_ROUTES.values(), ids=SHELL_ROUTES.keys())
+def test_a_shell_set_for_the_test_target_stops_make_before_any_read(
+    tmp_path: Path, extra: list[str]
+) -> None:
+    (tmp_path / "shell.mk").write_text("test: SHELL = /bin/true\n")
+    env: dict[str, str] = {}
+    if extra == ["@MK@"]:
+        extra, env = [], {"MAKEFILES": str(tmp_path / "shell.mk")}
+    env_all = environment(tmp_path, OWN | env)
+    tool = shutil.which("make")
+    assert tool is not None
+    result = subprocess.run(
+        [tool, "--no-print-directory", f"LOADOUT={tmp_path / 'loadout'}", *extra, "test"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO,
+        env=env_all,
+        timeout=120,
+    )
+    log = Path(env_all["FAKE_LOG"])
+    events = log.read_text().splitlines() if log.exists() else []
+    assert result.returncode != 0
+    assert "SHELL or .SHELLFLAGS" in result.stderr
+    assert not [e for e in events if e != "sync"]
+
+
+def test_under_posix_a_failed_pytest_is_still_read_after(tmp_path: Path) -> None:
+    result, events = run(tmp_path, OWN, "--eval=.POSIX:", "test", FAKE_PYTEST_CODE="1")
+    assert result.returncode != 0
+    assert events == BRACKETED
+
+
+def test_the_test_recipe_holds_no_make_variable_and_runs_python_with_e() -> None:
+    text = (REPO / "Makefile").read_text()
+    start = text.index("\ntest: sync\n") + len("\ntest: sync\n")
+    lines = []
+    for line in text[start:].splitlines():
+        if not line.startswith("\t"):
+            break
+        lines.append(line)
+    commands = [line for line in lines if not line.strip().startswith("$(if ")]
+    assert commands, "no test recipe"
+    for line in commands:
+        bare = line.replace("$$", "")
+        assert "$(" not in bare and "${" not in bare, line
+    body = "\n".join(commands)
+    assert body.count("python -E platform/") == 3
+    assert "python platform/" not in body

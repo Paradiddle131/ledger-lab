@@ -1,8 +1,50 @@
-"""Each persona's database holds only its purposes' columns and aggregate grants.
+"""The purposes acted out: each persona reads a product's rows only through its purposes' tables.
 
-The check is also shown to go red on a few broken builds."""
+`access/purposes.yaml` names, per kind of work, the columns of each product table it needs and the
+personas that do it; the compiler stores each purpose's columns as `<purpose>.<table>` in the
+persona's database, and not the table itself. Here each persona's database is checked against
+its purposes and aggregate grants, reading `duckdb_tables()`, `duckdb_views()`,
+`duckdb_columns()`, `duckdb_functions()`, `duckdb_types()`, `duckdb_sequences()`,
+`duckdb_constraints()`, `duckdb_indexes()` and `duckdb_schemas()` by qualified name. The check
+flags:
+- a purpose table missing, not answering a query of the purpose's columns, holding a column the
+  purpose does not list, stored as a view, or holding a column in another type than the source's;
+- an aggregate table missing, stored as a view, holding other columns, a column in another type
+  than the aggregate's, a group twice, or a group whose payees are null or under the minimum;
+- a table or view of the persona's catalog, in any schema, that no purpose or aggregate gives it;
+- a macro, a type that is not internal, a sequence, a constraint, an index, a schema other than
+  `main` and the persona's purpose schemas, a comment on a table, view or column, and a column
+  default, a generated column among them (DuckDB reports its expression as the column's default).
+Its limits:
+- of what those functions report it compares names, column types and whether each entry is a
+  table or a view, and checks whether a comment or a column default is there, not what it says;
+  it queries each purpose table for the purpose's listed columns and checks only that the query
+  answers; in an aggregate table it also counts the rows and the distinct groups, and compares
+  each group's payees with the minimum;
+- it does not look at which rows a purpose table holds or how many: one holding another entity's
+  rows, or each row twice, passes it; the entity filter is checked elsewhere:
+  `tests/access/test_compile.py`, `tests/access/test_visibility.py` and
+  `tests/access/test_identities.py` go red when it is dropped from the purpose tables, and
+  `tests/access/test_compile.py` when it is dropped from the aggregate tables;
+- it does not look at which entities' rows an aggregate table is grouped from: one built from
+  rows of entities the persona's grant does not give it passes it, as long as its groups are
+  distinct and no group's payees are null or under the minimum; of the tests `make test` runs, only
+  `tests/access/test_compile.py` goes red when the entity filter is dropped from the aggregate
+  tables;
+- it does not look at the values a purpose table's listed column holds: a listed column
+  overwritten with another listed column's values passes it;
+- of the catalogue it reads only the functions above and `current_database()`.
+The same check is run on databases a broken compiler would build, at least one for each item
+flagged above and one for each catalogue function above, and `current_database()`, shadowed by
+a stored macro of its name, and goes red on each. The absent columns are worked out here from
+the source's columns, and the columns the metric owner's aggregate of the group totals must hold,
+from the metrics' semantic model, apart from the catalogue.
+"""
 
+import copy
 import dataclasses
+import json
+import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -11,6 +53,8 @@ from typing import Any
 
 import duckdb
 import pytest
+import yaml
+from jsonschema import Draft202012Validator
 
 from access.compile import (
     SOURCE,
@@ -27,12 +71,23 @@ from access.compile import (
     source_schema,
 )
 from tests.access.test_compile import LANDED_SOURCES
-from tests.conftest import landed_file
+from tests.conftest import REPO, landed_file
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 Doc = dict[str, Any]
 # What a query refused for want of the table or the column raises.
 REFUSED = (duckdb.CatalogException, duckdb.BinderException)
+
+
+def product_columns(access: Doc, warehouse: Path) -> dict[str, list[str]]:
+    """Each product table with its columns as the source holds them: what a reader of the product
+    read before purposes."""
+    schema = source_schema(warehouse)
+    return {
+        table: [c for c, _ in schema[table]]
+        for product in access["data_products"]
+        for table in product.get("tables", [])
+    }
 
 
 @dataclass(frozen=True)
@@ -346,6 +401,11 @@ def payments_of(plan: Plan) -> Rows:
     return rows
 
 
+def only(rows: Rows, *names: str) -> Rows:
+    """The table with only the named columns, in the source's order."""
+    return dataclasses.replace(rows, columns=tuple(c for c in rows.columns if c.name in names))
+
+
 def swap_aggregate(plan: Plan, table: str, columns: tuple[Column, ...]) -> Plan:
     """The plan with the aggregate table of that name replaced by the source's rows, ungrouped."""
     (agg,) = [t for t in plan.tables if isinstance(t, Aggregate) and t.name == table]
@@ -367,23 +427,6 @@ def columns_of(build: Build, schema: str, table: str) -> list[tuple[str, str]]:
             [schema, table],
         ).fetchall()
     ]
-
-
-def as_view(schema: str, table: str) -> Callable[[Build], list[str]]:
-    """The table replaced by a view of one row of nulls under its name, its columns and types
-    kept."""
-
-    def statements(build: Build) -> list[str]:
-        where = f"{quote(schema)}.{quote(table)}"
-        held = columns_of(build, schema, table)
-        nulls = ", ".join(f"cast(null as {k})" for _, k in held)
-        named = ", ".join(quote(c) for c, _ in held)
-        return [
-            f"drop table {where}",
-            f"create view {where} as select * from (values ({nulls})) as v({named})",  # noqa: S608
-        ]
-
-    return statements
 
 
 def rebuilt_with(schema: str, table: str, extra: str) -> Callable[[Build], list[str]]:
@@ -420,6 +463,23 @@ def generated(schema: str, table: str, column: str, value: str) -> Callable[[Bui
             f"create table {where} ({defs})",
             f"insert into {where} by name select * from main.kept",  # noqa: S608
             "drop table main.kept",
+        ]
+
+    return statements
+
+
+def as_view(schema: str, table: str) -> Callable[[Build], list[str]]:
+    """The table replaced by a view of one row of nulls under its name, its columns and types
+    kept."""
+
+    def statements(build: Build) -> list[str]:
+        where = f"{quote(schema)}.{quote(table)}"
+        held = columns_of(build, schema, table)
+        nulls = ", ".join(f"cast(null as {k})" for _, k in held)
+        named = ", ".join(quote(c) for c, _ in held)
+        return [
+            f"drop table {where}",
+            f"create view {where} as select * from (values ({nulls})) as v({named})",  # noqa: S608
         ]
 
     return statements
@@ -466,11 +526,24 @@ ALTERED: dict[str, tuple[str, Statements, tuple[str, ...]]] = {
         ],
         ("spare.ledger, which no purpose", "holds the schema spare"),
     ),
+    "add-a-view": (
+        "group-controller",
+        ["create view main.close as select * from group_close.payments"],
+        ("main.close, which no purpose",),
+    ),
     "hold-an-aggregate-group-twice": (
         # Every group the metric owner's payments aggregate keeps, written a second time.
         "metric-owner",
         ["insert into main.payments_by_period select * from main.payments_by_period"],
         ("main.payments_by_period as no aggregate: a group held twice",),
+    ),
+    "add-a-column-under-a-new-name": (
+        "group-controller",
+        [
+            "alter table group_close.payments add column payee varchar",
+            "update group_close.payments set payee = 'invented'",
+        ],
+        ("reads payee in",),
     ),
     "drop-a-purpose-table": (
         "group-controller",
@@ -519,6 +592,14 @@ ALTERED: dict[str, tuple[str, Statements, tuple[str, ...]]] = {
         "group-controller",
         ["comment on table group_close.payments is 'invented'"],
         ("holds a comment on group_close.payments",),
+    ),
+    "store-a-comment-on-a-view": (
+        "group-controller",
+        [
+            "create view main.close as select * from group_close.payments",
+            "comment on view main.close is 'invented'",
+        ],
+        ("main.close, which no purpose", "holds a comment on main.close"),
     ),
     "store-a-column-default": (
         "group-controller",
@@ -592,6 +673,67 @@ ALTERED: dict[str, tuple[str, Statements, tuple[str, ...]]] = {
         ],
         ("main.ledger, which no purpose", "holds the macro main.duckdb_tables"),
     ),
+    "hide-a-view-behind-a-macro-named-like-the-catalogue": (
+        "group-controller",
+        [
+            "create view main.close as select * from group_close.payments",
+            hidden_by("duckdb_views", "view_name = 'close'"),
+        ],
+        ("main.close, which no purpose", "holds the macro main.duckdb_views"),
+    ),
+    "hide-a-column-behind-a-macro-named-like-the-catalogue": (
+        "group-controller",
+        [
+            "alter table group_close.payments add column payee varchar",
+            hidden_by("duckdb_columns", "column_name = 'payee'"),
+        ],
+        ("reads payee in", "holds the macro main.duckdb_columns"),
+    ),
+    "hide-a-macro-behind-a-macro-named-like-the-catalogue": (
+        "group-controller",
+        [
+            f"create macro main.leak() as table select document_number from {SOURCE}.main.payments",  # noqa: S608
+            hidden_by("duckdb_functions", "function_name in ('leak', 'duckdb_functions')"),
+        ],
+        ("holds the macro main.duckdb_functions", "holds the macro main.leak"),
+    ),
+    "hide-a-type-behind-a-macro-named-like-the-catalogue": (
+        "group-controller",
+        [
+            "create type main.leak as enum ('invented')",
+            hidden_by("duckdb_types", "type_name = 'leak'"),
+        ],
+        ("holds the macro main.duckdb_types", "holds the type main.leak"),
+    ),
+    "hide-a-sequence-behind-a-macro-named-like-the-catalogue": (
+        "group-controller",
+        [
+            "create sequence main.leak start 4242",
+            hidden_by("duckdb_sequences", "sequence_name = 'leak'"),
+        ],
+        ("holds the macro main.duckdb_sequences", "holds the sequence main.leak"),
+    ),
+    "hide-a-constraint-behind-a-macro-named-like-the-catalogue": (
+        "group-controller",
+        lambda build: [
+            *rebuilt_with("group_close", "payments", "check (amount <> 4242)")(build),
+            hidden_by("duckdb_constraints", "table_name = 'payments'"),
+        ],
+        ("holds the macro main.duckdb_constraints", "holds a CHECK constraint on group_close"),
+    ),
+    "hide-an-index-behind-a-macro-named-like-the-catalogue": (
+        "group-controller",
+        [
+            "create index leak on group_close.payments ((amount = 4242))",
+            hidden_by("duckdb_indexes", "index_name = 'leak'"),
+        ],
+        ("holds the macro main.duckdb_indexes", "holds the index group_close.leak"),
+    ),
+    "hide-a-schema-behind-a-macro-named-like-the-catalogue": (
+        "group-controller",
+        ["create schema leak", hidden_by("duckdb_schemas", "schema_name = 'leak'")],
+        ("holds the macro main.duckdb_schemas", "holds the schema leak"),
+    ),
     "forge-the-catalog-name-with-a-macro-named-like-the-catalogue": (
         "group-controller",
         ["create macro main.current_database() as 'forged'"],
@@ -619,6 +761,46 @@ def broken_plan(
         plan = plans("accountant-chicago")
         whole = dataclasses.replace(payments_of(plan), purpose="main")
         return plan.persona, Plan(plan.persona, (*plan.tables, whole)), "main.payments, which no"
+    if name == "leave-a-narrowed-base-table-in":
+        plan = plans("group-controller")
+        narrow = dataclasses.replace(only(payments_of(plan), "amount"), purpose="main")
+        return plan.persona, Plan(plan.persona, (*plan.tables, narrow)), "main.payments, which no"
+    if name == "give-another-purposes-table":
+        plan = plans("accountant-chicago")
+        other = dataclasses.replace(
+            payments_of(plans("group-controller")), entities=frozenset({"chicago"})
+        )
+        return (
+            plan.persona,
+            Plan(plan.persona, (*plan.tables, other)),
+            ("group_close.payments, which no", "holds the schema group_close"),
+        )
+    if name == "give-one-column-of-another-purposes-table":
+        plan = plans("group-controller")
+        # Audit's payments, holding only the document number: none of group close's columns.
+        other = dataclasses.replace(payments_of(plan), purpose="audit")
+        other = dataclasses.replace(other, columns=(Column("document_number", "VARCHAR", "clear"),))
+        shown = ("audit.payments, which no", "holds the schema audit")
+        return plan.persona, Plan(plan.persona, (*plan.tables, other)), shown
+    if name == "give-a-table-its-purpose-does-not-list":
+        # A table of a product the accountant reads in aggregate, under its own purpose's schema.
+        plan = plans("accountant-chicago")
+        extra = Rows(
+            "group_totals_left_out",
+            None,
+            (Column("figures", "BIGINT", "clear"),),
+            payments_of(plan).purpose,
+        )
+        return (
+            plan.persona,
+            Plan(plan.persona, (*plan.tables, extra)),
+            "group_totals_left_out, which no",
+        )
+    if name == "store-under-a-schema-that-is-no-purpose":
+        plan = plans("group-controller")
+        spare = dataclasses.replace(only(payments_of(plan), "amount"), purpose="spare")
+        shown = ("spare.payments, which no", "holds the schema spare")
+        return plan.persona, Plan(plan.persona, (*plan.tables, spare)), shown
     if name == "add-an-omitted-column":
         plan = plans("group-controller")
         rows = payments_of(plan)
@@ -650,6 +832,11 @@ def broken_plan(
     "change",
     [
         "leave-the-base-table-in",
+        "leave-a-narrowed-base-table-in",
+        "give-another-purposes-table",
+        "give-one-column-of-another-purposes-table",
+        "give-a-table-its-purpose-does-not-list",
+        "store-under-a-schema-that-is-no-purpose",
         "add-an-omitted-column",
         "drop-a-listed-column",
         "store-an-aggregate-table-ungrouped",
@@ -690,6 +877,81 @@ def test_the_check_goes_red_on_a_database_a_broken_compiler_builds(
     assert all(want in got for want, got in zip(shown, found, strict=True)), found
 
 
+# The columns the purposes leave out of each persona's purpose tables, worked out from the source's
+# columns: before purposes, a persona with a row grant on a product read every column of every
+# table of it.
+ABSENT_COLUMNS = {
+    "group-controller": {
+        "payments": [
+            "payment_key",
+            "vendor_name",
+            "vendor_is_hashed",
+            "document_number",
+            "contract_number",
+            "award_after_revisions",
+            "vendor_person_key",
+            "document_reference",
+        ],
+        # Period close needs no contract, so none of the reconciliation's columns.
+        "chicago_contract_reconciliation": [
+            "entity_id",
+            "contract_number",
+            "in_contracts_table",
+            "award_after_revisions",
+            "award_held_to",
+            "revision_count",
+            "first_approved_on",
+            "last_ends_on",
+            "is_term_agreement",
+            "payment_rows",
+            "paid",
+            "repeat_rows",
+            "paid_in_repeats",
+            "difference",
+            "rounding_allowance",
+            "paid_again_under_another_name",
+            "award_at_last_payment",
+            "paid_before_fixed_award",
+            "paid_in_2002_row",
+            "break_class",
+            "is_break",
+            "excess_in_2002_row",
+        ],
+    },
+}
+
+
+def absent_columns(access: Doc, purposes: Doc, base: dict[str, list[str]]) -> dict[str, Any]:
+    """Per persona and product table, the columns it read before purposes and its purposes' tables
+    no longer hold."""
+    tables = {p["id"]: p.get("tables", []) for p in access["data_products"]}
+    found: dict[str, dict[str, list[str]]] = {}
+    for grant in access["grants"]:
+        if grant["access"] not in ("read", "edit"):
+            continue
+        persona = grant["persona"]
+        for table in tables[grant["product"]]:
+            listed = {
+                c
+                for p in purposes["purposes"]
+                if persona in p["personas"]
+                for c in p["tables"].get(table, [])
+            }
+            if gone := [c for c in base[table] if c not in listed]:
+                found.setdefault(persona, {})[table] = gone
+    return found
+
+
+def test_the_columns_absent_from_each_persona_s_purpose_tables(
+    access: Doc, purposes: Doc, warehouse: Path
+) -> None:
+    found = absent_columns(access, purposes, product_columns(access, warehouse))
+    print("\ncolumns absent from the purposes' tables, compared with each persona's grants alone:")
+    for persona, tables in found.items():
+        print(f"  {persona}: {', '.join(f'{t} {len(c)}' for t, c in tables.items())}")
+    assert found == ABSENT_COLUMNS
+
+
 def test_the_group_controller_s_organisation_name_is_empty_exactly_on_payments_to_a_person(
     as_persona: AsPersona, warehouse: Path
 ) -> None:
@@ -713,15 +975,75 @@ def test_the_group_controller_s_organisation_name_is_empty_exactly_on_payments_t
     assert kept == truth
 
 
-def test_the_metric_owner_reads_the_group_totals_only_in_aggregate(
+def test_payment_review_and_audit_are_the_purposes_that_list_every_column_of_their_tables(
+    access: Doc, purposes: Doc, warehouse: Path
+) -> None:
+    base = product_columns(access, warehouse)
+    whole = {
+        p["id"]
+        for p in purposes["purposes"]
+        if all(set(c) == set(base[t]) for t, c in p["tables"].items())
+    }
+    assert whole == {"payment-review", "audit"}
+
+
+def semantic_columns(table: str, columns: list[str]) -> set[str]:
+    """The columns of the table the metrics' semantic model over it reads, by name or in an
+    expression."""
+    doc = yaml.safe_load((REPO / "semantics/metricflow" / f"{table}.yml").read_text())
+    (model,) = [m for m in doc["semantic_models"] if m["name"] == table]
+    words: set[str] = set()
+    for kind in ("entities", "dimensions", "measures"):
+        for item in model.get(kind, []):
+            words |= set(re.findall(r"[a-z_]+", item.get("expr", item["name"])))
+    return words & set(columns)
+
+
+def test_the_metric_owner_defines_the_metrics_on_its_aggregate_of_the_group_totals(
     access: Doc, columns: Doc, aggregates: Doc, purposes: Doc, warehouse: Path
 ) -> None:
-    """The metric owner reads the group totals through no purpose and no rows, only in aggregate."""
+    """The metric owner reads the group totals only in aggregate, through no purpose, and its
+    aggregate table of them holds every column the metrics' semantic model reads."""
     assert [p["id"] for p in purposes["purposes"] if "metric-owner" in p["personas"]] == []
     schema = source_schema(warehouse)
     plan = compile_persona(access, columns, aggregates, purposes, "metric-owner", schema)
     assert [t for t in plan.tables if isinstance(t, Rows)] == []
-    assert [t for t in plan.tables if isinstance(t, Aggregate) and t.name == "group_totals"]
+    (totals,) = [t for t in plan.tables if isinstance(t, Aggregate) and t.name == "group_totals"]
+    base = product_columns(access, warehouse)["group_totals"]
+    read = semantic_columns("group_totals", base)
+    assert len(read) == 9, read
+    assert read <= {*totals.group_by, *totals.sums}
+
+
+# The schema refuses a document the compiler could be handed wrong.
+
+
+def schema_errors(doc: Doc) -> list[str]:
+    schema = json.loads((REPO / "access/purposes.schema.json").read_text())
+    return [
+        "/".join(map(str, e.absolute_path)) for e in Draft202012Validator(schema).iter_errors(doc)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("change", "where"),
+    [
+        ("an-id-in-capitals", "purposes/0/id"),
+        ("an-id-with-an-underscore", "purposes/0/id"),
+        ("a-purpose-with-no-tables", "purposes/0/tables"),
+    ],
+)
+def test_the_schema_refuses_a_bad_purposes_document(purposes: Doc, change: str, where: str) -> None:
+    assert schema_errors(purposes) == []
+    doc = copy.deepcopy(purposes)
+    first = doc["purposes"][0]
+    if change == "an-id-in-capitals":
+        first["id"] = "MAIN"
+    elif change == "an-id-with-an-underscore":
+        first["id"] = "payment_review"
+    else:
+        first["tables"] = {}
+    assert schema_errors(doc) == [where]
 
 
 # Over the whole landed build.

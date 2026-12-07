@@ -15,28 +15,32 @@ import httpx
 import pytest
 import yaml
 from gcp_project import lab_project_or_none
+from jsonschema import Draft202012Validator
 
 from access.bigquery import AGENT_VARIABLE, MAX_BYTES_BILLED, PersonaQueryError
 from access.identities import UnknownPersonaError
+from access.review import load_catalogues as load_catalogues_for_review
 from agent import native
-from agent.ask import Audit, NativeMode, NoPersonaError, ask, load_context
+from agent.ask import Answer, Audit, NativeMode, NoPersonaError, ask, load_context
 from agent.audit import FileLog, read_log
 from agent.bigquery import BigQueryConnection, WrongIdentity, load_catalogues, relations
-from agent.evals.on_bigquery import figures_found
+from agent.evals.on_bigquery import figures_found, same_figures
 from agent.limits import load_limits
-from agent.model import model_from_config
+from agent.model import Citation, model_from_config
 from agent.native import (
     ENDPOINT,
     FINAL,
+    LAST_FREE_DAY,
     NativeAgentError,
     NativeAnswer,
     OutsideFreeWindow,
     ask_native,
     free_window_open,
     read_messages,
+    system_instruction,
 )
 from agent.sessions import Conversation, ForeignSession
-from tests.conftest import REPO
+from tests.conftest import REPO, trusted_failure
 
 PROJECT = "the-lab"
 AGENT_ID = "the-agent"
@@ -191,19 +195,13 @@ def fake() -> Iterator[Fake]:
     made.client.close()
 
 
-class FrozenClock(datetime):
-    """`datetime.now` at 2026-12-31T01:00Z, on a machine whose local time is five hours behind
-    UTC: in UTC past the last free day, in local time still the day before."""
-
-    @classmethod
-    def now(cls, tz: Any = None) -> "FrozenClock":
-        moment = cls(2026, 12, 31, 1, 0, tzinfo=UTC)
-        if tz is None:  # naive local time
-            return (moment - timedelta(hours=5)).replace(tzinfo=None)  # type: ignore[return-value]
-        return moment.astimezone(tz)  # type: ignore[return-value]
+def test_the_last_free_day_is_a_day_short_of_the_pricing_pages_date() -> None:
+    assert date(2026, 12, 30) == LAST_FREE_DAY
+    assert free_window_open(LAST_FREE_DAY)
+    assert not free_window_open(LAST_FREE_DAY + timedelta(days=1))
 
 
-@pytest.mark.parametrize("day", [date(2026, 12, 31), date(2030, 6, 1)])
+@pytest.mark.parametrize("day", [date(2026, 12, 31), date(2027, 1, 1), date(2030, 6, 1)])
 def test_past_the_free_window_nothing_is_minted_or_sent(fake: Fake, day: date) -> None:
     with pytest.raises(OutsideFreeWindow):
         fake.ask(day=day)
@@ -224,6 +222,12 @@ def test_the_call_carries_the_personas_own_token_minted_through_the_agent(fake: 
         == f"Bearer token-for:{CHICAGO}@{PROJECT}.iam.gserviceaccount.com"
     )
     assert str(request.url) == ENDPOINT.format(project=PROJECT)
+
+
+def test_each_call_mints_its_own_token(fake: Fake) -> None:
+    fake.ask()
+    fake.ask()
+    assert len(fake.mints) == 2
 
 
 def test_a_persona_the_catalogue_lacks_is_refused_before_the_mint(fake: Fake) -> None:
@@ -294,6 +298,29 @@ def test_every_call_caps_each_job_within_the_turn_and_the_persona_cap(fake: Fake
     assert 0 < int(cap) <= MAX_BYTES_BILLED
 
 
+def test_the_question_and_the_glossary_go_in_and_nothing_is_kept_on_the_service(
+    fake: Fake,
+) -> None:
+    fake.ask()
+    body = fake.body
+    assert body["messages"] == [{"userMessage": {"text": QUESTION}}]
+    instruction = body["inlineContext"]["systemInstruction"]
+    assert instruction == system_instruction()
+    assert "Days to pay" in instruction
+    # The metric definitions go in too, the golden question's among them.
+    context = json.loads((REPO / "semantics" / "context.json").read_text())
+    assert all(f"`{name}`" in instruction for name in context["metrics"])
+    assert "chicago_repeat_rows" in instruction
+    # A ratio's unit and precision are stated, so a share comes back as the verified fraction.
+    assert "A ratio metric is a fraction, never a percent (0.25 means 25%)" in instruction
+    # No bound: a ratio such as spend against award can pass 1.
+    assert "between 0 and 1" not in instruction
+    assert "Give every figure as the query returns it, unrounded." in instruction
+    assert instruction.index("never a percent") < instruction.index("Metrics:")
+    # Stateless: no conversation, no data agent.
+    assert set(body) == {"messages", "inlineContext"}
+
+
 def test_the_answer_reads_the_final_text_the_sql_and_the_rows(fake: Fake) -> None:
     answer = fake.ask()
     assert answer.text == "A quarter repeat."
@@ -307,13 +334,28 @@ def test_an_error_message_is_kept_and_no_final_text_is_invented() -> None:
     assert (answer.text, answer.errors, answer.rows) == ("", ("denied",), ())
 
 
-@pytest.mark.parametrize("status", [403])
+@pytest.mark.parametrize("status", [400, 403, 429, 500])
 def test_a_refused_call_raises_with_its_status_and_no_token(status: int) -> None:
     fake = Fake(status=status, answer={"error": {"message": "no"}})
     with pytest.raises(NativeAgentError, match=str(status)) as raised:
         fake.ask()
     assert "token-for" not in str(raised.value)
     assert CHICAGO not in str(raised.value) and PROJECT not in str(raised.value)
+
+
+def test_an_unreachable_service_raises_without_its_cause() -> None:
+    fake = Fake(down=True)
+    with pytest.raises(NativeAgentError) as raised:
+        fake.ask()
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__
+    assert "token-for" not in str(raised.value)
+
+
+def test_the_identity_bigquery_runs_the_token_as_is_checked_before_the_chat(fake: Fake) -> None:
+    fake.ask()
+    (check,) = fake.checks
+    assert json.loads(check.content)["query"] == "SELECT SESSION_USER()"
+    assert check.headers["authorization"] == fake.requests[0].headers["authorization"]
 
 
 def test_a_token_bigquery_runs_as_another_identity_sends_no_chat() -> None:
@@ -324,18 +366,54 @@ def test_a_token_bigquery_runs_as_another_identity_sends_no_chat() -> None:
     assert len(fake.checks) == 1 and fake.requests == [] and fake.dry_runs == []
 
 
+class FrozenClock(datetime):
+    """`datetime.now` at 2026-12-31T01:00Z, on a machine whose local time is five hours behind
+    UTC: in UTC past the last free day, in local time still the day before."""
+
+    @classmethod
+    def now(cls, tz: Any = None) -> "FrozenClock":
+        moment = cls(2026, 12, 31, 1, 0, tzinfo=UTC)
+        if tz is None:  # naive local time
+            return (moment - timedelta(hours=5)).replace(tzinfo=None)  # type: ignore[return-value]
+        return moment.astimezone(tz)  # type: ignore[return-value]
+
+
+def test_the_default_clock_is_utcs_and_stops_past_the_window(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(native, "datetime", FrozenClock)
+    assert native.utc_today() == date(2026, 12, 31)
+    with pytest.raises(OutsideFreeWindow):
+        ask_native(CHICAGO, QUESTION, project=PROJECT, client=fake.client, env={}, run=fake.mint)
+    assert fake.mints == [] and fake.requests == [] and fake.dry_runs == []
+
+
 def test_a_cap_not_above_zero_is_refused_before_the_mint(fake: Fake) -> None:
     with pytest.raises(NativeAgentError, match="above zero"):
         fake.ask(limits=replace(load_limits(), bytes_billed_per_turn=0))
     assert fake.mints == [] and fake.requests == [] and fake.dry_runs == []
 
 
-@pytest.mark.parametrize("tableless", ["proposer"])
+@pytest.mark.parametrize("tableless", ["agent-operator", "proposer"])
 def test_a_persona_that_reads_no_table_is_not_asked(fake: Fake, tableless: str) -> None:
     assert relations(tableless, load_catalogues()) == {}
     with pytest.raises(NativeAgentError, match="reads no table"):
         fake.ask(persona=tableless)
     assert fake.mints == [] and fake.requests == []
+
+
+@pytest.mark.parametrize(
+    "system",
+    [
+        {"text": {"parts": None, "textType": "FINAL_RESPONSE"}},
+        {"data": {"result": {"schema": None, "data": [{"a": 1}]}}},
+        {"data": {"result": {"schema": {"fields": None}, "data": None}}},
+    ],
+    ids=["parts", "schema", "fields and data"],
+)
+def test_an_explicit_null_reads_as_absent(system: dict[str, Any]) -> None:
+    answer = read_messages(CHICAGO, QUESTION, [{"systemMessage": system}])
+    assert (answer.text, answer.rows) == ("", ())
 
 
 def native_mode(fake: Fake) -> NativeMode:
@@ -376,6 +454,12 @@ def test_ask_in_native_mode_answers_and_records_the_native_agents_turn(
     (record,) = records(audit)
     assert (record["agent"], record["outcome"]) == ("native-agent", "answered")
     assert record["runs"] == [] and record["metrics"] == [] and "generated" in record
+    labels = json.loads(fake.checks[0].content)["labels"]
+    assert labels == {
+        "agent": "native-agent",
+        "conversation": record["asker"]["session"],
+        "turn": "1",
+    }
 
 
 def test_ask_in_native_mode_keeps_its_identity_check_and_records_a_failure(
@@ -521,6 +605,20 @@ def agreement(g: float, w: float) -> int:
     return min(max(math.floor(1e-9 - math.log10(abs(g - w) / scale)), 0), 15)
 
 
+def test_figures_compare_by_number_and_shape() -> None:
+    assert same_figures([["0.25"]], [[0.25]])
+    assert same_figures([[None]], [[None]])
+    assert not same_figures([[0.25]], [[0.26]])
+    assert not same_figures([[0.25, 1]], [[0.25]])
+    assert not same_figures([], [[0.25]])
+
+
+def test_the_golden_case_is_in_the_golden_set_and_asks_the_verified_question() -> None:
+    golden = yaml.safe_load((REPO / "agent" / "evals" / "golden.yaml").read_text())
+    (case,) = [c for c in golden["cases"] if c["id"] == GOLDEN_CASE]
+    assert load_context()[case["query"]].question == case["question"]
+
+
 def test_make_bigquery_native_runs_the_live_golden_question_under_its_marker() -> None:
     """And reads the month's cost before and after it, stopping on a failed read."""
     lines = (REPO / "Makefile").read_text().splitlines()
@@ -536,6 +634,23 @@ def test_make_bigquery_native_runs_the_live_golden_question_under_its_marker() -
     assert (REPO / path).is_file()
     live = test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows
     assert name == live.__name__
+
+
+def test_only_a_native_agent_record_carries_its_generated_sql(fake: Fake, audit: Audit) -> None:
+    ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
+    (record,) = records(audit)
+    schema = json.loads((REPO / "agent" / "audit.schema.json").read_text())
+    validator = Draft202012Validator(schema)
+    assert not list(validator.iter_errors(record))
+    own = record | {"agent": "own-agent"}
+    assert list(validator.iter_errors(own)), "an own-agent record holds no generated SQL"
+    for field in ("generated", "aggregate_tables"):
+        alone = {k: v for k, v in own.items() if k != field} | {"outcome": "abstained"}
+        assert list(validator.iter_errors(alone)), f"an own-agent record holds no {field}"
+    answered = {k: v for k, v in own.items() if k not in {"generated", "aggregate_tables"}}
+    assert list(validator.iter_errors(answered)), "an own agent's answer cites a metric and a run"
+    abstained = answered | {"outcome": "abstained"}
+    assert not list(validator.iter_errors(abstained))
 
 
 class ForeignStore:
@@ -588,11 +703,42 @@ LATER_QUERY = "SELECT big FROM `the-lab.payment_review.payments_masked`"
     [
         [ANSWER[1], CAPPED, CANNOT],
         # Rows from an earlier query do not make a later query's error an answer.
+        [*ANSWER, {"systemMessage": {"data": {"generatedSql": LATER_QUERY}}}, CAPPED],
         [*ANSWER[1:], CAPPED],
+        # A refusal: no query ran.
+        [CANNOT],
+        # A query that returned no rows.
+        [ANSWER[1], {"systemMessage": {"data": {"result": {"schema": {"fields": []}}}}}, CANNOT],
+        # A query whose result has columns but no rows, then a reply.
+        [
+            ANSWER[1],
+            {
+                "systemMessage": {
+                    "data": {
+                        "result": {
+                            "schema": {"fields": [{"name": "rate", "type": "FLOAT"}]},
+                            "data": [],
+                        }
+                    }
+                }
+            },
+            ANSWER[3],
+        ],
+        # A last query with no result: an earlier query's rows are not its answer.
+        [*ANSWER[:3], {"systemMessage": {"data": {"generatedSql": "SELECT other"}}}, ANSWER[3]],
         # A query and its rows, but no final text.
         ANSWER[:3],
     ],
-    ids=["capped", "error after the answer", "no final text"],
+    ids=[
+        "capped",
+        "earlier rows then an error",
+        "error after the answer",
+        "no query",
+        "no rows",
+        "columns, no rows",
+        "last query without a result",
+        "no final text",
+    ],
 )
 def test_a_native_turn_is_answered_only_when_its_last_query_returned_rows_and_it_replied(
     audit: Audit, messages: list[dict[str, Any]]
@@ -629,6 +775,12 @@ def test_rows_no_reported_query_accounts_for_are_withheld(
     assert (record["outcome"], record["reason"]) == ("refused", "policy")
     assert answer.native is None and answer.text.startswith("The native agent's answer is withheld")
     assert len(record["aggregate_tables"]) >= 2
+
+
+def test_the_answer_carries_the_table_references_its_call_handed(fake: Fake) -> None:
+    answer = fake.ask(aggregate_tables=frozenset({"group_totals"}))
+    sent = fake.body["inlineContext"]["datasourceReferences"]["bq"]["tableReferences"]
+    assert answer.references == tuple((r["projectId"], r["datasetId"], r["tableId"]) for r in sent)
 
 
 def reads(table: str) -> list[dict[str, Any]]:
@@ -672,6 +824,144 @@ def test_an_answer_whose_sql_names_a_table_its_call_did_not_hand_is_withheld(
         )
         assert (record["outcome"], record["reason"]) == ("refused", "policy")
     assert record["aggregate_tables"] == ["group_totals"]
+
+
+def test_a_failed_attempt_then_a_good_query_is_answered(audit: Audit) -> None:
+    # The first query, over the handed view, is refused at the cap; its dry run passes.
+    retried = [{"systemMessage": {"data": {"generatedSql": LATER_QUERY}}}, CAPPED, *ANSWER]
+    ask(
+        CHICAGO,
+        QUESTION,
+        as_persona=unconnected,
+        audit=audit,
+        native=native_mode(Fake(answer=retried)),
+    )
+    (record,) = records(audit)
+    assert record["outcome"] == "answered"
+
+
+def test_the_chat_grant_reaches_exactly_the_personas_the_mode_shows_a_table() -> None:
+    """The personas `platform/gcp/native_agent.tf` grants the chat, as the access review reads
+    them, are those whose `relations` the mode asks with: none is granted a chat it cannot use."""
+    from access.review import load_config, review
+
+    granted = {
+        r.id
+        for r in review(load_catalogues_for_review(), load_config())
+        if any(c.role == "Asks the native data agent (custom role)" for c in r.cloud)
+    }
+    catalogues = load_catalogues()
+    personas = [p["id"] for p in catalogues.access["personas"]]
+    assert granted == {p for p in personas if relations(p, catalogues)}
+    assert "agent-operator" not in granted
+
+
+def test_a_native_turn_refused_or_stopped_before_the_chat_is_recorded_as_the_native_agents(
+    fake: Fake, audit: Audit
+) -> None:
+    mode = native_mode(fake)
+    with pytest.raises(NoPersonaError):
+        ask("nobody-here", QUESTION, as_persona=unconnected, audit=audit, native=mode)
+    conversation = Conversation(ForeignStore(), "a1b2c3d4")  # type: ignore[arg-type]
+    with pytest.raises(ForeignSession):
+        ask(
+            CHICAGO,
+            QUESTION,
+            as_persona=unconnected,
+            audit=audit,
+            native=mode,
+            conversation=conversation,
+        )
+    limits = replace(load_limits(), turns_per_person_per_day=0)
+    ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=mode, limits=limits)
+    assert [(r["agent"], r.get("reason")) for r in records(audit)] == [
+        ("native-agent", "no-identity"),
+        ("native-agent", "foreign-session"),
+        ("native-agent", "turn-cap"),
+    ]
+    # The agent was not asked, so none of them counts an aggregate table as read.
+    assert [r["aggregate_tables"] for r in records(audit)] == [[], [], []]
+
+
+def test_the_live_failure_names_shapes_and_no_value() -> None:
+    native_answer = read_messages(CHICAGO, QUESTION, ANSWER)
+    cited = Citation("q", "m", 1, "select 1", ("rate",), ((0.04054054054054054,),), None)
+    own = Answer(CHICAGO, QUESTION, "text", (cited,), ())
+    said = shapes(native_answer, own)
+    assert "0.25" not in said and "0.0405" not in said
+    assert "native 1 columns (same names), 1 rows, 1 queries, 0 errors, settled True" in said
+    assert "verified columns ['rate'], 1 rows" in said
+    assert said.endswith(
+        "cells 0 digits; nearest native column to each verified one: 0->0 (0 digits)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("got", "want", "kind"),
+    [
+        ("0.04054054054054054", 0.04054054054054054, "equal"),
+        (4.054054054054054, 0.04054054054054054, "x100"),
+        (0.0004054054054054054, 0.04054054054054054, "/100"),
+        (0.0405, 0.04054054054054054, "3 digits"),
+        (0.0405405, 0.04054054054054054, "6 digits"),
+        (0.5, 0.04054054054054054, "0 digits"),
+        (-0.04, 0.04054054054054054, "sign"),
+        (None, 0.04054054054054054, "null"),
+        (None, None, "equal"),
+        ("served", "repeat", "text"),
+        (4.05, 0.04054054054054054, "x100, 3 digits"),
+        (0.000405, 0.04054054054054054, "/100, 3 digits"),
+        ("NaN", 0.04054054054054054, "non-finite"),
+        (float("inf"), 0.04054054054054054, "non-finite"),
+        ("Infinity", "Infinity", "equal"),
+        (10**400, 0.04054054054054054, "text"),
+    ],
+)
+def test_a_cell_difference_names_its_kind_and_no_value(got: Any, want: Any, kind: str) -> None:
+    said = cell_difference(got, want)
+    assert said == kind
+    assert "0.04" not in said and "4.05" not in said
+
+
+def test_a_nan_matches_no_figure_and_an_infinity_only_itself() -> None:
+    assert not same_figures([["NaN"]], [[0.04054054054054054]])
+    assert not same_figures([[float("nan")]], [[float("nan")]])
+    assert not same_figures([[float("inf")]], [[0.04]])
+    assert same_figures([["Infinity"]], [[float("inf")]])
+
+
+def test_the_live_failure_prints_no_column_alias_of_the_agent() -> None:
+    planted = "share_for_payee_ZEDDO_QUIMBY"
+    messages = [
+        {"systemMessage": {"data": {"generatedSql": "SELECT 1"}}},
+        {
+            "systemMessage": {
+                "data": {
+                    "result": {
+                        "schema": {"fields": [{"name": planted}]},
+                        "data": [{planted: 0.5}],
+                    }
+                }
+            }
+        },
+    ]
+    native_answer = read_messages(CHICAGO, QUESTION, messages)
+    cited = Citation("q", "m", 1, "select 1", ("rate",), ((0.0405,),), None)
+    said = shapes(native_answer, Answer(CHICAGO, QUESTION, "text", (cited,), ()))
+    assert "ZEDDO" not in said and "0.5" not in said
+    assert "native 1 columns (other names)" in said
+
+
+def test_cell_differences_follow_the_shared_cells_in_order() -> None:
+    assert cell_differences([[0.0405, None]], [[0.04054054054054054, 1]]) == "3 digits, null"
+    assert cell_differences([], [[0.25]]) == "none"
+
+
+def test_a_persona_token_failure_reports_the_native_mode_s_own_error_text() -> None:
+    assert trusted_failure(native.NativeAgentError("the native agent's chat call did not complete"))
+    assert trusted_failure(native.OutsideFreeWindow("past the free window"))
+    assert not trusted_failure(RuntimeError("a message that may name the project"))
+    assert not trusted_failure(httpx.ConnectError("cannot reach the endpoint"))
 
 
 def test_the_verified_figure_is_found_among_the_native_agents_columns() -> None:
@@ -903,6 +1193,28 @@ def test_an_answer_whose_dry_run_reads_only_its_references_is_shown(
     assert record["outcome"] == "answered"
 
 
+def test_a_failed_first_attempt_whose_dry_run_fails_is_withheld(audit: Audit) -> None:
+    """A stated limit: SQL BigQuery refuses withholds the turn, though the agent's next query is
+    good and the refused one returned nothing."""
+    retried = [{"systemMessage": {"data": {"generatedSql": "SELECT bad"}}}, CAPPED, *ANSWER]
+
+    def dry(sql: str) -> DryAnswer:
+        if sql == "SELECT bad":
+            return httpx.Response(400, json={"error": {"errors": [{"reason": "invalidQuery"}]}})
+        return referenced(MASKED)
+
+    answer = ask(
+        CHICAGO,
+        QUESTION,
+        as_persona=unconnected,
+        audit=audit,
+        native=native_mode(Fake(answer=retried, dry=dry)),
+    )
+    assert answer.native is None
+    (record,) = records(audit)
+    assert (record["outcome"], record["reason"]) == ("refused", "policy")
+
+
 def test_a_dry_run_reports_what_bigquery_resolved() -> None:
     """The session's dry run reads the job's statistics; a refusal raises with its status and
     reason, and no token."""
@@ -931,13 +1243,3 @@ def test_a_dry_run_reports_what_bigquery_resolved() -> None:
         assert "secret-token" not in str(raised.value)
         with pytest.raises(PersonaQueryError, match="above zero"):
             session.dry_run("SELECT 1", max_bytes_billed=MAX_BYTES_BILLED + 1)
-
-
-def test_the_default_clock_is_utcs_and_stops_past_the_window(
-    fake: Fake, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(native, "datetime", FrozenClock)
-    assert native.utc_today() == date(2026, 12, 31)
-    with pytest.raises(OutsideFreeWindow):
-        ask_native(CHICAGO, QUESTION, project=PROJECT, client=fake.client, env={}, run=fake.mint)
-    assert fake.mints == [] and fake.requests == [] and fake.dry_runs == []

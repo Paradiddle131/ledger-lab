@@ -86,7 +86,9 @@ def test_each_tagged_column_of_the_clear_copy_gets_its_tag(
 
 FAILS: dict[str, Callable[[dict[str, Any]], Tools]] = {
     "no taxonomy": lambda columns: Tools(columns, taxonomies=0),
+    "two taxonomies": lambda columns: Tools(columns, taxonomies=2),
     "a tag missing": lambda columns: Tools(columns, drop_tag="individual-id"),
+    "a column missing": lambda columns: Tools(columns, drop_column="vendor_person_key"),
 }
 
 

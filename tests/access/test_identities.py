@@ -1,15 +1,29 @@
-"""What each persona's database holds and what its connection can reach, read as that persona."""
+"""Each persona is an identity a test acts as, enforced by what its connection can reach.
+
+The local engine has no users or roles, so a persona's connection opens a database named after it
+that holds only its purposes' tables of the warehouse tables it may read row by row
+(`<purpose>.<table>`, `access/purposes.yaml`), with the entity rows of them, and the aggregate
+tables of the products it reads in aggregate (`access/compile.py`, whose own tests prove the rows,
+the masking and the minimum group, in `tests/access/test_compile.py`, and the purposes in
+`tests/access/test_purposes.py`); the connection is read-only and cannot reach any file, so nothing
+else is there to read. The persona's reach is read
+through qualified names, which a temporary object cannot shadow. `persona` and `agent` are
+parametrised in `tests/conftest.py` from the schema-checked catalogue. Nothing here calls GCP: the
+BigQuery mode is only the service account it would impersonate.
+"""
 
 import copy
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import duckdb
 import pytest
+from gcp_project import lab_project_or_none
 
 from access.compile import open_persona, schema_of
-from access.identities import ReservedPersonaError, identity
+from access.identities import ReservedPersonaError, UnknownPersonaError, identity
 from tests.conftest import load_purposes
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
@@ -19,6 +33,10 @@ Doc = dict[str, Any]
 # allows only aggregates above the minimum group, so it reaches the product's aggregate tables and
 # no rows; `draft` and `post` go through the approval workflow and read nothing.
 ROW_ACCESS = {"read": True, "edit": True, "aggregate": False, "draft": False, "post": False}
+SERVICE_ACCOUNT = re.compile(
+    r"(?P<persona>[a-z][a-z0-9-]{4,28}[a-z0-9])"
+    r"@(?P<project>[a-z][a-z0-9-]{4,28}[a-z0-9])\.iam\.gserviceaccount\.com"
+)
 
 
 def expected(access: Doc, persona: str) -> dict[str, set[str | None]]:
@@ -177,7 +195,7 @@ def test_a_temporary_shadow_forges_only_unqualified_names_in_its_own_connection(
     assert tables(as_persona(persona), persona) == held
 
 
-@pytest.mark.parametrize("reserved", ["system"])
+@pytest.mark.parametrize("reserved", ["system", "warehouse"])
 def test_a_persona_id_duckdb_reserves_as_a_catalog_name_is_refused_at_build(
     access: Doc, columns: Doc, aggregates: Doc, warehouse: Path, tmp_path: Path, reserved: str
 ) -> None:
@@ -197,7 +215,12 @@ def test_a_persona_id_duckdb_reserves_as_a_catalog_name_is_refused_at_build(
         open_persona(catalogue, columns, aggregates, purposes, reserved, warehouse, tmp_path)
 
 
-@pytest.mark.parametrize("scope", ["entity"])
+def test_the_fixture_refuses_an_unknown_persona(as_persona: AsPersona) -> None:
+    with pytest.raises(UnknownPersonaError, match="nobody"):
+        as_persona("nobody")
+
+
+@pytest.mark.parametrize("scope", ["entity", "group"])
 def test_a_grant_whose_entity_does_not_match_its_product_scope_is_refused(
     access: Doc, scope: str
 ) -> None:
@@ -215,3 +238,14 @@ def test_a_grant_whose_entity_does_not_match_its_product_scope_is_refused(
 def test_the_proposer_holds_no_data_role(as_persona: AsPersona, access: Doc, agent: str) -> None:
     assert identity(access, agent).reads == {}
     assert tables(as_persona(agent), agent) == set()
+
+
+def test_the_bigquery_mode_impersonates_the_persona_account_in_the_lab_project(
+    access: Doc, persona: str
+) -> None:
+    project = lab_project_or_none()
+    if project is None:
+        pytest.skip("LEDGER_LAB_GCP_PROJECT is unset: the lab has no BigQuery to act in")
+    account = SERVICE_ACCOUNT.fullmatch(identity(access, persona).service_account(project))
+    assert account is not None, "not a service account address GCP can create"
+    assert (account["persona"], account["project"]) == (persona, project)

@@ -1,5 +1,13 @@
-"""The regulator's annual-report facts land one row per fact per filing: a restated period keeps
-the original and the restated value, and an amended report keeps its own flagged rows.
+"""The regulator's annual-report facts land one row per fact per filing, so a restated period keeps
+the original and the restated value, and an amended report its own flagged rows.
+
+The rows below are real rows of the SEC's Financial Statement Data Sets for the first quarters of
+2024, 2025 and 2026 (public information that may be copied or further distributed; Source: U.S.
+Securities and Exchange Commission, EDGAR): Pitney Bowes's 2023 revenue as its 2023 report filed it
+and as its 2024 report restated it for a discontinued business, its 2025 report and that report's
+amendment, Axon Enterprise's 2022 and 2023 revenue as filed and as restated a year later, and,
+to be left out, a company outside the list, a figure broken down by segment and one that is no
+revenue. Of each filing's submission row only what the step reads and the filer's name are kept.
 """
 
 import io
@@ -9,6 +17,7 @@ import zipfile
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import duckdb
 import pytest
@@ -17,7 +26,7 @@ from conftest import landed_file
 from ingest import fetch
 from ingest.entities import REGISTER
 from ingest.filings import facts
-from ingest.filings.facts import NUM_COLUMNS, SET, SUB_COLUMNS, FilingsError, step
+from ingest.filings.facts import COLUMNS, NUM_COLUMNS, SET, SUB_COLUMNS, FilingsError, step
 
 PITNEY_BOWES, AXON, MASTEC = "78814", "1069183", "15615"
 LISTED = (PITNEY_BOWES, AXON)
@@ -163,7 +172,9 @@ def test_an_amended_report_lands_its_own_flagged_rows_beside_the_original(tmp_pa
     assert all(r["is_amendment"] == r["form"].endswith("/A") for r in landed_rows)
 
 
-def test_only_the_listed_companies_total_revenue_lands(tmp_path: Path) -> None:
+def test_only_the_listed_companies_total_revenue_lands_as_the_publishers_text(
+    tmp_path: Path,
+) -> None:
     path = landed(tmp_path, served())
     landed_rows = rows(path)
     assert len(landed_rows) == 14
@@ -174,6 +185,12 @@ def test_only_the_listed_companies_total_revenue_lands(tmp_path: Path) -> None:
     }, "a quarter's figure in an annual report lands with its length"
     segment_values = {"566183000.0000", "662587000.0000"}
     assert not segment_values & {r["value"] for r in landed_rows}, "a segment's figure lands"
+    relation = duckdb.read_parquet(str(path))
+    assert relation.columns == list(COLUMNS)
+    assert [str(t) for t in relation.types] == [
+        "BOOLEAN" if c == "is_amendment" else "VARCHAR" for c in COLUMNS
+    ], "every column but the flag is the publisher's text"
+    assert all(Decimal(r["value"]) for r in landed_rows)
 
 
 def test_a_nil_value_lands_as_null(tmp_path: Path) -> None:
@@ -195,22 +212,48 @@ FIRST_NUM = SERVED_NUMS["2026q1"][0]
 # A fact the amended report does not serve (its 2022 revenue), valid on its own, so a refusal of
 # it below has the one defect each case gives it as its only cause.
 NEW_FACT = FIRST_NUM.replace("\t20251231\t", "\t20221231\t")
+WITHOUT_MASTEC = [n for n in SERVED_NUMS["2025q1"] if not n.startswith("0000015615")]
 
 
 @pytest.mark.parametrize(
     ("files", "listed"),
     [
         (adding("2026q1", nums=(FIRST_NUM,)), LISTED),
+        (adding("2026q1", nums=(NEW_FACT.replace("1892629000.0000", "1.892629e9"),)), LISTED),
+        (adding("2026q1", nums=(NEW_FACT.replace("20221231", "20221331"),)), LISTED),
         (adding("2026q1", nums=(NEW_FACT.replace("\t4\t", "\tfour\t"),)), LISTED),
+        (adding("2026q1", nums=(NEW_FACT + "\textra",)), LISTED),
+        (adding("2026q1", subs=(SERVED_SUBS["2025q1"][0],)), LISTED),
+        (adding("2026q1", subs=(SERVED_SUBS["2026q1"][0],)), LISTED),
+        (adding("2026q1", subs=(SERVED_SUBS["2026q1"][0][:-3],)), LISTED),
         (served(), (*LISTED, "21175")),
+        (served(**{"2025q1": (SERVED_SUBS["2025q1"], WITHOUT_MASTEC)}), (MASTEC,)),
     ],
-    ids=["fact-twice", "no-count", "listed-without-report"],
+    ids=[
+        "fact-twice",
+        "exponent",
+        "no-date",
+        "no-count",
+        "wide-row",
+        "filed-outside-the-quarter",
+        "submission-twice",
+        "short-row",
+        "listed-without-report",
+        "no-fact",
+    ],
 )
 def test_the_step_refuses_what_is_not_the_data_set(
     files: dict[str, bytes], listed: tuple[str, ...]
 ) -> None:
     with pytest.raises(FilingsError):
         step(files, listed)
+
+
+def test_the_fact_the_refusals_spoil_lands_when_unspoilt(tmp_path: Path) -> None:
+    landed_rows = rows(landed(tmp_path, adding("2026q1", nums=(NEW_FACT,))))
+    assert ("0001628280-26-009921", "20221231", "1892629000.0000") in {
+        (r["accession_number"], r["period_end"], r["value"]) for r in landed_rows
+    }
 
 
 def test_a_report_accepted_on_the_quarters_last_evening_belongs_to_it(tmp_path: Path) -> None:
@@ -222,12 +265,48 @@ def test_a_report_accepted_on_the_quarters_last_evening_belongs_to_it(tmp_path: 
     assert rows(landed(tmp_path, files))
 
 
-def test_the_step_refuses_an_archive_with_another_header() -> None:
+def test_the_step_refuses_another_header_a_second_archive_or_another_name() -> None:
     header = "\t".join(NUM_COLUMNS[:-1])
     files = served()
     files[f"{ARCHIVES}2026q1.zip"] = archive(SERVED_SUBS["2026q1"], [], num=header)
     with pytest.raises(FilingsError):
         step(files, LISTED)
+    files = served()
+    files[f"{ARCHIVES}2026q1.zip?again"] = files[f"{ARCHIVES}2026q1.zip"]
+    with pytest.raises(FilingsError):
+        step(files, LISTED)
+    files = {f"{ARCHIVES}financial-statements.zip": served()[f"{ARCHIVES}2026q1.zip"]}
+    with pytest.raises(FilingsError):
+        step(files, LISTED)
+
+
+def isin_valid(isin: str) -> bool:
+    """The ISIN's check digit: its letters as numbers (A is 10), then the Luhn sum."""
+    digits = "".join(str(int(c, 36)) for c in isin[:-1])
+    total = 0
+    for i, d in enumerate(reversed(digits)):
+        n = int(d) * (2 if i % 2 == 0 else 1)
+        total += n // 10 + n % 10
+    return (10 - total % 10) % 10 == int(isin[-1])
+
+
+def test_the_company_list_keeps_its_schema_and_real_identifiers() -> None:
+    listed = facts.companies()
+    assert all(isin_valid(c["isin"]) for c in listed), "an ISIN's check digit is wrong"
+    assert isin_valid("US6200763075") and not isin_valid("US6200763076")
+
+
+def test_the_set_is_the_regulators_dated_quarterly_archives_fetched_as_one() -> None:
+    sources = fetch.load_sources(fetch.SOURCES)
+    members = {n: e for n, e in sources.items() if n.startswith(f"{SET}-")}
+    assert fetch.SET_STEPS[SET] is step and SET not in fetch.READS_THE_REGISTER
+    assert len(members) == 4, "a handful of pinned requests"
+    for name, entry in members.items():
+        url = urlsplit(entry["url"])
+        assert (url.scheme, url.netloc, url.query) == ("https", "www.sec.gov", "")
+        assert url.path == f"/files/dera/data/financial-statement-data-sets/{name[-6:]}.zip"
+        assert entry["names_people"] is False
+    assert fetch.CLIENT_NAME == "ledger-lab research-bot", "the regulator's host refuses others"
 
 
 @pytest.mark.landed

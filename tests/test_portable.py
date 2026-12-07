@@ -1,7 +1,12 @@
-"""`make portable` fails on the owner's login in a tracked file.
+"""`make portable` fails on the owner's login in a tracked file and passes a repository without it.
 
-Runs the rules collection's `check-portable.sh` through this repository's Makefile on a scratch
-repository whose origin names an invented owner. Skipped where no rules collection is found.
+The check is the rules collection's `check-portable.sh` (found through the Makefile's `LOADOUT`),
+which takes the owner from the `origin` remote; the recipe runs here with this repository's
+Makefile on a scratch repository whose origin names an invented owner, so a recipe or a script
+that stops reading the tracked files, or stops failing on a hit, fails a test here.
+Where no rules collection is found, both tests are reported as skipped, with the reason.
+Not checked here: the login in a different spelling (split, or run into a longer word), and the
+history files the script leaves out (ledgers, changelogs, lockfiles).
 """
 
 import os
@@ -67,4 +72,10 @@ def make_portable(tmp_path: Path, readme: str) -> subprocess.CompletedProcess[st
 def test_make_portable_fails_on_the_owner_login_in_a_tracked_file(tmp_path: Path) -> None:
     result = make_portable(tmp_path, f"Clone it from {OWNER}'s account.\n")
     assert result.returncode != 0, result.stdout + result.stderr
-    assert "README.md" in result.stdout, result.stdout + result.stderr
+    assert f"README.md:1:Clone it from {OWNER}" in result.stdout, result.stdout + result.stderr
+
+
+def test_make_portable_passes_without_the_owner_login(tmp_path: Path) -> None:
+    result = make_portable(tmp_path, "Clone it from the origin remote.\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "no literal owner" in result.stdout, result.stdout + result.stderr

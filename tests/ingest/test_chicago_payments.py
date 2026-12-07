@@ -11,6 +11,8 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from ingest import fetch
+from ingest.chicago import together
 from ingest.chicago.payments import COLUMNS, TABLE, profile
 from ingest.chicago.table import TableError, land_all
 from ingest.entities import Register
@@ -119,18 +121,30 @@ def test_the_step_refuses_a_table_whose_columns_changed() -> None:
         step(served(ITEMISED, columns=(*COLUMNS, "payee_address")), ENV, NONE)
 
 
-@pytest.mark.parametrize(
-    ("column", "words"), [("voucher_number", "JANE EXAMPLE"), ("contract_number", "JANE 2")]
-)
+@pytest.mark.parametrize("column", ["voucher_number", "contract_number"])
+@pytest.mark.parametrize("words", ["JANE EXAMPLE", "EXAMPLE", "JANE 2"])
 def test_the_step_refuses_a_code_column_that_reads_as_words(column: str, words: str) -> None:
     with pytest.raises(TableError, match=column):
         step(served({**PERSON, column: words}), ENV, NONE)
 
 
-@pytest.mark.parametrize("voucher", ["Multiple", "PV_092921_1551"])
+@pytest.mark.parametrize(
+    "voucher", ["Multiple", "PV_092921_1551", "PV39233950173��", "PV81248101215`"]
+)
 def test_the_placeholder_and_the_publishers_odd_codes_land(tmp_path: Path, voucher: str) -> None:
     (row,) = rows(landed(tmp_path, {**DIRECT, "voucher_number": voucher}))
     assert row["voucher_number"] == voucher
+
+
+def test_a_contract_number_with_a_dash_lands(tmp_path: Path) -> None:
+    (row,) = rows(landed(tmp_path, {**ITEMISED, "contract_number": "B-12345"}))
+    assert row["contract_number"] == "B-12345"
+
+
+def test_the_fetch_kit_lands_the_table_only_in_the_chicago_set() -> None:
+    assert "chicago-payments" not in fetch.STEPS
+    assert "chicago-payments".startswith(f"{together.SET}-")
+    assert fetch.load_sources(fetch.SOURCES)["chicago-payments"]["names_people"] is True
 
 
 def test_the_profile_counts_roll_ups_the_2002_bucket_and_direct_vouchers(tmp_path: Path) -> None:

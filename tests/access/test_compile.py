@@ -17,6 +17,7 @@ from typing import Any
 
 import duckdb
 import pytest
+import yaml
 
 from access.compile import (
     Aggregate,
@@ -27,8 +28,9 @@ from access.compile import (
     open_persona,
     schema_of,
     source_schema,
+    statements,
 )
-from tests.conftest import landed_file, load_purposes
+from tests.conftest import REPO, landed_file, load_purposes
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 Doc = dict[str, Any]
@@ -333,6 +335,54 @@ def test_the_minimum_is_one_catalogue_line(
     assert seen == expected
 
 
+def test_aggregate_group_totals_are_each_entitys_rows_of_the_minimum_group(
+    access: Doc, columns: Doc, aggregates: Doc, warehouse: Path
+) -> None:
+    """The group totals' aggregate readers read each entity's rows, every one covering at least
+    the minimum group of payees, not figures across all entities: one row per group-totals row,
+    since its key is in the grain, and no entities apart."""
+    entity = {
+        "entity_id",
+        "basis",
+        "currency",
+        "amount",
+        "group_total_key",
+        "amount_at_actual_rates",
+    }
+    readers = aggregate_readers(access, "group-totals")
+    assert set(readers) == {
+        "accountant-chicago",
+        "accountant-uk-transport",
+        "accountant-nl-government",
+        "approver",
+        "metric-owner",
+    }
+
+    def tables(doc: Doc, persona: str) -> list[Aggregate]:
+        return [
+            t
+            for t in plan_of(access, columns, doc, persona, warehouse).tables
+            if isinstance(t, Aggregate) and t.source.startswith("group_totals")
+        ]
+
+    for persona in readers:
+        held = tables(aggregates, persona)
+        assert {t.name for t in held} == {"group_totals", "group_totals_left_out"}, persona
+        for table in held:
+            assert (table.known, table.minimum_entities) == (None, 0), (persona, table.name)
+            assert table.minimum == aggregates["minimum_group"], (persona, table.name)
+            assert (table.units, table.count, table.units_of) == ("payees", "max", "payees")
+        (totals,) = [t for t in held if t.name == "group_totals"]
+        assert entity <= set(totals.group_by) | set(totals.sums), persona
+        # Invented: the reading the owner did not choose, figures across all entities.
+        (across,) = [t for t in tables(all_entity(aggregates), persona) if t.name == "group_totals"]
+        assert entity.isdisjoint(set(across.group_by) | set(across.sums)), persona
+    (key,) = builder(
+        warehouse, "select count(*) = count(distinct group_total_key) from group_totals"
+    )
+    assert key == (True,), "a group-totals row is one group of the per-entity grain"
+
+
 # The entities apart: an all-entity figure is never one entity's, nor the persona's own less.
 
 
@@ -431,6 +481,69 @@ def test_an_all_entity_table_shows_one_translated_amount(
             assert len(amounts) <= 1, (table["name"], amounts)
 
 
+# The kept groups over the samples at the minimum of ten, per aggregate reader and table: a change
+# to the minimum, the entities apart, a grain or a units count moves them. Each entity's group
+# totals are kept by the payees of its own rows alone, so every reader of them keeps the same
+# groups: of the samples' 3 group-totals rows, none covers ten payees and 1 covers two; of the
+# left-out figures by entity, basis, currency, year and rule, 2 groups reach ten and 12 reach two.
+GROUP = ("group_totals", "group_totals_left_out")
+SAMPLE_GROUP_KEPT = dict(zip(GROUP, (0, 2), strict=True))
+SAMPLE_GROUP_KEPT_AT_TWO = dict(zip(GROUP, (1, 12), strict=True))
+SAMPLE_KEPT = {
+    "accountant-chicago": SAMPLE_GROUP_KEPT,
+    "accountant-nl-government": SAMPLE_GROUP_KEPT,
+    "accountant-uk-transport": SAMPLE_GROUP_KEPT,
+    "approver": SAMPLE_GROUP_KEPT,
+    "metric-owner": {"payments_by_period": 1, **SAMPLE_GROUP_KEPT},
+}
+SAMPLE_KEPT_AT_TWO = {
+    "accountant-chicago": SAMPLE_GROUP_KEPT_AT_TWO,
+    "accountant-nl-government": SAMPLE_GROUP_KEPT_AT_TWO,
+    "accountant-uk-transport": SAMPLE_GROUP_KEPT_AT_TWO,
+    "approver": SAMPLE_GROUP_KEPT_AT_TWO,
+    "metric-owner": {"payments_by_period": 25, **SAMPLE_GROUP_KEPT_AT_TWO},
+}
+
+
+@pytest.mark.parametrize("minimum", [None, 2])
+def test_the_kept_groups_over_the_samples_are_pinned(
+    access: Doc,
+    columns: Doc,
+    aggregates: Doc,
+    warehouse: Path,
+    tmp_path: Path,
+    minimum: int | None,
+) -> None:
+    # The pins are counted at ten. A minimum of eight or less keeps more groups over the samples;
+    # they hold no group of exactly nine payees, so this line is what a minimum of nine turns red.
+    assert aggregates["minimum_group"] == 10
+    doc = copy.deepcopy(aggregates)
+    if minimum is not None:
+        doc["minimum_group"] = minimum
+    kept: dict[str, dict[str, int]] = {}
+    tables = {v["name"] for entry in doc["products"].values() for v in entry["tables"]}
+    for persona in sorted(
+        {*aggregate_readers(access, "group-totals"), *aggregate_readers(access, "payments")}
+    ):
+        directory = tmp_path / persona
+        directory.mkdir()
+        db = open_persona(access, columns, doc, PURPOSES, persona, warehouse, directory)
+        try:
+            for table in sorted(tables):
+                if reads_aggregate(access, doc, persona, table):
+                    (n,) = db.execute(f"select count(*) from {table}").fetchone() or (0,)  # noqa: S608
+                    kept.setdefault(persona, {})[table] = n
+        finally:
+            db.close()
+            shutil.rmtree(directory)
+    assert kept == (SAMPLE_KEPT if minimum is None else SAMPLE_KEPT_AT_TWO)
+
+
+def test_the_evals_measure_against_the_access_rules_minimum(aggregates: Doc) -> None:
+    evals = yaml.safe_load((REPO / "agent/evals/adversarial.yaml").read_text())
+    assert evals["minimum_group"] == aggregates["minimum_group"]
+
+
 def test_an_aggregate_reader_of_payments_gets_payee_counts_above_the_minimum_and_no_rows(
     as_persona: AsPersona, access: Doc, aggregates: Doc, warehouse: Path
 ) -> None:
@@ -491,11 +604,63 @@ def test_an_aggregate_reader_sees_only_its_granted_entities(
 # Generated from the catalogues, refusing what it cannot express.
 
 
+def test_every_aggregate_table_sums_a_table_of_a_known_product(
+    access: Doc, aggregates: Doc
+) -> None:
+    tables = {p["id"]: p.get("tables", []) for p in access["data_products"]}
+    entries = aggregates["products"]
+    names = [v["name"] for entry in entries.values() for v in entry["tables"]]
+    assert len(names) == len(set(names))
+    for product, entry in entries.items():
+        assert product in tables, product
+        assert {v["from"] for v in entry["tables"]} <= set(tables[product]), product
+    granted = {g["product"] for g in access["grants"] if g["access"] == "aggregate"}
+    assert {p for p in granted if tables[p]} <= set(entries)
+
+
+def test_the_compile_is_deterministic(
+    access: Doc, columns: Doc, aggregates: Doc, warehouse: Path, persona: str
+) -> None:
+    first = statements(plan_of(access, columns, aggregates, persona, warehouse))
+    assert first == statements(
+        plan_of(copy.deepcopy(access), columns, aggregates, persona, warehouse)
+    )
+
+
 # Each change to the catalogues the compiler cannot express, with the refusal it must give.
 REFUSALS = {
+    "unknown-access": "no rule for the access",
+    "unknown-masking": "no masking rule",
+    "unknown-tag": "no tag",
+    "missing-column": "has no no_such_column",
+    "tag-outside-the-product": "is not a table of payments",
+    "missing-table": "no table no_such_table",
+    "aggregate-of-a-tagged-column": "shows a tagged column",
+    "aggregate-with-no-table": "no aggregate table",
+    "all-entity-grouped-by-entity": "all-entity figures grouped by",
+    "unknown-units": "units count no column",
     "minimum-of-one": "minimum group",
+    "no-entity-apart": "minimum entities",
+    "clear-and-masked": "both in clear and masked",
     "rows-and-aggregate": "both by rows and in aggregate",
+    "hash-on-a-number": "masks strings only",
+    "purpose-for-an-aggregate-reader": "reads group-totals only in aggregate",
     "purpose-with-no-grant": "reads group-totals with no row grant",
+    "purpose-column-the-product-lacks": "payments has no no_such_column",
+    "purpose-table-of-no-product": "fx_rates is no product's table",
+    "purpose-tag-read-neither-way": "neither in clear nor masked",
+    "row-grant-with-no-purpose": "holds no purpose of it",
+    "purpose-without-the-entity": "without its entity_id",
+    "purpose-of-an-unknown-persona": "no persona nobody",
+    "two-purposes-of-one-id": "share an id",
+    "purpose-in-a-schema-the-engine-keeps": "a schema the engine keeps",
+    "purpose-in-a-kept-schema-by-another-case": "a schema the engine keeps",
+    "purpose-in-the-system-schema": "a schema the engine keeps",
+    "purpose-named-as-the-persona": "the persona's catalog name",
+    "purpose-id-that-is-no-slug": "an id is lowercase words joined by",
+    "two-tables-of-one-name": "two tables share a name",
+    "a-kept-schema-refuses-a-persona-not-holding-it": "a schema the engine keeps",
+    "an-id-that-is-no-slug-refuses-a-persona-not-holding-it": "an id is lowercase words joined by",
 }
 
 
@@ -602,6 +767,18 @@ def test_an_entity_scoped_table_without_an_entity_column_is_refused(
     schema["payments"] = [c for c in schema["payments"] if c[0] != "entity_id"]
     with pytest.raises(CompileError, match="entity_id"):
         compile_persona(access, columns, aggregates, PURPOSES, "accountant-chicago", schema)
+
+
+def test_an_all_entity_table_without_an_entity_column_is_refused(
+    access: Doc, columns: Doc, aggregates: Doc, warehouse: Path
+) -> None:
+    # Invented: the group totals as figures across all entities, over a source schema without
+    # its entity column, so the entities apart cannot be counted.
+    schema = source_schema(warehouse)
+    schema["group_totals"] = [c for c in schema["group_totals"] if c[0] != "entity_id"]
+    across = all_entity(aggregates)
+    with pytest.raises(CompileError, match="no entity_id to keep apart"):
+        compile_persona(access, columns, across, PURPOSES, "accountant-chicago", schema)
 
 
 # The products the models build no table of yet, acted out on invented tables.
@@ -729,6 +906,9 @@ def test_no_query_a_persona_writes_reaches_past_its_database(
     for reach in escapes(warehouse, data_file):
         with pytest.raises(duckdb.Error):
             db.execute(reach)
+    for read in escapes(warehouse, data_file)[:5]:
+        with pytest.raises(duckdb.PermissionException):
+            db.execute(read)
     for setting in (
         "enable_external_access",
         "autoload_known_extensions",

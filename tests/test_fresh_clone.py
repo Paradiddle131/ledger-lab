@@ -1,6 +1,8 @@
 """A fresh clone of HEAD holds no secret, identifier or data, and the check catches each kind.
 
 Planted values are built from pieces so this file's own lines never match what it plants.
+Each planted kind is caught by one check alone, so removing or narrowing that check fails its case;
+for the project id patterns a test removes each pattern in turn and finds a plant no other catches.
 """
 
 import contextlib
@@ -11,7 +13,7 @@ from pathlib import Path
 
 import fresh_clone
 import pytest
-from fresh_clone import check_clone
+from fresh_clone import PROJECT_VALUES, check_clone, line_problems
 
 REPO = Path(__file__).resolve().parents[1]
 GIT = shutil.which("git") or "git"
@@ -149,6 +151,23 @@ def test_each_planted_kind_fails_the_check(tmp_path: Path, kind: str) -> None:
     assert any(expected in line and name in line for line in found), found
 
 
+@pytest.mark.parametrize("removed", range(len(PROJECT_VALUES)))
+def test_each_project_pattern_is_the_only_one_to_catch_a_plant(
+    monkeypatch: pytest.MonkeyPatch, removed: int
+) -> None:
+    """Without any one pattern, some planted project id goes unreported: each has its own case."""
+    kept = [pattern for index, pattern in enumerate(PROJECT_VALUES) if index != removed]
+    monkeypatch.setattr(fresh_clone, "PROJECT_VALUES", kept)
+    missed = [
+        kind
+        for kind, (name, content, _, expected) in PLANTS.items()
+        if expected == PROJECT
+        and isinstance(content, str)
+        and not any(PROJECT in line for line in line_problems(name, content))
+    ]
+    assert missed, f"every planted project id is still caught without {PROJECT_VALUES[removed]}"
+
+
 def test_a_silent_secret_scan_failure_fails_the_check(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -164,7 +183,11 @@ def test_a_silent_secret_scan_failure_fails_the_check(
     "content",
     [
         "Write to someone" + AT + "example.com.\n",
+        'project: "the-lab"\n',
+        "bq --project_id=" + "another-lab query\n",
         'project: "${LEDGER_LAB_GCP_PROJECT}"\n',
+        "Write to someone+AE" + "A-example.com.\n",
+        "Build with C++ and a+b-c, or x+ACE- (a shift that decodes to no pattern's text).\n",
     ],
 )
 def test_placeholders_pass(tmp_path: Path, content: str) -> None:
@@ -176,12 +199,18 @@ def test_a_listed_seed_passes(tmp_path: Path) -> None:
     assert check_clone(repo_with(tmp_path, seed, "entity_id,status\nchicago,open\n")) == []
 
 
-def test_a_data_file_fails_whatever_the_ignore_rules_say(tmp_path: Path) -> None:
-    def deleted(text: str) -> str:
-        return text.replace("\n*.csv\n", "\n")
-
-    assert "\n*.csv\n" not in deleted((REPO / ".gitignore").read_text())
-    found = check_clone(repo_with(tmp_path, "payees.csv", "name\nA\n", rules=deleted))
+@pytest.mark.parametrize(
+    "rules",
+    [
+        pytest.param(lambda text: text.replace("\n*.csv\n", "\ndata/*.csv\n"), id="narrowed"),
+        pytest.param(lambda text: text.replace("\n*.csv\n", "\n"), id="deleted"),
+    ],
+)
+def test_a_data_file_fails_whatever_the_ignore_rules_say(
+    tmp_path: Path, rules: Callable[[str], str]
+) -> None:
+    assert "\n*.csv\n" not in rules((REPO / ".gitignore").read_text())
+    found = check_clone(repo_with(tmp_path, "payees.csv", "name\nA\n", rules=rules))
     assert any("payees.csv" in line and "data file" in line for line in found), found
 
 
@@ -200,10 +229,11 @@ def test_only_committed_files_are_checked(tmp_path: Path) -> None:
     assert check_clone(repo) == []
 
 
-def test_a_working_tree_encoding_hides_nothing_committed(tmp_path: Path) -> None:
+@pytest.mark.parametrize("encoding", ["UTF-7", "UTF-16LE"])
+def test_a_working_tree_encoding_hides_nothing_committed(tmp_path: Path, encoding: str) -> None:
     """A tracked `.gitattributes` re-encodes the checkout; the check reads the committed blob."""
     repo = repo_with(tmp_path, "notes.txt", "Ask person" + AT + "lab-mail.net.\n")
-    (repo / ".gitattributes").write_text("notes.txt working-tree-encoding=UTF-7\n")
+    (repo / ".gitattributes").write_text(f"notes.txt working-tree-encoding={encoding}\n")
     git(repo, "add", ".gitattributes")
     git(repo, "commit", "--quiet", "-m", "encode the checkout")
     found = check_clone(repo)
@@ -228,17 +258,18 @@ RULES = {
 }
 
 
+@pytest.mark.parametrize("folder", ["", "sub/"], ids=["root", "nested"])
 @pytest.mark.parametrize("order", ["attributes first", "attributes after"])
+@pytest.mark.parametrize("encoding", ["UTF-7", "UTF-16LE"])
 @pytest.mark.parametrize("kind", RULES)
 def test_ignore_rules_hold_as_committed_and_as_checked_out(
-    tmp_path: Path, kind: str, order: str
+    tmp_path: Path, kind: str, encoding: str, order: str, folder: str
 ) -> None:
     """A tracked `.gitattributes` re-encodes the `.gitignore` checkout. Committed after the rules,
     it leaves the blob plain and the checkout garbled; committed first, git reads the author's
     plain rules as that encoding, so a UTF-16LE blob holds them garbled while every clone checks
     out plain rules. The rules are refused in whichever form holds them."""
     rules, planted, expected = RULES[kind]
-    encoding, folder = "UTF-16LE", ""
     repo = tmp_path / "planted"
     repo.mkdir()
     git(repo, "init", "--quiet")
@@ -262,6 +293,13 @@ def test_ignore_rules_hold_as_committed_and_as_checked_out(
     shown = f"{folder}{planted}" if planted else f"{folder}.gitignore"
     found = check_clone(repo)
     assert any(line.startswith(shown + ":") and expected in line for line in found), found
+
+
+def test_an_exception_after_a_byte_order_mark_fails_the_check(tmp_path: Path) -> None:
+    """git skips a UTF-8 byte-order mark before a `.gitignore`'s first rule."""
+    repo = repo_with(tmp_path, "doc.md", "clean\n", rules=lambda text: "\ufeff!ab.key\n" + text)
+    found = check_clone(repo)
+    assert ".gitignore:1: exception '!ab.key' beyond the listed seeds" in found, found
 
 
 def files_under(folder: Path) -> dict[str, bytes]:
@@ -339,6 +377,19 @@ def test_a_blob_is_never_written_outside_its_folder(tmp_path: Path, where: str) 
     with pytest.raises(RuntimeError):
         fresh_clone.write_inside(root, name, b"*\n")
     assert files_under(escaped) == {}
+
+
+def test_only_the_trees_own_ignore_rules_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The machine's `core.excludesFile` is not the tree's: a clean tree passes whatever it says."""
+    excludes = tmp_path / "excludes"
+    excludes.write_text("README.md\n")
+    config = tmp_path / "gitconfig"
+    config.write_text(f"[core]\n\texcludesFile = {excludes}\n")
+    repo = repo_with(tmp_path, "doc.md", "clean\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    assert check_clone(repo) == []
 
 
 @pytest.mark.parametrize("name", ["--version", "--exclude-lines=.", "--exclude-files=.*"])

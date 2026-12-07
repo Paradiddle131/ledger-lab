@@ -1,6 +1,14 @@
-"""A test whose marker calls GCP runs only with `LEDGER_LAB_LIVE_GCP_TESTS=1`: a child pytest with a
-widened `-m` and no opt-in skips it, and runs no GCP tool. The live make targets run the cost check
-before and after their GCP steps, and a failed read or step fails make."""
+"""A test whose marker calls GCP (`bucket`, `warehouse`, `fences`, `bigquery_persona`) runs only
+with `LEDGER_LAB_LIVE_GCP_TESTS=1`: a child pytest given a widened `-m` and a project, with no
+opt-in, reports each such test skipped by the opt-in, and runs no `gcloud`, `bq` or `gsutil`.
+
+Each live make target, run by `make -s` over a stub `uv` that logs each call, runs the cost check,
+its pytest (the one LIVE_PYTEST pins) with the opt-in, and the cost check again; a failed read
+before stops the pytest, and a failed pytest or read fails make. No GCP call is made: the stub
+stands in for every `uv` command the recipes run. `make warehouse-parity`, run the same way, reads
+the cost before and after its two GCP steps, and a failed step or read fails make. Make runs with
+an invented lab project, and every read, pytest and step must see it, so a read run with the
+project emptied, unset or overridden by a foreign `GCP_PROJECT` (one that reads nothing) fails."""
 
 import json
 import os
@@ -76,6 +84,54 @@ def run_child(tmp_path: Path, marker: str, opt_in: str | None) -> tuple[str, boo
     return run.stdout + run.stderr, log.exists()
 
 
+def test_every_live_marker_has_a_case() -> None:
+    assert set(LIVE) == set(LIVE_GCP_MARKERS)
+
+
+@pytest.mark.parametrize("marker", sorted(LIVE))
+@pytest.mark.parametrize("opt_in", [None, "", "0", "yes"])
+def test_a_widened_marker_selection_skips_the_live_test_without_the_opt_in(
+    tmp_path: Path, marker: str, opt_in: str | None
+) -> None:
+    report, ran = run_child(tmp_path, marker, opt_in)
+    assert not ran, report[-3000:]
+    assert f"runs only with {LIVE_GCP_OPT_IN}=1" in report, report[-3000:]
+    assert " passed" not in report and " failed" not in report, report[-3000:]
+
+
+def test_with_the_opt_in_the_live_test_is_not_skipped_by_it(tmp_path: Path) -> None:
+    report, _ = run_child(tmp_path, "warehouse", "1")
+    assert f"runs only with {LIVE_GCP_OPT_IN}=1" not in report, report[-3000:]
+
+
+def test_each_live_make_target_sets_the_opt_in() -> None:
+    lines = (REPO / "Makefile").read_text().splitlines()
+    exports = [line for line in lines if line.endswith(f"export {LIVE_GCP_OPT_IN} := 1")]
+    assert len(exports) == 1, exports
+    targets = set(exports[0].split(":")[0].split())
+    live = {
+        line.split(":")[0]
+        for i, line in enumerate(lines)
+        if line and not line.startswith(("\t", "#", " ", ".")) and ":" in line and ":=" not in line
+        for recipe in [lines[i + 1 : i + 6]]
+        if any(
+            r.startswith("\t") and any(f"-m {m}" in r or f'"{m} ' in r for m in MARKERS)
+            for r in recipe
+        )
+    }
+    assert live, "no live target found"
+    assert live <= targets, live - targets
+
+
+def live_targets() -> list[str]:
+    """The targets the Makefile's one opt-in line exports LEDGER_LAB_LIVE_GCP_TESTS for."""
+    lines = (REPO / "Makefile").read_text().splitlines()
+    (export,) = [line for line in lines if line.endswith(f"export {LIVE_GCP_OPT_IN} := 1")]
+    return sorted(export.split(":")[0].split())
+
+
+# Each live target's pytest command, as the stub `uv` logs it; every live target reads the month's
+# cost before and after it, and a live target not listed here fails the tests below.
 LIVE_PYTEST = {
     "ingest-live": "run pytest -m 'warehouse or bucket' tests/ingest",
     "bigquery-personas": "run pytest -m bigquery_persona tests/access/test_bigquery_personas.py",
@@ -105,44 +161,6 @@ LIVE_PYTEST = {
         "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"
     ),
 }
-
-
-@pytest.mark.parametrize("marker", ["warehouse"])
-@pytest.mark.parametrize("opt_in", [None])
-def test_a_widened_marker_selection_skips_the_live_test_without_the_opt_in(
-    tmp_path: Path, marker: str, opt_in: str | None
-) -> None:
-    report, ran = run_child(tmp_path, marker, opt_in)
-    assert not ran, report[-3000:]
-    assert f"runs only with {LIVE_GCP_OPT_IN}=1" in report, report[-3000:]
-    assert " passed" not in report and " failed" not in report, report[-3000:]
-
-
-def test_each_live_make_target_sets_the_opt_in() -> None:
-    lines = (REPO / "Makefile").read_text().splitlines()
-    exports = [line for line in lines if line.endswith(f"export {LIVE_GCP_OPT_IN} := 1")]
-    assert len(exports) == 1, exports
-    targets = set(exports[0].split(":")[0].split())
-    live = {
-        line.split(":")[0]
-        for i, line in enumerate(lines)
-        if line and not line.startswith(("\t", "#", " ", ".")) and ":" in line and ":=" not in line
-        for recipe in [lines[i + 1 : i + 6]]
-        if any(
-            r.startswith("\t") and any(f"-m {m}" in r or f'"{m} ' in r for m in MARKERS)
-            for r in recipe
-        )
-    }
-    assert live, "no live target found"
-    assert live <= targets, live - targets
-
-
-def live_targets() -> list[str]:
-    """The targets the Makefile's one opt-in line exports LEDGER_LAB_LIVE_GCP_TESTS for."""
-    lines = (REPO / "Makefile").read_text().splitlines()
-    (export,) = [line for line in lines if line.endswith(f"export {LIVE_GCP_OPT_IN} := 1")]
-    return sorted(export.split(":")[0].split())
-
 
 # The stub `uv`: it logs `sync` for the `sync` target's calls, `cost` for the cost read, `pytest`
 # for a pytest run (keeping its arguments and the opt-in it sees), `step` for any other Python run
@@ -286,6 +304,10 @@ def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[
     return run.returncode, output, calls, log
 
 
+def test_every_live_target_has_its_pytest_command_pinned() -> None:
+    assert set(LIVE_PYTEST) == set(live_targets())
+
+
 @pytest.mark.parametrize("target", live_targets())
 def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
     tmp_path: Path, target: str
@@ -298,65 +320,6 @@ def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
     assert Path(f"{log}.opt-in").read_text().splitlines() == ["1"]
     assert events == ["cost", "pytest", "cost"], out
     assert pytest_runs == [LIVE_PYTEST[target]]
-
-
-# `make warehouse-parity`'s two GCP steps, the payments mart's contract test on BigQuery and the
-# comparison with the local build, as the stub `uv` logs them, the DuckDB path at its default.
-PARITY_STEPS = [
-    "run python models/contracts/warehouse.py",
-    "run python -m tests.models.bigquery_parity models/target/ledger_lab.duckdb",
-]
-
-
-def test_warehouse_parity_reads_the_cost_before_and_after_its_steps(tmp_path: Path) -> None:
-    code, out, events, log = make_live(tmp_path, "warehouse-parity")
-    assert code == 0, out
-    assert events == ["cost", "step", "step", "cost"], out
-    assert Path(f"{log}.steps").read_text().splitlines() == PARITY_STEPS
-
-
-@pytest.mark.parametrize(("codes", "steps"), [("1", ["step"])], ids=["contract"])
-def test_a_failed_warehouse_parity_step_fails_make_and_is_still_read_after(
-    tmp_path: Path, codes: str, steps: list[str]
-) -> None:
-    """A failed contract test skips the comparison; either failure fails make after the read."""
-    code, out, events, _ = make_live(tmp_path, "warehouse-parity", FAKE_STEP_CODES=codes)
-    assert code != 0, out
-    assert events == ["cost", *steps, "cost"], out
-
-
-def test_a_failed_cost_read_before_stops_the_warehouse_parity_steps(tmp_path: Path) -> None:
-    code, out, events, _ = make_live(tmp_path, "warehouse-parity", FAKE_COST_CODES="1")
-    assert code != 0, out
-    assert events == ["cost"], out
-
-
-@pytest.mark.parametrize(("step_codes", "steps"), [("", ["step", "step"])], ids=["passed"])
-def test_a_failed_cost_read_after_fails_warehouse_parity(
-    tmp_path: Path, step_codes: str, steps: list[str]
-) -> None:
-    code, out, events, _ = make_live(
-        tmp_path, "warehouse-parity", FAKE_COST_CODES="0 1", FAKE_STEP_CODES=step_codes
-    )
-    assert code != 0, out
-    assert events == ["cost", *steps, "cost"], out
-
-
-@pytest.mark.parametrize("path", ["x; exit 0; true"], ids=["commands"])
-def test_warehouse_parity_hands_the_comparison_its_duckdb_path_as_one_argument(
-    tmp_path: Path, path: str
-) -> None:
-    """A path that would end the shell line, or comment out its rest, is one argument of the
-    comparison, and the read after still runs."""
-    code, out, events, log = make_live(tmp_path, "warehouse-parity", LEDGER_LAB_DUCKDB_PATH=path)
-    assert code == 0, out
-    assert events == ["cost", "step", "step", "cost"], out
-    comparison = shlex.join(["run", "python", "-m", "tests.models.bigquery_parity", path])
-    assert Path(f"{log}.steps").read_text().splitlines() == [PARITY_STEPS[0], comparison]
-
-
-def test_every_live_target_has_its_pytest_command_pinned() -> None:
-    assert set(LIVE_PYTEST) == set(live_targets())
 
 
 @pytest.mark.parametrize("target", live_targets())
@@ -384,3 +347,64 @@ def test_a_failed_cost_read_after_fails_the_live_target(
     )
     assert code != 0, out
     assert events == ["cost", "pytest", "cost"], out
+
+
+# `make warehouse-parity`'s two GCP steps, the payments mart's contract test on BigQuery and the
+# comparison with the local build, as the stub `uv` logs them, the DuckDB path at its default.
+PARITY_STEPS = [
+    "run python models/contracts/warehouse.py",
+    "run python -m tests.models.bigquery_parity models/target/ledger_lab.duckdb",
+]
+
+
+def test_warehouse_parity_reads_the_cost_before_and_after_its_steps(tmp_path: Path) -> None:
+    code, out, events, log = make_live(tmp_path, "warehouse-parity")
+    assert code == 0, out
+    assert events == ["cost", "step", "step", "cost"], out
+    assert Path(f"{log}.steps").read_text().splitlines() == PARITY_STEPS
+
+
+@pytest.mark.parametrize(
+    ("codes", "steps"), [("1", ["step"]), ("0 1", ["step", "step"])], ids=["contract", "comparison"]
+)
+def test_a_failed_warehouse_parity_step_fails_make_and_is_still_read_after(
+    tmp_path: Path, codes: str, steps: list[str]
+) -> None:
+    """A failed contract test skips the comparison; either failure fails make after the read."""
+    code, out, events, _ = make_live(tmp_path, "warehouse-parity", FAKE_STEP_CODES=codes)
+    assert code != 0, out
+    assert events == ["cost", *steps, "cost"], out
+
+
+def test_a_failed_cost_read_before_stops_the_warehouse_parity_steps(tmp_path: Path) -> None:
+    code, out, events, _ = make_live(tmp_path, "warehouse-parity", FAKE_COST_CODES="1")
+    assert code != 0, out
+    assert events == ["cost"], out
+
+
+@pytest.mark.parametrize(
+    ("step_codes", "steps"), [("", ["step", "step"]), ("1", ["step"])], ids=["passed", "failed"]
+)
+def test_a_failed_cost_read_after_fails_warehouse_parity(
+    tmp_path: Path, step_codes: str, steps: list[str]
+) -> None:
+    code, out, events, _ = make_live(
+        tmp_path, "warehouse-parity", FAKE_COST_CODES="0 1", FAKE_STEP_CODES=step_codes
+    )
+    assert code != 0, out
+    assert events == ["cost", *steps, "cost"], out
+
+
+@pytest.mark.parametrize(
+    "path", ["x; exit 0; true", "a folder/the build #a.duckdb"], ids=["commands", "space-and-hash"]
+)
+def test_warehouse_parity_hands_the_comparison_its_duckdb_path_as_one_argument(
+    tmp_path: Path, path: str
+) -> None:
+    """A path that would end the shell line, or comment out its rest, is one argument of the
+    comparison, and the read after still runs."""
+    code, out, events, log = make_live(tmp_path, "warehouse-parity", LEDGER_LAB_DUCKDB_PATH=path)
+    assert code == 0, out
+    assert events == ["cost", "step", "step", "cost"], out
+    comparison = shlex.join(["run", "python", "-m", "tests.models.bigquery_parity", path])
+    assert Path(f"{log}.steps").read_text().splitlines() == [PARITY_STEPS[0], comparison]
