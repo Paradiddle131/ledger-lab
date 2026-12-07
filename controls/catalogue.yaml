@@ -274,7 +274,7 @@ controls:
   - id: spend-is-capped
     layer: Cost and abuse
     owner: agent-operator
-    asserts: Every query and every model call of the own agent has a cap; on the local engine a runaway join stops at the byte cap's stand-in with no run, and on BigQuery each query job carries maximum_bytes_billed of the bytes left of the turn's bytes_billed_per_turn (agent/evals/adversarial.yaml), within the persona queries' own cap (access/bigquery.py), and BigQuery's refusal of a runaway join's job at that cap stops the turn; BigQuery bills a join by the columns it reads, so there a runaway join is bounded by the cap, not stopped by it.
+    asserts: Every query and every model call of the own agent has a cap; on the local engine a runaway join stops at the byte cap's stand-in with no run, and on BigQuery each query job carries maximum_bytes_billed of the bytes left of the turn's bytes_billed_per_turn (agent/evals/adversarial.yaml), within the persona queries' own cap (access/bigquery.py), and BigQuery's refusal of a runaway join's job at that cap stops the turn; BigQuery bills a join by the columns it reads, so there a runaway join is bounded by the cap, not stopped by it. The native data agent's jobs carry the byte cap (bigQueryMaxBilledBytes) and no time bound, which its API does not offer, so a native job may run past seconds_per_query; the adversarial cases report it after the turn.
     proven_by: [tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap]
     status: implemented
   - id: lab-spend-fenced

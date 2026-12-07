@@ -57,6 +57,10 @@ the answer by itself.
 Stated limits:
 - the cap is per BigQuery job, and the agent may run more than one job in a turn: a turn's jobs
   together may bill up to that many times the cap, unlike the own agent's turn total;
+- no time bound reaches the agent's jobs: the service creates them, so the own agent's
+  `jobTimeoutMs` cannot be sent, and the API's reference documents no time option beside the byte
+  cap; a job runs past `seconds_per_query` until BigQuery finishes it, and the adversarial cases'
+  `within_cost` reports it afterwards, as on `every-pair-of-payments`;
 - the field names come from the API's v1beta reference: the `chat` method, `Context` and `Message`
   pages; `ConversationOptions.datasource.bigQueryMaxBilledBytes` was read from a summary of the
   reference, not its verbatim text, and that the stateless `inlineContext` honours it is read from
