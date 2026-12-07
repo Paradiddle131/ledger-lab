@@ -1293,14 +1293,15 @@ def test_a_word_only_untrusted_text_brought_in_is_withheld(
 
 @pytest.mark.parametrize(
     "trusted",
-    ["question", "verified-query", "column", "sql", "common"],
+    ["question", "verified-query", "column", "sql", "common", "released"],
 )
 def test_a_word_a_trusted_text_holds_is_shown_though_untrusted_text_holds_it(
     trusted: str,
 ) -> None:
     """A word of the question, a verified query's question, id, metric or SQL, a cited column's
-    name or the common words is the lab's own, whatever untrusted text also holds it."""
-    word = "the" if trusted == "common" else "zebra"
+    name, the common words or the released texts is the lab's own, whatever untrusted text also
+    holds it; "lab" stands only in a data product's committed documentation block."""
+    word = {"common": "the", "released": "lab"}.get(trusted, "zebra")
     queries = dict(ASKED_OF)
     question = ASKED
     columns = ("c0",)

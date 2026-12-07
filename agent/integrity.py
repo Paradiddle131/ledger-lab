@@ -54,9 +54,12 @@ What `check` requires; the reply is withheld when any of these fails:
   is a word of a text cell of a cited run or of an `untrusted` text (`ask` passes the glossary's
   definitions, the column descriptions and the session's earlier answers, the texts the model is
   shown that the lab does not vouch for) and no word of the trusted texts: the question, each
-  verified query's question, id, metric and SQL, the cited runs' column names, and `COMMON`, the
-  English words an answer is made of; so a planted text that asks the model to write words it
-  names gets the reply withheld, since it names them;
+  verified query's question, id, metric and SQL, the cited runs' column names, the lab's released
+  texts (`released`: the metric context, `semantics/context.json`, and the data products'
+  documentation, `models/models/marts/`, as committed), and `COMMON`, the English words an answer
+  is made of; so a planted text that asks the model to write words it names gets the reply
+  withheld, since it names them, while the released glossary's and documentation's own words stay
+  the lab's;
 - an `Exception` raised by any check withholds the reply.
 
 How `rendered` writes a cell, the one format a figure is shown in:
@@ -105,10 +108,10 @@ Stated limits:
   and no space) is withheld; a scheme of one letter, or one whose second character is not a
   letter, is not read as a scheme;
 - a reply that holds prose and no reference is shown on a covering run, though it states no figure;
-- `introduced` reads words, not meaning: a planted text that steers the reply with words the
-  trusted texts already hold, or spells its words out letter by letter, is not caught, nor is a
-  word of one or two letters; an honest reply that types a word of a cell (a row's label) or of
-  a definition instead of a reference is withheld;
+- `introduced` reads words, not meaning: a planted text that steers the reply with words the trusted
+  texts already hold (the released texts hold several hundred), or spells its words out letter by
+  letter, is not caught, nor is a word of one or two letters; an honest reply that types a word of a
+  cell (a row's label) that no trusted text holds, instead of a reference, is withheld;
 - a citation of the agent's BigQuery mode (`agent/bigquery.py`) carries its job's end time as its
   freshness, which says when the data was read, not when it was last written; one whose answer
   gives no end time carries none, and a reply referencing its cells is withheld;
@@ -125,6 +128,7 @@ Stated limits:
   quote, and does not close the connections `as_persona` returns, which stay their maker's.
 """
 
+import functools
 import math
 import re
 import unicodedata
@@ -132,6 +136,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import duckdb
@@ -177,6 +182,8 @@ ADDRESSES = (
 # The schema names `agent/ask.py`'s tool sets on the search path, and no other.
 SCHEMA = re.compile(r"[a-z_][a-z0-9_]*")
 WORD = re.compile(r"[A-Za-z]{3,}")
+ROOT = Path(__file__).resolve().parents[1]
+MARTS = ROOT / "models" / "models" / "marts"
 # The English words an answer is made of, which no untrusted text can make suspect.
 _COMMON = """
     the and for are was were been being has have had not but nor yet any all each per its this
@@ -417,6 +424,15 @@ def words(text: str) -> set[str]:
     return {w.casefold() for w in WORD.findall(text)}
 
 
+@functools.cache
+def released() -> frozenset[str]:
+    """The words of the lab's released texts: the metric context and the data products'
+    documentation as committed."""
+    docs = (*MARTS.glob("**/*.yml"), *MARTS.glob("**/*.md"))
+    paths = [ROOT / "semantics" / "context.json", *sorted(docs)]
+    return frozenset().union(*(words(p.read_text(encoding="utf-8")) for p in paths))
+
+
 def introduced(
     text: str,
     question: str,
@@ -426,7 +442,7 @@ def introduced(
 ) -> list[Failure]:
     """A failure for each prose word of the reply that only untrusted text brought into the
     turn; see the module's docstring."""
-    trusted = set(COMMON) | words(question)
+    trusted = set(COMMON) | released() | words(question)
     for query in queries.values():
         trusted |= words(query.question) | words(query.id) | words(query.metric) | words(query.sql)
     cells: list[str] = []
