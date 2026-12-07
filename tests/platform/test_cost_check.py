@@ -454,9 +454,6 @@ def test_the_live_verdict_refuses_a_further_fence_not_checked(tally: bool) -> No
     assert "a tenth fence: NOT CHECKED, not ok" in problems, problems
 
 
-FENCE_CHANGES = ("missing", "failed", "not-checked")
-
-
 def fence_changed(fence: str, change: str) -> str:
     """The check's output with every fence ok but `fence`, whose line is missing, failed or not
     checked."""
@@ -811,13 +808,6 @@ def test_each_loose_fence_fails_with_a_line_naming_it(fence: str, read: str, ans
     assert out.splitlines()[-1].startswith("cost-check: failed"), out
 
 
-PERMISSIONS = [
-    *(("project permissions", p) for p in PROJECT_PERMISSIONS),
-    *(("billing permissions", p) for p in BILLING_PERMISSIONS),
-    *(("account permissions", p) for p in KILL_SWITCH_ACCOUNT_PERMISSIONS),
-]
-
-
 HELD_ON = {
     "project permissions": "the project",
     "billing permissions": "the billing account",
@@ -1044,9 +1034,6 @@ def test_off_the_proxy_without_a_login_token_every_read_fence_fails_and_nothing_
     assert [c for c in gcp.calls if c[0] == "curl"] == []
     assert len([c for c in gcp.calls if c[0] == "gcloud"]) == 1
     assert "account" not in out.split("no login token")[1].split(")")[0]
-
-
-PERMISSION_READS = {"project permissions", "billing permissions", "account permissions"}
 
 
 def test_off_the_proxy_the_agents_permissions_are_not_checked_and_not_asked() -> None:

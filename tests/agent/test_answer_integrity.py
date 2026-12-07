@@ -62,13 +62,6 @@ BY_MONTH = (
     "By month of payment date, what share of the City of Chicago's served payment rows repeat"
     " another served row?"
 )
-QUERY_OF = {
-    QUESTION: "duplicate-payment-rate",
-    BY_YEAR: "constant-currency-spend-by-basis-and-fiscal-year",
-    BY_BASIS: "constant-currency-spend-by-basis",
-    BY_ENTITY: "constant-currency-spend-by-entity",
-    BY_MONTH: "duplicate-payment-rate-by-month",
-}
 SHARE = "{duplicate-payment-rate:1:duplicate_payment_rate}"
 OUTSIDE = "Which vendor was paid the most?"
 # A question whose verified query reads the contract reconciliation.

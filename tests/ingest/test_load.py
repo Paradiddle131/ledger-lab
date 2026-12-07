@@ -594,9 +594,6 @@ def test_the_local_digest_holds_no_column_type_without_a_rule(tmp_path: Path, ki
         local_digest(path)
 
 
-LOCAL_SUMS = ", ".join(f"{i} AS s{i}" for i in range(8))
-
-
 def guarded[T](what: str, env: Mapping[str, str], call: Callable[[], T]) -> T | str:
     """`call()`'s answer, or on an `Exception` fixed text: `what`, the exception's type and, for a
     `LoadError`, its message with each value of `env` but the location, stripped of surrounding

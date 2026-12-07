@@ -35,17 +35,6 @@ Doc = dict[str, Any]
 REFUSED = (duckdb.CatalogException, duckdb.BinderException)
 
 
-def product_columns(access: Doc, warehouse: Path) -> dict[str, list[str]]:
-    """Each product table with its columns as the source holds them: what a reader of the product
-    read before purposes."""
-    schema = source_schema(warehouse)
-    return {
-        table: [c for c, _ in schema[table]]
-        for product in access["data_products"]
-        for table in product.get("tables", [])
-    }
-
-
 @dataclass(frozen=True)
 class Shape:
     """An aggregate table as its grant shows it: its columns with their types, the ones it groups

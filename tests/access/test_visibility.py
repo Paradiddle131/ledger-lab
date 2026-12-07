@@ -30,7 +30,6 @@ from tests.conftest import landed_file, load_access
 
 Doc = dict[str, Any]
 Row = tuple[Any, ...]
-Columns = Mapping[str, Mapping[str, str]]
 # The cells that read rows; every other product cell reads none.
 READS = frozenset({"clear", "edit"})
 PERSONAS = [p["id"] for p in load_access()["personas"]]

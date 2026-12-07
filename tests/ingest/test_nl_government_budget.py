@@ -44,11 +44,6 @@ TRAILING_SPACE_2023 = (
     "2023;U;IIA;Staten-Generaal;2;Uitgaven ten behoeve van leden en oud-leden Tweede Kamer ;"
     "34771;36861;36861;36861;38833"
 )
-BEFORE = "2013;O;A;Infrastructuurfonds;12;Hoofdwegennet;262105;127451;0;173148;150887"
-AFTER = (
-    "2026;U;I;De Koning;1;Grondwettelijke uitkering aan de leden van het Koninklijk Huis;"
-    "12571;0;12571;0;0"
-)
 ODD_TEXT = "2024;U;I;NULL;01;;11640;11640;11895;11895;012043"
 
 
