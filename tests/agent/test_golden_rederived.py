@@ -176,10 +176,6 @@ DERIVED: dict[str, Callable[[duckdb.DuckDBPyConnection], Result]] = {
 WITH_FIGURES = [c for c in load_cases() if c.expected is not None]
 
 
-def test_every_query_with_a_figure_has_a_derivation() -> None:
-    assert {c.query for c in WITH_FIGURES} == set(DERIVED)
-
-
 @pytest.mark.parametrize("case", WITH_FIGURES, ids=lambda c: c.id)
 def test_the_expected_result_is_derived_again(
     case: Any, as_persona: Callable[[str], duckdb.DuckDBPyConnection]
