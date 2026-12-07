@@ -475,7 +475,7 @@ def joins(word: str, brought: Set[str], known: Set[str]) -> bool:
                 best = best or after or word[start:end] in brought
         return best
 
-    return rest(0) is True
+    return rest(0) is not None
 
 
 def check(
