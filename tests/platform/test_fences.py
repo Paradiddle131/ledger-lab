@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 import yaml
-from fences import GCP, blocks, declared, local, one, unquote, variable
+from fences import CONFIG, GCP, blocks, declared, local, one, unquote, variable
 
 from access.row_policies import PUBLISHER
 
@@ -241,3 +241,8 @@ def test_the_only_grant_declared_on_each_bucket_is_the_agents_object_rights() ->
         assert access["bucket"] == f"${{google_storage_bucket.{bucket}.name}}"
         assert unquote(access["role"]) == "roles/storage.objectUser"
         assert unquote(access["member"]) == AGENT_MEMBER
+
+
+def test_no_module_is_used() -> None:
+    # A module's resources are invisible to these checks, so none may hide a grant or a resource.
+    assert "module" not in CONFIG

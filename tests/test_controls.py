@@ -2,6 +2,9 @@
 
 import ast
 import importlib
+import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -87,3 +90,37 @@ def test_a_spend_fence_entry_without_its_live_proof_is_refused(
     if awaits is not None:
         control["awaits"] = {"parameter": awaits, "until_then": "planted"}
     assert any(r.startswith(refusal) for r in spend_fence_refusals(control, live)), control
+
+
+def test_a_control_awaits_something_only_while_its_tests_exist(controls: dict[str, Any]) -> None:
+    for control in controls["controls"]:
+        if "awaits" in control:
+            assert all(
+                name in defined_tests(path)
+                for path, name in (t.split("::") for t in control["proven_by"])
+            ), f"{control['id']}: awaits, yet a proving test does not exist"
+
+
+def test_a_control_awaits_a_parameter_its_tests_still_skip(controls: dict[str, Any]) -> None:
+    """Each proving test of a control that awaits a parameter runs with it and skips, or a plain
+    run leaves it out by its marker (a `bigquery_persona` test, which runs only on the owner's
+    machine), so the control cannot go on awaiting once that proof runs in a plain run; what one
+    left out still awaits, its control's `until_then` says."""
+    awaiting = [c for c in controls["controls"] if "awaits" in c]
+    assert awaiting, "no control awaits a parameter, so this test proves nothing"
+    nodes = [f"{t}[{c['awaits']['parameter']}]" for c in awaiting for t in c["proven_by"]]
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-rA", "-p", "no:cacheprovider", *nodes],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    counted = re.search(r"\b(\d+) deselected\b", done.stdout)
+    deselected = int(counted[1]) if counted else 0
+    # A run whose every node a marker leaves out selects nothing, which pytest exits on with 5.
+    nothing = pytest.ExitCode.NO_TESTS_COLLECTED
+    assert done.returncode == (nothing if deselected == len(nodes) else 0), done.stdout[-2000:]
+    outcomes = [line.split()[0] for line in done.stdout.splitlines() if line.endswith(tuple(nodes))]
+    outcomes += [line.split()[0] for line in done.stdout.splitlines() if line.startswith("SKIPPED")]
+    assert outcomes == ["SKIPPED"] * (len(nodes) - deselected), done.stdout[-2000:]

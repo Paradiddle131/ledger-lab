@@ -229,7 +229,8 @@ def test_review_md_leaves_the_paths_outside_its_areas_off_the_sensitive_list() -
         assert not any(glob_re(g).match(path) for globs, _ in items for g in globs), path
 
 
-def test_tier_sh_warns_on_a_review_md_it_cannot_parse(tmp_path: Path) -> None:
-    done = tier_sh(tmp_path, REFUSED[0], ["src/changed.py"])
+@pytest.mark.parametrize("text", REFUSED)
+def test_tier_sh_refuses_each_text_the_parser_refuses(tmp_path: Path, text: str) -> None:
+    done = tier_sh(tmp_path, text, ["src/changed.py"])
     assert done.returncode == 0, done.stderr
     assert "cannot be parsed" in done.stderr, done.stderr

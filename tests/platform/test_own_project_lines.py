@@ -21,6 +21,8 @@ OWN_ANCHOR = "**The lab's own environment**"
 OWN_BEFORE = "is a session where none of these holds: "
 NEVER_BEFORE = "- Call GCP outside this lab's own environment: while "
 NEVER_AFTER = ", where"
+NEVER_INSTRUCTION = "label the item `needs-gcp` instead."
+KNOWN_INSTRUCTION = "make no GCP call and label the item `needs-gcp`"
 GUARDRAIL_PHRASES = (
     f"configures to set `{VARIABLE}` and no `{FOREIGN}`",
     "is made only in this lab's own environment",
@@ -102,12 +104,16 @@ def read_condition(text: str, where: str) -> Callable[[Env], bool]:
 
 
 def known_condition_check() -> str:
-    """The one backticked `[ ... ]` check the known condition for the GCP credential names."""
     lines = section(AUTOPILOT, "## Known conditions")
     named = [line for line in lines if "GCP credential" in line]
     assert len(named) == 1, f"expected one known condition naming the GCP credential: {named}"
-    checks = [span for span in re.findall(r"`([^`]*)`", named[0]) if span.startswith("[")]
-    assert len(checks) == 1, f"expected one backticked `[ ... ]` check: {named[0]}"
+    line = named[0]
+    checks = [span for span in re.findall(r"`([^`]*)`", line) if span.startswith("[")]
+    assert len(checks) == 1, f"expected one backticked `[ ... ]` check: {line}"
+    assert f"`{checks[0]}` fails there" in line, (
+        f"the check is not followed by `fails there`: {line}"
+    )
+    assert KNOWN_INSTRUCTION in line, f"expected {KNOWN_INSTRUCTION!r}, on: {line}"
     return checks[0]
 
 
@@ -137,6 +143,7 @@ def own_condition() -> Callable[[Env], bool]:
 
 def never_condition() -> Callable[[Env], bool]:
     line = line_starting(section(AUTOPILOT, "## Never"), NEVER_BEFORE, "autopilot.md, ## Never")
+    assert line.endswith(NEVER_INSTRUCTION), f"expected the end {NEVER_INSTRUCTION!r}, on: {line}"
     return read_condition(between(line, NEVER_BEFORE, NEVER_AFTER), line)
 
 
