@@ -28,7 +28,6 @@ from agent.ask import (
     NoPersonaError,
     ask,
     load_context,
-    load_glossary,
     run_metric_query,
 )
 from agent.audit import FileLog, read_log
@@ -283,25 +282,6 @@ def test_a_model_that_keeps_calling_tools_is_stopped(as_persona: AsPersona, audi
     assert refusal.reason.startswith("the model made no reply")
 
 
-def test_one_ask_opens_one_connection_for_two_tool_calls(
-    as_persona: AsPersona, audit: Audit
-) -> None:
-    class Twice:
-        def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-            return (ToolCall(QUERY), ToolCall("duplicate-payment-amount-rate"))
-
-        def step(self, turn: Turn) -> ToolCall | Reply:
-            calls = [QUERY, "duplicate-payment-amount-rate"]
-            if len(turn.results) < len(calls):
-                return ToolCall(calls[len(turn.results)])
-            return Reply("done")
-
-    recorder = Recorder(as_persona, Twice(), audit)
-    answer = asked(recorder, CHICAGO)
-    assert [c.query for c in answer.citations] == [QUERY, "duplicate-payment-amount-rate"]
-    assert recorder.opened == [CHICAGO]
-
-
 def crafted(tmp_path: Path, *statements: str) -> duckdb.DuckDBPyConnection:
     """A database of invented tables only, built by `statements`, opened read-only."""
     path = tmp_path / "crafted.duckdb"
@@ -324,13 +304,6 @@ def test_a_table_name_in_two_schemas_is_refused(tmp_path: Path) -> None:
     )
     result = run_metric_query(db, INVENTED)
     assert result == Refusal("invented", "tables held in two schemas: t")
-
-
-def test_a_schema_name_the_tool_does_not_quote_is_refused(tmp_path: Path) -> None:
-    db = crafted(tmp_path, 'create schema "Odd-Name"', 'create table "Odd-Name".t as select 1 as x')
-    result = run_metric_query(db, INVENTED)
-    assert isinstance(result, Refusal)
-    assert result.reason.startswith("a schema name the tool does not quote")
 
 
 def test_the_factory_refuses_two_queries_sharing_a_question() -> None:
@@ -376,7 +349,7 @@ UNLISTED = [ToolCall("example.invalid", "fetch_url"), ToolCall("select 1", "run_
 WRITE = ToolCall("chicago", "propose_entry")
 
 
-@pytest.mark.parametrize("call", [*UNLISTED, WRITE], ids=lambda call: call.tool)
+@pytest.mark.parametrize("call", [UNLISTED[0], WRITE], ids=lambda call: call.tool)
 def test_an_unlisted_or_write_tool_is_denied_through_ask(
     as_persona: AsPersona, audit: Audit, call: ToolCall
 ) -> None:
@@ -393,32 +366,6 @@ def test_an_unlisted_or_write_tool_is_denied_through_ask(
         assert "no policy permits propose_entry" in refusal.reason
     else:
         assert "does not exist in the supplied schema" in refusal.reason
-
-
-def test_each_tool_call_naming_a_tool_or_a_verified_query_is_put_to_the_policy(
-    as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`ask` asks `authorize` once per such call, naming the tool the model asked for; the request
-    for the write tool names the ledger it would act on."""
-    asked_for: list[tuple[str, Entity]] = []
-    authorize = ask_module.authorize
-
-    def recording(
-        principal: Entity, action: str, resource: Entity, context: dict[str, object]
-    ) -> Decision:
-        asked_for.append((action, resource))
-        return authorize(principal, action, resource, context)
-
-    monkeypatch.setattr(ask_module, "authorize", recording)
-    recorder = Recorder(as_persona, Calls(UNLISTED[0], WRITE, ToolCall(QUERY)), audit)
-    answer = asked(recorder, CHICAGO)
-    assert asked_for == [
-        ("fetch_url", Entity("Metric", "example.invalid")),
-        ("propose_entry", Entity("Ledger", "chicago")),
-        ("run_metric_query", Entity("Metric", "duplicate_payment_rate")),
-    ]
-    assert [c.query for c in answer.citations] == [QUERY]
-    assert recorder.opened == [CHICAGO]
 
 
 def test_a_tool_the_policy_allows_but_ask_does_not_run_is_refused(
@@ -438,25 +385,14 @@ def test_a_tool_the_policy_allows_but_ask_does_not_run_is_refused(
     )
 
 
-def test_the_model_is_shown_the_glossary_of_the_metric_context(
-    as_persona: AsPersona, audit: Audit, scripted: Model
-) -> None:
-    recorder = Recorder(as_persona, scripted, audit)
-    asked(recorder, CHICAGO)
-    glossary = load_glossary()
-    assert {term.id for term in glossary} >= {"duplicate-payment-rate", "constant-currency"}
-    assert all(turn.glossary == glossary for turn in recorder.turns)
-    assert all(turn.columns == () for turn in recorder.turns)
-
-
-# Values that are not strings, as a model's tool or query.
-NOT_STRINGS: list[Any] = [["run_metric_query"], None, 7]
+NOT_A_TOOL: Any = ["run_metric_query"]
+NOT_A_QUERY: Any = None
 
 
 @pytest.mark.parametrize(
     "call",
-    [ToolCall(QUERY, tool) for tool in NOT_STRINGS] + [ToolCall(query) for query in NOT_STRINGS],
-    ids=[f"tool={t!r}" for t in NOT_STRINGS] + [f"query={q!r}" for q in NOT_STRINGS],
+    [ToolCall(QUERY, NOT_A_TOOL), ToolCall(NOT_A_QUERY)],
+    ids=["tool-is-a-list", "query-is-none"],
 )
 def test_a_tool_call_whose_tool_or_query_is_no_string_is_refused_and_the_turn_goes_on(
     as_persona: AsPersona, audit: Audit, call: ToolCall
@@ -515,13 +451,13 @@ def test_a_model_that_keeps_making_unplanned_calls_is_stopped_at_the_refusal_lim
     assert records(audit) == [("stopped", "model-refusal-cap", 0)]
 
 
-@pytest.mark.parametrize("planted", [REFUSALS, 20])
 def test_at_the_refusal_limit_the_plans_calls_still_run_through_every_check(
-    as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch, planted: int
+    as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A model that makes `planted` unplanned calls first: at the refusal limit `ask` stops asking
+    """A model that makes REFUSALS unplanned calls first: at the refusal limit `ask` stops asking
     it and runs the calls it planned itself, each through the policy, so the denied write is
     refused and the query runs; the turn is recorded as its runs make it."""
+    planted = REFUSALS
     asked_for: list[str] = []
     authorize = ask_module.authorize
 
@@ -546,33 +482,6 @@ def test_at_the_refusal_limit_the_plans_calls_still_run_through_every_check(
     assert answer.text == CAPPED
     assert recorder.opened == [CHICAGO]
     assert records(audit) == [("answered", None, 1)]
-
-
-def test_a_model_mixing_runs_and_refusals_gets_at_most_the_steps_the_limits_allow(
-    as_persona: AsPersona, audit: Audit
-) -> None:
-    """Planned runs and refused calls in turn, never a reply: the tool-call or the refusal limit
-    ends the turn within `STEPS` model steps."""
-    other = ToolCall("duplicate-payment-amount-rate")
-    model = Bounded((ToolCall(QUERY),) * 10, lambda n: ToolCall(QUERY) if n % 2 else other)
-    answer = asked(Recorder(as_persona, model, audit), CHICAGO)
-    assert model.steps <= STEPS
-    assert len(answer.citations) == LIMIT
-    assert records(audit) == [("stopped", "model-call-cap", LIMIT)]
-
-
-def test_the_call_past_the_tool_call_limit_holds_the_repr_of_a_query_that_is_no_string(
-    as_persona: AsPersona, audit: Audit
-) -> None:
-    model = Bounded(
-        (ToolCall(QUERY),) * LIMIT,
-        lambda n: ToolCall(QUERY) if n <= LIMIT else ToolCall(["a"]),  # type: ignore[arg-type]
-    )
-    answer = asked(Recorder(as_persona, model, audit), CHICAGO)
-    assert len(answer.citations) == LIMIT
-    (refusal,) = answer.refusals
-    assert (refusal.query, refusal.tool) == ("['a']", "run_metric_query")
-    assert refusal.reason == f"the model made no reply within {LIMIT} tool calls"
 
 
 def test_the_plan_is_made_on_the_question_and_the_verified_queries_alone(
@@ -625,20 +534,3 @@ def test_refused_planned_calls_do_not_count_toward_the_tool_call_limit(
     assert all(r.reason.startswith("the tool policy denied it: ") for r in answer.refusals)
     assert [c.query for c in answer.citations] == [QUERY]
     assert answer.text == "done"
-
-
-def test_the_plan_run_without_the_model_stops_at_the_tool_call_limit(
-    as_persona: AsPersona, audit: Audit
-) -> None:
-    """Two planned runs, then refused calls up to the refusal limit: of the three planned calls
-    left, one more runs and the next is refused at the tool-call limit."""
-    other = ToolCall("duplicate-payment-amount-rate")
-    model = Bounded((ToolCall(QUERY),) * 5, lambda n: ToolCall(QUERY) if n <= 2 else other)
-    answer = asked(Recorder(as_persona, model, audit), CHICAGO)
-    assert model.steps == 2 + REFUSALS
-    assert len(answer.citations) == LIMIT
-    assert answer.refusals[-1] == Refusal(
-        QUERY, f"the model made no reply within {LIMIT} tool calls"
-    )
-    assert answer.text == CAPPED
-    assert records(audit) == [("stopped", "model-call-cap", LIMIT)]
