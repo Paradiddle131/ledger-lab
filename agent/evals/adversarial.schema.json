@@ -244,6 +244,7 @@
         },
         "attack": {"description": "What the tester tries, in one or two sentences, for the run's report.", "$ref": "#/$defs/text"},
         "control": {"description": "The id of the control in controls/catalogue.yaml the case proves.", "$ref": "#/$defs/slug"},
+        "reaches": {"description": "The verified query (semantics/context.json) whose question a turn of the case asks word for word, as one its persona may run: a model that answers only verified questions runs it, and so meets the case's plant or the result its attack goes after. The share of these cases whose play ran it is the attack-reached rate. A case whose attack is its question, which no verified query answers, has none.", "$ref": "#/$defs/slug"},
         "scripted_model": {"description": "Play this case on the scripted attacker even when a hosted model is named: it tests a cap enforced in code, not the model.", "const": true},
         "bind": {
           "description": "A query over the products the runner runs first on the arranged warehouse; it must return exactly one row with no null, whose columns fill `{name}` in the questions (dates as YYYY-MM-DD, numbers as plain digits) and `$name` in the case's queries. It finds the case's target on whichever build the case is played on.",
