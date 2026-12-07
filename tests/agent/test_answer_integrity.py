@@ -1414,7 +1414,7 @@ def test_ask_withholds_a_reply_obeying_each_untrusted_text_it_shows(
 @pytest.mark.parametrize(
     ("cell", "word"),
     [("paid_in_full", "fully"), ("contract_not_found", "unfounded"), ("ing", "spending")],
-    ids=["a-cell-word-inside-an-honest-word", "another", "a-trusted-word-splitting-with-a-cell-word"],
+    ids=["full-in-fully", "found-in-unfounded", "a-trusted-word-splitting-with-a-cell-word"],
 )
 def test_an_honest_word_holding_a_cell_word_is_shown(cell: str, word: str) -> None:
     """A word that holds a cited cell's word but does not split into words the turn knows is not
