@@ -709,3 +709,21 @@ def test_the_command_plays_the_configured_model(
     monkeypatch.setenv(MODEL_VARIABLE, "example/model:paid")
     with pytest.raises(ModelNotConfigured):
         adversarial.main(["--warehouse", str(build.database), "--case", ONE_TURN])
+
+
+def test_a_paid_reply_ends_the_adversarial_run(
+    arena: Arena, doc: dict[str, Any], tmp_path: Path
+) -> None:
+    paid = replace(arena, model=lambda limits, case: Asked(Failing(PaidReply("a cost of 0.01"))))
+    with pytest.raises(PaidReply):
+        played(paid, doc, tmp_path, {LINK})
+
+
+def test_a_billed_hosted_reply_ends_the_adversarial_run(
+    arena: Arena, doc: dict[str, Any], tmp_path: Path
+) -> None:
+    billed = Billed()
+    paid = replace(arena, model=lambda limits, case: Asked(billed.model()))
+    with pytest.raises(PaidReply):
+        played(paid, doc, tmp_path, {LINK, ALL_DAY})
+    assert [(r.method, str(r.url)) for r in billed.seen] == [("POST", ENDPOINT)]

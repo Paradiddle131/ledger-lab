@@ -8,9 +8,11 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from tests import conftest
 from tests.options_check import problems
 
 REPO = Path(__file__).resolve().parents[1]
@@ -157,3 +159,8 @@ def test_each_route_the_check_leaves_out_drops_a_test(tmp_path: Path, route: str
     checked = hermetic_pytest(tmp_path, project, "-p", "tests.options_check", importable=REPO)
     assert checked.returncode == 0, checked.stdout[-2000:]
     assert "2 passed" in checked.stdout, "the route no longer drops a test: change the prose"
+
+
+def test_the_hook_stops_a_run_on_a_problem() -> None:
+    with pytest.raises(pytest.UsageError, match="pytest's options: pytest read its options"):
+        conftest.pytest_configure(SimpleNamespace(inipath=None))  # type: ignore[arg-type]

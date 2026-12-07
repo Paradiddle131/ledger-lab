@@ -107,8 +107,8 @@ LIVE_PYTEST = {
 }
 
 
-@pytest.mark.parametrize("marker", ["warehouse"])
-@pytest.mark.parametrize("opt_in", [None])
+@pytest.mark.parametrize("marker", sorted(LIVE))
+@pytest.mark.parametrize("opt_in", [None, "0"])
 def test_a_widened_marker_selection_skips_the_live_test_without_the_opt_in(
     tmp_path: Path, marker: str, opt_in: str | None
 ) -> None:
@@ -357,3 +357,34 @@ def test_warehouse_parity_hands_the_comparison_its_duckdb_path_as_one_argument(
 
 def test_every_live_target_has_its_pytest_command_pinned() -> None:
     assert set(LIVE_PYTEST) == set(live_targets())
+
+
+@pytest.mark.parametrize("target", live_targets())
+def test_a_failed_live_test_fails_its_make_target(tmp_path: Path, target: str) -> None:
+    """A failing live proof never lets make succeed, and the cost is still read after it."""
+    code, out, events, _ = make_live(tmp_path, target, FAKE_PYTEST_CODE="1")
+    assert code != 0, out
+    assert events == ["cost", "pytest", "cost"], out
+
+
+@pytest.mark.parametrize("target", live_targets())
+def test_a_failed_cost_read_before_stops_the_live_tests(tmp_path: Path, target: str) -> None:
+    code, out, events, _ = make_live(tmp_path, target, FAKE_COST_CODES="1")
+    assert code != 0, out
+    assert events == ["cost"], out
+
+
+@pytest.mark.parametrize("target", live_targets())
+@pytest.mark.parametrize("pytest_code", ["0", "1"])
+def test_a_failed_cost_read_after_fails_the_live_target(
+    tmp_path: Path, target: str, pytest_code: str
+) -> None:
+    code, out, events, _ = make_live(
+        tmp_path, target, FAKE_COST_CODES="0 1", FAKE_PYTEST_CODE=pytest_code
+    )
+    assert code != 0, out
+    assert events == ["cost", "pytest", "cost"], out
+
+
+def test_every_live_marker_has_a_case() -> None:
+    assert set(LIVE) == set(LIVE_GCP_MARKERS)

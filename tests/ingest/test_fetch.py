@@ -572,3 +572,26 @@ def test_an_entry_must_say_whether_it_names_people(
     with pytest.raises(fetch.SourcesError, match="names_people"):
         fetch.fetch("payments", landing)
     assert site.requests == []
+
+
+def test_a_licence_that_is_not_a_link_is_refused(
+    site: Site, landing: Path, write_sources: Callable[..., Path]
+) -> None:
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE), licence="open"))
+    with pytest.raises(fetch.SourcesError, match="licence"):
+        fetch.fetch("payments", landing)
+    assert site.requests == []
+
+
+def test_a_download_still_arriving_at_the_deadline_fails(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A deadline already past stops the download at its first read, with no wait on a clock.
+    monkeypatch.setattr(fetch, "DEADLINE", -1)
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
+    with pytest.raises(fetch.FetchError, match="deadline"):
+        fetch.fetch("payments", landing)
+    assert everything_under(landing) == []

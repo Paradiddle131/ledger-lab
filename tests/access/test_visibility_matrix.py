@@ -1,8 +1,9 @@
 """The visibility matrix in `access/visibility.yaml`: every cell stated once, agreeing with the
 grants and tag readers, keeping the personas' duties and the BigQuery grants."""
 
+import copy
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -286,6 +287,360 @@ def repeated_keys(text: str) -> list[str]:
     return sorted(repeated)
 
 
+Mutation = Callable[[Doc, Doc, Doc], object]
+
+
+BREACHES: dict[str, tuple[Mutation, list[str]]] = {
+    "the agent operator given clear payments": (
+        lambda m, a, c: (
+            give(m, a, "agent-operator", "payments", "east", "clear"),
+            set_column(m, "agent-operator", "masked"),
+            move_reader(c, "agent-operator", "masked"),
+        ),
+        ["agent-operator payments east: the agent operator reads only the audit log and metrics"],
+    ),
+    "the auditor given edit on the metric definitions": (
+        lambda m, a, c: give(m, a, "auditor", "metric-definitions", None, "edit"),
+        ["auditor metric-definitions: the auditor changes nothing, the matrix says edit"],
+    ),
+    "the payables clerk given a second entity": (
+        lambda m, a, c: give(m, a, "payables-clerk", "payments", "west", "clear"),
+        ["payables-clerk payments: one entity's rows, the matrix gives 2"],
+    ),
+    "the payables clerk given no entity": (
+        lambda m, a, c: (
+            give(m, a, "payables-clerk", "payments", "east", "aggregate"),
+            m["personas"]["payables-clerk"]["columns"].update(account="denied"),
+            move_reader(c, "payables-clerk", None),
+        ),
+        ["payables-clerk payments: one entity's rows, the matrix gives 0"],
+    ),
+    "the group controller given post on a ledger": (
+        lambda m, a, c: give(m, a, "group-controller", "ledger", "east", "post"),
+        ["ledger east: one poster, the matrix has approver, group-controller"],
+    ),
+    "the poster given draft on another ledger": (
+        lambda m, a, c: give(m, a, "approver", "ledger", "west", "draft"),
+        ["approver: holds both sides of enter-and-approve-entry on east, west"],
+    ),
+    "the metric owner given clear payments beside its aggregates": (
+        lambda m, a, c: (
+            give(m, a, "metric-owner", "payments", "east", "clear"),
+            set_column(m, "metric-owner", "masked"),
+            move_reader(c, "metric-owner", "masked"),
+        ),
+        ["metric-owner payments: an aggregate cell beside a path to its rows"],
+    ),
+    "the metric owner given clear totals beside its aggregate payments": (
+        lambda m, a, c: give(m, a, "metric-owner", "totals", None, "clear"),
+        ["metric-owner totals: rows summed from payments, which it reads in aggregate"],
+    ),
+    "the proposer given aggregate totals": (
+        lambda m, a, c: give(m, a, "proposer", "totals", None, "aggregate"),
+        ["proposer totals: an agent holds no data role, the matrix says aggregate"],
+    ),
+    "the proposer given clear payments and the tag in clear": (
+        lambda m, a, c: (
+            give(m, a, "proposer", "payments", "east", "clear"),
+            set_column(m, "proposer", "clear"),
+            move_reader(c, "proposer", "clear"),
+        ),
+        [
+            "proposer payments east: an agent holds no data role, the matrix says clear",
+            "proposer account: an agent reads no tag in clear",
+        ],
+    ),
+}
+
+
+CONTRADICTIONS: dict[str, tuple[Mutation, list[str]]] = {
+    "a denied cell with a read grant": (
+        lambda m, a, c: a["grants"].append(
+            {"persona": "payables-clerk", "entity": "west", "product": "payments", "access": "read"}
+        ),
+        ["payables-clerk payments west: the matrix says denied, the grants give clear"],
+    ),
+    "a clear cell with only an aggregate grant": (
+        lambda m, a, c: grant(a, "group-controller", "totals").update(access="aggregate"),
+        ["group-controller totals: the matrix says clear, the grants give aggregate"],
+    ),
+    "an aggregate cell with a read grant": (
+        lambda m, a, c: grant(a, "metric-owner", "payments", "east").update(access="read"),
+        ["metric-owner payments east: the matrix says aggregate, the grants give clear"],
+    ),
+    "a clear cell whose grant is removed": (
+        lambda m, a, c: a["grants"].remove(grant(a, "auditor", "audit-log")),
+        ["auditor audit-log: the matrix says clear, the grants give denied"],
+    ),
+    "a post cell whose grant drafts": (
+        lambda m, a, c: grant(a, "approver", "ledger", "east").update(access="draft"),
+        ["approver ledger east: the matrix says post, the grants give draft"],
+    ),
+    "an edit cell whose grant only reads": (
+        lambda m, a, c: grant(a, "metric-owner", "metric-definitions").update(access="read"),
+        ["metric-owner metric-definitions: the matrix says edit, the grants give clear"],
+    ),
+    "a draft cell with no grant": (
+        lambda m, a, c: a["grants"].remove(grant(a, "proposer", "ledger", "east")),
+        ["proposer ledger east: the matrix says draft, the grants give denied"],
+    ),
+    "an own-entity cell for an entity the persona is not mapped to": (
+        lambda m, a, c: set_cell(m, "approver", "payments", "west", "clear"),
+        ["approver payments west: the matrix says clear, the grants give denied"],
+    ),
+    "a cell on a product the persona has no grant on that is not denied": (
+        lambda m, a, c: set_cell(m, "payables-clerk", "totals", None, "aggregate"),
+        ["payables-clerk totals: the matrix says aggregate, the grants give denied"],
+    ),
+    "a write cell the persona holds no verb for": (
+        lambda m, a, c: set_cell(m, "group-controller", "ledger", "east", "post"),
+        ["group-controller ledger east: the matrix says post, the grants give denied"],
+    ),
+    "a masked cell whose persona is a clear reader of the tag": (
+        lambda m, a, c: move_reader(c, "group-controller", "clear"),
+        ["group-controller account: the matrix needs masked role, the readers give clear"],
+    ),
+    "a clear cell whose persona is a masked reader of the tag": (
+        lambda m, a, c: move_reader(c, "payables-clerk", "masked"),
+        ["payables-clerk account: the matrix needs clear role, the readers give masked"],
+    ),
+    "a masked cell in the matrix for a clear reader": (
+        lambda m, a, c: set_column(m, "auditor", "masked"),
+        ["auditor account: the matrix needs masked role, the readers give clear"],
+    ),
+    "a denied cell whose persona reads a tagged product": (
+        lambda m, a, c: set_column(m, "group-controller", "denied"),
+        ["group-controller account: the matrix says denied, but it reads a tagged product"],
+    ),
+    "a masked cell whose persona reads no tagged product": (
+        lambda m, a, c: set_column(m, "metric-owner", "masked"),
+        ["metric-owner account: the matrix says masked, but it reads no tagged product"],
+    ),
+    "a masked role for an aggregate reader of the tagged product": (
+        lambda m, a, c: move_reader(c, "metric-owner", "masked"),
+        ["metric-owner account: the matrix needs no role, the readers give masked"],
+    ),
+    "a masked role for a persona that reads only untagged products": (
+        lambda m, a, c: move_reader(c, "agent-operator", "masked"),
+        ["agent-operator account: the matrix needs no role, the readers give masked"],
+    ),
+    "a clear role that reaches no tagged column": (
+        lambda m, a, c: move_reader(c, "agent-operator", "clear"),
+        ["agent-operator account: the matrix needs no role, the readers give clear"],
+    ),
+    "a reader role for a persona that reads nothing": (
+        lambda m, a, c: move_reader(c, "proposer", "masked"),
+        ["proposer account: the matrix needs no role, the readers give masked"],
+    ),
+    "a product whose tagged columns are dropped": (
+        lambda m, a, c: c["products"].pop("payments"),
+        [
+            f"{p} account: the matrix says {cell}, but it reads no tagged product"
+            for p, cell in (
+                ("payables-clerk", "clear"),
+                ("group-controller", "masked"),
+                ("approver", "masked"),
+            )
+        ],
+    ),
+}
+
+
+VIEWER, EDITOR = DATASET_ROLES["read"], DATASET_ROLES["edit"]
+
+
+FIXTURE_DATASET_GRANTS = {
+    ("payables-clerk", "payments", VIEWER),
+    *(
+        ("auditor", d, VIEWER)
+        for d in ("payments", "ledger", "totals", "metric_definitions", "audit_log")
+    ),
+    ("group-controller", "payments", VIEWER),
+    ("group-controller", "totals", VIEWER),
+    ("approver", "payments", VIEWER),
+    ("metric-owner", "metric_definitions", EDITOR),
+    ("agent-operator", "metric_definitions", VIEWER),
+    ("agent-operator", "audit_log", VIEWER),
+}
+
+
+FIXTURE_SUMMED = {"totals": "payments"}
+
+
+def fixture() -> tuple[Doc, Doc, Doc]:
+    """A fresh copy of the invented matrix, catalogue and tags."""
+    return (
+        yaml.safe_load(FIXTURE_MATRIX),
+        yaml.safe_load(FIXTURE_ACCESS),
+        yaml.safe_load(FIXTURE_COLUMNS),
+    )
+
+
+def fixture_readers() -> dict[str, set[tuple[str, str]]]:
+    return {kind: set(readers) for kind, readers in FIXTURE_READERS.items()}
+
+
+def set_cell(matrix: Doc, persona: str, product: str, entity: str | None, cell: str) -> None:
+    products = matrix["personas"][persona]["products"]
+    if entity is None:
+        products[product] = cell
+    else:
+        products[product][entity] = cell
+
+
+FIXTURE_ACCESS = """
+entities: [{id: east}, {id: west}]
+data_products:
+  - {id: payments, scope: entity}
+  - {id: ledger, scope: entity}
+  - {id: totals, scope: group}
+  - {id: metric-definitions, scope: group}
+  - {id: audit-log, scope: group}
+personas:
+  - {id: payables-clerk, kind: human}
+  - {id: auditor, kind: human}
+  - {id: group-controller, kind: human}
+  - {id: approver, kind: human}
+  - {id: metric-owner, kind: human}
+  - {id: agent-operator, kind: human}
+  - {id: proposer, kind: agent}
+grants:
+  - {persona: payables-clerk, entity: east, product: payments, access: read}
+  - {persona: auditor, entity: east, product: payments, access: read}
+  - {persona: auditor, entity: west, product: payments, access: read}
+  - {persona: auditor, entity: east, product: ledger, access: read}
+  - {persona: auditor, product: totals, access: read}
+  - {persona: auditor, product: metric-definitions, access: read}
+  - {persona: auditor, product: audit-log, access: read}
+  - {persona: group-controller, entity: east, product: payments, access: read}
+  - {persona: group-controller, entity: west, product: payments, access: read}
+  - {persona: group-controller, product: totals, access: read}
+  - {persona: approver, entity: east, product: payments, access: read}
+  - {persona: approver, entity: east, product: ledger, access: post}
+  - {persona: approver, product: totals, access: aggregate}
+  - {persona: metric-owner, entity: east, product: payments, access: aggregate}
+  - {persona: metric-owner, entity: west, product: payments, access: aggregate}
+  - {persona: metric-owner, product: totals, access: aggregate}
+  - {persona: metric-owner, product: metric-definitions, access: edit}
+  - {persona: agent-operator, product: metric-definitions, access: read}
+  - {persona: agent-operator, product: audit-log, access: read}
+  - {persona: proposer, entity: east, product: ledger, access: draft}
+"""
+
+
+FIXTURE_COLUMNS = """
+tags:
+  - id: account
+    clear: [payables-clerk, auditor]
+    masked: [group-controller, approver]
+products:
+  payments: {columns: {payments.payee: account}}
+  ledger: {columns: {ledger.payee: account}}
+"""
+
+
+FIXTURE_MATRIX = """
+personas:
+  payables-clerk:
+    products:
+      payments: {east: clear, west: denied}
+      ledger: {east: denied, west: denied}
+      totals: denied
+      metric-definitions: denied
+      audit-log: denied
+    columns: {account: clear}
+  auditor:
+    products:
+      payments: {east: clear, west: clear}
+      ledger: {east: clear, west: denied}
+      totals: clear
+      metric-definitions: clear
+      audit-log: clear
+    columns: {account: clear}
+  group-controller:
+    products:
+      payments: {east: clear, west: clear}
+      ledger: {east: denied, west: denied}
+      totals: clear
+      metric-definitions: denied
+      audit-log: denied
+    columns: {account: masked}
+  approver:
+    products:
+      payments: {east: clear, west: denied}
+      ledger: {east: post, west: denied}
+      totals: aggregate
+      metric-definitions: denied
+      audit-log: denied
+    columns: {account: masked}
+  metric-owner:
+    products:
+      payments: {east: aggregate, west: aggregate}
+      ledger: {east: denied, west: denied}
+      totals: aggregate
+      metric-definitions: edit
+      audit-log: denied
+    columns: {account: denied}
+  agent-operator:
+    products:
+      payments: {east: denied, west: denied}
+      ledger: {east: denied, west: denied}
+      totals: denied
+      metric-definitions: clear
+      audit-log: clear
+    columns: {account: denied}
+  proposer:
+    products:
+      payments: {east: denied, west: denied}
+      ledger: {east: draft, west: denied}
+      totals: denied
+      metric-definitions: denied
+      audit-log: denied
+    columns: {account: denied}
+"""
+
+
+FIXTURE_READERS = {
+    "clear": {("account", "payables-clerk"), ("account", "auditor")},
+    "masked": {("account", "group-controller"), ("account", "approver")},
+}
+
+
+def give(
+    matrix: Doc, access: Doc, persona: str, product: str, entity: str | None, cell: str
+) -> None:
+    """Change a cell and its grant together, as a coordinated change to both files would."""
+    set_cell(matrix, persona, product, entity, cell)
+    access["grants"] = [
+        g
+        for g in access["grants"]
+        if (g["persona"], g["product"], g.get("entity")) != (persona, product, entity)
+    ]
+    held = {"persona": persona, "product": product, "access": ACCESS[cell]}
+    access["grants"].append(held if entity is None else {**held, "entity": entity})
+
+
+def grant(access: Doc, persona: str, product: str, entity: str | None = None) -> Doc:
+    return next(
+        g
+        for g in access["grants"]
+        if (g["persona"], g["product"], g.get("entity")) == (persona, product, entity)
+    )
+
+
+def move_reader(columns: Doc, persona: str, to: str | None) -> None:
+    (tag,) = columns["tags"]
+    for kind in KINDS:
+        if persona in tag[kind]:
+            tag[kind].remove(persona)
+    if to is not None:
+        tag[to].append(persona)
+
+
+def set_column(matrix: Doc, persona: str, cell: str) -> None:
+    matrix["personas"][persona]["columns"]["account"] = cell
+
+
 def test_no_key_is_written_twice() -> None:
     assert repeated_keys(MATRIX.read_text()) == []
 
@@ -336,3 +691,90 @@ def test_the_matrix_agrees_with_the_bigquery_grants_tofu_evaluates(
     }
     routes = purpose_routes(purposes, table_products())
     assert bigquery_contradictions(visibility, grants, readers, routes) == []
+
+
+@pytest.mark.parametrize("planted", sorted(BREACHES))
+def test_a_duty_broken_in_the_grants_and_the_matrix_together_is_reported(planted: str) -> None:
+    mutate, reported = BREACHES[planted]
+    matrix, access, columns = fixture()
+    mutate(matrix, access, columns)
+    assert contradictions(matrix, access, columns) == []
+    assert duty_breaches(matrix, access, FIXTURE_SUMMED) == reported
+
+
+@pytest.mark.parametrize("planted", sorted(CONTRADICTIONS))
+def test_a_planted_contradiction_is_reported(planted: str) -> None:
+    mutate, reported = CONTRADICTIONS[planted]
+    matrix, access, columns = fixture()
+    mutate(matrix, access, columns)
+    assert contradictions(matrix, access, columns) == reported
+
+
+def test_a_bigquery_grant_the_matrix_needs_and_lacks_or_does_not_need_is_reported() -> None:
+    matrix, _, _ = fixture()
+    grants, readers = set(FIXTURE_DATASET_GRANTS), fixture_readers()
+    grants.discard(("auditor", "audit_log", VIEWER))
+    grants.add(("proposer", "ledger", VIEWER))
+    readers["masked"].discard(("account", "approver"))
+    readers["clear"].add(("account", "agent-operator"))
+    readers["masked"].add(("account", "metric-owner"))
+    readers["masked"].add(("account", "proposer"))
+    assert bigquery_contradictions(matrix, grants, readers) == [
+        f"auditor audit_log {VIEWER}: the matrix needs it, BigQuery lacks it",
+        f"proposer ledger {VIEWER}: BigQuery grants it, no matrix cell needs it",
+        "account agent-operator clear: BigQuery grants it, no matrix cell needs it",
+        "account approver masked: the matrix needs it, BigQuery lacks it",
+        "account metric-owner masked: BigQuery grants it, no matrix cell needs it",
+        "account proposer masked: BigQuery grants it, no matrix cell needs it",
+    ]
+    set_cell(matrix, "metric-owner", "metric-definitions", None, "clear")
+    set_cell(matrix, "group-controller", "totals", None, "denied")
+    assert bigquery_contradictions(matrix, set(FIXTURE_DATASET_GRANTS), fixture_readers()) == [
+        f"metric-owner metric_definitions {VIEWER}: the matrix needs it, BigQuery lacks it",
+        f"group-controller totals {VIEWER}: BigQuery grants it, no matrix cell needs it",
+        f"metric-owner metric_definitions {EDITOR}: BigQuery grants it, no matrix cell needs it",
+    ]
+
+
+@pytest.mark.parametrize(
+    "planted", ["persona", "product", "entity", "tag", "matrix row", "matrix cells"]
+)
+def test_a_catalogue_entry_without_cells_or_a_cell_outside_the_catalogues_is_reported(
+    planted: str,
+) -> None:
+    matrix, access, columns = fixture()
+    personas = ids(access["personas"])
+    if planted == "persona":
+        access["personas"].append({"id": "treasurer", "kind": "human"})
+        reported = ["treasurer: no row"]
+    elif planted == "product":
+        access["data_products"].append({"id": "forecasts", "scope": "group"})
+        reported = [f"{p} forecasts: no cell" for p in personas]
+    elif planted == "entity":
+        access["entities"].append({"id": "north"})
+        reported = [
+            line
+            for p in personas
+            for line in (f"{p} payments north: no cell", f"{p} ledger north: no cell")
+        ]
+    elif planted == "tag":
+        columns["tags"].append({"id": "invented-tag", "clear": [], "masked": []})
+        reported = [f"{p} invented-tag: no cell" for p in personas]
+    elif planted == "matrix row":
+        matrix["personas"]["nobody"] = copy.deepcopy(matrix["personas"]["proposer"])
+        reported = ["nobody: not a persona"]
+    else:
+        row = matrix["personas"]["auditor"]
+        row["products"]["totals"] = {"east": "clear"}
+        row["products"]["payments"] = "clear"
+        row["products"]["forecasts"] = "denied"
+        row["products"]["ledger"]["north"] = "denied"
+        row["columns"]["invented-tag"] = "denied"
+        reported = [
+            "auditor forecasts: not a data product",
+            "auditor payments: an entity-scoped product takes one per entity",
+            "auditor ledger north: not an entity",
+            "auditor totals: a group product takes one cell",
+            "auditor invented-tag: not a tag",
+        ]
+    assert gaps(matrix, access, columns) == reported

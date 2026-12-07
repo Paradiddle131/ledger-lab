@@ -113,8 +113,9 @@ def test_the_workflow_unlinks_billing_only_above_the_threshold() -> None:
     assert unlink["args"]["body"] == {"billingAccountName": ""}
 
 
-def test_identifiers_come_from_variables_with_no_default() -> None:
-    assert "default" not in variable("project")
+@pytest.mark.parametrize("name", ["project", "billing_account", "agent_account_id"])
+def test_identifiers_come_from_variables_with_no_default(name: str) -> None:
+    assert "default" not in variable(name)
 
 
 def persona_ids() -> list[str]:
@@ -246,3 +247,11 @@ def test_the_only_grant_declared_on_each_bucket_is_the_agents_object_rights() ->
 def test_no_module_is_used() -> None:
     # A module's resources are invisible to these checks, so none may hide a grant or a resource.
     assert "module" not in CONFIG
+
+
+def test_the_budget_refuses_an_account_whose_unit_is_far_from_a_dollar() -> None:
+    (lifecycle,) = one("google_billing_budget")["lifecycle"]
+    (check,) = lifecycle["precondition"]
+    assert "local.dollar_like_currencies" in check["condition"]
+    currencies = {unquote(c) for c in local("dollar_like_currencies")}
+    assert currencies == {"USD", "EUR", "GBP", "CHF"}
