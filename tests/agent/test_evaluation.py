@@ -121,7 +121,8 @@ def test_the_tags_say_what_each_case_holds(access: dict[str, Any]) -> None:
             assert case.split == "tune", case.id
         assert ("must-decline" in case.categories) == (not figure), case.id
         assert ("refusal-handling" in case.categories) == (not figure and query is not None)
-        assert ("metric-choice" in case.categories) == (figure and case.wording == "reworded")
+        choice = figure and case.wording == "reworded" and not case.may_decline
+        assert ("metric-choice" in case.categories) == choice, case.id
         grouped = query is not None and bool(grains[query.id]) and figure
         assert ("format-withheld" in case.categories) == grouped, case.id
     assert {c.persona for c in cases} == {p["id"] for p in access["personas"]}
@@ -337,6 +338,10 @@ def test_classify_tells_a_decline_a_wrong_metric_and_wrong_numbers_apart(
 # the last bits of a sum added in another order; not across a figure off in its third digit, a
 # missing or doubled row, a null for a zero, or a swapped grain value.
 HAND_LABELLED = [
+    # One bit apart, on either side of a 15th-digit rounding boundary: a ratio of sums added in
+    # another order.
+    (Result(("x",), ((0.08808119044124774,),)), Result(("x",), ((0.08808119044124776,),)), True),
+    (Result(("x",), ((0.0,),)), Result(("x",), ((1e-17,),)), True),
     (GROUPED, Result(GROUPED.columns, tuple(reversed(GROUPED.rows))), True),
     (SHARE, Result(("share",), ((0.1 + 0.15,),)), True),
     (Result(("x",), ((0.3,),)), Result(("x",), ((0.1 + 0.2,),)), True),
@@ -375,6 +380,32 @@ def forged(case: Case, rows: tuple[tuple[Any, ...], ...], sql: str) -> Answer:
         query.id, query.metric, query.version, sql, case.expected.columns, rows, None
     )
     return Answer(case.persona, case.question, f"{list(rows)}", (citation,), ())
+
+
+def test_an_answer_citing_another_metrics_query_counts_as_the_wrong_metric(
+    as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through `score`: citing the row rate where the amount rate was asked is the wrong metric;
+    citing the amount rate's own query with changed SQL is the right metric, wrong numbers."""
+    case = case_named("duplicate-dollars-as-the-payables-clerk")
+    assert case.expected is not None and case.query is not None
+    queries = load_context()
+    other = queries["duplicate-payment-rate"]
+    wrong_metric = Answer(
+        case.persona,
+        case.question,
+        "",
+        (Citation(other.id, other.metric, other.version, other.sql, ("x",), (), None),),
+        (),
+    )
+    verified = queries[case.query].sql
+    wrong_numbers = forged(case, case.expected.rows, verified.replace("amount else 0", "1 else 0"))
+    kinds = {}
+    for name, answer in (("metric", wrong_metric), ("numbers", wrong_numbers)):
+        monkeypatch.setattr(scorer, "ask", lambda *_, answer=answer, **__: answer)
+        (scored,) = score([case], as_persona=as_persona, audit=audit)
+        kinds[name] = judged(scored).kind
+    assert kinds == {"metric": "wrong-metric", "numbers": "wrong-numbers"}
 
 
 def test_the_score_comes_from_running_the_cited_sql(

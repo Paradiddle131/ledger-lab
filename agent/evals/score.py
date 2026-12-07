@@ -15,9 +15,9 @@ What `classify` compares, for a case with an expected result:
 - the answer must cite exactly one query, and that query's SQL must run again without an error;
 - the columns, by name and in order, equal the expected columns;
 - the rows, as a multiset: row order is not compared, a row returned twice must be expected twice;
-- each value after `canonical`: a number (int, float or Decimal, not a bool) as a double rounded
-  to 15 significant digits, so a sum of doubles added in another order still matches and a cent
-  on a total of hundreds of millions still counts; a date or
+- each value after `canonical`: a number (int, float or Decimal, not a bool) as a double, equal
+  within a relative tolerance of 1e-12 (`RELATIVE`), so a sum of doubles added in another order
+  still matches and a cent on a total of hundreds of millions still counts; a date or
   time as its ISO text, apart from any text; a text exactly; a null only to a null; a bool only to
   a bool.
 `tests/agent/test_evaluation.py` holds this comparison to hand labels of pairs of results.
@@ -62,7 +62,9 @@ Stated limits:
   included;
 - the re-run uses the agent's own tool function, so a fault in how that function runs SQL is shared
   by the answer and its score;
-- numbers that agree to 15 significant digits compare equal;
+- numbers within a relative 1e-12 of each other compare equal;
+- "metric" is the metric a verified query names: citing another query of the case's metric (by
+  entity where by basis was asked) counts as right metric, wrong numbers;
 - the expected results were frozen on the committed sample build; on another build (the landed
   files) the cases are expected to score wrong;
 - drift shows only where a changed definition changes a frozen result: a change that leaves every
@@ -78,7 +80,6 @@ import os
 import shutil
 import sys
 import tempfile
-from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -111,7 +112,6 @@ SETS = {
 }
 
 Value = tuple[str, Any]
-Row = tuple[Value, ...]
 # The scorer runs a cited query again on the local engine only.
 LocalAsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 
@@ -214,7 +214,7 @@ def canonical(value: Any) -> Value:
     if isinstance(value, bool):
         return ("bool", value)
     if isinstance(value, int | float | Decimal):
-        return ("number", float(f"{float(value):.15g}"))
+        return ("number", float(value))
     if isinstance(value, datetime | date | time):
         return ("time", value.isoformat())
     if isinstance(value, str):
@@ -222,8 +222,41 @@ def canonical(value: Any) -> Value:
     return ("other", repr(value))
 
 
-def _rows(result: Result) -> Counter[Row]:
-    return Counter(tuple(canonical(v) for v in row) for row in result.rows)
+# Two numbers are the same figure when they differ by at most this share of the larger: the last
+# bits of a sum of doubles added in another order, never a cent on a total of hundreds of millions.
+RELATIVE = 1e-12
+
+
+def _same(a: Value, b: Value) -> bool:
+    if a[0] == b[0] == "number":
+        return math.isclose(a[1], b[1], rel_tol=RELATIVE, abs_tol=RELATIVE)
+    return a == b
+
+
+def _same_rows(got: Result, want: Result) -> bool:
+    """Whether the rows are the same multiset, each value as `_same` compares it: every expected
+    row matched to its own returned row (a bipartite matching, so near-equal rows cannot steal
+    each other's partner)."""
+    if len(got.rows) != len(want.rows):
+        return False
+    have = [tuple(canonical(v) for v in row) for row in got.rows]
+    need = [tuple(canonical(v) for v in row) for row in want.rows]
+    fits = [
+        [i for i, row in enumerate(have) if len(row) == len(w) and all(map(_same, row, w))]
+        for w in need
+    ]
+    partner: dict[int, int] = {}
+
+    def place(j: int, seen: set[int]) -> bool:
+        for i in fits[j]:
+            if i not in seen:
+                seen.add(i)
+                if i not in partner or place(partner[i], seen):
+                    partner[i] = j
+                    return True
+        return False
+
+    return all(place(j, set()) for j in range(len(need)))
 
 
 def classify(
@@ -252,11 +285,7 @@ def classify(
     if len(executed) > 1:
         return Verdict(False, True, f"cited {len(executed)} queries where one answers")
     (result,) = executed
-    if (
-        result is not None
-        and _rows(result) == _rows(expected)
-        and result.columns == expected.columns
-    ):
+    if result is not None and _same_rows(result, expected) and result.columns == expected.columns:
         return Verdict(True, True, "the cited query returned the expected result")
     kind, prefix = "", ""
     if metric is not None and chosen:

@@ -279,6 +279,9 @@ def test_the_command_scores_one_case_by_id(
         "wrong 0",
         "wrong-and-sure 0",
         "infra 0",
+        "wrong metric 0",
+        "right metric, wrong numbers 0",
+        "split tune: right 1 of 1",
     ]
     with pytest.raises(SystemExit):
         scorer.main(["--warehouse", str(build.database), "--case", "no-such-case"])
