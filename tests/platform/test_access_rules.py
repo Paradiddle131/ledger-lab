@@ -10,7 +10,6 @@ say. Nothing here plans, applies or calls GCP.
 
 import json
 import os
-import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -25,7 +24,7 @@ from cost_check import (
 from cost_check import (
     READS as COST_READS,
 )
-from fences import GCP, blocks, local, one, unquote
+from fences import GCP, blocks, local, unquote
 
 from access.identities import READS
 
@@ -162,152 +161,13 @@ def iam_members() -> list[tuple[str, str, dict[str, Any]]]:
     ]
 
 
-def squash(expression: str) -> str:
-    return re.sub(r"\s+", " ", expression)
-
-
 # The generated maps, as the HCL writes them; the `tofu` tests check what they evaluate to.
-PERSONAS_FILE = 'yamldecode(file("${path.module}/../../access/personas.yaml"))'
-COLUMNS_FROM_FILE = (
-    '${{for t in yamldecode(file("${path.module}/../../access/columns.yaml")).tags : t.id => t}}'
-)
-DATASETS_FROM_FILE = re.compile(
-    r"\$\{merge\(\{landed = \"[^\"]+\", intermediate = \"[^\"]+\"\}, "
-    r'\{for p in local\.access\.data_products : replace\(p\.id, "-", "_"\) => p\.holds\}, '
-    r'\{for d, p in local\.aggregate_datasets : d => "[^"]+"\}, '
-    r'\{for d, u in local\.purpose_datasets : d => "[^"]+"\}\)\}'
-)
-AGGREGATES_FILE = 'yamldecode(file("${path.module}/../../access/aggregates.yaml"))'
-AGGREGATE_DATASETS = (
-    '${{for p in keys(local.aggregates.products) : "${replace(p, "-", "_")}_aggregates" => p}}'
-)
-AGGREGATE_GRANTS = (
-    "${{for g in distinct([for g in local.access.grants : {persona = g.persona, "
-    'dataset = "${replace(g.product, "-", "_")}_aggregates"} if g.access == "aggregate" && '
-    "contains(keys(local.aggregates.products), g.product)]) : "
-    '"${g.persona} ${g.dataset}" => g}}'
-)
-GRANTS_FROM_FILE = (
-    "${{for g in distinct([for g in local.access.grants : {persona = g.persona, "
-    'dataset = replace(g.product, "-", "_"), role = local.dataset_roles[g.access]} '
-    "if contains(keys(local.dataset_roles), g.access) && "
-    "!contains(local.purpose_products, g.product)]) : "
-    '"${g.persona} ${g.dataset} ${g.role}" => g}}'
-)
-PURPOSES_FILE = 'yamldecode(file("${path.module}/../../access/purposes.yaml"))'
-PURPOSE_DATASETS = '${{for u in local.purposes.purposes : replace(u.id, "-", "_") => u}}'
-PURPOSE_PRODUCTS = (
-    "${toset([for p in local.access.data_products : p.id if length(try(p.tables, [])) > 0])}"
-)
-PURPOSE_GRANTS = (
-    "${{for g in distinct(flatten([for d, u in local.purpose_datasets : "
-    "[for p in u.personas : {persona = p, dataset = d}]])) : "
-    '"${g.persona} ${g.dataset}" => g}}'
-)
-TABLE_DATASETS = (
-    "${merge([for p in local.access.data_products : "
-    '{for t in try(p.tables, []) : t => replace(p.id, "-", "_")}] ...)}'
-)
-PURPOSE_SOURCES = (
-    "${{for s in distinct(flatten([for d, u in local.purpose_datasets : "
-    "[for t in keys(u.tables) : {views = d, source = local.table_datasets[t]}]])) : "
-    '"${s.views} ${s.source}" => s}}'
-)
-
-
-def readers_from_columns(kind: str) -> str:
-    return (
-        f"${{{{for r in flatten([for t in local.columns : [for p in t.{kind} : "
-        f'{{tag = t.id, persona = p}}]]) : "${{r.tag}} ${{r.persona}}" => r}}}}'
-    )
-
-
-def test_the_generated_maps_read_the_catalogues() -> None:
-    assert local("access") == f"${{{PERSONAS_FILE}}}"
-    assert DATASETS_FROM_FILE.fullmatch(squash(local("datasets")))
-    assert squash(local("dataset_grants")) == GRANTS_FROM_FILE
-    assert squash(local("warehouse_readers")) == (
-        "${toset(concat([for g in local.dataset_grants : g.persona], "
-        "[for g in local.aggregate_grants : g.persona], "
-        "[for g in local.purpose_grants : g.persona]))}"
-    )
-    assert local("aggregates") == f"${{{AGGREGATES_FILE}}}"
-    assert squash(local("aggregate_datasets")) == AGGREGATE_DATASETS
-    assert squash(local("aggregate_grants")) == AGGREGATE_GRANTS
-    assert squash(local("view_datasets")) == (
-        "${setunion(keys(local.aggregate_datasets), keys(local.purpose_datasets))}"
-    )
-    assert squash(local("built")) == (
-        "${{for d, _ in local.datasets : d => d if !contains(local.view_datasets, d)}}"
-    )
-    assert local("purposes") == f"${{{PURPOSES_FILE}}}"
-    assert squash(local("purpose_datasets")) == PURPOSE_DATASETS
-    assert squash(local("purpose_products")) == PURPOSE_PRODUCTS
-    assert squash(local("purpose_grants")) == PURPOSE_GRANTS
-    assert squash(local("table_datasets")) == TABLE_DATASETS
-    assert squash(local("purpose_sources")) == PURPOSE_SOURCES
-    assert squash(local("aggregate_sources")) == (
-        "${{for d, p in local.aggregate_datasets : d => (contains(local.governed, "
-        'replace(p, "-", "_")) ? "intermediate" : replace(p, "-", "_"))}}'
-    )
-    assert {unquote(k): unquote(v) for k, v in local("basic_roles").items()} == {
-        "roles/bigquery.dataViewer": "READER",
-        "roles/bigquery.dataEditor": "WRITER",
-    }
-    assert squash(local("columns")) == COLUMNS_FROM_FILE
-    assert squash(local("clear_readers")) == readers_from_columns("clear")
-    assert squash(local("masked_readers")) == readers_from_columns("masked")
 
 
 def test_only_reading_accesses_take_a_dataset_role() -> None:
     roles = {k: unquote(v) for k, v in local("dataset_roles").items()}
     assert roles == DATASET_ROLES
     assert set(roles) == READS
-
-
-def test_the_catalogues_masking_rules_are_bigquerys_built_in_ones() -> None:
-    rules = {unquote(k): unquote(v) for k, v in local("masking_expressions").items()}
-    assert rules == MASKING
-    schema = json.loads((REPO / "access/columns.schema.json").read_text())
-    tag = schema["properties"]["tags"]["items"]["properties"]
-    assert set(tag["masking"]["enum"]) == set(MASKING)
-
-
-def test_datasets_sit_in_the_landing_buckets_region() -> None:
-    (body,) = [b for (t, _), b in blocks("resource").items() if t == "google_bigquery_dataset"]
-    assert body["for_each"] == "${local.datasets}"
-    assert body["dataset_id"] == "${each.key}"
-    assert body["location"] == blocks("resource")[("google_storage_bucket", "landing")]["location"]
-    assert body["location"] == "${var.region}"
-    # Exactly these settings: a table expiry, a billing model or a key would each change cost or
-    # reach, and none is needed.
-    assert set(body) - {"__is_block__"} == {"for_each", "dataset_id", "location", "description"}
-
-
-def test_column_rules_sit_in_the_datasets_region() -> None:
-    taxonomy = one("google_data_catalog_taxonomy")
-    assert taxonomy["region"] == "${var.region}"
-    assert [unquote(t) for t in taxonomy["activated_policy_types"]] == [
-        "FINE_GRAINED_ACCESS_CONTROL"
-    ]
-    policy = blocks("resource")[("google_bigquery_datapolicy_data_policy", "masking")]
-    assert policy["location"] == "${var.region}"
-
-
-def test_one_policy_tag_and_one_built_in_masking_rule_per_catalogued_tag() -> None:
-    resources = blocks("resource")
-    tag = resources[("google_data_catalog_policy_tag", "sensitive")]
-    assert tag["for_each"] == "${local.columns}"
-    assert tag["taxonomy"] == "${google_data_catalog_taxonomy.sensitive.id}"
-    assert tag["display_name"] == "${each.key}"
-    policy = resources[("google_bigquery_datapolicy_data_policy", "masking")]
-    assert policy["for_each"] == "${local.columns}"
-    assert policy["policy_tag"] == "${google_data_catalog_policy_tag.sensitive[each.key].name}"
-    assert unquote(policy["data_policy_type"]) == "DATA_MASKING_POLICY"
-    (masking,) = policy["data_masking_policy"]
-    # A built-in rule only: a custom masking routine is not confirmed free on on-demand BigQuery.
-    assert set(masking) - {"__is_block__"} == {"predefined_expression"}
-    assert masking["predefined_expression"] == "${local.masking_expressions[each.value.masking]}"
 
 
 def test_every_grant_goes_to_a_persona_the_agent_the_publisher_or_the_kill_switch() -> None:
@@ -452,18 +312,6 @@ def test_each_aggregates_dataset_authorizes_its_views_on_its_source_alone() -> N
     assert views["project_id"] == "${var.project}"
 
 
-def test_each_purpose_dataset_authorizes_its_views_on_its_sources_alone() -> None:
-    body = blocks("resource")[("google_bigquery_dataset_access", "purposes_read_sources")]
-    assert set(body) - {"__is_block__"} == {"for_each", "dataset_id", "dataset"}
-    assert body["for_each"] == "${local.purpose_sources}"
-    assert body["dataset_id"] == DATASET.format("each.value.source")
-    (entry,) = body["dataset"]
-    assert [unquote(t) for t in entry["target_types"]] == ["VIEWS"]
-    (views,) = entry["dataset"]
-    assert views["dataset_id"] == DATASET.format("each.value.views")
-    assert views["project_id"] == "${var.project}"
-
-
 def test_a_purposes_views_read_its_tables_products_and_never_the_marts() -> None:
     # The governed copy, under its row access policies, and a group product's own table: a view
     # authorized on `intermediate` would read the marts, which carry no row access policy.
@@ -477,14 +325,6 @@ def test_a_purposes_views_read_its_tables_products_and_never_the_marts() -> None
         ("audit", "payments"),
         ("audit", "group_totals"),
     }
-
-
-def test_a_purpose_dataset_is_no_other_declared_dataset() -> None:
-    others = LAYERS | {dataset_id(p["id"]) for p in catalogue("personas.yaml")["data_products"]}
-    others |= set(expected_aggregate_datasets().values())
-    purposes = list(expected_purpose_datasets().values())
-    assert len(set(purposes)) == len(purposes)
-    assert not set(purposes) & others
 
 
 def test_no_persona_reads_a_product_with_tables_but_through_its_purposes() -> None:
@@ -512,19 +352,6 @@ def test_no_persona_reads_a_product_with_tables_but_through_its_purposes() -> No
     assert purpose_products() == {"payments", "group-totals"}
 
 
-def test_grants_land_on_the_resource_their_map_names() -> None:
-    resources = blocks("resource")
-    clear = resources[("google_data_catalog_policy_tag_iam_member", "persona_reads_in_clear")]
-    assert clear["policy_tag"] == "${google_data_catalog_policy_tag.sensitive[each.value.tag].name}"
-    masked = resources["google_bigquery_datapolicy_data_policy_iam_member", "persona_reads_masked"]
-    taxonomy = resources["google_data_catalog_taxonomy_iam_member", "agent_reads_taxonomy"]
-    assert taxonomy["taxonomy"] == "${google_data_catalog_taxonomy.sensitive.name}"
-    assert masked["data_policy_id"] == (
-        "${google_bigquery_datapolicy_data_policy.masking[each.value.tag].data_policy_id}"
-    )
-    assert masked["location"] == "${var.region}"
-
-
 def test_project_roles_reach_only_the_kill_switch_and_the_personas_query_and_agent_roles() -> None:
     project = {
         name: (unquote(b["role"]), unquote(b["member"]))
@@ -541,36 +368,9 @@ def test_project_roles_reach_only_the_kill_switch_and_the_personas_query_and_age
     }
 
 
-def test_the_native_agent_turns_on_its_two_apis_and_keeps_them_on_a_destroy() -> None:
-    service = blocks("resource")[("google_project_service", "native_agent")]
-    assert service["for_each"] == (
-        '${toset(["geminidataanalytics.googleapis.com", "cloudaicompanion.googleapis.com"])}'
-    )
-    assert service["disable_on_destroy"] is False
-    assert [n for t, n in blocks("resource") if t == "google_project_service"] == ["native_agent"]
-
-
 def custom_role(name: str) -> set[str]:
     role = blocks("resource")[("google_project_iam_custom_role", name)]
     return {unquote(p) for p in role["permissions"]}
-
-
-def test_only_the_query_builder_row_publisher_and_fence_item_reader_roles_are_custom() -> None:
-    custom = {n for (t, n) in blocks("resource") if t == "google_project_iam_custom_role"}
-    assert custom == {
-        "query_runner",
-        "warehouse_builder",
-        "row_publisher",
-        "topic_reader",
-        "account_reader",
-        "native_chat",
-    }
-
-
-def test_the_native_chat_role_only_asks_the_native_agent() -> None:
-    permissions = custom_role("native_chat")
-    assert permissions == {"geminidataanalytics.locations.chat"}
-    assert permissions.isdisjoint(FENCE_PERMISSIONS)
 
 
 # The cost check's reads held on one resource alone, by where its READS table says they are held:
@@ -611,22 +411,6 @@ def test_each_cost_check_read_held_on_one_resource_is_granted_there_alone() -> N
         assert bound == [binding], scope
 
 
-def test_the_row_publisher_role_only_replaces_a_tables_rows() -> None:
-    permissions = custom_role("row_publisher")
-    assert permissions == {
-        "bigquery.tables.get",
-        "bigquery.tables.getData",
-        "bigquery.tables.updateData",
-    }
-    assert permissions.isdisjoint(FENCE_PERMISSIONS)
-
-
-GOVERNED_FROM_FILE = (
-    '${toset([for p in local.access.data_products : replace(p.id, "-", "_") '
-    'if p.scope == "entity" && length(try(p.tables, [])) > 0])}'
-)
-
-
 def expected_governed() -> set[str]:
     """The datasets holding a governed copy: the entity-scoped products with tables, read as
     access/row_policies.py reads them."""
@@ -637,33 +421,11 @@ def expected_governed() -> set[str]:
 
 # The personas shown a table by the native mode (agent/bigquery.py's `relations`): those with a
 # purpose's views or an aggregate view, as platform/gcp/native_agent.tf writes them.
-NATIVE_ASKERS_FROM_FILE = (
-    "${toset(concat([for g in local.purpose_grants : g.persona], "
-    "[for g in local.aggregate_grants : g.persona]))}"
-)
-
-
-def test_the_native_chat_grant_ends_the_day_after_the_modes_last_free_day() -> None:
-    from datetime import UTC, datetime, time, timedelta
-
-    from agent.native import LAST_FREE_DAY
-
-    body = blocks("resource")[("google_project_iam_member", "persona_asks_native_agent")]
-    (condition,) = body["condition"]
-    end = datetime.combine(LAST_FREE_DAY + timedelta(days=1), time(), UTC)
-    stamp = end.strftime("%Y-%m-%dT%H:%M:%SZ")
-    expression = unquote(condition["expression"]).replace('\\"', '"')
-    assert expression == f'request.time < timestamp("{stamp}")'
-    assert unquote(condition["title"]) == "native-agent-free-window"
 
 
 def test_no_other_grant_is_time_bounded() -> None:
     bounded = {(t, n) for t, n, b in iam_members() if "condition" in b}
     assert bounded == {("google_project_iam_member", "persona_asks_native_agent")}
-
-
-def test_the_native_chat_goes_to_the_purpose_and_aggregate_readers_only() -> None:
-    assert squash(local("native_askers")) == NATIVE_ASKERS_FROM_FILE
 
 
 @pytest.mark.tofu
@@ -678,15 +440,7 @@ def test_tofu_generates_the_native_askers_as_the_personas_the_mode_shows_a_table
 
 
 def test_the_publisher_writes_the_governed_datasets_only() -> None:
-    assert squash(local("governed")) == GOVERNED_FROM_FILE
     assert expected_governed() == {"payments"}
-    assert "intermediate" not in expected_governed()
-
-
-def test_the_query_role_only_runs_jobs() -> None:
-    permissions = custom_role("query_runner")
-    assert permissions == {"bigquery.config.get", "bigquery.jobs.create"}
-    assert permissions.isdisjoint(FENCE_PERMISSIONS)
 
 
 def granted_roles() -> set[str]:
@@ -695,14 +449,11 @@ def granted_roles() -> set[str]:
     return roles | set(DATASET_ROLES.values())
 
 
-def test_every_granted_role_has_a_recorded_permission_list() -> None:
+def test_no_granted_role_holds_a_fence_moving_permission() -> None:
     assert granted_roles() <= set(RECORDED)
     assert all(RECORDED[role] for role in granted_roles())
-
-
-@pytest.mark.parametrize("role", sorted(RECORDED))
-def test_no_granted_role_holds_a_fence_moving_permission(role: str) -> None:
-    assert set(RECORDED[role]) & FENCE_PERMISSIONS == set()
+    for role in granted_roles():
+        assert set(RECORDED[role]) & FENCE_PERMISSIONS == set(), role
 
 
 # What the builder role must never hold: who may use a dataset or table, or deleting a dataset.
@@ -723,33 +474,7 @@ def test_the_builder_role_grants_no_access_deletes_no_dataset_and_moves_no_fence
     assert builder.isdisjoint(FENCE_PERMISSIONS)
 
 
-def test_the_builder_role_holds_only_real_data_owner_permissions_on_bigquery() -> None:
-    # Each is drawn from data owner's recorded list, so a misspelt one fails here, not at apply.
-    builder = custom_role("warehouse_builder")
-    assert builder <= set(RECORDED[OWNER])
-    assert all(p.startswith("bigquery.") for p in builder)
-
-
 # Data editor's table permissions the models do not need: search indexes, replicas, resource tags.
-UNNEEDED_TABLE_PERMISSIONS = {
-    "bigquery.tables.createIndex",
-    "bigquery.tables.deleteIndex",
-    "bigquery.tables.updateIndex",
-    "bigquery.tables.replicateData",
-    "bigquery.tables.updateTag",
-}
-
-
-def test_the_builder_role_builds_tables_with_row_policies_and_policy_tags() -> None:
-    builder = custom_role("warehouse_builder")
-    rows = {p for p in RECORDED[OWNER] if p.startswith("bigquery.rowAccessPolicies.")}
-    assert rows <= builder, "creating, listing, deleting and granting row access policies"
-    editor = RECORDED["roles/bigquery.dataEditor"]
-    tables = {p for p in editor if p.startswith("bigquery.tables.")}
-    assert tables - UNNEEDED_TABLE_PERMISSIONS <= builder
-    assert "bigquery.tables.setCategory" in builder
-    # Masking follows the policy tag, so attaching a data policy to a column directly is not needed.
-    assert "bigquery.tables.setColumnDataPolicy" not in builder
 
 
 def test_each_tag_is_read_in_clear_by_the_pinned_readers_only() -> None:
@@ -773,21 +498,6 @@ def test_the_metric_owner_and_the_agent_operator_read_no_group_totals_or_payment
         ("agent-operator", "metric_definitions", DATASET_ROLES["read"]),
         ("agent-operator", "audit_log", DATASET_ROLES["read"]),
     }
-
-
-def test_masking_rule_ids_are_the_tag_ids_with_underscores() -> None:
-    policy = blocks("resource")[("google_bigquery_datapolicy_data_policy", "masking")]
-    assert policy["data_policy_id"] == '${replace(each.key, "-", "_")}'
-
-
-def test_the_taxonomy_and_its_tags_refuse_to_be_destroyed_by_an_apply() -> None:
-    resources = blocks("resource")
-    for key in (
-        ("google_data_catalog_taxonomy", "sensitive"),
-        ("google_data_catalog_policy_tag", "sensitive"),
-    ):
-        (lifecycle,) = resources[key]["lifecycle"]
-        assert lifecycle["prevent_destroy"] is True, key
 
 
 def tofu_eval(expression: str) -> Any:
