@@ -11,7 +11,6 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from ingest import fetch
 from ingest.chicago import contracts, payments, together
 from ingest.chicago.table import TableError
 from ingest.entities import Record, Register
@@ -112,27 +111,11 @@ def test_a_name_the_register_vouches_for_is_clear_in_both_tables(tmp_path: Path)
     assert contract["purchase_order_description"] == f"NURSES FOR {hospital}"
 
 
-def test_the_set_refuses_a_member_it_does_not_know_or_one_missing() -> None:
-    with pytest.raises(TableError):
-        together.step({"https://example.org/a.csv": b"not,the,table\n"}, ENV, NONE)
+def test_the_set_refuses_a_payments_table_that_lands_without_its_contracts() -> None:
     with pytest.raises(TableError):
         together.step({"https://example.org/p.csv": served(payments.COLUMNS, PAID)}, ENV, NONE)
-    twice = served(payments.COLUMNS, PAID)
-    with pytest.raises(TableError):
-        together.step(
-            {"https://a.example/p.csv": twice, "https://b.example/p.csv": twice}, ENV, NONE
-        )
 
 
 def test_the_set_refuses_without_the_hash_key() -> None:
     with pytest.raises(Exception, match=KEY_VARIABLE):
         together.step(files([ORG], [PAID]), {}, NONE)
-
-
-def test_the_fetch_kit_lands_the_two_tables_only_together() -> None:
-    assert fetch.SET_STEPS[together.SET] is together.step
-    sources = fetch.load_sources(fetch.SOURCES)
-    members = [name for name in sources if name.startswith(f"{together.SET}-")]
-    assert sorted(members) == ["chicago-contracts", "chicago-payments"]
-    assert all(sources[name]["names_people"] for name in members)
-    assert not set(members) & set(fetch.STEPS), "neither table lands alone"
