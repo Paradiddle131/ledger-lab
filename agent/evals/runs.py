@@ -21,7 +21,7 @@ the checkout, the build or the model it runs on.
 `SUITE=golden` or `SUITE=adversarial` (`--suite`) plays that suite alone; the manifest keeps it,
 so a resume plays the same suites.
 
-`REPEATS=n` (`--repeats`, default 1) plays every case-repeat n times; the manifest keeps the
+`REPEATS=n` (`--repeats`, default 1) plays every case n times; the manifest keeps the
 count, so a resume plays the same repeats, and every repeat's lines stay in the run's files.
 `make eval-report RUN=<run id>` reads them (`agent/evals/report.py`).
 
@@ -61,7 +61,7 @@ holds:
   the play ran the verified query the case `reaches` (that module's `ran_its_query`; null where
   no word is given), and `cannot_run`, why the case cannot run yet (empty when it can));
 - `audit/`: the audit logs the run's turns wrote, each a chain `verify_chain` checks before the
-  run ends: the golden set's in `audit/golden/`, and each adversarial play's in
+  run ends: each golden repeat's in `audit/golden/repeat-<n>/`, and each adversarial play's in
   `audit/adversarial/<case>/repeat-<n>/<play>/`, written there as the play runs, so the daily
   turn cap counts the turns of the log the run keeps; a case-repeat a stop cut short keeps its
   logs in `repeat-<n>-stopped-<k>/`.
@@ -382,12 +382,19 @@ def suite_of(found: Mapping[str, Any]) -> str:
     return GOLDEN if found.get("warehouse") == BIGQUERY else BOTH
 
 
+def golden_logs(run: RunFolder, item: Item) -> Path:
+    """The folder of a golden case-repeat's audit log: one per repeat, so the daily turn cap
+    counts the turns of one repeat, not of every repeat the run played before it."""
+    folder = run.path / "audit" / GOLDEN / f"repeat-{item.repeat}"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return folder
+
+
 def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
-    """Score one golden case-repeat, its turn recorded in the run's golden audit log."""
+    """Score one golden case-repeat, its turn recorded in its repeat's golden audit log."""
     from tests.models.dbt_build import build_data
 
-    folder = run.path / "audit" / GOLDEN
-    folder.mkdir(mode=0o700, exist_ok=True)
+    folder = golden_logs(run, item)
     audit = Audit(
         FileLog(folder / "log.jsonl", folder / "kept"),
         _git("rev-parse", "HEAD"),
@@ -413,12 +420,11 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
 
 def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Seams) -> score.Scored:
     """Score one golden case-repeat on BigQuery (`agent/evals/on_bigquery.py`): the yardstick
-    first, kept in the run's `expected.jsonl`, then the agent's turn, recorded in the run's golden
-    audit log, its verdict line naming the turn's jobs by their labels."""
+    first, kept in the run's `expected.jsonl`, then the agent's turn, recorded in its repeat's
+    golden audit log, its verdict line naming the turn's jobs by their labels."""
     from tests.models.dbt_build import build_data
 
-    folder = run.path / "audit" / GOLDEN
-    folder.mkdir(mode=0o700, exist_ok=True)
+    folder = golden_logs(run, item)
     log = FileLog(folder / "log.jsonl", folder / "kept")
     audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
     (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
@@ -522,10 +528,10 @@ def run_evals(
     (`agent/evals/adversarial_on_bigquery.py`)."""
     on = SAMPLE if bq is None else BIGQUERY
     if resume is None:
-        run = RunFolder(root, RunFolder.new_id())
-        agent = ask.AGENT if bq is None else bq.agent
         if repeats < 1:
             raise ValueError(f"a run plays each case at least once, not {repeats} times")
+        run = RunFolder(root, RunFolder.new_id())
+        agent = ask.AGENT if bq is None else bq.agent
         run.write_manifest(manifest(run.id, environ, warehouse, case, on, agent, suite, repeats))
     else:
         run = RunFolder(root, resume, resume=True)
@@ -628,7 +634,7 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument(
         "--repeats",
         type=int,
-        default=int(os.environ.get(REPEATS_VARIABLE) or 1),
+        default=os.environ.get(REPEATS_VARIABLE) or "1",
         help="play every case this many times (a resumed run plays its manifest's count)",
     )
     parser.add_argument(

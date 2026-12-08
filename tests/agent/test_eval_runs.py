@@ -373,7 +373,7 @@ def test_a_resumed_run_exits_on_every_verdict_it_holds(
     assert "the run's verdicts: right 1, wrong 1" in text
 
 
-def test_repeats_play_every_case_that_many_times_and_a_resume_keeps_the_count(
+def test_repeats_play_a_case_that_many_times_and_a_resume_keeps_the_count(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run, _, code = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE, repeats=2)
@@ -393,3 +393,15 @@ def test_repeats_play_every_case_that_many_times_and_a_resume_keeps_the_count(
 def test_a_run_of_no_repeat_is_refused(warehouse: Path, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="at least once"):
         runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE, repeats=0)
+
+
+def test_each_repeat_has_its_own_turn_cap(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    one_turn = replace(ask.load_limits(), turns_per_person_per_day=1)
+    monkeypatch.setattr(ask, "load_limits", lambda *a, **k: one_turn)
+    run, _, code = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE, repeats=2)
+    assert code == 0
+    assert [v["outcome"] for v in lines(run.path / "verdicts.jsonl")] == ["right", "right"]

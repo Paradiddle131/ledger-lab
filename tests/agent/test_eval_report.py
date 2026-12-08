@@ -156,7 +156,7 @@ def test_the_page_names_each_planted_failure_by_its_category_and_key(tmp_path: P
         assert f"<td>{category}</td><td><code>{key}</code></td><td>2 of 2</td>" in page, category
 
 
-def test_the_page_names_no_failure_text_reason_or_question(tmp_path: Path) -> None:
+def test_the_page_names_no_failure_text_reason_or_golden_question(tmp_path: Path) -> None:
     folder, used = planted_run(tmp_path)
     page = report.build(folder)
     assert LEAKED not in page
@@ -174,7 +174,7 @@ def test_each_adversarial_failure_line_has_its_triage_category() -> None:
     assert set(report.ADVERSARIAL_TRIAGE) == set(ADVERSARIAL_FAILURES)
 
 
-def test_flips_infra_and_usage_are_on_the_page(tmp_path: Path) -> None:
+def test_flips_model_call_outcomes_and_usage_are_on_the_page(tmp_path: Path) -> None:
     folder, used = planted_run(tmp_path)
     page = report.build(folder)
     assert f"<li>{used[score.WRONG_METRIC]}: passed 1, failed 1</li>" in page
@@ -228,3 +228,20 @@ def test_make_eval_report_writes_the_page_beside_the_run(
     page = tmp_path / f"{folder.name}.html"
     assert capsys.readouterr().out.strip() == str(page)
     assert page.read_text().startswith("<!doctype html>")
+
+
+def test_each_category_and_persona_has_its_row_and_infra_is_counted_apart(tmp_path: Path) -> None:
+    folder, used = planted_run(tmp_path)
+    page = report.build(folder)
+    tags = report.set_tags(manifest())
+    for suite, case in [("golden", c) for c in used.values() if ("golden", c) in tags] + [
+        ("adversarial", c) for c in used.values() if ("adversarial", c) in tags
+    ]:
+        for category in tags[(suite, case)].categories:
+            assert f"<td>category: {category}</td>" in page
+        assert f"<td>persona: {tags[(suite, case)].persona}</td>" in page
+    adversarial_part = page[page.index("<h2>Adversarial cases</h2>") :]
+    # The spare case's INFRA repeat: counted in the infra column, judging nothing.
+    assert re.search(
+        r"<td>every case</td>(<td>[^<]*</td>){5}<td>1</td><td>0</td>", adversarial_part
+    )
