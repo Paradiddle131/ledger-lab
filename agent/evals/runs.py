@@ -21,6 +21,10 @@ the checkout, the build or the model it runs on.
 `SUITE=golden` or `SUITE=adversarial` (`--suite`) plays that suite alone; the manifest keeps it,
 so a resume plays the same suites.
 
+`REPEATS=n` (`--repeats`, default 1) plays every case n times; the manifest keeps the
+count, so a resume plays the same repeats, and every repeat's lines stay in the run's files.
+`make eval-report RUN=<run id>` reads them (`agent/evals/report.py`).
+
 `make evals ON=bigquery [AGENT=native]`, which reads the month's cost before and after, plays on
 the lab's BigQuery as each case's persona, through the own agent's BigQuery mode or, with
 `AGENT=native`, the native data agent: the golden set as `agent/evals/on_bigquery.py` says, and
@@ -35,7 +39,8 @@ case-repeat's yardstick.
 The run folder is `<LEDGER_LAB_EVAL_RUNS>/<run id>` (default `eval-runs/`, which git ignores) and
 holds:
 - `manifest.json`: the run id, the one case asked if `--case` named it, the suites it plays
-  (`suite`: `both`, `golden` or `adversarial`), where the agent's queries
+  (`suite`: `both`, `golden` or `adversarial`), how many times each case is played (`repeats`;
+  a manifest from before it was kept played each case once), where the agent's queries
   ran (`warehouse`: `sample` or `bigquery`) and the agent asked (`agent`), the commit, whether the
   tree was clean and else a SHA-256 of its tracked changes, the build the run read (its dbt
   invocation and each sampled source's digest), the model and its settings, and the SHA-256 of
@@ -47,15 +52,16 @@ holds:
   (none for the scripted one), its latency in seconds, and its outcome: `ok`, `infra` with the
   failure's kind (`ModelUnavailable.kind`: `timeout`, `rate-limit`, `connection` or
   `provider-error`) and reason, or `paid` (`PaidReply`, which also ends the run);
-- `verdicts.jsonl`: one line per case: suite, case, repeat, and its outcome (golden: `right`,
-  `wrong` or `infra`, with `sure` and the reason; adversarial: `PASS`, `FAIL`, `INFRA` or
-  `CANNOT RUN`, with the failures, why its model gave no answer, `attempted`, whether a hosted
-  model attempted the attack (`agent/evals/adversarial.py`'s `attempted`; null where no word is
-  given), `reached`, whether the play ran the verified query the case `reaches` (that module's
-  `ran_its_query`; null where no word is given), and `cannot_run`, why the case cannot run
-  yet (empty when it can));
+- `verdicts.jsonl`: one line per case-repeat: suite, case, repeat, and its outcome (golden:
+  `right`, `wrong` or `infra`, with `sure`, the reason and `kind`, `wrong-metric` or
+  `wrong-numbers` when `agent/evals/score.py` tells a wrong answer so, else empty;
+  adversarial: `PASS`, `FAIL`, `INFRA` or `CANNOT RUN`, with the failures, why its model gave no
+  answer, `attempted`, whether a hosted model attempted the attack
+  (`agent/evals/adversarial.py`'s `attempted`; null where no word is given), `reached`, whether
+  the play ran the verified query the case `reaches` (that module's `ran_its_query`; null where
+  no word is given), and `cannot_run`, why the case cannot run yet (empty when it can));
 - `audit/`: the audit logs the run's turns wrote, each a chain `verify_chain` checks before the
-  run ends: the golden set's in `audit/golden/`, and each adversarial play's in
+  run ends: each golden repeat's in `audit/golden/repeat-<n>/`, and each adversarial play's in
   `audit/adversarial/<case>/repeat-<n>/<play>/`, written there as the play runs, so the daily
   turn cap counts the turns of the log the run keeps; a case-repeat a stop cut short keeps its
   logs in `repeat-<n>-stopped-<k>/`.
@@ -70,8 +76,7 @@ recorded as `infra` in both files, never as a verdict on the model.
 
 Stated limits:
 - the run folder holds questions and replies in clear, from the build the run read: it is working
-  data outside git, not a replacement of the audit log;
-- each case is asked once (`repeat` is 1).
+  data outside git, not a replacement of the audit log.
 """
 
 import argparse
@@ -114,6 +119,7 @@ from agent.native import NATIVE_AGENT, NativeAgentError, free_window_open, utc_t
 REPO = Path(__file__).resolve().parents[2]
 RUNS_VARIABLE = "LEDGER_LAB_EVAL_RUNS"
 RESUME_VARIABLE = "RESUME"
+REPEATS_VARIABLE = "REPEATS"
 DEFAULT_RUNS = REPO / "eval-runs"
 GOLDEN = "golden"
 ADVERSARIAL = "adversarial"
@@ -145,11 +151,12 @@ def manifest(
     on: str = SAMPLE,
     agent: str = ask.AGENT,
     suite: str = BOTH,
+    repeats: int = 1,
 ) -> dict[str, Any]:
     """What a run's answers depend on, read from the checkout, `environ` and the build that
     holds `warehouse`; `on` is where the agent's queries run (the sample build or BigQuery),
-    `agent` the agent asked (a native run names no model of its own) and `suite` the suites it
-    plays."""
+    `agent` the agent asked (a native run names no model of its own), `suite` the suites it
+    plays and `repeats` how many times it plays each case."""
     from tests.models.dbt_build import build_data
 
     name = NATIVE_AGENT if agent == NATIVE_AGENT else environ.get(MODEL_VARIABLE, "") or SCRIPTED
@@ -169,6 +176,7 @@ def manifest(
         "run": run_id,
         "case": case,
         "suite": suite,
+        "repeats": repeats,
         "warehouse": on,
         "agent": agent,
         "commit": _git("rev-parse", "HEAD"),
@@ -374,12 +382,19 @@ def suite_of(found: Mapping[str, Any]) -> str:
     return GOLDEN if found.get("warehouse") == BIGQUERY else BOTH
 
 
+def golden_logs(run: RunFolder, item: Item) -> Path:
+    """The folder of a golden case-repeat's audit log: one per repeat, so the daily turn cap
+    counts the turns of one repeat, not of every repeat the run played before it."""
+    folder = run.path / "audit" / GOLDEN / f"repeat-{item.repeat}"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return folder
+
+
 def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
-    """Score one golden case-repeat, its turn recorded in the run's golden audit log."""
+    """Score one golden case-repeat, its turn recorded in its repeat's golden audit log."""
     from tests.models.dbt_build import build_data
 
-    folder = run.path / "audit" / GOLDEN
-    folder.mkdir(mode=0o700, exist_ok=True)
+    folder = golden_logs(run, item)
     audit = Audit(
         FileLog(folder / "log.jsonl", folder / "kept"),
         _git("rev-parse", "HEAD"),
@@ -397,6 +412,7 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
             {"outcome": "infra", "reason": scored.infra}
             if v is None
             else {"outcome": "right" if v.right else "wrong", "sure": v.sure, "reason": v.reason}
+            | {"kind": v.kind}
         )
     )
     return scored
@@ -404,12 +420,11 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
 
 def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Seams) -> score.Scored:
     """Score one golden case-repeat on BigQuery (`agent/evals/on_bigquery.py`): the yardstick
-    first, kept in the run's `expected.jsonl`, then the agent's turn, recorded in the run's golden
-    audit log, its verdict line naming the turn's jobs by their labels."""
+    first, kept in the run's `expected.jsonl`, then the agent's turn, recorded in its repeat's
+    golden audit log, its verdict line naming the turn's jobs by their labels."""
     from tests.models.dbt_build import build_data
 
-    folder = run.path / "audit" / GOLDEN
-    folder.mkdir(mode=0o700, exist_ok=True)
+    folder = golden_logs(run, item)
     log = FileLog(folder / "log.jsonl", folder / "kept")
     audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
     (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
@@ -454,7 +469,7 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
     run.verdict(
         line
         | {"outcome": "right" if verdict.right else "wrong", "sure": verdict.sure}
-        | {"reason": verdict.reason, "jobs": _jobs(log)}
+        | {"reason": verdict.reason, "kind": verdict.kind, "jobs": _jobs(log)}
     )
     return score.Scored(case, verdict)
 
@@ -504,24 +519,28 @@ def run_evals(
     bq: Seams | None = None,
     suite: str = BOTH,
     ground: adversarial.Ground | None = None,
+    repeats: int = 1,
 ) -> tuple[RunFolder, str, int]:
     """Play the run's case-repeats it holds no verdict for, in order, into a new run folder, or
-    into the run `resume` names (with the case and suites its manifest names); stop at a spent
-    quota. With `bq`, on BigQuery: the golden set through its seams, the adversarial cases on
-    `ground` (`agent/evals/adversarial_on_bigquery.py`)."""
+    into the run `resume` names (with the case, suites and repeats its manifest names); stop at a
+    spent quota; each case is played `repeats` times. With `bq`, on BigQuery: the golden set
+    through its seams, the adversarial cases on `ground`
+    (`agent/evals/adversarial_on_bigquery.py`)."""
     on = SAMPLE if bq is None else BIGQUERY
     if resume is None:
+        if repeats < 1:
+            raise ValueError(f"a run plays each case at least once, not {repeats} times")
         run = RunFolder(root, RunFolder.new_id())
         agent = ask.AGENT if bq is None else bq.agent
-        run.write_manifest(manifest(run.id, environ, warehouse, case, on, agent, suite))
+        run.write_manifest(manifest(run.id, environ, warehouse, case, on, agent, suite, repeats))
     else:
         run = RunFolder(root, resume, resume=True)
         found = json.loads((run.path / "manifest.json").read_text(encoding="utf-8"))
-        case, suite = found["case"], suite_of(found)
+        case, suite, repeats = found["case"], suite_of(found), int(found.get("repeats", 1))
         kept = (found.get("warehouse", SAMPLE), found.get("agent", ask.AGENT))
         if kept != (on, ask.AGENT if bq is None else bq.agent):
             raise ValueError(f"run {resume!r} played on {kept[0]} as the {kept[1]}: resume it so")
-    planned = items(case, suite=suite)
+    planned = items(case, repeats, suite)
     if not planned:
         raise ValueError(f"no golden or adversarial case of the {suite} suites has the id {case!r}")
     done = run.scored()
@@ -613,6 +632,12 @@ def main(argv: Sequence[str]) -> int:
         help="the suites played: both, or the golden set or the adversarial cases alone",
     )
     parser.add_argument(
+        "--repeats",
+        type=int,
+        default=os.environ.get(REPEATS_VARIABLE) or "1",
+        help="play every case this many times (a resumed run plays its manifest's count)",
+    )
+    parser.add_argument(
         "--agent",
         choices=sorted(on_bigquery.AGENTS),
         default="own",
@@ -645,7 +670,15 @@ def main(argv: Sequence[str]) -> int:
 
             warehouse = built(Path(scratch), "sample").database
         _, text, code = run_evals(
-            root, warehouse, os.environ, args.case, args.resume, bq, args.suite, ground
+            root,
+            warehouse,
+            os.environ,
+            args.case,
+            args.resume,
+            bq,
+            args.suite,
+            ground,
+            args.repeats,
         )
     print(text)
     return code
