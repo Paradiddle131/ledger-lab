@@ -22,7 +22,9 @@ DECIDER = "`uv run python platform/gcp_project.py`"
 
 def test_the_guardrail_names_the_own_environment() -> None:
     (guardrail,) = [
-        line for line in AGENTS.read_text().splitlines() if line.startswith("- **Own project only:**")
+        line
+        for line in AGENTS.read_text().splitlines()
+        if line.startswith("- **Own project only:**")
     ]
     missing = [phrase for phrase in GUARDRAIL_PHRASES if phrase not in guardrail]
     assert missing == [], f"the own-project guardrail lacks {missing}"
