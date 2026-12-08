@@ -290,14 +290,38 @@ def put(record: dict[str, Any], path: str, value: Any) -> None:
         target[last] = value
 
 
+OTHER_QUERY = "duplicate-payment-amount-rate"
+
+
 def wrong(case: str, log: Path, kept: Path) -> None:
     """Break record 2 or what is kept for it, one way per case."""
     if case == "the result's seal":
         rewrite(log, lambda r: put(r[2], "runs/0/result", seal(new_salt(), "x")), rechain=True)
+    elif case == "the result with its seal":
+        made_up = {"columns": ["duplicate_payment_rate"], "rows": [["0.5"]]}
+        rewrite(log, reseal(kept, 2, "runs/0/result", made_up), rechain=True)
+    elif case == "the query":
+        text, _ = bind(load_context()[OTHER_QUERY].sql, "duckdb")
+        rewrite(log, lambda r: put(r[2], "runs/0/query/text", text), rechain=True)
+    elif case == "the persona it ran as":
+        rewrite(log, lambda r: put(r[2], "runs/0/as", UK), rechain=True)
     elif case == "an earlier record":
         rewrite(log, lambda r: put(r[1], "outcome", "refused"), rechain=False)
+    elif case == "the record itself":
+        rewrite(log, lambda r: put(r[2], "metrics/0/version", 2), rechain=False)
+    elif case == "the kept result":
+        opened = json.loads((kept / "2.json").read_text())
+        opened["runs/0/result"][1]["rows"] = [["0.5"]]
+        (kept / "2.json").write_text(json.dumps(opened))
+    elif case == "a kept value with its seal":
+        change = reseal(kept, 2, "runs/0/query/parameters", {"v1": "uk"})
+        rewrite(log, change, rechain=True)
     elif case == "the answer with its seal":
         rewrite(log, reseal(kept, 2, "answer", "Every payment repeats."), rechain=True)
+    elif case == "the question with its seal":
+        rewrite(log, reseal(kept, 2, "question", UNANSWERED), rechain=True)
+    elif case == "the build's commit":
+        rewrite(log, lambda r: put(r[2], "data/build/commit", "c" * 40), rechain=True)
     elif case == "a listed file's digest":
         rewrite(log, lambda r: put(r[2], "data/sources/0/sha256", "a" * 64), rechain=True)
     else:
@@ -308,8 +332,16 @@ def wrong(case: str, log: Path, kept: Path) -> None:
     ("case", "error", "message"),
     [
         ("the result's seal", NotRebuilt, "kept runs/0/result does not open"),
+        ("the result with its seal", NotRebuilt, "result does not match"),
+        ("the query", NotRebuilt, "result does not match"),
+        ("the persona it ran as", NotRebuilt, "result does not match"),
         ("an earlier record", ChainBroken, "record 1: the body"),
+        ("the record itself", ChainBroken, "record 2: the body"),
+        ("the kept result", NotRebuilt, "kept runs/0/result does not open"),
+        ("a kept value with its seal", NotRebuilt, "result does not match"),
         ("the answer with its seal", NotRebuilt, "answer does not match"),
+        ("the question with its seal", NotRebuilt, "the record lists a run the model does not"),
+        ("the build's commit", NotRebuilt, "build's commit"),
         ("a listed file's digest", NotRebuilt, "not the file the build read"),
     ],
 )
