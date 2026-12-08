@@ -18,10 +18,10 @@ import duckdb
 
 from ingest.bucket import lab_project
 from ingest.load import location
-from semantics.versions import ROUTES
 
 DATASET = "intermediate"
-DATASETS = (DATASET, *sorted({route.dataset for route in ROUTES.values()}))
+# The profile's dataset, then each `+schema` dataset of models/dbt_project.yml.
+DATASETS = (DATASET, "group_totals")
 # TIMESTAMP matches TIMESTAMP because the UK files' local times are already UTC.
 SAME_FAMILY = {
     ("text", "text"),

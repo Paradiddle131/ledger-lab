@@ -3,19 +3,17 @@
 LOADOUT ?= $(or $(shell sed -n 's/^The collection .* is cloned at `\([^`]*\)`.*/\1/p' $(HOME)/.claude/CLAUDE.md 2>/dev/null),../loadout)
 GUARDS := $(LOADOUT)/cloud/githooks
 
-.PHONY: check sync evals eval-report lint typecheck test ids portable scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live fresh-clone reconcile-landed reconcile-accept tofu fences-validate
+.PHONY: check sync evals eval-report lint typecheck test ids portable words scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live fresh-clone reconcile-landed reconcile-accept tofu fences-validate
 
-check: lint typecheck test ids portable scan contract metric-versions
+check: lint typecheck test ids portable words scan contract metric-versions
 	@echo "make check: all passed"
 
-# Also builds the contract and bigquery lock-group environments (platform/group_env.py).
+# Also builds the contract lock-group environment (platform/group_env.py).
 sync:
 	uv sync --locked
 	@uv run --no-sync python platform/installed_files.py --repair
 	@uv run --no-sync python platform/group_env.py contract datacontract 2>/dev/null \
 		|| echo "sync: the contract engine is not cached and could not be fetched; its tests skip"
-	@uv run --no-sync python platform/group_env.py bigquery dbt.adapters.bigquery \
-		2>/dev/null || echo "sync: dbt-bigquery is not cached and could not be fetched; the metric versions gate fails"
 
 lint: sync
 	uv run ruff check .
@@ -43,6 +41,11 @@ ids:
 portable:
 	@test -f $(GUARDS)/check-portable.sh || { echo "portable: no rules collection at $(LOADOUT); pass LOADOUT=<clone>" >&2; exit 1; }
 	bash $(GUARDS)/check-portable.sh --all .
+
+# Each document in .word-budgets stays under its budget, and no budget goes up.
+words:
+	@test -f $(LOADOUT)/bin/check-word-budgets || { echo "words: no rules collection at $(LOADOUT); pass LOADOUT=<clone>" >&2; exit 1; }
+	python3 $(LOADOUT)/bin/check-word-budgets
 
 # Refuses to pass by scanning nothing or a tracked path missing from the working tree.
 scan: sync

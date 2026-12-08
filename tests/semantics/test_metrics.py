@@ -2,6 +2,7 @@
 
 Each metric's value, owner and glossary term are checked here."""
 
+import copy
 import csv
 import json
 import os
@@ -14,6 +15,7 @@ from typing import Any
 
 import duckdb
 import pytest
+import yaml
 from conftest import load_checked
 
 from ingest.fetch import landing_path
@@ -163,13 +165,15 @@ def parsed_with(tmp_path: Path, meta: str | None) -> dict[str, Any]:
     ],
 )
 def test_a_metric_without_a_human_owner_or_a_known_term_is_refused(
-    tmp_path: Path,
+    build: Build,
     access: dict[str, Any],
     glossary: dict[str, Any],
     meta: str | None,
     expected: list[str],
 ) -> None:
-    metrics = parsed_with(tmp_path, meta)["metrics"]
+    metrics = copy.deepcopy(manifest(build)["metrics"])
+    (planted,) = [m for m in metrics if m["name"] == "spend_against_award"]
+    planted["config"]["meta"] = None if meta is None else yaml.safe_load(meta)
     assert ownership_problems(metrics, access, glossary) == [
         f"spend_against_award: {e}" for e in expected
     ]
