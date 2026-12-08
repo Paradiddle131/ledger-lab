@@ -1,6 +1,5 @@
--- Proves the engine runs the dialect the layered models will use: a CTE, a window function
--- filtered with QUALIFY, and a cross-database date macro cast to a date (DuckDB's truncation
--- returns a timestamp where BigQuery's returns a date). It reads no source.
+-- Smoke test: the engine runs the dialect the layered models use.
+-- DuckDB truncates dates to a timestamp, BigQuery to a date, hence the cast.
 with amounts as (
     select 1 as entity_id, cast('2025-04-30' as date) as posted_on, 100 as amount
     union all

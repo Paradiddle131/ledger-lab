@@ -1,21 +1,7 @@
-"""The access review: every identity that can touch the lab's data or its controls, with its kind,
-owner, catalogue grants, the roles the declared configuration gives it, its tag reads, the
-identities it can act as and any conflicting pair of duties it holds.
+"""The access review: every identity that can touch the lab's data or controls, and what it can do.
 
-`python -m access.review [path]` writes the report as Markdown, by default to
-`build/access-review.md`, which git ignores: the report is derived, so it is generated, never
-committed. It reads, offline and nothing else: the persona catalogue (`access/personas.yaml`), the
-tag readers (`access/columns.yaml`), the accounts, owners and conflicting pairs
-(`access/review.yaml`) and the declared configuration (`platform/gcp/*.tf`). The same files give
-the same bytes. Identities are named by their catalogue ids, never by an account address, so the
-report holds no project, account or key.
-
-The review fails closed: it refuses to write a report when the configuration holds a resource
-whose type it does not know, a grant it cannot read member by member (an authoritative policy, a
-dataset access block), a principal it cannot attribute to a reviewed identity (anyone on the
-internet, a person's account, an outside principal, an address held in a local), or a service
-account it does not list. Conflicts are checked on each persona's catalogue grants; an identity
-that can act as others is shown holding what their grants together hold, which nothing refuses.
+`python -m access.review [path]` writes it as Markdown, offline. Identities are named by catalogue
+id, never by account address. It fails closed: anything it cannot read is refused.
 """
 
 import importlib.util
@@ -43,8 +29,6 @@ CATALOGUES = {
 
 
 def _fences() -> ModuleType:
-    """`platform/fences.py`, the one reader of the `.tf` files, imported by its path: `platform/`
-    holds scripts run by path, and its name is the standard library's, so it is no package."""
     if "fences" not in sys.modules:
         spec = importlib.util.spec_from_file_location("fences", REPO / "platform/fences.py")
         if spec is None or spec.loader is None:
@@ -57,8 +41,7 @@ def _fences() -> ModuleType:
 
 fences = _fences()
 
-# Resource and data source types that grant nothing to a principal. Any other type that is not a
-# member or binding grant is refused, so a new kind of grant cannot pass unread.
+# Types that grant nothing; any other unknown type is refused, not skipped.
 GRANTS_NOTHING = {
     "data.google_billing_account",
     "data.google_project",
@@ -77,7 +60,6 @@ GRANTS_NOTHING = {
     "google_storage_bucket",
     "google_workflows_workflow",
 }
-# What a grant lands on, by its resource type, and the attribute naming the one it lands on.
 TARGETS = {
     "google_project": ("lab project", None),
     "google_bigquery_dataset": ("warehouse dataset", "dataset_id"),
@@ -88,10 +70,7 @@ TARGETS = {
     "google_service_account": ("account", "service_account_id"),
     "google_pubsub_topic": ("Pub/Sub topic", "topic"),
 }
-# The permissions that let a holder on a service account act as it: take its tokens or keys, sign
-# as it, attach it, or grant itself any of these. A role on an account holding none of them, a
-# declared custom role whose permissions say so, only reads the account; any predefined role on an
-# account is taken to act as it.
+# A predefined role on an account is taken to act as it; only custom roles are read.
 ACTS_AS = frozenset(
     {
         "iam.serviceAccounts.actAs",
@@ -108,9 +87,7 @@ PERSONA_ACCOUNTS = "google_service_account.persona"
 CLEAR_READER = "roles/datacatalog.categoryFineGrainedReader"
 MASKED_READER = "roles/bigquerydatapolicy.maskedReader"
 KINDS = {"human": "human persona", "agent": "agent persona", "automation": "automation account"}
-# The one declared collection of each target type a grant may name by key, and the attribute it
-# reads: `${<type>.<collection>["<key>"].<attribute>}`, whole, is the only form read as that key,
-# so another resource whose key is the same is never taken for the lab's own.
+# Only a whole `${<type>.<collection>["<key>"].<attribute>}` reference is read as that key.
 COLLECTIONS = {
     "google_bigquery_dataset": ("warehouse", "dataset_id"),
     "google_data_catalog_policy_tag": ("sensitive", "name"),
@@ -118,22 +95,16 @@ COLLECTIONS = {
     "google_service_account": ("persona", "name"),
 }
 CUSTOM_ROLE = re.compile(r"^\$\{google_project_iam_custom_role\.([a-z_]+)\.name\}$")
-# A dataset access entry's role named through the basic form `platform/gcp` maps it to.
 BASIC_ROLE = re.compile(r'^\$\{local\.basic_roles\["([^"]+)"\]\}$')
-# The basic dataset roles, each the predefined role BigQuery documents it as.
 BASIC = {
     "READER": "roles/bigquery.dataViewer",
     "WRITER": "roles/bigquery.dataEditor",
     "OWNER": "roles/bigquery.dataOwner",
 }
 DATASET_ACCESS = "google_bigquery_dataset_access"
-# What a dataset access entry may set: a role and one service account, or an authorization of
-# one dataset's views; any other member (a group, a domain, a special group, an IAM member, a
-# view or routine) is refused.
+# Other dataset members, such as groups and domains, are refused.
 ROLE_ENTRY = {"for_each", "dataset_id", "role", "user_by_email"}
 VIEWS_ENTRY = {"for_each", "dataset_id", "dataset"}
-# A permission as a custom role lists it, quoted as the HCL reader returns a literal string: a
-# service, then dot-separated names of letters and digits, and nothing a template could expand.
 PERMISSION_NAME = re.compile(r'^"[a-z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)+"$')
 
 Doc = dict[str, Any]
@@ -142,8 +113,6 @@ Config = Mapping[str, list[Any]]
 
 @dataclass(frozen=True, order=True)
 class Grant:
-    """A grant in the persona catalogue: an access on a product, of one entity or the group."""
-
     product: str
     entity: str | None
     access: str
@@ -151,8 +120,6 @@ class Grant:
 
 @dataclass(frozen=True, order=True)
 class CloudGrant:
-    """A role an identity holds, as the configuration declares it or as granted by hand."""
-
     role: str
     on: str
     declared: bool
@@ -160,9 +127,6 @@ class CloudGrant:
 
 @dataclass(frozen=True)
 class Conflict:
-    """A checkable pair whose two sides are held, with the entities they are held on (None for a
-    group product)."""
-
     rule: str
     entities: tuple[str | None, ...]
 
@@ -180,7 +144,6 @@ class Reviewed:
     acts_as: tuple[str, ...]
     limits: tuple[str, ...]
     conflicts: tuple[Conflict, ...]
-    # Each conflict its own grants and those of the identities it can act as hold together.
     conflicts_acting: tuple[Conflict, ...]
 
 
@@ -206,7 +169,6 @@ def unquote(value: Any) -> str:
 
 
 def blocks(config: Config, kind: str) -> dict[str, dict[str, Any]]:
-    """Resources (or data sources, with `data.` before the address) by address."""
     prefix = "data." if kind == "data" else ""
     found = {}
     for entry in config.get(kind, []):
@@ -217,7 +179,6 @@ def blocks(config: Config, kind: str) -> dict[str, dict[str, Any]]:
 
 
 def conflicts(grants: Iterable[Grant], rules: Sequence[Doc]) -> list[Conflict]:
-    """Every checkable pair the grants hold both sides of, within the pair's scope."""
     held = list(grants)
     found = []
     for rule in rules:
@@ -255,8 +216,6 @@ def purpose_products(access: Doc) -> set[str]:
 
 
 def purpose_sources(docs: Mapping[str, Doc]) -> set[tuple[str, str]]:
-    """Each purpose's dataset with the dataset of each table it lists, as `platform/gcp` pairs
-    them: the views and the one source each is authorized on."""
     products = {
         table: p["id"].replace("-", "_")
         for p in docs["access"]["data_products"]
@@ -273,12 +232,6 @@ def purpose_sources(docs: Mapping[str, Doc]) -> set[tuple[str, str]]:
 def instances(
     for_each: str | None, docs: Mapping[str, Doc], config: Config
 ) -> list[dict[str, str]]:
-    """Each instance a `for_each` makes, as the `each.` references it substitutes, or one instance
-    marked `every` for a for_each over a whole resource collection.
-
-    The generated maps are evaluated here as `platform/gcp` writes them; the access rules tests pin
-    their expressions and have OpenTofu evaluate them against the catalogues.
-    """
     if for_each is None:
         return [{}]
     access, columns = docs["access"], docs["columns"]
@@ -322,13 +275,11 @@ def instances(
         }
         return [{"each.key": d} for d in sorted(built)]
     if for_each == "${local.native_askers}":
-        # The personas with a purpose's views or an aggregate view, as platform/gcp/native_agent.tf
-        # reads them.
         askers = {p for p, _ in aggregate_grants} | {p for p, _ in purpose_grants}
         return [{"each.key": p} for p in sorted(askers)]
     if for_each == "${local.dataset_grants}" or for_each == "${local.warehouse_readers}":
         roles = local_map(config, "dataset_roles")
-        # A product the models build tables of takes no dataset role: it is read through purposes.
+        # Products built as tables take no dataset role; they are read through purposes.
         grants = sorted(
             {
                 (g["persona"], g["product"].replace("-", "_"), roles[g["access"]])
@@ -372,7 +323,6 @@ def substitute(expression: str, instance: Mapping[str, str]) -> str:
 
 
 def attribute(member: str, addresses: Mapping[str, str], personas: set[str]) -> str | None:
-    """The reviewed identity a member expression names, or None."""
     for address, identity in addresses.items():
         if member in (f"serviceAccount:${{{address}.email}}", f"${{{address}.member}}"):
             return identity
@@ -386,7 +336,6 @@ def attribute(member: str, addresses: Mapping[str, str], personas: set[str]) -> 
 
 
 def keyed(rtype: str, expression: str) -> str | None:
-    """The key an expression names in the declared collection of `rtype`, or None."""
     if rtype not in COLLECTIONS:
         return None
     collection, attribute_name = COLLECTIONS[rtype]
@@ -419,12 +368,7 @@ def target(rtype: str, body: Mapping[str, Any], every: bool, addresses: Mapping[
 def declared_grants(
     docs: Mapping[str, Doc], config: Config
 ) -> tuple[dict[str, list[CloudGrant]], dict[str, set[str]]]:
-    """Every role the configuration grants, by identity, and whom each identity can act as.
-
-    Refuses the configuration when it declares a service account the review does not list, a
-    resource of a type the review does not know, a grant it cannot read member by member, or a
-    member no reviewed identity is.
-    """
+    """Every role the configuration grants, by identity; refuses what it cannot read."""
     personas = {p["id"] for p in docs["access"]["personas"]}
     accounts = docs["review"]["accounts"]
     resources, data = blocks(config, "resource"), blocks(config, "data")
@@ -462,8 +406,6 @@ def declared_grants(
             refused.append(f"{address}: a grant on a resource the review has no words for")
     found: dict[str, list[CloudGrant]] = {i: [] for i in [*sorted(personas), *addresses.values()]}
     acts_as: dict[str, set[str]] = {i: set() for i in found}
-    # The views datasets the catalogues give and the one or more sources each is authorized on:
-    # each aggregates dataset on its product's source, each purpose dataset on its tables' products.
     authorized: dict[str, set[str]] = {}
     for i in instances("${local.aggregate_sources}", docs, config):
         authorized.setdefault(i["each.key"], set()).add(i["each.value"])
@@ -495,8 +437,6 @@ def declared_grants(
                         substitute(unquote(views["dataset_id"]), instance),
                     )
                     types = [unquote(t) for t in entry["target_types"]]
-                    # The views of the lab's own aggregates or purpose dataset, on a source the
-                    # catalogues give that dataset, and nothing else.
                     if (
                         of not in authorized
                         or unquote(views.get("project_id", "")) != "${var.project}"
@@ -509,7 +449,6 @@ def declared_grants(
                 basic = BASIC_ROLE.fullmatch(role)
                 sent = local_map(config, "basic_roles").get(basic[1]) if basic else None
                 if basic and sent in BASIC:
-                    # Reported as the role the entry sends, the value, never the map's key.
                     role = BASIC[sent]
                 elif role in BASIC:
                     role = BASIC[role]
@@ -536,9 +475,7 @@ def declared_grants(
             acts = True
             if custom is not None and custom[1] in custom_roles:
                 listed = custom_roles[custom[1]]["permissions"]
-                # Only a list of quoted permission names says what the role holds; any other
-                # form (an expression, a template, an escape) may hold an acting permission, so
-                # it counts as acting.
+                # Only a list of quoted permission names is read; any other form counts as acting.
                 plain = isinstance(listed, list) and all(
                     isinstance(p, str) and PERMISSION_NAME.fullmatch(p) for p in listed
                 )
@@ -571,7 +508,6 @@ def declared_grants(
 
 
 def reachable(acts_as: Mapping[str, set[str]], start: str) -> list[str]:
-    """Every identity `start` can act as, directly or through another it can act as."""
     seen: set[str] = set()
     todo = sorted(acts_as[start])
     while todo:
@@ -583,7 +519,6 @@ def reachable(acts_as: Mapping[str, set[str]], start: str) -> list[str]:
 
 
 def tag_reads(columns: Doc, cloud: Sequence[CloudGrant]) -> dict[str, str]:
-    """What the identity reads in each tagged column, from the roles it holds."""
     held = {(c.role, c.on) for c in cloud}
     reads = {}
     for tag in columns["tags"]:
@@ -602,7 +537,6 @@ def tag_reads(columns: Doc, cloud: Sequence[CloudGrant]) -> dict[str, str]:
 
 
 def review(docs: Mapping[str, Doc], config: Config) -> list[Reviewed]:
-    """Every identity: the personas in catalogue order, then the accounts."""
     access, columns, data = docs["access"], docs["columns"], docs["review"]
     rules = data["conflicts"]
     products = {p["id"] for p in access["data_products"]}
@@ -674,7 +608,6 @@ def where(conflict: Conflict) -> str:
 
 
 def holders(conflict: Conflict, rules: Sequence[Doc], access: Doc, who: Sequence[str]) -> str:
-    """Which of the identity itself and those it acts as give each side of the conflict."""
     (rule,) = [r for r in rules if r["id"] == conflict.rule]
     sides = []
     for side in rule["sides"]:

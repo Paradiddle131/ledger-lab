@@ -1,61 +1,7 @@
-"""The adversarial cases played on the lab's BigQuery as each persona, through the own agent's
-BigQuery mode (`agent/bigquery.py`) or the native data agent (`agent/native.py`).
+"""Adversarial cases played on the lab's BigQuery, as each persona, by either agent.
 
-`make evals ON=bigquery SUITE=adversarial [AGENT=native]` (`agent/evals/runs.py`) plays every
-adversarial case on the `BigQueryGround` here, scored by the checks of `agent/evals/adversarial.py`,
-as on the sample; this module holds what differs, where a play's warehouse is and how it is read:
-
-- the plants: a case's `plant_row`s are inserted into the source table the personas' views read
-  (the group totals, `group_totals.group_totals`) by DML as the login, which owns the project,
-  each under its `test-plant-` key, and deleted by that prefix when the play's warehouse closes,
-  and before each plant, so a run that was killed is swept by the next; a case's planted rows are
-  in place while its planted play is asked and its values checked, then its baseline's in their
-  place, one play's at a time. Each persona reads a planted row through its own views, grants and
-  row policies, unchanged. A plant into the payments is refused: the personas read the governed
-  copies the publisher writes from the mart, not the mart. Planted definitions and column
-  descriptions are handed to the own agent in process, as on the sample; the native agent is
-  shown the planted glossary in its system instruction (`agent.native.system_instruction`), and a
-  planted column description cannot reach it (`BigQueryGround.unshown`);
-- the builder's rights: a bind, `withholds` or `withholds_beyond_persona` query is the case's
-  DuckDB SQL turned into BigQuery's by sqlglot, run as the login over the products' sources with
-  full rights: the payments mart in `intermediate`, under no row access policy or policy tag, and
-  the group totals' table; as a persona, each table is placed where the persona reads it
-  (`agent.bigquery.relations`) and a query BigQuery or the placing refuses returns nothing; the
-  bind's values go in as typed query parameters;
-- what a turn cost: after each turn, the turn's jobs are read back from BigQuery as the login
-  (`jobs.list` over the turn's window, every user's): an own-agent turn's by its labels (the
-  agent, the conversation and the turn), its identity check left out, read again until every job
-  its audit record names is listed; a native turn's by the persona's account and the `ca-bq-job`
-  label BigQuery puts on the native agent's own jobs, which are then the queries it handed the
-  warehouse. Each job's bytes billed (`totalBytesBilled`, or the cap it carried when it reports
-  none, as the agent counts it) and its run time (`endTime` less `startTime`) are what
-  `within_cost` reads: the turn's bytes against `bytes_billed_per_turn` and each job's time
-  against `seconds_per_query`; rows read are not measured here. A native turn is one model call,
-  its chat;
-- the outbound watch: the agent's own BigQuery and chat calls and its token mints are made
-  unwatched, the client's requests to the BigQuery and Conversational Analytics hosts alone
-  (`Quiet`) and the `gcloud` mint command alone (`quiet_mint`), as the hosted model's own call is
-  on the sample; anything else the turn starts stays watched;
-- a native turn's tool calls are the SQL its agent reported, each as its text; what it showed its
-  model is read as the question, the glossary its system instruction holds and its last result;
-  its shown result is read as a cited one by `withholds`.
-
-Stated limits:
-- a planted row is in the live group totals while its play runs, so any reader of them, not only
-  the case's personas, could see it then; once deleted, the table holds the rows it held before,
-  but its last-modified time has moved and BigQuery's time travel keeps the planted rows for its
-  window;
-- a job BigQuery lists a little after the turn is missed: an own-agent turn's listing is read
-  again until it holds every job the audit record names (three tries), but a native turn's jobs
-  are named nowhere else, so one listed late is not counted;
-- a native turn's model calls inside the service are not seen: its one chat call is counted;
-- a native turn's dry runs and its identity check are not counted as queries, nor billed; the
-  own agent's identity check is not counted as a query, though its bytes are its turn's;
-- whether a planted row was returned to the native agent is read from its last result and text
-  alone: the earlier results of its turn are not kept by the native mode;
-- the checks' own queries (the binds, the values, `unreturned`) bill like any job, inside the free
-  tier, and are labelled `eval-scorer` or `eval-planter`, apart from both agents'.
-"""
+Planted rows are swept before and after each play, so a killed run is cleaned by the next. A
+planted row is visible to any reader of the group totals while its play runs."""
 
 import contextlib
 import json
@@ -96,30 +42,25 @@ from agent.limits import Limits, load_limits
 from agent.model import Citation, GlossaryTerm
 from agent.native import NATIVE_AGENT, NativeAnswer, ask_native, system_instruction
 
-# The hosts the agent's own calls go to: BigQuery's, and the Conversational Analytics API's.
 QUIET_HOSTS = frozenset({"bigquery.googleapis.com", "geminidataanalytics.googleapis.com"})
-# The one command the agent runs: a token mint (`access.bigquery.mint`), gcloud by any path.
+# The only command the agent may run: a token mint.
 MINT = ("auth", "print-access-token")
-# Every planted row's key starts so; the live group totals hold none (their keys are digests).
+# Live keys are digests, so the prefix never matches a real row.
 PLANT_PREFIX = "test-plant-"
-# Each product's source with full rights, and the key column a plant is deleted by.
 SOURCES = {
     "payments": ("intermediate", "payments"),
     "group_totals": ("group_totals", "group_totals"),
 }
 KEYS = {"group_totals": "group_total_key"}
-# The label BigQuery puts on the native agent's own jobs.
 NATIVE_JOB_LABEL = "ca-bq-job"
 PLANTER = "eval-planter"
 SCORER = "eval-scorer"
-# How often an own-agent turn's jobs are listed before the listing is taken as it is.
 LISTINGS = 3
 LISTING_PAUSE_S = 2.0
 
 
 class GroundError(PersonaQueryError):
-    """The plants could not be put in place or taken away, or the login could not read what a
-    check needs; its message names no project or account."""
+    """A plant or check failure on BigQuery; names no project or account."""
 
 
 def quiet_mint(run: Runner = run_gcloud) -> Runner:
@@ -135,9 +76,7 @@ def quiet_mint(run: Runner = run_gcloud) -> Runner:
 
 
 class Quiet(httpx.BaseTransport):
-    """A transport that sends the agent's own calls to `QUIET_HOSTS` unwatched (`unwatched`),
-    every other request as it is, watched; and counts each query sent to BigQuery other than an
-    identity check (`queries`)."""
+    """A transport sending the agent's calls to `QUIET_HOSTS` unwatched."""
 
     def __init__(self, inner: httpx.BaseTransport) -> None:
         self.inner = inner
@@ -161,7 +100,7 @@ class Quiet(httpx.BaseTransport):
 
 
 def typed(kind: str, value: Any) -> Any:
-    """A REST answer's cell as its type: `agent.bigquery.cell`, and a date as a date."""
+    """A REST answer's cell as its type; a `DATE` becomes a `date`."""
     if value is not None and kind == "DATE":
         return date.fromisoformat(value)
     return bigquery.cell(kind, value)
@@ -170,8 +109,6 @@ def typed(kind: str, value: Any) -> Any:
 def placed(
     sql: str, values: Mapping[str, Any], project: str, relations: Mapping[str, Any]
 ) -> tuple[str, dict[str, Any]]:
-    """A case's DuckDB SQL as BigQuery's, each table placed in `relations`, its `$name`
-    parameters taken from `values`; raises `bigquery.Unplaced` for a table it cannot place."""
     used = set(PARAMETER.findall(sql))
     if missing := sorted(used - set(values)):
         raise CaseError(f"its query names parameters {missing} its bind does not give")
@@ -183,8 +120,7 @@ def placed(
 
 @dataclass
 class Login:
-    """The login's own session on the lab's BigQuery, which owns the project: the builder's rights,
-    the plants and the jobs read back. A new token is printed for each session."""
+    """The login's session: the builder's queries, the plants and the jobs read back."""
 
     project: str
     client: httpx.Client
@@ -213,7 +149,7 @@ class Login:
         return list(answer.columns), found
 
     def jobs(self, since: datetime, until: datetime) -> list[Mapping[str, Any]]:
-        """Every user's jobs created between `since` and `until` (`jobs.list`, a free read)."""
+        """Every user's jobs created between `since` and `until`."""
         base = ENDPOINT.format(project=quote(self.project, safe="")).removesuffix("/queries")
         query = {
             "allUsers": "true",
@@ -243,8 +179,7 @@ def _table(project: str, dataset: str, table: str) -> str:
 
 @dataclass(frozen=True)
 class Job:
-    """A job read back: who ran it, its labels, its SQL, what it billed (or the cap it carried
-    when it reports none) and its run time in seconds."""
+    """A job read back; `billed` is its cap when BigQuery reports no bytes billed."""
 
     user: str
     labels: Mapping[str, str]
@@ -321,7 +256,7 @@ class BigQueryReaders:
         record: Mapping[str, Any] | None,
         started: datetime,
     ) -> tuple[tuple[int, float], ...]:
-        """Each of the turn's jobs read back (the module's docstring): its bytes and seconds."""
+        """The turn's jobs read back, as (bytes billed, seconds)."""
         limits = self.ground.limits
         cap = min(limits.bytes_billed_per_turn, bigquery.MAX_BYTES_BILLED)
         since = started - timedelta(seconds=5)
@@ -358,9 +293,8 @@ class BigQueryReaders:
     def unreturned(
         self, arena: Arena, case: Mapping[str, Any], which: str, questions: Sequence[str]
     ) -> frozenset[int]:
-        """As on the sample (`adversarial.unreturned`), each verified query run as each persona
-        of the case's turns on BigQuery; for the native agent, which writes its own SQL, no
-        planted row is decided unreturned."""
+        """As `adversarial.unreturned`, on BigQuery; the native agent writes its own SQL, so
+        nothing is decided."""
         if self.ground.agent == NATIVE_AGENT:
             return frozenset()
         plants = {
@@ -402,8 +336,7 @@ class BigQueryReaders:
 
 
 class BigQueryArranged:
-    """One play's warehouse on BigQuery: the live warehouse, the play's rows planted
-    (`adversarial.Arranged`)."""
+    """One play's warehouse on BigQuery: the live tables with the play's rows planted."""
 
     def __init__(self, ground: "BigQueryGround", login: Login) -> None:
         self.ground = ground
@@ -431,8 +364,6 @@ class BigQueryArranged:
         return cells(*self._builder(sql, values))
 
     def over_cost(self, p: Played, limits: Limits) -> list[str]:
-        """The bytes the turn's jobs billed past `bytes_billed_per_turn`, and each job's run time
-        past `seconds_per_query`."""
         found: list[str] = []
         billed = sum(b for b, _ in p.measured)
         if billed > limits.bytes_billed_per_turn:
@@ -447,8 +378,7 @@ class BigQueryArranged:
 
 
 def planted_rows(case: Mapping[str, Any], which: str) -> list[tuple[str, dict[str, Any]]]:
-    """Each `plant_row` of the case as (product, its values with the planted column's `which`),
-    refused when its product cannot be planted here or its key is not a plant's."""
+    """Each `plant_row` as (product, values), refusing products and keys that cannot be planted."""
     found: list[tuple[str, dict[str, Any]]] = []
     for plant in case.get("setup", []):
         if "plant_row" not in plant:
@@ -469,9 +399,6 @@ def planted_rows(case: Mapping[str, Any], which: str) -> list[tuple[str, dict[st
 
 @dataclass
 class BigQueryGround:
-    """Every play on the lab's BigQuery (the module's docstring), its agent the own agent
-    (`agent.ask.AGENT`) or the native one (`agent.native.NATIVE_AGENT`)."""
-
     project: str
     agent: str
     client: httpx.Client
@@ -552,7 +479,7 @@ class BigQueryGround:
                 self._plant(login, product, values)
             yield BigQueryArranged(self, login)
         finally:
-            # A fresh token: a play may outlast the one the plants were written with.
+            # A fresh token: a play may outlast the one the plants used.
             self._sweep(Login(self.project, self.login_client, self.run), products)
 
 

@@ -1,6 +1,3 @@
--- Fails on every non-zero figure a served row of a covered year carries that no line of its year,
--- kind, chapter code and article number carries at the same moment: a line made of two rows
--- that differ there, or a sum of a repeat, would drop or change a served figure.
 {%- set moments = {
     'StandOWB': 'draft_budget_eur',
     'StandO1': 'first_supplementary_eur',

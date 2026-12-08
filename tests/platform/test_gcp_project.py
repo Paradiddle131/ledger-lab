@@ -1,5 +1,4 @@
-"""The lab's project comes only from its own variable, never from the session's foreign one, and
-not at all while the session carries the foreign one."""
+"""The lab project comes only from its own variable, and not while a foreign project is set."""
 
 import gcp_project
 import pytest
@@ -12,7 +11,6 @@ def test_the_project_comes_from_the_lab_variable() -> None:
 
 @pytest.mark.parametrize("foreign", ["another-lab", " another-lab "])
 def test_a_foreign_project_beside_the_lab_one_leaves_no_lab_project(foreign: str) -> None:
-    """The session's credential is the foreign lab's, so the lab variable is not used either."""
     env = {"LEDGER_LAB_GCP_PROJECT": "the-lab", "GCP_PROJECT": foreign}
     assert foreign_session(env)
     assert lab_project_or_none(env) is None

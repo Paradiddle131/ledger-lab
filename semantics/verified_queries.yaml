@@ -1,11 +1,4 @@
-# Verified queries: the common finance questions, each answered by one SQL query over the dbt
-# build on the local engine (DuckDB), owned by its metric's owner. Each names the MetricFlow metric
-# it answers (`semantics/metricflow/`, a `role: headline` metric), the metric's version and owner
-# as its `config.meta` holds them, and the grain (`group_by`, MetricFlow's group-by names, which are
-# also the SQL's column names beside the metric's) and filter (`where`, MetricFlow's syntax) the
-# SQL answers at. tests/semantics/test_verified_queries.py runs each SQL and `mf query` for the
-# same metric, grain and filter over the sample build and holds the two results equal.
-# Shape: semantics/verified_queries.schema.json.
+# Common finance questions as SQL over the dbt build, each tied to its MetricFlow metric.
 
 verified_queries:
   - id: spend-against-award

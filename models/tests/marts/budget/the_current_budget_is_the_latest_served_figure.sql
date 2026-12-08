@@ -1,6 +1,3 @@
--- Fails on every line whose current budget is not the figure of the latest budget moment the file
--- serves for it, by label or by value, so the outturn or an earlier moment never stands in for it;
--- the moments in the order a year passes them.
 select
     budget_line_key,
     current_budget_moment,

@@ -1,4 +1,3 @@
--- The period-status seed holds one row per period, and none for a period the calendars lack.
 select
     period_status.entity_id,
     period_status.fiscal_year,

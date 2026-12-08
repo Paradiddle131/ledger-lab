@@ -1,7 +1,7 @@
-"""The verified queries (`semantics/verified_queries.yaml`): each query's metric, version and owner
-checked against the semantic manifest, and its SQL checked against `mf query` over the sample build
-and the invented contracts; planted wrong SQL must be refused.
-"""
+"""Verified queries (`semantics/verified_queries.yaml`) checked against the semantic manifest.
+
+Each query's SQL must match `mf query` over the sample build and the invented contracts; planted
+wrong SQL must be refused."""
 
 import datetime
 from collections import Counter
@@ -34,9 +34,6 @@ BY_ID = {q["id"]: q for q in QUERIES}
 
 
 def catalogue_problems(queries: list[Query], metrics: list[dict[str, Any]]) -> list[str]:
-    """Every query whose metric the manifest lacks or holds as other than a headline, or whose
-    version or owner is not the metric's `config.meta`; every headline metric with no query; every
-    id listed twice."""
     metas = {m["name"]: (m.get("config") or {}).get("meta") or {} for m in metrics}
     found = [
         f"{i}: listed {n} times" for i, n in Counter(q["id"] for q in queries).items() if n > 1
@@ -66,9 +63,8 @@ def catalogue_problems(queries: list[Query], metrics: list[dict[str, Any]]) -> l
 
 
 def as_mf_writes(value: object) -> str:
-    """A cell of the SQL's result as `mf query --csv` writes a cell it read: MetricFlow turns a
-    decimal into a double and a date into a timestamp at midnight (its data table), and Python's
-    CSV writer writes None as empty and anything else as `str`."""
+    """How `mf query --csv` writes a cell: decimals as doubles, dates as midnight timestamps,
+    None as empty."""
     if value is None:
         return ""
     if isinstance(value, bool | int | float | str):
@@ -83,7 +79,6 @@ def as_mf_writes(value: object) -> str:
 
 
 def same_figure(sql: str, mf: str) -> bool:
-    """Two metric cells as written: both empty, or both figures equal as doubles, exactly."""
     if sql == "" or mf == "":
         return sql == mf
     return float(sql) == float(mf)
@@ -96,7 +91,6 @@ def result_problems(
     grain: list[str],
     metric: str,
 ) -> list[str]:
-    """Every way the SQL's result differs from `mf`'s, as the module docstring lists."""
     expected = [*grain, metric]
     if Counter(columns) != Counter(expected):
         return [f"the SQL's columns are {columns}, not {expected}"]
@@ -141,25 +135,19 @@ def ask_mf(build: Build, query: Query, *, filtered: bool = True) -> Rows:
 
 @pytest.fixture(scope="module")
 def answers(build: Build) -> dict[str, Rows]:
-    """`mf query`'s answer to each verified query over the sample build, asked once."""
     return {q["id"]: ask_mf(build, q) for q in QUERIES}
 
 
-# The queries that read the contract reconciliation, also run over the invented contracts.
 CONTRACT_QUERIES = [q["id"] for q in QUERIES if "chicago_contract_reconciliation" in q["sql"]]
 
 
 @pytest.fixture(scope="module")
 def invented(build: Build, tmp_path_factory: pytest.TempPathFactory) -> Build:
-    """A build holding only the invented contracts of `tests/semantics/test_metrics.py` as the
-    contract reconciliation: a contract paid over its award, one held to an award other than its
-    award after revisions, a negative award, which the samples lack."""
     return invented_contracts(build, tmp_path_factory.mktemp("invented"))
 
 
 @pytest.fixture(scope="module")
 def invented_answers(invented: Build) -> dict[str, Rows]:
-    """`mf query`'s answer to each contract query over the invented contracts, asked once."""
     return {qid: ask_mf(invented, BY_ID[qid]) for qid in CONTRACT_QUERIES}
 
 
@@ -227,8 +215,6 @@ def test_a_query_that_disagrees_with_the_manifest_is_refused(
 def test_a_metric_changed_in_its_yaml_refuses_the_queries_that_still_state_the_old(
     tmp_path: Path, meta: str, expected: str
 ) -> None:
-    """The metric's meta is changed in a copy of its YAML and read back through dbt's parse; the
-    verified queries, unchanged, now disagree with it."""
     assert "version: 1}" in PLANTED, "spend_against_award's meta moved: update the cases"
     metrics = parsed_with(tmp_path, meta)["metrics"]
     on_it = [q["id"] for q in QUERIES if q["metric"] == "spend_against_award"]
@@ -320,8 +306,6 @@ def test_a_wrong_result_is_refused(
     assert verify(build, query, answers[qid], GENERIC[plant](query["sql"], query)) != []
 
 
-# Wrong SQL, as replacements in a query's text, over the samples for the queries named, each
-# where the samples tell it apart: {plant: (queries, [(text, replacement), ...])}.
 PLANTED_OVER_SAMPLES: dict[str, tuple[list[str], list[tuple[str, str]]]] = {
     "the-chicago-condition-left-out": (
         ["duplicate-payment-rate", "duplicate-payment-rate-by-month"],
@@ -357,8 +341,6 @@ PLANTED_OVER_SAMPLES: dict[str, tuple[list[str], list[tuple[str, str]]]] = {
         [("= 1\n", ">= 1\n")],
     ),
 }
-# Wrong SQL over the invented contracts, planted in every contract query whose text holds each
-# text it replaces: {plant: [(text, replacement), ...]}.
 PLANTED_OVER_INVENTED: dict[str, list[tuple[str, str]]] = {
     "the-unpaid-part-netted": [
         (
@@ -402,8 +384,6 @@ def test_a_planted_wrong_sql_is_refused(
         assert verify(build, query, answers[qid], wrong) != []
 
 
-# Group totals the samples do not hold: a basis spanning two fiscal years, and an entity whose one
-# basis mixes period and whole-year figures.
 SPANNING = """
     create table group_totals as select * from (values
       ('a', 'direct-vouchers', 2025, 3, 10.0),
@@ -432,8 +412,6 @@ SPANNING = """
 def test_a_constant_currency_query_over_years_and_mixed_spans(
     qid: str, expected: set[tuple[Any, ...]]
 ) -> None:
-    """A basis spanning two fiscal years sums over both, or splits by year where the grain has one;
-    a basis or entity whose figures mix period and whole-year rows is null."""
     with duckdb.connect() as db:
         db.execute(SPANNING)
         rows = db.execute(BY_ID[qid]["sql"]).fetchall()

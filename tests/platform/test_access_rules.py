@@ -1,12 +1,4 @@
-"""The warehouse's access rules in `platform/gcp`, read offline: datasets, the agent's data-owner
-rights, the persona grants on datasets, the purposes' datasets of views and their grants, policy
-tags and masking rules, all generated from `access/personas.yaml`, `access/purposes.yaml` and
-`access/columns.yaml`, and none giving anyone a fence-moving permission.
-
-The tests in `make check` read the HCL; the `tofu` ones (run by `make fences-validate`, after
-`tofu init`) have OpenTofu evaluate the generated maps and compare them with what the catalogues
-say. Nothing here plans, applies or calls GCP.
-"""
+"""The warehouse's access rules in `platform/gcp`, checked offline against the catalogues."""
 
 import json
 import os
@@ -38,7 +30,6 @@ KILL_SWITCH = "serviceAccount:${google_service_account.kill_switch.email}"
 PERSONA_IN_MAP = "serviceAccount:${google_service_account.persona[each.value.persona].email}"
 PERSONA_IN_SET = "serviceAccount:${google_service_account.persona[each.key].email}"
 PUBLISHER = "serviceAccount:${google_service_account.publisher.email}"
-# The model layers no persona reads, beside one dataset per data product.
 LAYERS = {"landed", "intermediate"}
 DATASET_ROLES = {"read": "roles/bigquery.dataViewer", "edit": "roles/bigquery.dataEditor"}
 MASKING = {"nullify": "ALWAYS_NULL", "hash": "SHA256", "last-four": "LAST_FOUR_CHARACTERS"}
@@ -49,12 +40,9 @@ VIEWER = "roles/datacatalog.viewer"
 BUILDER = "${google_project_iam_custom_role.warehouse_builder.name}"
 QUERY_RUNNER = "${google_project_iam_custom_role.query_runner.name}"
 ROW_PUBLISHER = "${google_project_iam_custom_role.row_publisher.name}"
-# Who reads every tag in clear: the payables clerk, who pays vendors, and the auditor, who reads
-# everything; pinned here apart from the catalogue, so widening it is a reviewed change to both.
+# Who reads every tag in clear; pinned here, so widening it is a reviewed change.
 CLEAR_READERS = {"payables-clerk", "auditor"}
-# Who reads every tag masked: the other personas that read payments, the one product carrying a
-# tagged column, by rows. The metric owner reads payments only in aggregate and the agent operator
-# not at all, so neither holds a role on a tag; pinned apart from the catalogue as above.
+# Who reads every tag masked; the metric owner and the agent operator hold no tag role.
 MASKED_READERS = {
     "accountant-chicago",
     "accountant-uk-transport",
@@ -77,12 +65,11 @@ def aggregates_dataset(product: str) -> str:
 
 
 def expected_aggregate_datasets() -> dict[str, str]:
-    """Each aggregates dataset, by the product whose aggregate tables it holds."""
     return {p: aggregates_dataset(p) for p in catalogue("aggregates.yaml")["products"]}
 
 
 def expected_purpose_datasets() -> dict[str, str]:
-    """Each purpose's dataset of views, by purpose id: the id with `_` for `-`."""
+    """Purpose datasets are named by purpose id, with `_` for `-`."""
     return {u["id"]: dataset_id(u["id"]) for u in catalogue("purposes.yaml")["purposes"]}
 
 
@@ -93,13 +80,11 @@ def expected_datasets() -> set[str]:
 
 
 def expected_built() -> set[str]:
-    """The datasets the agent builds in: every one but those of views, which read as themselves."""
     views = set(expected_aggregate_datasets().values()) | set(expected_purpose_datasets().values())
     return expected_datasets() - views
 
 
 def purpose_products() -> set[str]:
-    """The products the models build tables of, whose rows are read only through purposes."""
     return {p["id"] for p in catalogue("personas.yaml")["data_products"] if p.get("tables")}
 
 
@@ -112,7 +97,6 @@ def table_products() -> dict[str, str]:
 
 
 def expected_purpose_grants() -> set[tuple[str, str]]:
-    """Each persona of a purpose, as a read of the purpose's dataset."""
     return {
         (persona, dataset_id(u["id"]))
         for u in catalogue("purposes.yaml")["purposes"]
@@ -121,7 +105,6 @@ def expected_purpose_grants() -> set[tuple[str, str]]:
 
 
 def expected_purpose_sources() -> set[tuple[str, str]]:
-    """Each purpose dataset with each dataset its views read: those of its tables' products."""
     products = table_products()
     return {
         (dataset_id(u["id"]), dataset_id(products[table]))
@@ -131,7 +114,6 @@ def expected_purpose_sources() -> set[tuple[str, str]]:
 
 
 def expected_aggregate_grants() -> set[tuple[str, str]]:
-    """Each aggregate grant on a product with aggregate tables, as the read of its views."""
     tables = expected_aggregate_datasets()
     return {
         (g["persona"], tables[g["product"]])
@@ -141,8 +123,7 @@ def expected_aggregate_grants() -> set[tuple[str, str]]:
 
 
 def expected_dataset_grants() -> set[tuple[str, str, str]]:
-    """Each read or edit grant on a product the models build no tables of yet, as its dataset role;
-    a product with tables is read through purposes alone."""
+    """A product with tables is read through purposes alone, so it gets no dataset role."""
     return {
         (g["persona"], dataset_id(g["product"]), DATASET_ROLES[g["access"]])
         for g in catalogue("personas.yaml")["grants"]
@@ -166,7 +147,6 @@ def squash(expression: str) -> str:
     return re.sub(r"\s+", " ", expression)
 
 
-# The generated maps, as the HCL writes them; the `tofu` tests check what they evaluate to.
 PERSONAS_FILE = 'yamldecode(file("${path.module}/../../access/personas.yaml"))'
 COLUMNS_FROM_FILE = (
     '${{for t in yamldecode(file("${path.module}/../../access/columns.yaml")).tags : t.id => t}}'
@@ -279,8 +259,7 @@ def test_datasets_sit_in_the_landing_buckets_region() -> None:
     assert body["dataset_id"] == "${each.key}"
     assert body["location"] == blocks("resource")[("google_storage_bucket", "landing")]["location"]
     assert body["location"] == "${var.region}"
-    # Exactly these settings: a table expiry, a billing model or a key would each change cost or
-    # reach, and none is needed.
+    # Exactly these settings: any other would change cost or reach.
     assert set(body) - {"__is_block__"} == {"for_each", "dataset_id", "location", "description"}
 
 
@@ -305,7 +284,7 @@ def test_one_policy_tag_and_one_built_in_masking_rule_per_catalogued_tag() -> No
     assert policy["policy_tag"] == "${google_data_catalog_policy_tag.sensitive[each.key].name}"
     assert unquote(policy["data_policy_type"]) == "DATA_MASKING_POLICY"
     (masking,) = policy["data_masking_policy"]
-    # A built-in rule only: a custom masking routine is not confirmed free on on-demand BigQuery.
+    # Built-in masking rules only: custom routines are not confirmed free on on-demand BigQuery.
     assert set(masking) - {"__is_block__"} == {"predefined_expression"}
     assert masking["predefined_expression"] == "${local.masking_expressions[each.value.masking]}"
 
@@ -317,15 +296,13 @@ def test_every_grant_goes_to_a_persona_the_agent_the_publisher_or_the_kill_switc
             rtype,
             name,
         )
-        # The one time-bounded grant: the native agent's chat, which ends with its free window.
+        # The one time-bounded grant: the native chat, which ends with its free window.
         if (rtype, name) != ("google_project_iam_member", "persona_asks_native_agent"):
             assert "condition" not in body, (rtype, name)
 
 
-# The custom role that holds the stateless chat permission alone.
 NATIVE_AGENT_USER = "${google_project_iam_custom_role.native_chat.name}"
 
-# Each grant of the access rules: (resource, for_each, role, member).
 ACCESS_GRANTS = {
     ("google_data_catalog_taxonomy_iam_member", "agent_reads_taxonomy"): (None, VIEWER, AGENT),
     ("google_data_catalog_policy_tag_iam_member", "persona_reads_in_clear"): (
@@ -378,8 +355,6 @@ def test_the_access_rules_grant_exactly_these_and_the_fences_their_own() -> None
         assert unquote(body["member"]) == member, key
 
 
-# Each entry of a dataset's access list: (for_each, dataset, role, the account's email), its
-# dataset and email as the expressions `platform/gcp` writes them.
 DATASET = "${{google_bigquery_dataset.warehouse[{}].dataset_id}}"
 VIEWER_BASIC = '${local.basic_roles["roles/bigquery.dataViewer"]}'
 DATASET_ACCESS = {
@@ -423,8 +398,7 @@ DATASET_ACCESS = {
 
 
 def test_every_dataset_grant_is_an_access_entry_and_none_a_dataset_iam_member() -> None:
-    """The provider's dataset IAM member rewrites the whole access list from its role entries,
-    dropping a view authorization, so no dataset grant is one."""
+    """The provider rewrites the whole dataset access list, so no dataset grant is one."""
     resources = blocks("resource")
     assert not [k for k in resources if k[0].startswith("google_bigquery_dataset_iam_")]
     entries = {n: b for (t, n), b in resources.items() if t == "google_bigquery_dataset_access"}
@@ -465,8 +439,7 @@ def test_each_purpose_dataset_authorizes_its_views_on_its_sources_alone() -> Non
 
 
 def test_a_purposes_views_read_its_tables_products_and_never_the_marts() -> None:
-    # The governed copy, under its row access policies, and a group product's own table: a view
-    # authorized on `intermediate` would read the marts, which carry no row access policy.
+    # Views authorize on the governed copy, not `intermediate`, whose marts carry no row policy.
     sources = expected_purpose_sources()
     assert {source for _, source in sources} == {dataset_id(p) for p in purpose_products()}
     assert not {source for _, source in sources} & LAYERS
@@ -488,9 +461,6 @@ def test_a_purpose_dataset_is_no_other_declared_dataset() -> None:
 
 
 def test_no_persona_reads_a_product_with_tables_but_through_its_purposes() -> None:
-    """Every row grant on a product with tables is served by a purpose of it, so moving the grant
-    to the purposes' datasets takes no reader's rows away, and no product dataset role is left on
-    such a product. An edit grant there would lose its writes, so none is held."""
     products = table_products()
     held = {
         (persona, products[table])
@@ -573,8 +543,6 @@ def test_the_native_chat_role_only_asks_the_native_agent() -> None:
     assert permissions.isdisjoint(FENCE_PERMISSIONS)
 
 
-# The cost check's reads held on one resource alone, by where its READS table says they are held:
-# the custom role that carries each and the binding that grants it to the agent on that resource.
 HELD_ON = {
     "budget topic": (
         "topic_reader",
@@ -592,8 +560,6 @@ HELD_ON = {
 
 
 def test_each_cost_check_read_held_on_one_resource_is_granted_there_alone() -> None:
-    """A READS row held on one resource names a declared role holding exactly that read, bound to
-    the agent on that resource and nowhere else; no other read is held off the project."""
     held = {scope: p for _, p, scope in COST_READS if scope in HELD_ON}
     assert set(held) == set(HELD_ON)
     assert {scope for _, _, scope in COST_READS} <= {*HELD_ON, "project", "billing account", "none"}
@@ -628,15 +594,11 @@ GOVERNED_FROM_FILE = (
 
 
 def expected_governed() -> set[str]:
-    """The datasets holding a governed copy: the entity-scoped products with tables, read as
-    access/row_policies.py reads them."""
     from access.row_policies import entity_tables
 
     return {dataset for dataset, _ in entity_tables(catalogue("personas.yaml"))}
 
 
-# The personas shown a table by the native mode (agent/bigquery.py's `relations`): those with a
-# purpose's views or an aggregate view, as platform/gcp/native_agent.tf writes them.
 NATIVE_ASKERS_FROM_FILE = (
     "${toset(concat([for g in local.purpose_grants : g.persona], "
     "[for g in local.aggregate_grants : g.persona]))}"
@@ -690,7 +652,6 @@ def test_the_query_role_only_runs_jobs() -> None:
 
 
 def granted_roles() -> set[str]:
-    """Every predefined role a resource-level grant of the access rules names."""
     roles = {role for _, role, _ in ACCESS_GRANTS.values() if role.startswith("roles/")}
     return roles | set(DATASET_ROLES.values())
 
@@ -705,7 +666,7 @@ def test_no_granted_role_holds_a_fence_moving_permission(role: str) -> None:
     assert set(RECORDED[role]) & FENCE_PERMISSIONS == set()
 
 
-# What the builder role must never hold: who may use a dataset or table, or deleting a dataset.
+# The builder role never holds dataset or table access, nor dataset deletion.
 BUILDER_REFUSES = {
     "bigquery.datasets.setIamPolicy",
     "bigquery.tables.setIamPolicy",
@@ -717,20 +678,18 @@ BUILDER_REFUSES = {
 def test_the_builder_role_grants_no_access_deletes_no_dataset_and_moves_no_fence() -> None:
     builder = custom_role("warehouse_builder")
     assert builder & BUILDER_REFUSES == set()
-    # Setting a row access policy's grantees is the one IAM write it needs.
     iam_writes = {p for p in builder if p.endswith(".setIamPolicy")}
     assert iam_writes == {"bigquery.rowAccessPolicies.setIamPolicy"}
     assert builder.isdisjoint(FENCE_PERMISSIONS)
 
 
 def test_the_builder_role_holds_only_real_data_owner_permissions_on_bigquery() -> None:
-    # Each is drawn from data owner's recorded list, so a misspelt one fails here, not at apply.
+    # Drawn from the data owner's recorded list, so a misspelt name fails here, not at apply.
     builder = custom_role("warehouse_builder")
     assert builder <= set(RECORDED[OWNER])
     assert all(p.startswith("bigquery.") for p in builder)
 
 
-# Data editor's table permissions the models do not need: search indexes, replicas, resource tags.
 UNNEEDED_TABLE_PERMISSIONS = {
     "bigquery.tables.createIndex",
     "bigquery.tables.deleteIndex",
@@ -748,7 +707,6 @@ def test_the_builder_role_builds_tables_with_row_policies_and_policy_tags() -> N
     tables = {p for p in editor if p.startswith("bigquery.tables.")}
     assert tables - UNNEEDED_TABLE_PERMISSIONS <= builder
     assert "bigquery.tables.setCategory" in builder
-    # Masking follows the policy tag, so attaching a data policy to a column directly is not needed.
     assert "bigquery.tables.setColumnDataPolicy" not in builder
 
 
@@ -763,8 +721,6 @@ def test_each_tag_is_read_masked_by_the_pinned_readers_only() -> None:
 
 
 def test_the_metric_owner_and_the_agent_operator_read_no_group_totals_or_payments_dataset() -> None:
-    # The metric owner reads payments and the group totals only in aggregate, which takes no
-    # dataset role; the agent operator reads only the metric definitions and the audit log.
     grants = expected_dataset_grants()
     assert {g for g in grants if g[0] == "metric-owner"} == {
         ("metric-owner", "metric_definitions", DATASET_ROLES["edit"])
@@ -791,8 +747,6 @@ def test_the_taxonomy_and_its_tags_refuse_to_be_destroyed_by_an_apply() -> None:
 
 
 def tofu_eval(expression: str) -> Any:
-    """Evaluate an expression over this configuration's locals, with placeholder variables."""
-    # The pinned OpenTofu `make tofu` installs, which `make fences-validate` passes as TOFU.
     tofu = os.environ.get("TOFU", str(Path.home() / ".local/bin/tofu"))
     if not Path(tofu).exists():
         pytest.fail("no tofu: run `make fences-validate`")
@@ -856,7 +810,6 @@ def test_tofu_generates_the_aggregate_reads_their_sources_and_the_built_datasets
     grants = tofu_eval("values(local.aggregate_grants)")
     assert {(g["persona"], g["dataset"]) for g in grants} == expected_aggregate_grants()
     assert len(grants) == len(expected_aggregate_grants())
-    # payments is entity-scoped with a governed copy: its views read the mart, never the copy.
     assert tofu_eval("local.aggregate_sources") == {
         "payments_aggregates": "intermediate",
         "group_totals_aggregates": "group_totals",

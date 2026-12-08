@@ -1,177 +1,9 @@
-"""`make metric-versions`: fail when a metric's definition changes against `origin/main` under the
-same version, or a metric loses its version or its owner.
+"""Fail when a metric's definition changes under the same version, or a metric loses its version or
+owner.
 
-Every metric carries `version` in its `config.meta`, beside its owner, term and role: an integer
-from 1 that only goes up. The gate compares dbt's own parse of two trees:
-
-- `origin/main`'s tree, read from git's objects as stored (`git ls-tree` and `git cat-file`, so no
-  export attribute leaves a file out or rewrites one);
-- the working tree's tracked and new files, not the ignored ones;
-
-of each, only the dbt project folder (`models/`) and the folders its project file's `*-paths`
-settings name are copied into a temporary folder and parsed with `dbt parse` on the local target,
-with the network refused, under the same fixed environment for both but for the paths of each
-parse's own temporary folder (nothing of the caller's environment but `PATH`).
-
-A metric's definition, which its version names, is built from the semantic manifest dbt writes and
-the project file's `vars` as dbt loads them:
-
-- its own entry, all but its version and its owner;
-- every metric it is built from, transitively: every metric input in its type parameters (a
-  ratio's numerator and denominator, a derived metric's inputs, and any other kind's) and every
-  metric a filter in it reads (`{{ Metric('x', ...) }}`), found by MetricFlow's own model of the
-  manifest and parser of filters;
-- the semantic model of each measure those metrics resolve to and of each semantic model a metric
-  aggregates directly, with the semantic models they join through a shared entity name: their
-  relation, entities, dimensions, defaults and other keys, of their measures only the ones
-  resolved to, and the `schema` config of the node each reads (its BigQuery dataset, below);
-- the project's time spines, with the `schema` config of each time spine's node;
-- the project file's whole `vars` block, so a var changed means every metric's version goes up.
-
-Left out of it: the wording of a component (the `description` and `label` of an input metric, a
-measure, a dimension, an entity or a semantic model), an input metric's `meta`, and the file and
-lines dbt records an entry came from; each string is compared without the whitespace at its ends.
-
-Outside the definition, so a change there is not seen by the gate:
-
-- the SQL of the dbt models a semantic model reads (caught, if at all, by the models' tests, the
-  payments data contract's gate and the values pinned over the landed build);
-- command-line `--vars` a consumer passes to dbt;
-- relation names decided by the profile, or on a target other than the local one, but for what
-  the routing below holds: the gate compares the local target's parse;
-- dbt packages, which the gate refuses rather than reads.
-
-The ways a project's macros can decide relation names that the gate refuses:
-
-- a project macro named `generate_alias_name`, `generate_schema_name` or `generate_database_name`,
-  or one of those after a `<prefix>__`, such as `default__generate_alias_name` or
-  `duckdb__generate_schema_name`, which dbt's own versions of the three dispatch to, except one
-  `generate_schema_name` whose macro block is the gate's own text (`SCHEMA_MACRO`) character for
-  character: on BigQuery it returns a node's `schema` config trimmed of surrounding whitespace,
-  else the profile's dataset, and on any other target the profile's schema, reading nothing but
-  `target.type`, `target.schema` and that config, and calling no macro;
-- a project file `dispatch` entry for the `dbt` macro namespace, which those three dispatch in, or
-  a `dispatch` setting the gate cannot read as entries for other namespaces.
-
-The routing, which the gate holds (`ROUTES`: a folder of the project mapped to a BigQuery dataset
-and the relation names the folder holds; a test holds each to a data product's dataset in
-platform/gcp/warehouse.tf and to its `tables` in access/personas.yaml), and the rules the project's
-nodes are held to. The placement configs (`PLACEMENT`) are `schema`, `alias`, `enabled`,
-`database`, a snapshot's `target_schema` and `target_database`, and dbt-bigquery's names `dataset`,
-`project`, `target_dataset` and `target_project`, which dbt translates only on a BigQuery target.
-
-- On either tree, for each model, seed, snapshot and data test of the project, enabled or not, as
-  the local parse records it (it runs only the `config()` calls the local target reaches, and
-  records a generic test's YAML config already rendered, so those are left to the outcome below):
-  - a placement config set in a `config()` call (a node's SQL, or a generic test's own `config`,
-    which dbt records the same way) is refused, but a data test's `alias`, which dbt's generic
-    tests set there themselves;
-  - a placement config whose rendered value is not the value dbt records as written (dbt Jinja,
-    `none` included, or a later setting that overrides it) is refused;
-  - `database`, `target_schema`, `target_database` and the four dbt-bigquery names, written with a
-    value, are refused, and on a data test also `schema`, which places its stored failures;
-  - a model, seed or snapshot with a `schema` where the project has no allowed schema macro is
-    refused (dbt's own prefixes it with the profile's dataset).
-- On either tree, a model, seed, snapshot or data test of the project that the local parse
-  disables is refused (a disabled metric or semantic model is read as gone, as before).
-- On either tree, Jinja in any file of the project dbt parses (not `models/profiles.yml`, whose
-  settings the probes take only as literals) that names what dbt knows of its own invocation
-  (`INVOCATION`: `context`, `flags`, `invocation_args_dict`, `invocation_id`, `selected_resources`,
-  and dbt's macros
-  `should_full_refresh` and `should_store_failures`, which read a flag while the project is
-  parsed) is refused: both parses run `dbt parse`, so a placement turning on the command or its
-  flags would be read as a parse gives it, not as a real build's; so is `context`, dbt's whole
-  context, which reaches each of them by a key. A read is a name token of dbt's own Jinja lexer or
-  a word of a string token's decoded value (`context['flags']`, `dbt.get('should_full_refresh')`),
-  in the file's text or, for a schema file, in each string of its decoded YAML, which is what dbt
-  renders (so a YAML comment or escape hides none); a tag end inside a quoted string or a tag over
-  several lines is read as dbt reads it, and a text the lexer cannot read is refused. So are the
-  other ways to the invocation (`invocation_routes`): `dbt` but as `dbt.<macro>` (a key or a mapping
-  method reaches a flag macro by a name built from parts), `adapter` but as `adapter.<name>`, its
-  `config` (the runtime config, whose `args` are the command's), an `adapter.dispatch` whose macro
-  is not one string literal, and a name or string opening with `__`.
-- On the working tree: a model, seed or snapshot's `schema` is the dataset `ROUTES` gives its
-  folder, and none outside those folders; a routed folder's relation names (an alias, else the
-  node's name) are its route's tables, each built once.
-- On the working tree, the outcome: dbt-bigquery's own parse of the tree, run from the lock's
-  `bigquery` group in uv's cache with the network refused, beside the local parse and under the
-  same fixed environment, on each of two throwaway profiles (`PROBES`). Each is the tree's own
-  BigQuery output of `models/profiles.yml`, its name and every literal setting kept (the dataset
-  `intermediate` among them), with a stand-in token, an invented project and a free-tier region;
-  the two differ in project and region, the first region being the lab's. Refused, on either: a
-  model, seed, snapshot or function (a UDF, which `dbt build` creates as it does a model) of the
-  project that lands anywhere but its folder's route, else the profile's dataset, of the profile's
-  project; a data test placed anywhere but `dbt_test__audit` of the profile's project, where dbt
-  would put its stored failures; a routed folder whose relations are not its route's tables, each
-  once; a relation name holding a character other than a letter, a digit or `_` (dbt-bigquery
-  quotes it unescaped); a node's `pre_hook`, `post_hook`, `sql_header` or `grants`, and an
-  `on-run-*` hook of the project; a materialization the project defines; and a project macro
-  that overrides one of dbt's or dbt-bigquery's own by name, directly or as `<prefix>__<name>`
-  of one (the allowed schema macro aside), since no parse shows what such SQL and macros write.
-  This sees what the local parse cannot: a generic test's YAML config read rendered, a `config()`
-  call only the BigQuery target runs, a node enabled only there, whether they turn on the target's
-  type, name or literal settings, or on its project or region.
-- When the `bigquery` group is not in uv's cache, the gate fails and says to run `make sync`,
-  which caches it; any other failure of the BigQuery parse, dbt-bigquery not importing among them,
-  fails the gate with dbt's error class.
-
-Stated limits of the routing: a placement config dbt-bigquery adds after the locked version is not
-refused by the local rules until it is listed (a test compares the listed names with the locked
-adapter's `_ALIASES`), though the outcome check still sees where it places a node; a placement that
-turns on the environment, the clock or command-line `--vars` is read as the gate's fixed
-environment gives it, not as a real build's, and the BigQuery output's settings the environment
-renders (its method and token) as the probes set them (`PROBED`), not as a real build's; one that
-reaches the invocation by a name or a route the gate does not list (`INVOCATION`,
-`invocation_routes`) is read as a parse gives it; one that
-turns on the project or region being one
-named value (the real project's id, which no file may hold, or a third region) is read as the two
-probes give it; SQL a node's Jinja runs through `run_query` or a `statement` block when dbt
-executes it (a parse does not), and a project macro that overrides `ref` or `source` (which dbt
-provides as functions, not macros), are not read;
-the macro's text is compared, its behaviour rests on dbt's `target` (a project macro named `target`
-makes the pinned dbt's parse fail); and since both trees are read with the working tree's gate, a
-change to `SCHEMA_MACRO` makes an `origin/main` holding the old text unreadable.
-
-Stated limits of that refusal: it rests on dbt's default implementations of the three, in the dbt
-the lock pins, calling no other macro (the database one asks the adapter for a model's catalog
-integration, which the local DuckDB adapter offers none of); a macro dbt calls only when it runs
-models, not when it parses them, such as `generate_latest_version_pointer_alias` (the name of an
-extra view of a versioned model, not the relation a semantic model reads), is not refused.
-
-The gate fails when:
-
-- the clone holds no `origin/main`, or HEAD does not contain it (merge it first, so of two
-  branches that bump one metric to the same version, the second is compared with the first);
-- git cannot list `origin/main`'s tree or read its files (`ls-tree` or `cat-file` fails, as for
-  an object a partial clone cannot fetch);
-- either tree has its dbt project file somewhere other than `models/dbt_project.yml`;
-- either tree holds, in what dbt reads, a symbolic link or a submodule; declares dbt packages
-  (`packages.yml`, `dependencies.yml`); has a project file holding Jinja, or a path setting that is
-  absolute or outside the tree; defines a macro that decides relation names or sets a `dispatch`
-  entry for the `dbt` namespace (both above); breaks a rule of the routing (above); holds dbt
-  Jinja where dbt renders it in a semantic model or metric entry, or in the entry of a model, seed
-  or snapshot a semantic model reads or a time spine is (dbt renders that Jinja with the
-  environment, command-line variables and the clock);
-- dbt cannot parse either tree, or the working tree on the BigQuery target: the message names the
-  tree and dbt's error class, never dbt's own output; a parse, local or BigQuery, that fails only
-  by leaving a semantic model's `node_relation` unset, which a backward step of the wall clock
-  during the parse causes, is run once more first, and the message says when the failure is that
-  second parse's;
-- the lock's `bigquery` group is not in uv's cache (above);
-- a metric `origin/main` defines is gone from the working tree or renamed;
-- a metric's definition changed and its version did not go up, or its version went down;
-- a metric has no version that is an integer from 1 to 2^53 - 1, or no owner.
-
-It passes a new metric, an unchanged one, a changed one with a higher version, a higher version
-alone, and an owner changed alone. A metric `origin/main` defines without a version counts as
-version 0 there, so the first versions pass; while `origin/main` holds no `dbt_project.yml` at all,
-the first metrics pass.
-
-The comparison reads `origin/main` from the clone, with no network, so it compares with the
-`origin/main` last fetched: a stale one cannot be told apart offline, which is why the gates record
-of a change is taken after merging the newest default branch into it. A termination signal ends a
-run as an exit does, removing its temporary folders.
-"""
+`make metric-versions` compares dbt's parse of `origin/main` with the working tree: the metric
+definitions, the routing and placement rules on both trees, and the BigQuery outcome on the
+working tree."""
 
 import hashlib
 import json
@@ -191,7 +23,7 @@ from typing import Any
 
 import yaml
 
-# The lock groups' environments (platform/group_env.py), found from this file wherever it runs.
+# Resolved from this file's location, so the gate runs from any directory.
 sys.path.append(str(Path(__file__).resolve().parents[1] / "platform"))
 import group_env  # noqa: E402
 
@@ -200,16 +32,10 @@ HERE = Path(__file__).resolve().parent
 BASE = "origin/main"
 PROJECT = "models"
 PROJECT_FILE = f"{PROJECT}/dbt_project.yml"
-# The files that declare dbt packages, which the gate does not read.
 PACKAGE_FILES = ("packages.yml", "dependencies.yml")
-# The macros that decide a relation's name, which a project can make read the environment: a
-# project macro of one of these names, or of one of them after `<prefix>__` (the `default__` and
-# `<adapter>__` implementations dbt's own macros dispatch to), is refused.
+# Macros that decide relation names could read the environment, so a project may not define them.
 RELATION_MACROS = ("generate_alias_name", "generate_schema_name", "generate_database_name")
-# The one relation macro a project may define: `generate_schema_name` with exactly this text (dbt's
-# parse of the macro block, from `{% macro` to `{%- endmacro %}`). On BigQuery it returns a node's
-# `schema` config trimmed of surrounding whitespace, else the profile's dataset; on any other target
-# the profile's schema.
+# The one relation macro a project may define; the gate compares its text exactly.
 SCHEMA_MACRO_NAME = "generate_schema_name"
 SCHEMA_MACRO = (
     "{% macro generate_schema_name(custom_schema_name, node) -%}\n"
@@ -224,30 +50,21 @@ SCHEMA_MACRO = (
 
 @dataclass(frozen=True)
 class Route:
-    """Where the models, seeds and snapshots of one folder are built on BigQuery: the dataset,
-    and the relation names the folder holds, which are the data product's `tables`."""
+    """The BigQuery dataset a routed folder builds in, and the relation names it holds."""
 
     dataset: str
     tables: tuple[str, ...]
 
 
-# The routing that macro implements, which the project file's `+schema` settings must match: each
-# folder of the project (as dbt gives a node's path, relative to `models/`) mapped to the BigQuery
-# dataset its models, seeds and snapshots are built in and the relations it holds. A node in no
-# folder here has no `schema` config. A test holds each route to a data product's dataset in
-# platform/gcp/warehouse.tf and to that product's `tables` in access/personas.yaml.
+# Each folder's dataset and relations, which the project's `+schema` settings must match.
 ROUTES = {
     "models/marts/group_totals": Route("group_totals", ("group_totals", "group_totals_left_out")),
 }
-# The kinds of node that are built as relations, whose routing the gate checks.
 BUILT = ("model", "seed", "snapshot")
-# Configs that would place a node outside the routing: another database (a BigQuery project), and
-# a snapshot's own schema or database, which dbt uses in place of the schema macro.
 UNROUTED = ("database", "target_schema", "target_database")
-# dbt-bigquery's own names for the placement configs (`BigQueryCredentials._ALIASES`, which a test
-# compares with the locked adapter's): dbt translates them only on a BigQuery target, so the local
-# parse the gate reads keeps them under these names; each is refused. Written as pairs, which the
-# fresh-clone scan does not read as a project setting.
+# dbt-bigquery's names for the placement configs; dbt translates them only on BigQuery, so they are
+# refused.
+# Pairs, so the fresh-clone scan does not read them as a project setting.
 BIGQUERY_ALIASES: dict[str, str] = dict(
     (
         ("dataset", "schema"),
@@ -256,80 +73,43 @@ BIGQUERY_ALIASES: dict[str, str] = dict(
         ("target_project", "target_database"),
     )
 )
-# Every config key the gate refuses outright on a node, where dbt records it as written; a data
-# test also may not set `schema`, which places its stored failures.
+# A data test may not set `schema` either, since it places its stored failures.
 REFUSED_CONFIGS = (*UNROUTED, *BIGQUERY_ALIASES)
-# The configs that decide whether and where a node is built: each, when a node sets it, must be the
-# literal dbt renders, and none may be set in a `config()` call (a node's SQL, or a generic test's
-# own `config`, which dbt records the same way), so the local parse places the node as BigQuery's.
+# Placement configs must be literals dbt records as written, never set in a `config()` call.
 PLACEMENT = ("schema", "alias", "enabled", *REFUSED_CONFIGS)
-# The kinds of node held to the placement rules: the built ones, and data tests, whose stored
-# failures are built as tables.
 PLACED = (*BUILT, "test")
-# The macro namespace dbt's own macros, the three above among them, dispatch in.
 DBT_NAMESPACE = "dbt"
-# The outcome check: dbt-bigquery's parse of the working tree, run by the Python of the lock's
-# `bigquery` group's one environment (platform/group_env.py: built once per lock from uv's cache
-# with no network, `uv sync --frozen --offline --only-group bigquery`, so it holds neither the
-# project nor `dev`'s dbt-core pins), in a fresh process per parse with no network (every proxy
-# variable pointed at a port nothing listens on, `semantics/offline` on `PYTHONPATH`, whose
-# `sitecustomize` ends the process at its first connection or name lookup), on a throwaway profile
-# that names an invented project and a stand-in token.
+# dbt-bigquery's parse of the working tree, run offline in the `bigquery` group's environment.
 BIGQUERY_GROUP = "bigquery"
 CLOSED = "http://127.0.0.1:9"
 PROXIES = ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy")
-# What uv prints when `--offline` finds a package missing from its cache.
+# uv's message when `--offline` finds a package missing from its cache.
 NOT_CACHED = "Network connectivity is disabled"
 NOT_CACHED_ADVICE = (
     "the lock's bigquery group is not in uv's cache, so where the nodes land on BigQuery cannot be"
     " read: run `make sync`, which caches it"
 )
-# The two throwaway profiles the outcome check parses the working tree on: each is the tree's own
-# `models/profiles.yml` BigQuery output, its name and every setting written as a literal kept, with
-# an invented project, a stand-in token and one of the free-tier regions in place of what the real
-# build reads from the environment. They differ in project and region (the first is the lab's,
-# platform/gcp/variables.tf), so a placement that turns on either is off its route in one of them.
+# Two throwaway profiles that differ in project and region, so a placement on either is caught.
 PROBES = (("probe-project", "us-central1"), ("probe-other-project", "us-east1"))
 PROFILES_FILE = f"{PROJECT}/profiles.yml"
 BIGQUERY_TYPE = "bigquery"
-# What the real output reads from the environment, which each probe sets itself.
 PROBED = {"method": "oauth-secrets", "token": "stand-in"}
-# The dataset dbt places every data test in, where its stored failures would be written.
 TEST_SCHEMA = "dbt_test__audit"
-# The kinds of node the outcome check places: the placed ones, and dbt's functions (UDFs), which
-# `dbt build` creates in a dataset as it does a model; an `operation` (an `on-run-*` hook) runs SQL
-# no parse places, and is refused.
 OUTCOME_KINDS = (*PLACED, "function")
 OPERATION = "operation"
-# A node's configs that run SQL besides its build, which no parse places (`grants` among them:
-# dbt grants each listed principal on the relation): each is refused.
 SIDE_SQL = ("pre_hook", "post_hook", "sql_header", "grants")
-# The characters a relation name may hold on the outcome check, so that dbt-bigquery's quoted
-# identifier is the relation the parse names and no more.
+# dbt-bigquery quotes names unescaped, so only these characters are allowed.
 RELATION_NAME = re.compile(r"[A-Za-z0-9_]+")
-# The prefix dbt gives a materialization's macro (`materialization_<name>_<adapter>`).
 MATERIALIZATION = "materialization_"
-# The largest integer the audit record (agent/audit.schema.json) carries exactly.
+# The largest integer the audit record carries exactly.
 MAX_VERSION = 2**53 - 1
-# What a component may change without changing the number of a metric built from it.
 WORDING = {"description", "label"}
-# Where dbt records the file and lines an entry came from.
 PLACE = {"metadata"}
-# The meta keys a metric's version does not name: the version itself, and who is accountable.
 UNVERSIONED_META = {"version", "owner"}
-# The schema-file keys whose entries define metrics and what they read.
 SEMANTIC_KEYS = ("semantic_models", "metrics")
-# The schema-file keys of what a semantic model can read or a time spine can be.
 READ_KEYS = ("models", "seeds", "snapshots")
 JINJA = ("{{", "{%", "{#")
-# What Jinja can read of the dbt invocation itself, which differs between the gate's `dbt parse`
-# and a real build (`flags.WHICH`, `--full-refresh`, `--store-failures` and the rest): dbt's
-# `flags`, `invocation_args_dict` and `invocation_id`, and dbt's own macros that read a flag while a
-# project is parsed, and `context`, dbt's whole context, which reaches each of them by a key. A
-# placement turning on any of them is not the build's, so the gate refuses each read by name, in
-# every file of the project dbt parses: a name token of dbt's own Jinja lexer, or a word of a string
-# token's value (`context['flags']`, `dbt.get('should_full_refresh')`), and in a schema file in each
-# string of the YAML as decoded, which is what dbt renders.
+# Names a real build reads differently from `dbt parse`, so a placement reading them is refused.
 INVOCATION = (
     "context",
     "flags",
@@ -339,21 +119,14 @@ INVOCATION = (
     "should_store_failures",
     "selected_resources",
 )
-# The other ways Jinja reaches the invocation, which `invocation_routes` refuses: dbt's macro
-# namespace by a key or a mapping method (`dbt['should_' ~ 'full_refresh']`), the adapter's runtime
-# config (`adapter.config.args`), a dispatch by a name not written whole, and Python's internals.
 MAPPING_METHODS = ("get", "items", "keys", "values", "pop", "setdefault", "copy", "update")
 INVOCATION_WORD = re.compile(r"\b(?:" + "|".join(INVOCATION) + r")\b")
-# Git's modes for a file and an executable file; anything else (a link, a submodule) is refused.
 FILE_MODES = ("100644", "100755")
 DUCKDB_FILE = "ledger_lab.duckdb"
 Block = dict[str, Any]
 
 
-# dbt's error when its parse leaves a semantic model's `node_relation` unset: it skips setting it
-# for a node whose wall-clock creation time is earlier than the parse's start, which a backward
-# step of the clock during the parse makes so. The error alone: one validation error, of that
-# field, for that reason. A text log breaks its lines; a JSON log writes the breaks as `\n`.
+# dbt skips `node_relation` for nodes created before the parse began, after a clock step back.
 NODE_RELATION_UNSET = re.compile(
     r"(?<!\d)1 validation error for PydanticSemanticModel(?:\s|\\n)+node_relation(?:\s|\\n)+"
     r"none is not an allowed value \(type=type_error\.none\.not_allowed\)"
@@ -361,17 +134,14 @@ NODE_RELATION_UNSET = re.compile(
 
 
 def node_relation_unset(output: str) -> bool:
-    """Whether dbt's output, or its error's text, holds the error of an unset `node_relation`."""
     return NODE_RELATION_UNSET.search(output) is not None
 
 
-# What a parse's failure message adds when it is the second parse's (`once_more`).
 SECOND_PARSE = ", on a second parse after the first left a semantic model's node_relation unset"
 
 
 def once_more[R](run: Callable[[], R], again: Callable[[R], bool]) -> tuple[R, bool]:
-    """`run`'s result, from a second run when the first one's result is `again`'s, and whether it
-    is the second run's: one more run at most, so a failure that repeats is reported."""
+    """Run `run`, and again when `again` flags its result; say if that run was the second."""
     first = run()
     if not again(first):
         return first, False
@@ -379,33 +149,27 @@ def once_more[R](run: Callable[[], R], again: Callable[[R], bool]) -> tuple[R, b
 
 
 class GateError(Exception):
-    """The comparison cannot be made; the message says why and what to do."""
+    """Raised when the comparison cannot be made."""
 
 
 class Unreadable(Exception):
-    """A tree's definitions cannot be read; the message says why."""
+    """Raised when a tree's definitions cannot be read."""
 
 
 @dataclass(frozen=True)
 class Metric:
-    """A metric as one tree defines it: its version and owner as written, and its definition."""
-
     version: object
     owner: object
     definition: Block
 
     @property
     def digest(self) -> str:
-        """The SHA-256 of the definition's canonical JSON: the same exactly when it is."""
         text = json.dumps(self.definition, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(text.encode()).hexdigest()
 
 
 @dataclass(frozen=True)
 class Parsed:
-    """What dbt's parse of one tree gives the comparison: its semantic manifest, and the project
-    file's `vars` as dbt loads them."""
-
     manifest: Block
     vars: object
     routes: Block
@@ -413,9 +177,6 @@ class Parsed:
 
 @dataclass(frozen=True)
 class Landed:
-    """Where dbt-bigquery's parse places one node of the project: its kind, name, path (relative
-    to `models/`), place in the tree, project, dataset and relation name."""
-
     kind: str
     name: str
     path: str
@@ -423,7 +184,6 @@ class Landed:
     database: str | None
     schema: str
     relation: str
-    # The configs set on the node that run SQL of their own besides its build (`SIDE_SQL`).
     side: tuple[str, ...] = ()
 
 
@@ -443,7 +203,7 @@ def first_line(result: subprocess.CompletedProcess[bytes]) -> str:
 
 
 def base_commit(repo: Path, base: str = BASE) -> str:
-    """The commit `base` names, which HEAD must contain; GateError otherwise."""
+    """Return the commit `base` names; GateError when HEAD does not contain it."""
     found = git(repo, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
     if found.returncode != 0:
         raise GateError(
@@ -470,9 +230,8 @@ def tree_id(repo: Path, commit: str) -> str:
 
 
 def project_folders(text: str) -> list[str]:
-    """The folders of the tree dbt reads, from the project file's text: the project folder and
-    every path its `*-paths` settings name; Unreadable on Jinja, or a path setting that is not a
-    relative path inside the tree."""
+    """The folders dbt reads: the project folder and each `*-paths` setting's; Unreadable on Jinja
+    or an outside path."""
     if any(mark in text for mark in JINJA):
         raise Unreadable(f"{PROJECT_FILE} holds Jinja, which dbt renders from outside the tree")
     try:
@@ -510,7 +269,6 @@ def refuse_packages(paths: Collection[str]) -> None:
 
 
 def blobs(repo: Path, shas: list[str]) -> list[bytes]:
-    """Each object's bytes, as git stores them (no attribute, filter or substitution applied)."""
     if not shas:
         return []
     found = git(repo, "cat-file", "--batch", stdin=("\n".join(shas) + "\n").encode())
@@ -529,9 +287,8 @@ def blobs(repo: Path, shas: list[str]) -> list[bytes]:
 
 
 def export_commit(repo: Path, commit: str, into: Path) -> bool:
-    """The files dbt reads of the commit's tree written into `into`, read as git stores them;
-    False when the tree has no dbt project; Unreadable on a failed read, a link or a submodule
-    among them, or a project file that is not at `models/dbt_project.yml`."""
+    """Write the files dbt reads from a commit's tree into `into`; False when it has no dbt
+    project."""
     listed = git(repo, "ls-tree", "-r", "-z", "--full-tree", commit)
     if listed.returncode != 0:
         raise Unreadable(f"git ls-tree of {commit} failed: {first_line(listed)}")
@@ -561,9 +318,7 @@ def export_commit(repo: Path, commit: str, into: Path) -> bool:
 
 
 def export_working(repo: Path, into: Path) -> None:
-    """The files dbt reads of the working tree (tracked or new, not ignored, a deleted one left
-    out) copied into `into`; Unreadable on a failed listing, or a link, a submodule or a path
-    outside the clone among them."""
+    """Write the files dbt reads from the working tree's tracked and new files into `into`."""
     project_file = repo / PROJECT_FILE
     if project_file.is_symlink() or not project_file.is_file():
         raise Unreadable(f"there is no dbt project at {PROJECT_FILE}")
@@ -596,8 +351,7 @@ def export_working(repo: Path, into: Path) -> None:
 
 
 def environment(work: Path) -> dict[str, str]:
-    """The environment a parse runs under: the caller's `PATH` and nothing else of its, and the
-    same fixed settings for both trees but for the paths of each parse's own temporary folder."""
+    """The fixed environment both parses run under: only the caller's PATH is inherited."""
     return {
         "PATH": os.environ.get("PATH", ""),
         "HOME": str(work / "home"),
@@ -610,7 +364,6 @@ def environment(work: Path) -> dict[str, str]:
 
 
 def parse_command(project: Path, report: Path) -> list[str]:
-    """The command of one parse: this file, in a process of its own (`parse_and_refuse`)."""
     return [
         sys.executable,
         "-I",
@@ -622,10 +375,8 @@ def parse_command(project: Path, report: Path) -> list[str]:
 
 
 def parse(tree: Path, work: Path, which: str, routed: bool = False) -> Parsed:
-    """What dbt's parse of the exported tree gives; Unreadable when dbt cannot parse it or it
-    holds what the gate refuses, and, when `routed`, a node off the gate's routing. A parse whose
-    only error is an unset `node_relation` is run once more. The message never carries dbt's own
-    output."""
+    """Run `dbt parse` on an exported tree; Unreadable on failure. The message never carries dbt's
+    own output."""
     project = tree / PROJECT
     for folder in ("home", "tmp"):
         (work / folder).mkdir(parents=True, exist_ok=True)
@@ -666,10 +417,7 @@ def parse(tree: Path, work: Path, which: str, routed: bool = False) -> Parsed:
 def jinja_at(
     key: str, entry: object, renders: Callable[[tuple[str | int, ...]], bool]
 ) -> Iterator[str]:
-    """Every place in a raw YAML entry of `key` where a string holds Jinja dbt renders: where
-    dbt's own renderer renders it (`renders`), and a description, which dbt renders later, but a
-    description outside the metrics of a model, seed or snapshot entry, wording no definition
-    holds."""
+    """Places in a raw YAML entry of `key` where dbt renders a Jinja string."""
     pending: list[tuple[tuple[str | int, ...], object]] = [((), entry)]
     while pending:
         path, value = pending.pop()
@@ -686,8 +434,7 @@ def jinja_at(
 
 
 def yaml_strings(value: object) -> Iterator[str]:
-    """Every string of a decoded YAML document, keys included: what dbt renders, after YAML's own
-    comments, escapes and folding are gone."""
+    """Every string of a decoded YAML document, keys included."""
     pending = [value]
     while pending:
         item = pending.pop()
@@ -700,13 +447,7 @@ def yaml_strings(value: object) -> Iterator[str]:
 
 
 def invocation_reads(path: str, *texts: str) -> list[str]:
-    """What the gate refuses of a file's Jinja reading the dbt invocation (`INVOCATION`), in each of
-    `texts` (the file's text, or for a schema file each string of its decoded YAML): each name
-    token of `INVOCATION` that dbt's own Jinja lexer finds, and each such word in a string token's
-    value as Jinja decodes it, so a delimiter inside a string literal, a tag over several lines, an
-    escape and whitespace control read as dbt reads them, while a comment, a `raw` block and the
-    text between tags hold no token that is read. A text the lexer cannot read is refused, since
-    what it would run is unknown."""
+    """The refused reads of the dbt invocation (`INVOCATION`) in a file's text or YAML strings."""
     from dbt_common.clients.jinja import get_environment
     from jinja2 import TemplateSyntaxError
 
@@ -743,10 +484,7 @@ def invocation_reads(path: str, *texts: str) -> list[str]:
 
 
 def invocation_routes(tokens: list[tuple[str, str]]) -> set[str]:
-    """The ways a token stream reaches dbt's invocation other than by its names: `dbt` but as
-    `dbt.<macro>`, `adapter` but as `adapter.<name>` other than its `config`, an
-    `adapter.dispatch` whose macro is not one string literal, and a name or string opening with
-    `__`, Python's internals."""
+    """The ways Jinja reaches the invocation other than by a name in `INVOCATION`."""
     routes: set[str] = set()
     padded = [*tokens, ("eof", ""), ("eof", "")]
     for n, (kind, value) in enumerate(tokens):
@@ -770,9 +508,7 @@ def invocation_routes(tokens: list[tuple[str, str]]) -> set[str]:
 
 
 def parse_and_refuse(project: Path, report: Path) -> int:
-    """Run in a process of its own: `dbt parse` of the project with the network refused, writing
-    to `report` the project's vars, dbt's error class and in-tree path when it fails, and what dbt
-    read that the gate refuses."""
+    """Run `dbt parse` in its own subprocess with the network refused, and write its report."""
     sys.path.insert(0, str(HERE / "offline"))
     from refusal import refuse_the_network  # pyright: ignore[reportMissingImports]
 
@@ -797,7 +533,6 @@ def parse_and_refuse(project: Path, report: Path) -> int:
         return 0
     project_file = load_yaml_text((project / "dbt_project.yml").read_text()) or {}
     project_vars = project_file.get("vars")
-    # dbt's and its adapter's own macros, installed beside dbt.
     installed = Path(dbt.__file__).resolve().parents[1]
     root = manifest.metadata.project_name
     read_by_semantics = {
@@ -893,11 +628,10 @@ def parse_and_refuse(project: Path, report: Path) -> int:
         if found_at.is_relative_to(installed):
             continue
         if not found_at.is_relative_to(tree):
-            # A second guard: the path settings checked before the parse keep dbt in the tree.
             refused.append("dbt read a file outside the tree")
             continue
         path = found_at.relative_to(tree).as_posix()
-        # dbt renders a schema file's strings after decoding its YAML, and the rest as written.
+        # dbt renders the decoded YAML strings, not the raw text.
         rendered = (
             list(yaml_strings(file.dict_from_yaml))
             if isinstance(file, SchemaSourceFile)
@@ -930,8 +664,8 @@ def parse_and_refuse(project: Path, report: Path) -> int:
 
 
 def bigquery_environment() -> Path:
-    """The folder of the `bigquery` group's environment, built from uv's cache with no network when
-    it is not; GateError when it cannot be (`group_failure` says why when the cache lacks it)."""
+    """The `bigquery` group's environment, built from uv's cache when missing; GateError when it
+    cannot be."""
     try:
         return group_env.environment(BIGQUERY_GROUP, repo=REPO)
     except group_env.UnbuiltError as e:
@@ -939,9 +673,7 @@ def bigquery_environment() -> Path:
 
 
 def offline_environment(extra: dict[str, str] | None = None) -> dict[str, str]:
-    """The environment of a command in the `bigquery` group: the caller's, with the group's
-    executables first on `PATH`, every proxy variable pointed at `CLOSED` and `semantics/offline`
-    on `PYTHONPATH`."""
+    """The `bigquery` group's environment: the caller's, with proxies pointed at a closed port."""
     env = group_env.run_environment(bigquery_environment(), dict(os.environ))
     env |= {name: CLOSED for name in PROXIES}
     env |= {"NO_PROXY": "", "no_proxy": "", "DBT_SEND_ANONYMOUS_USAGE_STATS": "false"}
@@ -950,15 +682,13 @@ def offline_environment(extra: dict[str, str] | None = None) -> dict[str, str]:
 
 
 def offline_command(*command: str) -> list[str]:
-    """`command` in the `bigquery` group's environment: its first word that environment's own
-    executable."""
     return group_env.command(bigquery_environment(), *command)
 
 
 def offline_run(
     *command: str, extra: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """A command run in the `bigquery` group from uv's cache, with no network."""
+    """Run a command in the `bigquery` group's environment, with no network."""
     return subprocess.run(  # noqa: S603
         offline_command(*command),
         capture_output=True,
@@ -970,19 +700,15 @@ def offline_run(
 
 
 def group_failure(stderr: str) -> str | None:
-    """Why the `bigquery` group could not run, from what the command wrote, or None when the
-    failure is not the group's: its packages are not in uv's cache."""
+    """Why the `bigquery` group could not run, or None when the failure is another one."""
     if NOT_CACHED in " ".join(stderr.split()):
         return NOT_CACHED_ADVICE
     return None
 
 
 def probe_profile(tree: Path, project: str, location: str) -> Block:
-    """The throwaway profile of one probe: the tree's own BigQuery output of `models/profiles.yml`
-    (the one output whose `type` is the literal `bigquery`, of the profile `dbt_project.yml`
-    names), as its target, with its name and every literal setting kept and `PROBED`, `project` and
-    `location` in place of the rest; Unreadable when there is no such output, or its `dataset` is
-    not a literal."""
+    """One throwaway profile: the tree's BigQuery output with a stand-in token and an invented
+    project."""
     try:
         name = yaml.safe_load((tree / PROJECT_FILE).read_text())["profile"]
         outputs = yaml.safe_load((tree / PROFILES_FILE).read_text())[name]["outputs"]
@@ -1008,8 +734,6 @@ def probe_profile(tree: Path, project: str, location: str) -> Block:
 
 
 def bigquery_command(project: Path, work: Path) -> list[str]:
-    """The command of one BigQuery parse: this file, in the `bigquery` group
-    (`parse_on_bigquery`)."""
     return offline_command(
         "python", str(Path(__file__).resolve()), "--bigquery-parse", str(project), str(work)
     )
@@ -1018,9 +742,7 @@ def bigquery_command(project: Path, work: Path) -> list[str]:
 def start_bigquery(
     tree: Path, work: Path, probe: tuple[str, str] = PROBES[0]
 ) -> subprocess.Popen[str]:
-    """dbt-bigquery's parse of the exported tree (`parse_on_bigquery`) on one probe's profile
-    (`probe_profile`), started in a process group of its own, so it runs beside the local parse and
-    can be ended whole; Unreadable when the tree's profile has no BigQuery output to probe."""
+    """Start dbt-bigquery's parse on one probe in its own process group, to end it whole."""
     (work / "profiles").mkdir(parents=True, exist_ok=True)
     profile = probe_profile(tree, *probe)
     (work / "profiles" / "profiles.yml").write_text(yaml.safe_dump(profile))
@@ -1036,7 +758,6 @@ def start_bigquery(
 
 
 def end(child: subprocess.Popen[str]) -> None:
-    """The BigQuery parse ended, with every process it started, if it still runs."""
     if child.poll() is None:
         os.killpg(child.pid, signal.SIGKILL)
         child.wait()
@@ -1044,16 +765,12 @@ def end(child: subprocess.Popen[str]) -> None:
 
 @dataclass(frozen=True)
 class Finished:
-    """A finished BigQuery parse: the report it wrote (None when it wrote none or failed), its
-    exit status and its standard error."""
-
     found: Block | None
     status: int
     stderr: str
 
 
 def bigquery_report(child: subprocess.Popen[str], work: Path) -> Finished:
-    """The BigQuery parse `child`, waited for."""
     _, stderr = child.communicate()
     report = work / "report.json"
     ok = child.returncode == 0 and report.is_file()
@@ -1064,10 +781,7 @@ def bigquery_report(child: subprocess.Popen[str], work: Path) -> Finished:
 def bigquery_refusals(
     child: subprocess.Popen[str], work: Path, restart: Callable[[], subprocess.Popen[str]]
 ) -> list[str]:
-    """What the BigQuery parse found off the gate's routing, each marked as BigQuery's; GateError
-    when the `bigquery` group cannot run, Unreadable when dbt cannot parse the tree on BigQuery. A
-    parse whose only error is an unset `node_relation` is run once more, by `restart`. The message
-    never carries dbt's own output."""
+    """The placements the BigQuery parse refuses, each marked as BigQuery's."""
     started = [child]
 
     def run() -> Finished:
@@ -1102,11 +816,7 @@ def bigquery_refusals(
 
 
 def parse_on_bigquery(project: Path, work: Path) -> int:
-    """Run in the `bigquery` group (`start_bigquery`): `dbt parse` of the project on the probe's
-    profile in `work/profiles`, under the gate's fixed environment (`environment`) with every proxy
-    variable pointed at `CLOSED`, writing to
-    `work/report.json` dbt's error class when it fails, else where each node of the project lands
-    (`landed`) and what lands off the routing (`placed_off`)."""
+    """Run `dbt parse` on a probe's profile in the `bigquery` group; write where each node lands."""
     fixed = environment(work) | {name: CLOSED for name in PROXIES}
     os.environ.clear()
     os.environ.update(fixed)
@@ -1165,7 +875,7 @@ def parse_on_bigquery(project: Path, work: Path) -> int:
 
 
 def side_sql(config: Any, key: str) -> bool:
-    """Whether a node's config sets `key` (a hook list or a SQL header) to anything."""
+    """Whether a node's config sets `key` to anything."""
     value = getattr(config, key, None)
     if value is None and hasattr(config, "get"):
         value = config.get(key)
@@ -1173,7 +883,7 @@ def side_sql(config: Any, key: str) -> bool:
 
 
 def unprefixed(macro: str) -> str:
-    """A macro's name without the `<prefix>__` of a dispatched implementation."""
+    """A macro's name without its `<prefix>__`."""
     return macro.split("__", 1)[-1]
 
 
@@ -1184,13 +894,7 @@ def placed_off(
     project: str,
     dataset: str,
 ) -> list[str]:
-    """What dbt-bigquery's parse of the working tree places off the gate's routing: a model, seed
-    or snapshot outside its route's dataset (`ROUTES`, else the profile's `dataset`) or the
-    profile's `project`; a data test outside `TEST_SCHEMA` or that project; a routed folder whose
-    relations are not its route's tables; and a macro of the project that is a materialization,
-    or that overrides one of the `installed` macros of dbt and dbt-bigquery by name (directly, or
-    as `<prefix>__<name>` of one), whose writes no parse shows, but the allowed schema macro.
-    `macros` holds each project macro's name, place in the tree and text."""
+    """The working tree's placements that fall off the routing or the profile's project."""
     found: list[str] = []
     bases = {unprefixed(name) for name in installed}
     for name, place, text in macros:
@@ -1239,21 +943,18 @@ def placed_off(
 
 
 def allowed_macro(name: str, text: str) -> bool:
-    """Whether a project macro that decides relation names is the one the gate allows: named
-    `generate_schema_name`, its macro block exactly `SCHEMA_MACRO`, character for character."""
+    """Whether a relation macro is the one `SCHEMA_MACRO` the gate allows."""
     return name == SCHEMA_MACRO_NAME and text == SCHEMA_MACRO
 
 
 def folder_of(path: str) -> str | None:
-    """The folder of `ROUTES` that holds a node at this path (relative to `models/`), or None
-    when no folder, or more than one, does."""
+    """The `ROUTES` folder holding a node at this path, or None."""
     found = [folder for folder in ROUTES if path == folder or path.startswith(folder + "/")]
     return found[0] if len(found) == 1 else None
 
 
 def route(path: str) -> str | None:
-    """The dataset `ROUTES` builds a node at this path (relative to `models/`) in, or None for
-    the profile's dataset."""
+    """The dataset `ROUTES` gives a node at this path, or None for the profile's dataset."""
     folder = folder_of(path)
     return ROUTES[folder].dataset if folder else None
 
@@ -1261,15 +962,7 @@ def route(path: str) -> str | None:
 def unroutable(
     what: str, kind: str, config: Block, unrendered: Block, in_call: Block, macro_allowed: bool
 ) -> list[str]:
-    """Why a node's placement cannot be read from its parse, on either tree, or nothing. `kind` is
-    its resource type, `config` its rendered `PLACEMENT` configs, `unrendered` the config dbt
-    records as written (the project file, properties files and `config()` calls), and `in_call`
-    what a `config()` call set. Refused: a `PLACEMENT` key in a `config()` call (but a data test's
-    `alias`, which dbt's generic tests set there themselves); a `PLACEMENT` key whose rendered value
-    is not its written value (dbt Jinja, or a later setting that overrides it); a key of
-    `REFUSED_CONFIGS`, and on a data test `schema`, written anywhere; and on a model, seed or
-    snapshot, a `schema` where the project has no allowed schema macro (dbt's own prefixes it with
-    the profile's dataset)."""
+    """Why a node's placement cannot be read from its parse, or None."""
     found: list[str] = []
     test = kind == "test"
     for key in PLACEMENT:
@@ -1300,10 +993,7 @@ def unroutable(
 
 
 def off_tables(nodes: list[tuple[str, str, str]]) -> list[str]:
-    """The working tree's routed folders whose relations are not their route's `tables`: a node
-    in such a folder whose relation name (its alias, else its name) is not one of them, and a
-    table none of them builds, or more than one does. `nodes` holds each built node's path, its
-    place in the tree and its relation name."""
+    """Routed folders whose relations are not exactly their route's tables."""
     found: list[str] = []
     held: dict[str, list[str]] = {folder: [] for folder in ROUTES}
     for path, place, relation in sorted(nodes):
@@ -1327,8 +1017,7 @@ def off_tables(nodes: list[tuple[str, str, str]]) -> list[str]:
 
 
 def off_route(what: str, path: str, schema: object) -> list[str]:
-    """A built node of the working tree whose `schema` config is not the one `ROUTES` gives its
-    path (none outside the routes), or nothing."""
+    """A built node whose `schema` config is not the one `ROUTES` gives its path, or nothing."""
     expected = route(path)
     if schema == expected:
         return []
@@ -1340,14 +1029,12 @@ def off_route(what: str, path: str, schema: object) -> list[str]:
 
 
 def names_relations(macro: str) -> bool:
-    """Whether a project macro of this name decides relation names: one of `RELATION_MACROS`, or
-    one of them after a `<prefix>__`, which dbt's dispatch of them can reach."""
+    """Whether a project macro of this name decides relation names."""
     return any(macro == name or macro.endswith(f"__{name}") for name in RELATION_MACROS)
 
 
 def routes_dbt_macros(dispatch: object) -> bool:
-    """Whether the project file's `dispatch` setting holds an entry for dbt's own macro
-    namespace, or one the gate cannot read as an entry for another namespace."""
+    """Whether the `dispatch` setting reaches dbt's own macro namespace."""
     if dispatch is None:
         return False
     if not isinstance(dispatch, list):
@@ -1359,7 +1046,6 @@ def routes_dbt_macros(dispatch: object) -> bool:
 
 
 def in_tree(project: Path, original: str, tree: Path) -> str:
-    """A path dbt gives relative to the project, as a path in the tree, or a mark of none."""
     place = (project / original).resolve()
     return (
         place.relative_to(tree).as_posix() if place.is_relative_to(tree) else "(outside the tree)"
@@ -1367,8 +1053,8 @@ def in_tree(project: Path, original: str, tree: Path) -> str:
 
 
 def failure(error: object, project: Path, tree: Path) -> str:
-    """What the gate says of dbt's failure: the error's class and, when dbt names one inside the
-    tree, the file's path in the tree; never dbt's own text."""
+    """The gate's message for dbt's failure: the error class and any in-tree path, never dbt's
+    text."""
     said = type(error).__name__ if error is not None else "it reported errors"
     node = getattr(error, "node", None)
     original = getattr(node, "original_file_path", None)
@@ -1380,8 +1066,7 @@ def failure(error: object, project: Path, tree: Path) -> str:
 
 
 def normal(value: Any, drop: Collection[str] = ()) -> Any:
-    """The value as compared: keys in `drop` and dbt's places left out at every depth, strings
-    stripped."""
+    """The value as compared: `drop` keys and dbt's placements left out, strings stripped."""
     if isinstance(value, dict):
         return {
             str(k): normal(v, drop) for k, v in value.items() if k not in drop and k not in PLACE
@@ -1395,17 +1080,13 @@ def normal(value: Any, drop: Collection[str] = ()) -> Any:
 
 @dataclass
 class Parts:
-    """What one metric is built from, as MetricFlow's model of the manifest names it."""
-
     metrics: set[str]
     measures: set[str]
     semantic_models: set[str]
 
 
 def parts(metric: object, granularities: list[str]) -> Parts:
-    """The metrics, measures and semantic models a parsed metric names anywhere in it: its input
-    metrics, its input measures, every metric its filters read, and the semantic model a metric
-    with its own aggregation reads."""
+    """The metrics, measures and semantic models a parsed metric names."""
     from metricflow_semantic_interfaces.implementations.filters.where_filter import (
         PydanticWhereFilter,
     )
@@ -1441,9 +1122,7 @@ def parts(metric: object, granularities: list[str]) -> Parts:
 def definitions(
     manifest: Block, project_vars: object = None, routes: Block | None = None
 ) -> dict[str, Metric]:
-    """Every metric of a semantic manifest dbt wrote, with its definition; every definition holds
-    the project file's `vars`, and the `schema` config (`routes`, from the parse) of the node each
-    semantic model it reads and each time spine is built from."""
+    """Every metric's definition from a semantic manifest, with the vars and schemas it uses."""
     routes = routes or {}
     model_routes = routes.get("semantic_models") or {}
     from metricflow_semantic_interfaces.implementations.semantic_manifest import (
@@ -1507,8 +1186,7 @@ def semantic(
     models: dict[str, Block],
     routes: Block,
 ) -> dict[str, Block]:
-    """The semantic models the metrics read, with every one they join through a shared entity,
-    each with only the measures resolved to and the `schema` config of the node it reads."""
+    """The semantic models the metrics read, and those they join through a shared entity."""
     owners = {
         m["name"]: name for name, model in models.items() for m in model.get("measures") or []
     }
@@ -1533,8 +1211,7 @@ def semantic(
 
 
 def read(tree: Path, work: Path, which: str, routed: bool = False) -> dict[str, Metric]:
-    """Every metric dbt reads from the exported tree's project, with its definition; Unreadable
-    when the tree cannot be parsed or holds what the gate refuses."""
+    """The metrics dbt reads from an exported tree; Unreadable when it cannot be parsed."""
     parsed = parse(tree, work, which, routed)
     return definitions(parsed.manifest, parsed.vars, parsed.routes)
 
@@ -1587,13 +1264,11 @@ def compare(
     return True, report + (f"; new: {', '.join(new)}" if new else "")
 
 
-# Each tree id's definitions, once read in this process: a tree id names every byte of the tree,
-# and the gate fixes the environment, so a second parse of the same id reads the same.
 _PUBLISHED: dict[str, dict[str, Metric]] = {}
 
 
 def published_metrics(repo: Path, commit: str, base: str, work: Path) -> dict[str, Metric]:
-    """`base`'s metrics, read from its exported tree; GateError when it cannot be read."""
+    """`base`'s metrics, read from its exported tree."""
     key = tree_id(repo, commit)
     if key not in _PUBLISHED:
         tree = work / "tree"
@@ -1607,7 +1282,7 @@ def published_metrics(repo: Path, commit: str, base: str, work: Path) -> dict[st
 
 
 def check(repo: Path = REPO, base: str = BASE) -> tuple[bool, str]:
-    """The working tree's metrics against `base`'s, both as dbt reads them."""
+    """Compare the working tree's metrics with `base`'s."""
     commit = base_commit(repo, base)
     with tempfile.TemporaryDirectory(prefix="metric-versions-") as scratch:
         (Path(scratch) / "base").mkdir()
@@ -1642,7 +1317,7 @@ def check(repo: Path = REPO, base: str = BASE) -> tuple[bool, str]:
 
 
 def stop(signum: int, _frame: object) -> None:
-    """A termination ends the run as an exit does, so its temporary folders are removed."""
+    """A termination ends the run as an exit does, removing its temporary folders."""
     sys.exit(128 + signum)
 
 

@@ -1,11 +1,5 @@
--- The landed contracts, every column as landed, then what the suite's rules read: the award as a
--- number and the approval day as a yyyymmdd number, null for a day no calendar has; how many rows the contract has, and a
--- contract's number on its first row when it has several; the order number's format (a digit as
--- 9, a letter as A); whether the award is negative or zero, the revision number not a number, the
--- row a further copy of a revision already listed, a start or end year outside 1900 to 2099, or
--- the end before the start, or a start or end day no calendar has; whether the vendor id is missing; whether the vendor name is hashed,
--- and the vendor id hashed where the name is not or the other way round; the hashed name; and
--- whether a hashed row kept what describes the vendor.
+-- Quality flags over the landed City contracts: each row as landed, plus the typed values and the
+-- per-row rule columns the suite reads.
 with numbered as (
     select
         *,

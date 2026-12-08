@@ -1,13 +1,7 @@
-# Column-level access: one policy-tag taxonomy, a policy tag per tag in access/columns.yaml with
-# the built-in masking rule it names, and per tag the personas that read it in clear (fine-grained
-# reader on the tag) or masked (masked reader on its masking rule). A persona with neither is
-# refused the column. All in the datasets' region, as BigQuery requires. Policy tags, masking
-# rules and their IAM are free; the models attach the tags to columns when they create tables.
 
 locals {
   columns = { for t in yamldecode(file("${path.module}/../../access/columns.yaml")).tags : t.id => t }
 
-  # The catalogue's masking rules as BigQuery's built-in masking expressions.
   masking_expressions = {
     nullify     = "ALWAYS_NULL"
     hash        = "SHA256"
@@ -30,8 +24,7 @@ resource "google_data_catalog_taxonomy" "sensitive" {
   description            = "Policy tags for the columns that hold bank details or stand for a person."
   activated_policy_types = ["FINE_GRAINED_ACCESS_CONTROL"]
 
-  # Deleting the taxonomy deletes its policy tags, and a column whose tag is gone is no longer
-  # protected by it: the owner removes it by hand, never as a side effect of an apply.
+  # Destroying a taxonomy leaves its columns unprotected: the owner removes it by hand.
   lifecycle {
     prevent_destroy = true
   }
@@ -43,8 +36,7 @@ resource "google_data_catalog_policy_tag" "sensitive" {
   display_name = each.key
   description  = each.value.marks
 
-  # A deleted tag can leave its columns unprotected; renaming a tag in access/columns.yaml is a
-  # delete and a create, so it stops here for the owner to decide.
+  # Renaming a tag is a delete and a create, so it stops here for the owner.
   lifecycle {
     prevent_destroy = true
   }
@@ -77,8 +69,7 @@ resource "google_bigquery_datapolicy_data_policy_iam_member" "persona_reads_mask
   member         = "serviceAccount:${google_service_account.persona[each.value.persona].email}"
 }
 
-# The agent builds the models, which copy tagged columns from layer to layer: masked, it would
-# store the mask, so it reads every tag in clear.
+# The agent copies tagged columns between layers; masked, it would store the mask.
 resource "google_data_catalog_policy_tag_iam_member" "agent_reads_in_clear" {
   for_each   = google_data_catalog_policy_tag.sensitive
   policy_tag = each.value.name
@@ -86,7 +77,6 @@ resource "google_data_catalog_policy_tag_iam_member" "agent_reads_in_clear" {
   member     = "serviceAccount:${data.google_service_account.agent.email}"
 }
 
-# Setting a policy tag on a column needs reading the taxonomy, granted on the taxonomy itself.
 resource "google_data_catalog_taxonomy_iam_member" "agent_reads_taxonomy" {
   taxonomy = google_data_catalog_taxonomy.sensitive.name
   role     = "roles/datacatalog.viewer"

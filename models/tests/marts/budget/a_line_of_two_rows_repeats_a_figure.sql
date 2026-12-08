@@ -1,5 +1,3 @@
--- Fails on every line made of two served rows whose rows repeat no non-zero figure at any moment:
--- two rows become one line only on the file's evidence, a figure served on both.
 with repeats as (
     select
         fiscal_year,

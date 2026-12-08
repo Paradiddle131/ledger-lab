@@ -1,23 +1,6 @@
-"""The City of Chicago's contracts: how they land, and the profile of their mess.
+"""The City of Chicago's contracts as they land, and the profile of their mess.
 
-`TABLE` is how the shared Chicago landing (`table.py`) turns the verified CSV into Parquet, together
-with the payments as one set (`together.py`). A vendor who is a person, or may be one, leaves only
-as a keyed hash, with the vendor id on that row hashed beside it (the same id stays in clear on a
-row whose vendor name is clear). On their rows the purchase-order description (which repeats the
-name in truncated and reordered forms no replacement catches), ZIP code and the link to the signed
-contract are blanked. The street address columns are left out on every row, since they carry contact
-people (`ATTN`, `C/O`) and nothing needs them. On every row a description holding a name either
-table hashes, in any order and punctuation, or a marker introducing a person (the estate of, a
-deceased) is blanked; an organisation row's description is otherwise landed as served, the remaining
-place a person's name could sit unseen. The contract and specification numbers stay in clear, as the
-keys that tie payments to contracts; the City's public search can look a hashed vendor up by them. A
-company named after a person passes in clear, as the pseudonymiser allows, even where that person is
-hashed on other rows. Every column lands as the text the publisher served, with blanks as nulls;
-typing is the models' job.
-
-`profile` counts the mess the models must survive: contracts carrying several revisions, negative
-awards (revisions that lower an award), revision numbers that are not numbers, the order-number
-formats in use, and how many hashed rows still carry a contract or specification number.
+`TABLE` hashes a person-vendor and its id, and drops street addresses.
 """
 
 from pathlib import Path
@@ -72,7 +55,6 @@ class Profile(TypedDict):
 
 
 def profile(path: Path) -> Profile:
-    """The landed file's mess, counted."""
     con, one = counter(path)
     shapes = con.execute(
         "SELECT regexp_replace(regexp_replace(purchase_order_contract_number, '[0-9]', '9', 'g'),"

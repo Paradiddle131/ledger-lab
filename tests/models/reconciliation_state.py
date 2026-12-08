@@ -1,12 +1,6 @@
-"""The reconciliation's accepted state over the landed files, and how today's differs from it.
+"""The reconciliation's accepted state over the landed files, and how today's state differs.
 
-Two records of one accepted run: a digest per break class (SHA-256 of the class's contract numbers
-each with its excess to the cent, sorted), committed in the landed test, and the per-contract
-list itself, written beside the landing (`<landing>.reconciliation.csv`, outside the landing
-folder and outside git) by `make reconcile-accept`. The digests prove in any clone that a class
-holds exactly the accepted contracts and amounts; the list, where present, names the contract
-numbers that entered, left or changed excess. Running this module accepts today's state: it builds
-the project over the landing, writes the list and prints the table and digests to pin.
+Running this module accepts today's state.
 """
 
 import csv
@@ -31,8 +25,6 @@ Rows = dict[str, dict[str, Decimal]]
 
 
 def break_rows(build: Build) -> Rows:
-    """Each break class's contract numbers with their excess over the award held to, or what was
-    paid where the contracts table lacks the number."""
     rows: Rows = {kind: {} for kind in BREAKS}
     for kind, number, excess in query(
         build,
@@ -74,7 +66,6 @@ def read_accepted(path: Path) -> Rows:
 
 
 def changes(accepted: Rows, now: Rows) -> list[str]:
-    """One line per contract number that entered, left or changed excess in a break class."""
     lines = []
     for kind in sorted(accepted.keys() | now.keys()):
         before, after = accepted.get(kind, {}), now.get(kind, {})

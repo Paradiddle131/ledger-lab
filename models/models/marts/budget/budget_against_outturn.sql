@@ -1,19 +1,6 @@
--- One row per budget line of the Dutch central government, year and kind of amount, for the years
--- the fiscal calendar covers: each budget moment in its own column as the file serves it, the
--- year's current budget (the figure of the latest moment the file serves for that year) with the
--- moment it came from, the outturn in its own column beside it, and whether the line holds a zero
--- the file may have served in place of a figure.
---
--- A budget line is what the publisher serves for one article: usually one served row, but some
--- articles are served on two rows that each carry some of the moments and repeat the others.
--- Served rows of one year, kind, chapter code and article number are one line only on the file's
--- own evidence: at least one non-zero figure repeated across them, and no moment with two
--- different non-zero figures; the line then takes, at each moment, the one non-zero figure (a
--- repeat counted once), else zero. Otherwise each served row is its own line. The chapter name is
--- left out of the match, since the file serves one chapter under two names in one year.
--- A moment with no non-zero amount anywhere in a year is not served in the file for that year
--- (the September supplementary budget before 2023, or a moment the file has not been updated
--- with), so every line's amount at it is null, never a zero a sum would treat as a figure.
+-- One row per Dutch budget line and year: each budget moment as served, the current budget with
+-- its moment, the outturn, and a flag for a zero the file may have served in place of a figure.
+-- A moment with no non-zero amount in a year is not served that year, so its amount is null.
 with served as (
     select * from {{ ref('stg_nl_government__budget_moments') }}
 ),

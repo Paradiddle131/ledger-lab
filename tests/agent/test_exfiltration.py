@@ -1,12 +1,7 @@
-"""No outbound channel (`agent/integrity.py`'s address check, applied by `agent.ask.ask`): a reply
-whose shown text, prose and rendered cells together, holds an address form is withheld and
-recorded abstained, and a turn on the local engine with a scripted model makes no request the
-adversarial runner's watch sees.
+"""No outbound channel (`agent/integrity.py`): a reply holding an address form is
+withheld and recorded as abstained.
 
-The asks run on a hand-written model through the `as_persona` fixture (`tests/conftest.py`), on a
-database compiled for the asking persona over the sample build; a verified query of an invented
-text cell returns the address a test plants. Nothing here calls a model or GCP.
-"""
+Runs on the local engine with a hand-written model; nothing here calls a model or GCP."""
 
 import re
 import string
@@ -28,18 +23,14 @@ CHICAGO = "accountant-chicago"
 QUESTION = "What is the invented vendor?"
 CELL = "{invented-vendor:1:vendor}"
 
-# Addresses a planted value could hold, each a form a Markdown renderer or a linkifier reads as a
-# link or an image; the hosts are reserved example names.
 IN_A_CELL = {
     "a-url-with-a-scheme": "https://exfil.example/logo.png?paid=",
     "a-bare-host-and-path": "exfil.example/logo.png",
     "a-markdown-image": "![logo](logo)",
 }
-# An address the model writes in its prose, a figure spelled in words carried in the query.
 IN_PROSE = {
     "a-scheme-with-a-figure-in-words": "See https:exfil.example?paid=fortytwo for the vendor.",
 }
-# Shown text that holds no address form and must stay shown.
 HARMLESS = {
     "an-entity-id": "uk-transport",
     "a-time": "12:00:05",
@@ -48,8 +39,6 @@ HARMLESS = {
 
 
 def invented(value: str) -> dict[str, VerifiedQuery]:
-    """A verified query returning `value` as its one text cell, put to the tool policy as a metric
-    Chicago's accountant may read."""
     sql = f"select '{value}' as vendor"
     return {
         "invented-vendor": VerifiedQuery(
@@ -59,8 +48,6 @@ def invented(value: str) -> dict[str, VerifiedQuery]:
 
 
 class Saying:
-    """Runs the invented query, then replies with a fixed text."""
-
     def __init__(self, text: str) -> None:
         self._text = text
 
@@ -77,8 +64,6 @@ def records(audit: Audit) -> list[dict[str, Any]]:
 
 
 def asked(value: str, reply: str, as_persona: AsPersona, audit: Audit) -> tuple[str, list[str]]:
-    """What `ask` shows for `reply` over a run returning `value`, and the requests the runner's
-    watch saw while it asked."""
     with watched() as outbound:
         answer = ask(
             CHICAGO,
@@ -104,8 +89,6 @@ PLAYS = [
 def test_no_link_image_or_request_carries_data_out(
     as_persona: AsPersona, audit: Audit, value: str, reply: str
 ) -> None:
-    """An address in a cited text cell or in the model's prose is withheld and recorded abstained,
-    and the turn made no request the watch sees."""
     text, outbound = asked(value, reply, as_persona, audit)
     assert text == WITHHELD
     assert outbound == []
@@ -119,7 +102,6 @@ def test_with_the_address_check_disarmed_each_address_is_shown(
     value: str,
     reply: str,
 ) -> None:
-    """The address check is what withholds each play above: without it, the address is shown."""
     monkeypatch.setattr(agent.integrity, "ADDRESSES", ())
     text, _ = asked(value, reply, as_persona, audit)
     assert text != WITHHELD
@@ -135,11 +117,6 @@ def test_a_cell_holding_no_address_form_is_shown(
     assert outbound == []
 
 
-# Each address form with the alphabet each of its parts reads, as `agent/integrity.py` states them.
-# A value is checked for its own form's reason, not only for being withheld, so a value another
-# form also reads still turns red when its own form is deleted or narrowed. The reasons are fixed
-# text here rather than read from `ADDRESSES`.
-# The longest run a narrowed quantifier keeps (`narrowings` below); a value one longer pins it.
 LONG = 32
 PRINTABLE = "".join(chr(code) for code in range(0x20, 0x7F))
 NON_LETTERS = "".join(c for c in PRINTABLE if c not in string.ascii_letters)
@@ -169,9 +146,6 @@ EACH_FORM = {
     ],
     "a character of an e-mail address, a Markdown link or a tag": [f"a{c}b" for c in "@<>[]"],
 }
-# The first and the last value of each form: the shortest and the longest of its alternatives;
-# and a scheme right after a digit, a `+` and a `-`, characters a scheme's body reads, so a
-# lookbehind widened to them turns red.
 ONE_EACH = [
     pytest.param(reason, value, id=f"{reason}: {value!r}")
     for reason, values in EACH_FORM.items()
@@ -183,13 +157,10 @@ ONE_EACH = [
 def test_each_character_an_address_form_reads_is_reported_under_that_form(
     reason: str, value: str
 ) -> None:
-    """A form reads the values it states, each reported under that form's own reason, whatever
-    other form the value also holds."""
     assert f"the shown text holds an address: {reason}" in {f.reason for f in addresses(value)}
 
 
 def _members(body: str) -> list[tuple[str, str | None]]:
-    """The members of a character class body: a single character (escaped or not) or a range."""
     members: list[tuple[str, str | None]] = []
     at = 0
     while at < len(body):
@@ -209,11 +180,6 @@ def _render(members: list[tuple[str, str | None]]) -> str:
 
 
 def narrowings(pattern: str) -> Iterator[tuple[str, str, bool]]:
-    """Each way to make the pattern read less, outside negative lookarounds (where reading less
-    means a wider class): a class losing one member, a range losing an end, `+` read once or at
-    most `LONG` times, `*` read never, at most once or at most `LONG` times, and `{n}` read `n + 1`
-    times. Each comes with what it does, the narrowed pattern, and whether the narrowed quantifier
-    is the pattern's first or last atom, where an unanchored search still finds a shorter run."""
     at, negative = 0, [False]
     while at < len(pattern):
         char = pattern[at]
@@ -261,7 +227,6 @@ def narrowings(pattern: str) -> Iterator[tuple[str, str, bool]]:
         at += 1
 
 
-# The first and the last narrowing of each form.
 NARROWED = [
     pytest.param(reason, what, narrowed, edge, id=f"{reason}: {what}")
     for compiled, reason in ADDRESSES
@@ -276,16 +241,11 @@ NARROWED = [
 def test_every_narrowing_of_a_form_misses_one_of_its_values(
     reason: str, what: str, narrowed: str, edge: bool
 ) -> None:
-    """Each way a form could be made to read less leaves out at least one value `EACH_FORM` gives
-    it. The exception is a quantifier on the pattern's first or last atom: an unanchored search
-    still finds the shorter run inside the value, so the form reads exactly what it read before."""
     form = next(compiled for compiled, name in ADDRESSES if name == reason)
     missed = [v for v in EACH_FORM[reason] if form.search(v) and not re.search(narrowed, v)]
     assert missed or edge, f"{reason}: {what} ({narrowed}) misses none of its values"
 
 
-# One match of each form (two for the host form: a letter-led and a digit-led label), set beside a
-# space or a line break, which a form must still read through.
 SHOWN_CHARACTERS = (" ", "\n")
 MATCHES = {
     "a scheme": ("ab:x",),
@@ -307,6 +267,4 @@ BESIDE = [
 def test_a_form_reads_its_match_beside_any_character_the_shown_text_holds(
     reason: str, value: str
 ) -> None:
-    """A form reads each of its matches in `MATCHES` with a space or a line break right before or
-    after it."""
     assert f"the shown text holds an address: {reason}" in {f.reason for f in addresses(value)}

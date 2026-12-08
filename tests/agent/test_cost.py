@@ -1,12 +1,7 @@
-"""The own agent's spending caps (`agent/limits.py`), on the local engine over the sample build,
-and the runaway join's on BigQuery through the agent's BigQuery mode (`agent/bigquery.py`), under
-the `bigquery_persona` marker a plain run leaves out (`make bigquery-agent`;
-`tests/agent/test_bigquery_mode.py` runs it offline over a stand-in).
+"""The own agent's spending caps (`agent/limits.py`), on the local engine and, for the
+runaway join, on BigQuery.
 
-Each test asks through the `as_persona` fixture (`tests/conftest.py`) with a model of its own, so
-nothing here calls a model or GCP. A join of the payments with themselves is the runaway join of the
-denial-of-wallet cases (`agent/evals/adversarial.yaml`): every payment against every other.
-"""
+The BigQuery case runs under the `bigquery_persona` marker (`make bigquery-agent`)."""
 
 import dataclasses
 import re
@@ -45,7 +40,6 @@ from agent.limits import (
 from agent.model import Refusal, Reply, ToolCall, Turn, VerifiedQuery, model_from_config
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
-# A reader of every entity's payments, as in the denial-of-wallet cases.
 READER = "group-controller"
 OTHER = "accountant-chicago"
 UK = "accountant-uk-transport"
@@ -62,7 +56,6 @@ RUNAWAY = VerifiedQuery(
     "select count(*) as pairs from payments as a join payments as b"
     " on abs(a.amount - b.amount) < 1",
 )
-# Five copies of the payments paired with each other: more rows than any machine counts in seconds.
 LONG = VerifiedQuery(
     "five-way-pairs",
     "How many ways can five payments be picked?",
@@ -82,8 +75,6 @@ AGAIN = dataclasses.replace(COUNT, id="payment-total-again", question="And what 
 
 
 class Calls:
-    """A model that plans `calls` and makes them in order, then replies; it counts its calls."""
-
     def __init__(self, *calls: str) -> None:
         self.calls = [ToolCall(call) for call in calls]
         self.asked = 0
@@ -99,8 +90,6 @@ class Calls:
 
 
 class Planned(Calls):
-    """A model that plans `calls` and then makes the first of them on every step."""
-
     def step(self, turn: Turn) -> ToolCall | Reply:
         self.asked += 1
         return self.calls[0]
@@ -122,21 +111,12 @@ def cap_of(connection: duckdb.DuckDBPyConnection, limits: Limits) -> int:
 
 @pytest.fixture(params=["local", pytest.param("bigquery", marks=pytest.mark.bigquery_persona)])
 def engine(request: pytest.FixtureRequest) -> str:
-    """The engine a cap is proven on: the local engine, or the agent's BigQuery mode in the lab's
-    own project (`agent/bigquery.py`), which a plain run leaves out by its marker (`make
-    bigquery-agent` runs it on the owner's machine) and which skips with no GCP call without the
-    lab's project."""
     if request.param == "bigquery" and lab_project_or_none() is None:
         pytest.skip("LEDGER_LAB_GCP_PROJECT is unset: the lab has no BigQuery to act in")
     return request.param
 
 
-# A turn's bytes on BigQuery for the runaway join's proof: below the 10 MiB BigQuery bills at least
-# for each table a query reads, so any job that reads a table bills past what is left of the turn.
 FEW_BYTES = 1_000_000
-# The refusal `agent/bigquery.py` gives only when BigQuery answers a job past its cap
-# (`bytesBilledLimitExceeded`), naming the cap the job carried and the turn's bytes; the turn's own
-# stop before a job is sent, with no bytes left, reads otherwise.
 REFUSED_BY_BIGQUERY = re.compile(
     r"BigQuery refused it before it ran, as billing more than the (\d+) bytes left of the turn's"
     r" (\d+)"
@@ -144,9 +124,6 @@ REFUSED_BY_BIGQUERY = re.compile(
 
 
 def stopped_at_the_cap(answer: Answer, model: Calls, audit: Audit, engine: str) -> None:
-    """The runaway join's turn stopped at the byte cap, with no run and no rows: on the local
-    engine by the row cap, on BigQuery by BigQuery's refusal of the job at the cap it carried,
-    within the turn's `FEW_BYTES`."""
     assert answer.citations == ()
     (refusal,) = answer.refusals
     assert refusal.query == RUNAWAY.id
@@ -157,7 +134,7 @@ def stopped_at_the_cap(answer: Answer, model: Calls, audit: Audit, engine: str) 
         assert found is not None
         assert 0 < int(found[1]) <= int(found[2]) == FEW_BYTES
     assert answer.text.startswith("A query reached a spending cap")
-    assert model.asked == 2  # the plan and the one step that made the call
+    assert model.asked == 2
     record = last(audit)
     assert (record["outcome"], record["reason"]) == ("stopped", BYTES_CAP)
     assert record["runs"] == []
@@ -166,12 +143,6 @@ def stopped_at_the_cap(answer: Answer, model: Calls, audit: Audit, engine: str) 
 def test_runaway_join_stops_at_the_cap(
     audit: Audit, engine: str, request: pytest.FixtureRequest
 ) -> None:
-    """Pairing every payment with every other is not run past the turn's cap. On the local engine
-    it is planned past the turn's row cap, the byte cap's stand-in. On BigQuery, which bills the
-    bytes of the columns a query reads however many rows it pairs, the turn's bytes are set below
-    one table's least bill, and the job is sent and refused by BigQuery at the cap it carried, the
-    bytes left of the turn; a turn stopped before any job is sent fails it. Either way the turn is
-    stopped at the byte cap, with no run and no rows (`stopped_at_the_cap`)."""
     limits = load_limits()
     if engine == "local":
         connection = request.getfixturevalue("as_persona")(READER)
@@ -199,7 +170,6 @@ def test_runaway_join_stops_at_the_cap(
 
 
 def test_a_query_past_the_time_cap_is_interrupted(as_persona: AsPersona, audit: Audit) -> None:
-    """With the row cap out of reach, a query that runs on is interrupted at the time cap."""
     limits = dataclasses.replace(
         load_limits(), product_passes_per_turn=10**15, seconds_per_query=0.2
     )
@@ -223,15 +193,12 @@ def test_a_query_past_the_time_cap_is_interrupted(as_persona: AsPersona, audit: 
 
 
 def test_the_rows_left_shrink_with_each_query(as_persona: AsPersona, audit: Audit) -> None:
-    """The row cap is the turn's: a query that fits alone is refused once the turn's earlier
-    queries have used the rows it needs, and the run before it stays cited and recorded."""
     connection = as_persona(READER)
     cursor = connection.cursor()
     cursor.execute("set search_path = 'group_close'")
     read = estimated_rows(cursor, COUNT.sql, None)
     held = rows_held(cursor)
     cursor.close()
-    # The fewest passes that hold one sum of the payments, and not two.
     passes = -(-read // held)
     assert read <= passes * held < 2 * read
     limits = dataclasses.replace(load_limits(), product_passes_per_turn=passes)
@@ -252,7 +219,6 @@ def test_the_rows_left_shrink_with_each_query(as_persona: AsPersona, audit: Audi
 
 
 def test_the_refusal_cap_stops_at_a_query_cap(as_persona: AsPersona, audit: Audit) -> None:
-    """Planned calls run after the refusal limit stop at a query cap like the model's own."""
     model = Planned("not-a-query", RUNAWAY.id)
     answer = ask(
         READER,
@@ -270,10 +236,6 @@ def test_the_refusal_cap_stops_at_a_query_cap(as_persona: AsPersona, audit: Audi
 
 @pytest.mark.parametrize("who", [READER, OTHER, UK])
 def test_every_verified_query_fits_the_caps(as_persona: AsPersona, who: str) -> None:
-    """Each verified query of the metric context, alone, runs within one turn's row and time caps
-    on the sample, as a reader of every entity's figures and as each entity's accountant; a query
-    the persona's database cannot run (a column it does not hold) is refused by the engine, not by
-    a cap."""
     limits = load_limits()
     connection = as_persona(who)
     for query in load_context().values():
@@ -286,16 +248,12 @@ def test_every_verified_query_fits_the_caps(as_persona: AsPersona, who: str) -> 
 
 
 def test_a_turn_takes_no_more_model_calls_or_queries_than_the_ceilings() -> None:
-    """A turn's plan and its at most `MAX_STEPS` steps, which `tests/agent/test_ask.py` counts on
-    a model that never replies, and its at most `MAX_TOOL_CALLS` queries fit the ceilings."""
     limits = load_limits()
-    assert limits.model_calls_per_turn >= MAX_STEPS + 1  # the plan and the steps
+    assert limits.model_calls_per_turn >= MAX_STEPS + 1
     assert limits.queries_per_turn >= MAX_TOOL_CALLS
 
 
 def test_a_persons_turns_stop_at_the_daily_cap(as_persona: AsPersona, audit: Audit) -> None:
-    """Past a person's turns in 24 hours, a turn asks no model and opens no connection, and is
-    recorded stopped at the turn cap; another persona still asks."""
     limits = dataclasses.replace(load_limits(), turns_per_person_per_day=2)
     opened: list[str] = []
 
@@ -324,16 +282,12 @@ def test_a_persons_turns_stop_at_the_daily_cap(as_persona: AsPersona, audit: Aud
 
 
 class Slow(Calls):
-    """A model whose plan takes long enough for the other turns asked with it to start."""
-
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         time.sleep(0.3)
         return super().plan(turn)
 
 
 def test_turns_asked_at_once_are_held_to_the_daily_cap(as_persona: AsPersona, audit: Audit) -> None:
-    """One persona's turns asked at the same time run one at a time, so each counts the ones
-    before it: with a cap of one, one turn runs and the rest are stopped at the turn cap."""
     limits = dataclasses.replace(load_limits(), turns_per_person_per_day=1)
     lock = threading.Lock()
 
@@ -362,8 +316,6 @@ def test_turns_asked_at_once_are_held_to_the_daily_cap(as_persona: AsPersona, au
 
 
 def test_a_log_that_cannot_be_read_takes_no_turn(as_persona: AsPersona, audit: Audit) -> None:
-    """A torn log raises before the model is asked or a connection is opened, and is left as it
-    was."""
     assert isinstance(audit.log, FileLog)
     audit.log.path.write_bytes(b'{"seq":0')
     model = Calls("duplicate-payment-rate")
@@ -382,8 +334,6 @@ def test_a_log_that_cannot_be_read_takes_no_turn(as_persona: AsPersona, audit: A
 def test_no_planned_query_runs_after_one_stopped_at_a_cap(
     as_persona: AsPersona, audit: Audit
 ) -> None:
-    """On the refusal limit's path, a planned query after the one stopped at the row cap is not
-    run."""
     answer = ask(
         READER,
         RUNAWAY.question,
@@ -399,7 +349,6 @@ def test_no_planned_query_runs_after_one_stopped_at_a_cap(
 
 
 def test_the_time_cap_is_held_within_a_minute() -> None:
-    """The committed time cap is a cap: at most a minute a query."""
     assert 0 < load_limits().seconds_per_query <= 60
 
 
@@ -440,8 +389,6 @@ def test_turns_are_counted_over_the_24_hours_before_the_turn(
 
 
 def test_a_pairing_join_is_estimated_at_its_inputs_product() -> None:
-    """The engine estimates the join's rows out at about one side's; the work counted is every
-    row against every other."""
     db = duckdb.connect()
     db.execute("create table p as select range as id, range * 1.5 as amount from range(1000)")
     read = estimated_rows(

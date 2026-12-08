@@ -1,9 +1,4 @@
-"""A fresh clone of HEAD holds no secret, identifier or data, and the check catches each kind.
-
-Planted values are built from pieces so this file's own lines never match what it plants.
-Each planted kind is caught by one check alone, so removing or narrowing that check fails its case;
-for the project id patterns a test removes each pattern in turn and finds a plant no other catches.
-"""
+"""A fresh clone of HEAD holds no secret, identifier or data, each caught by its own check."""
 
 import contextlib
 import shutil
@@ -35,7 +30,6 @@ def repo_with(
     force: bool = False,
     rules: Callable[[str], str] = lambda text: text,
 ) -> Path:
-    """A repo holding this repo's .gitignore (edited by `rules`), a README, and one planted file."""
     repo = tmp_path / "planted"
     repo.mkdir()
     git(repo, "init", "--quiet")
@@ -110,7 +104,6 @@ PLANTS: dict[str, tuple[str, str | bytes, bool, str]] = {
     "unlisted seed": ("models/seeds/calendars/payees.csv", "name\nA\n", True, "data file"),
     "upper-case extension": ("models/seeds/calendars/payees.CSV", "name\nA\n", False, "data file"),
     "nested exception": ("ingest/.gitignore", "!*.csv\n", False, "exception"),
-    # An email on a line the UTF-8 line checks would never read.
     "Windows-1252 text": (
         "notes.txt",
         ("Caf\u00e9 supplier: ask person" + AT + "lab-mail.net.\n").encode("cp1252"),
@@ -131,7 +124,6 @@ PLANTS: dict[str, tuple[str, str | bytes, bool, str]] = {
         False,
         PROJECT,
     ),
-    # No byte-order mark: ASCII plus NUL bytes, which is valid UTF-8 the patterns never match.
     **{
         f"{codec.upper()} text, no byte-order mark": (
             f"notes-{codec}.txt",
@@ -155,7 +147,6 @@ def test_each_planted_kind_fails_the_check(tmp_path: Path, kind: str) -> None:
 def test_each_project_pattern_is_the_only_one_to_catch_a_plant(
     monkeypatch: pytest.MonkeyPatch, removed: int
 ) -> None:
-    """Without any one pattern, some planted project id goes unreported: each has its own case."""
     kept = [pattern for index, pattern in enumerate(PROJECT_VALUES) if index != removed]
     monkeypatch.setattr(fresh_clone, "PROJECT_VALUES", kept)
     missed = [
@@ -231,7 +222,6 @@ def test_only_committed_files_are_checked(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("encoding", ["UTF-7", "UTF-16LE"])
 def test_a_working_tree_encoding_hides_nothing_committed(tmp_path: Path, encoding: str) -> None:
-    """A tracked `.gitattributes` re-encodes the checkout; the check reads the committed blob."""
     repo = repo_with(tmp_path, "notes.txt", "Ask person" + AT + "lab-mail.net.\n")
     (repo / ".gitattributes").write_text(f"notes.txt working-tree-encoding={encoding}\n")
     git(repo, "add", ".gitattributes")
@@ -241,7 +231,7 @@ def test_a_working_tree_encoding_hides_nothing_committed(tmp_path: Path, encodin
 
 
 def test_the_secret_scan_reads_the_committed_blob(tmp_path: Path) -> None:
-    """detect-secrets skips a UTF-16 checkout silently, so it must read the UTF-8 blob."""
+    """detect-secrets skips UTF-16 checkouts silently."""
     plant = 'k = "' + "AK" + "IA" + "Z7Q3M9XK2PL8V4RT" + '"\n'
     repo = repo_with(tmp_path, "settings.py", plant)
     (repo / ".gitattributes").write_text("settings.py working-tree-encoding=UTF-16LE\n")
@@ -251,7 +241,6 @@ def test_the_secret_scan_reads_the_committed_blob(tmp_path: Path) -> None:
     assert any(line.startswith("secret scan:") and "settings.py" in line for line in found), found
 
 
-# Rules of an even byte count, so git can read them as UTF-16LE when the attribute comes first.
 RULES = {
     "ignored file": ("*.vault\n", "a.vault", "tracked although .gitignore excludes it"),
     "exception": ("!ab.key\n", None, "exception '!ab.key' beyond the listed seeds"),
@@ -265,10 +254,7 @@ RULES = {
 def test_ignore_rules_hold_as_committed_and_as_checked_out(
     tmp_path: Path, kind: str, encoding: str, order: str, folder: str
 ) -> None:
-    """A tracked `.gitattributes` re-encodes the `.gitignore` checkout. Committed after the rules,
-    it leaves the blob plain and the checkout garbled; committed first, git reads the author's
-    plain rules as that encoding, so a UTF-16LE blob holds them garbled while every clone checks
-    out plain rules. The rules are refused in whichever form holds them."""
+    """A tracked `.gitattributes` re-encodes the `.gitignore`; the rules are refused either way."""
     rules, planted, expected = RULES[kind]
     repo = tmp_path / "planted"
     repo.mkdir()
@@ -322,8 +308,6 @@ def test_a_symlinked_gitignore_is_refused_and_never_written_through(tmp_path: Pa
 
 
 def test_a_symlinked_parent_in_a_malformed_tree_is_never_written_through(tmp_path: Path) -> None:
-    """A tree naming `sub` twice, as a folder holding a `.gitignore` and then as a link to a folder
-    outside, checks out `sub` as the link; the check writes nothing there."""
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / ".gitignore").write_text("left alone\n")
@@ -382,7 +366,6 @@ def test_a_blob_is_never_written_outside_its_folder(tmp_path: Path, where: str) 
 def test_only_the_trees_own_ignore_rules_count(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The machine's `core.excludesFile` is not the tree's: a clean tree passes whatever it says."""
     excludes = tmp_path / "excludes"
     excludes.write_text("README.md\n")
     config = tmp_path / "gitconfig"

@@ -1,18 +1,8 @@
-"""The landed Chicago files: their profiles, and a leak check across each file's rows and across
-the two files, which land together as one set.
+"""The landed Chicago files: their profiles and a leak check across each file's rows and across
+the two files.
 
-These need the files landed under the landing path, the legal-entity register among them, and
-`LEDGER_LAB_HASH_KEY` set to the key they were landed with (`pytest -m landed`). Every clear vendor
-name is an organisation by its legal form or by the register's word, never a person-shaped name.
-The leak check finds a cell's words with its own reading of the cell (letters and digits by
-`str.isalnum`, plus every stretch of the cell as served from one word's start to a later word's
-end) and hashes each run as a person's name, so it shares no tokenising with the step. It cannot
-see a hashed name written in another order; the step blanks those, and nothing checks them here.
-It asserts on free-text descriptions and code columns, and only counts vendor, department and city
-cells, where a clear organisation's name may contain a hashed name by design.
-Across the two files it asserts that no description holds a name the other file hashes, and only
-counts vendor names holding one, which an organisation's name may by design.
-"""
+Run with `pytest -m landed` and `LEDGER_LAB_HASH_KEY` set to the key they were landed with. The
+check cannot see a hashed name written in another order; the step blanks those."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -30,7 +20,6 @@ LONGEST = 8
 
 
 def cells(path: Path, column: str) -> list[tuple[str, int]]:
-    """Every distinct clear value of a column with how many rows carry it."""
     return [
         (str(v), int(n))
         for v, n in duckdb.connect()
@@ -56,8 +45,6 @@ def hashes(path: Path, column: str) -> set[str]:
 
 
 def runs(cell: str) -> set[str]:
-    """Each run of up to LONGEST words of a cell, read two ways: the words' letters and digits
-    joined by spaces, and the cell as served from one word's start to a later word's end."""
     spans: list[tuple[int, int]] = []
     start = None
     for i, char in enumerate([*cell, " "]):
@@ -77,13 +64,12 @@ def runs(cell: str) -> set[str]:
 def holding(
     column_cells: list[tuple[str, int]], hashed: set[str], as_person: Callable[[str], str]
 ) -> int:
-    """How many rows' cells hold a run whose person hash is one of `hashed`."""
     return sum(n for cell, n in column_cells if {as_person(r) for r in runs(cell)} & hashed)
 
 
 def clear_names_are_organisations(path: Path, column: str) -> None:
-    """Every clear name is an organisation by its legal form or by the landed register's word, and
-    the register's word is never taken for a person-shaped name."""
+    """Every clear name is an organisation by legal form or the register's word, never a
+    person-shaped name."""
     in_clear = [cell for cell, _ in cells(path, column)]
     assert in_clear, "some names are organisations by evidence"
     register = Register.landed()
@@ -94,7 +80,6 @@ def clear_names_are_organisations(path: Path, column: str) -> None:
 
 
 def test_no_hashed_vendor_is_named_in_a_contract_description_or_code() -> None:
-    """The landed contracts' profile and mess are their quality suite's (`ingest/quality`)."""
     path = landed_file("chicago-contracts")
     clear_names_are_organisations(path, "vendor_name")
     hashed, as_person = hashes(path, "vendor_name"), person_hasher()
@@ -106,8 +91,6 @@ def test_no_hashed_vendor_is_named_in_a_contract_description_or_code() -> None:
 
 
 def test_no_hashed_payee_is_named_in_a_payment_code() -> None:
-    """The landed payments' profile, roll-ups and mess are their quality suite's
-    (`ingest/quality`)."""
     path = landed_file("chicago-payments")
     clear_names_are_organisations(path, "vendor_name")
     hashed, as_person = hashes(path, "vendor_name"), person_hasher()
@@ -121,7 +104,6 @@ def test_no_hashed_payee_is_named_in_a_payment_code() -> None:
 def exposed(
     column_cells: list[tuple[str, int]], hashed: set[str], as_person: Callable[[str], str]
 ) -> tuple[set[str], int]:
-    """The hashes of `hashed` that some cell's runs carry, and how many rows hold one."""
     names, rows = set(), 0
     for cell, n in column_cells:
         found = {as_person(r) for r in runs(cell)} & hashed
@@ -131,9 +113,6 @@ def exposed(
 
 
 def test_no_description_holds_a_name_the_other_file_hashes() -> None:
-    """The two tables land together, so a description in either holds no name the other hashes
-    (payments carry no description); a clear vendor name may hold one, as an organisation's name
-    may, and is only counted."""
     contract_path, payment_path = landed_file("chicago-contracts"), landed_file("chicago-payments")
     as_person = person_hasher()
     from_contracts = hashes(contract_path, "vendor_name")

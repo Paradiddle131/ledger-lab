@@ -1,8 +1,4 @@
-"""The agent rules hold the own-project guardrail and defer to `platform/gcp_project.py`.
-
-The decider is the one statement of the own environment: the rules name it rather than restate
-its condition, so a wrong restatement has nowhere to live.
-"""
+"""The agent rules hold the own-project guardrail and defer to `platform/gcp_project.py`."""
 
 from pathlib import Path
 

@@ -1,5 +1,3 @@
--- A matched name has its one legal entity, its rule and a score; an ambiguous one its rule and
--- several candidates alone; an unmatched or hashed one none of them.
 select entity_id, vendor_name, match_status
 from {{ ref('vendor_entity') }}
 where not (

@@ -1,10 +1,7 @@
-"""The compiled personas on the local engine: rows, masked columns and minimum groups, and the
-routes a persona's connection might take around them.
-
-Every test acts as a persona through `as_persona` over the dbt project built from the committed
-samples, and checks what the connection returns against the warehouse read as the builder, with
-the masking computed here in Python apart from the compiler's SQL. The refusals act on copies of
-the real catalogues with one line changed, or on an invented source schema, labelled as such.
+"""The compiled personas on the local engine: rows, masked columns and minimum groups.
+Each test acts as a persona through `as_persona` over the dbt project built from the committed
+samples, and checks what its connection returns against the warehouse read as the builder. The
+refusals act on copies of the catalogues with one line changed.
 """
 
 import base64
@@ -80,15 +77,12 @@ def plan_of(
 
 
 def held_as(persona: str, table: str) -> str:
-    """Where the persona reads a product table: under its first purpose that lists the table."""
+    """Where the persona reads a product table: under its first purpose that lists it."""
     return next(
         f"{schema_of(p['id'])}.{table}"
         for p in PURPOSES["purposes"]
         if persona in p["personas"] and table in p["tables"]
     )
-
-
-# The row rule.
 
 
 def test_an_entity_accountant_sees_no_other_entitys_row(
@@ -130,9 +124,6 @@ def test_the_row_rule_follows_the_grants_with_no_code_edit(
         if isinstance(t, Rows) and t.table == "payments"
     ]
     assert rows.entities == {"chicago", "uk-transport"}
-
-
-# The column rules.
 
 
 def test_a_masked_column_returns_masked_values(
@@ -192,7 +183,7 @@ def test_a_filter_on_a_masked_column_sees_the_masked_value(
 def test_last_four_and_nullify_mask_as_bigquerys_rules(
     access: Doc, columns: Doc, aggregates: Doc, warehouse: Path, tmp_path: Path, rule: str
 ) -> None:
-    # Invented: the contract number tagged with the rule, which no catalogue line does.
+    # Invented: a contract number tagged with the rule.
     persona = reader(columns, "individual-id", "masked")
     invented = copy.deepcopy(columns)
     invented["tags"][0]["masking"] = rule
@@ -239,11 +230,7 @@ def test_a_tag_reader_change_changes_what_is_compiled_with_no_code_edit(
     assert set(rules(moved).values()) == {"hash"}
 
 
-# The minimum group.
-
-# The spans an all-entity group-totals figure is read by, and its figures in euros.
 SPAN_FIGURES = "period_start, period_end, sum(figures), sum(amount_at_constant_rates), max(payees)"
-# A group-totals row as the aggregate readers' per-entity table shows it, in table order.
 ENTITY_ROW = (
     "period_start, period_end, reporting_currency, constant_rates_on, group_total_key, entity_id,"
     " fiscal_year, fiscal_period, basis, currency, figures, amount_at_constant_rates, amount,"
@@ -252,8 +239,7 @@ ENTITY_ROW = (
 
 
 def all_entity(aggregates: Doc) -> Doc:
-    """Invented: the aggregates catalogue with the group totals as figures across all entities
-    (`entity_rows: false`), the reading no catalogue line gives today."""
+    """Invented: the aggregates catalogue with group totals as all-entity figures."""
     doc = copy.deepcopy(aggregates)
     doc["products"]["group-totals"]["entity_rows"] = False
     return doc
@@ -298,9 +284,9 @@ def test_a_group_totals_query_over_fewer_than_the_minimum_group_returns_nothing(
 def kept_spans(
     warehouse: Path, own: set[str], minimum: int, entities: int
 ) -> list[tuple[Any, ...]]:
-    """The all-entity spans a persona that knows the `own` entities' shares is given, counted here
-    apart from the compiler: the span's rows of other entities hold `minimum` payees and
-    `entities` entities."""
+    """The all-entity spans a persona knowing the `own` entities' shares is given,
+    counted apart from the compiler.
+    """
     other = "not list_contains(?, entity_id)"
     return builder(
         warehouse,
@@ -338,9 +324,6 @@ def test_the_minimum_is_one_catalogue_line(
 def test_aggregate_group_totals_are_each_entitys_rows_of_the_minimum_group(
     access: Doc, columns: Doc, aggregates: Doc, warehouse: Path
 ) -> None:
-    """The group totals' aggregate readers read each entity's rows, every one covering at least
-    the minimum group of payees, not figures across all entities: one row per group-totals row,
-    since its key is in the grain, and no entities apart."""
     entity = {
         "entity_id",
         "basis",
@@ -374,7 +357,7 @@ def test_aggregate_group_totals_are_each_entitys_rows_of_the_minimum_group(
             assert (table.units, table.count, table.units_of) == ("payees", "max", "payees")
         (totals,) = [t for t in held if t.name == "group_totals"]
         assert entity <= set(totals.group_by) | set(totals.sums), persona
-        # Invented: the reading the owner did not choose, figures across all entities.
+        # Invented: all-entity figures, a reading the owner did not choose.
         (across,) = [t for t in tables(all_entity(aggregates), persona) if t.name == "group_totals"]
         assert entity.isdisjoint(set(across.group_by) | set(across.sums)), persona
     (key,) = builder(
@@ -383,7 +366,7 @@ def test_aggregate_group_totals_are_each_entitys_rows_of_the_minimum_group(
     assert key == (True,), "a group-totals row is one group of the per-entity grain"
 
 
-# The entities apart: an all-entity figure is never one entity's, nor the persona's own less.
+# An all-entity figure is never one entity's, nor the persona's own less.
 
 
 def test_an_all_entity_figure_holds_two_entities_the_persona_reads_no_rows_of(
@@ -392,8 +375,7 @@ def test_an_all_entity_figure_holds_two_entities_the_persona_reads_no_rows_of(
     assert aggregates["minimum_entities"] == 2
     lower = all_entity(aggregates)
     lower["minimum_group"] = 2
-    # Stated apart from the compiler: each accountant and the approver knows its one entity's
-    # share from its rows, the metric owner every entity's from its payments by entity.
+    # Stated apart: the metric owner knows every entity's share from its payments.
     own = {p: {e} for p, e in accountants(access).items()}
     own["metric-owner"] = {e["id"] for e in access["entities"]}
     seen: dict[str, list[tuple[Any, ...]]] = {}
@@ -409,8 +391,7 @@ def test_an_all_entity_figure_holds_two_entities_the_persona_reads_no_rows_of(
         finally:
             db.close()
         assert seen[persona] == kept_spans(warehouse, own[persona], 2, 2), persona
-    # Over the samples a span of two other entities exists for one reader and not for another,
-    # and at one entity apart the reader of Chicago would be given a span less its own.
+    # At one entity apart, Chicago's reader would be given a span less its own.
     assert any(seen.values()) and not all(seen.values())
     assert kept_spans(warehouse, {"chicago"}, 2, 1) != kept_spans(warehouse, {"chicago"}, 2, 2)
 
@@ -420,7 +401,7 @@ def test_the_entities_apart_count_the_entities_a_persona_reads_in_any_product(
 ) -> None:
     persona = aggregate_readers(access, "group-totals")[0]
     across = all_entity(aggregates)
-    # Invented: the persona also reads the UK's payments, so it knows the UK's share too.
+    # Invented: this persona reads the UK's payments too, so it knows the UK's share.
     wider = copy.deepcopy(access)
     wider["grants"].append(
         {"persona": persona, "entity": "uk-transport", "product": "payments", "access": "read"}
@@ -437,7 +418,7 @@ def test_the_entities_apart_count_the_entities_a_persona_reads_in_any_product(
 
     assert known(access) == {accountants(access)[persona]}
     assert known(wider) == {accountants(access)[persona], "uk-transport"}
-    # Each entity's own rows need no entity apart: the metric owner's payments by period.
+    # Each entity's own rows need no entity apart.
     (by_period,) = [
         t
         for t in plan_of(access, columns, aggregates, "metric-owner", warehouse).tables
@@ -449,9 +430,7 @@ def test_the_entities_apart_count_the_entities_a_persona_reads_in_any_product(
 def test_an_entity_read_per_entity_in_aggregate_counts_as_known(
     access: Doc, columns: Doc, aggregates: Doc, warehouse: Path
 ) -> None:
-    # Invented: the group totals as figures across all entities, which the metric owner reads in
-    # aggregate beside its payments by entity and period, whose per-entity sums it could take
-    # away from a figure across entities.
+    # Invented: all-entity group totals beside payments by entity.
     (totals,) = [
         t
         for t in plan_of(access, columns, all_entity(aggregates), "metric-owner", warehouse).tables
@@ -468,12 +447,7 @@ def test_an_entity_read_per_entity_in_aggregate_counts_as_known(
 def test_an_all_entity_table_shows_one_translated_amount(
     access: Doc, aggregates: Doc, warehouse: Path
 ) -> None:
-    """The same figures at two sets of rates are two equations in the entities' own-currency
-    amounts: with two entities and the public rates they split a group (shown over the landed
-    build below). One amount and a count of figures are one equation in amounts per group.
-
-    Held on every table's `sum`, the columns `entity_rows: false` shows, whichever reading the
-    catalogue gives today, so switching a product to figures across all entities keeps it."""
+    """Figures at two rates are two equations; an all-entity amount holds on every table's sums."""
     schema = {t: dict(c) for t, c in source_schema(warehouse).items()}
     for entry in aggregates["products"].values():
         for table in entry["tables"]:
@@ -481,11 +455,6 @@ def test_an_all_entity_table_shows_one_translated_amount(
             assert len(amounts) <= 1, (table["name"], amounts)
 
 
-# The kept groups over the samples at the minimum of ten, per aggregate reader and table: a change
-# to the minimum, the entities apart, a grain or a units count moves them. Each entity's group
-# totals are kept by the payees of its own rows alone, so every reader of them keeps the same
-# groups: of the samples' 5 group-totals rows, none covers ten payees and 1 covers two; of the
-# left-out figures by entity, basis, currency, year and rule, 2 groups reach ten and 11 reach two.
 GROUP = ("group_totals", "group_totals_left_out")
 SAMPLE_GROUP_KEPT = dict(zip(GROUP, (0, 2), strict=True))
 SAMPLE_GROUP_KEPT_AT_TWO = dict(zip(GROUP, (1, 11), strict=True))
@@ -514,8 +483,7 @@ def test_the_kept_groups_over_the_samples_are_pinned(
     tmp_path: Path,
     minimum: int | None,
 ) -> None:
-    # The pins are counted at ten. A minimum of eight or less keeps more groups over the samples;
-    # they hold no group of exactly nine payees, so this line is what a minimum of nine turns red.
+    # The pins count groups at ten: no group holds exactly nine payees, so nine turns them red.
     assert aggregates["minimum_group"] == 10
     doc = copy.deepcopy(aggregates)
     if minimum is not None:
@@ -561,7 +529,7 @@ def test_an_aggregate_reader_of_payments_gets_payee_counts_above_the_minimum_and
     )
     seen = f"select {grain}, amount, payees from payments_by_period order by all"  # noqa: S608
     assert db.execute(seen).fetchall() == expected
-    # The grain holds no day and no payee: a narrower question has no column to filter on.
+    # No day or payee in the grain: a narrower question has no column to filter on.
     held = {
         c
         for (c,) in db.execute(
@@ -601,9 +569,6 @@ def test_an_aggregate_reader_sees_only_its_granted_entities(
     assert seen == {"all": {"chicago", "uk-transport"}, "chicago": {"chicago"}}
 
 
-# Generated from the catalogues, refusing what it cannot express.
-
-
 def test_every_aggregate_table_sums_a_table_of_a_known_product(
     access: Doc, aggregates: Doc
 ) -> None:
@@ -627,7 +592,6 @@ def test_the_compile_is_deterministic(
     )
 
 
-# Each change to the catalogues the compiler cannot express, with the refusal it must give.
 REFUSALS = {
     "unknown-access": "no rule for the access",
     "unknown-masking": "no masking rule",
@@ -745,7 +709,7 @@ def refusal(
         persona = "auditor"
         review["id"] = "payment_review"
     elif change == "two-tables-of-one-name":
-        # Two aggregate tables of one name, each valid alone, so only the shared name is refused.
+        # Each table is valid alone: only the shared name is refused.
         aggregates["products"]["group-totals"]["tables"].append(copy.deepcopy(totals))
     return access, columns, aggregates, persona, purposes
 
@@ -772,8 +736,7 @@ def test_an_entity_scoped_table_without_an_entity_column_is_refused(
 def test_an_all_entity_table_without_an_entity_column_is_refused(
     access: Doc, columns: Doc, aggregates: Doc, warehouse: Path
 ) -> None:
-    # Invented: the group totals as figures across all entities, over a source schema without
-    # its entity column, so the entities apart cannot be counted.
+    # Invented: all-entity group totals over a source schema without its entity column.
     schema = source_schema(warehouse)
     schema["group_totals"] = [c for c in schema["group_totals"] if c[0] != "entity_id"]
     across = all_entity(aggregates)
@@ -781,14 +744,10 @@ def test_an_all_entity_table_without_an_entity_column_is_refused(
         compile_persona(access, columns, across, PURPOSES, "accountant-chicago", schema)
 
 
-# The products the models build no table of yet, acted out on invented tables.
-
-
 def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
     access: Doc, columns: Doc, aggregates: Doc, warehouse: Path, tmp_path: Path
 ) -> None:
-    # Invented: a ledger, the metric definitions and the audit log as tables, one row per entity
-    # for the ledger, in a copy of the sample build; the catalogue names them as the products'.
+    # Invented: the ledger, metric definitions and audit log as tables in a copy.
     source = tmp_path / "invented.duckdb"
     with duckdb.connect(str(source)) as db:
         db.execute(f"attach '{warehouse}' as sample (read_only)")
@@ -821,7 +780,7 @@ def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
             and g["access"] in {"read", "edit"}
         }
 
-    # Invented: one purpose per invented product, of all its columns, for its row readers.
+    # Invented: one purpose per invented product, for its row readers.
     whole = {
         "ledger": ["entity_id", "entry"],
         "metric_definitions": ["metric"],
@@ -855,8 +814,6 @@ def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
         finally:
             db.close()
             shutil.rmtree(directory)
-    # Stated apart from the grants: the auditor reads Chicago's ledger only, the agent operator
-    # the audit log and the definitions only, and drafting or posting an entry reads no ledger.
     expected = {
         "auditor": ({"chicago"}, True),
         "agent-operator": (set(), True),
@@ -868,9 +825,6 @@ def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
         assert bool(reads(persona, "audit-log")) == audit, persona
     readers = {g["persona"] for g in access["grants"] if g["product"] == "metric-definitions"}
     assert readers == {p["id"] for p in access["personas"]} - {"proposer"}
-
-
-# The routes around the rules: none reaches the warehouse, a file or a setting.
 
 
 def escapes(warehouse: Path, data_file: Path) -> list[str]:
@@ -897,8 +851,7 @@ def escapes(warehouse: Path, data_file: Path) -> list[str]:
 def test_no_query_a_persona_writes_reaches_past_its_database(
     as_persona: AsPersona, warehouse: Path, tmp_path: Path, persona: str
 ) -> None:
-    # Invented: a one-row Parquet file the builder writes, which exists, so reading it fails only
-    # because the persona's connection reaches no file.
+    # Reading fails only because the connection reaches no file; the Parquet file exists.
     data_file = tmp_path / "invented.parquet"
     with duckdb.connect() as db:
         db.execute(f"copy (select 'invented' as value) to '{data_file}' (format parquet)")
@@ -916,7 +869,6 @@ def test_no_query_a_persona_writes_reaches_past_its_database(
     ):
         assert db.execute(f"select current_setting('{setting}')").fetchone() == (False,), setting
     assert db.execute("select current_setting('lock_configuration')").fetchone() == (True,)
-    # What the catalogue shows is the persona's own database and nothing of the source.
     assert {
         d
         for (d,) in db.execute(
@@ -945,16 +897,8 @@ def test_no_persona_reads_the_landed_payments_file(
             db.execute(f"select * from read_parquet('{landed}')")  # noqa: S608
 
 
-# Over the whole landed build.
-
-# What the compiled personas read over the landed files today, counted independently below.
 LANDED_PAYMENTS = {"chicago": 475609, "uk-transport": 31103}
-# The groups of payments each aggregate reader's tables keep at the minimum: the metric owner
-# keeps 98 of the 108 entity periods.
 LANDED_KEPT = {"metric-owner": {"payments_by_period": 98}}
-# The group-totals groups every aggregate reader of them keeps, each entity's rows apart, counted
-# again here from the source: its rows of at least the minimum group of payees, and its left-out
-# figures by entity, basis, currency, year and rule whose largest row holds that many.
 LANDED_GROUP_KEPT = {
     "group_totals": "select count(*) from group_totals where payees >= ?",
     "group_totals_left_out": (
@@ -962,9 +906,6 @@ LANDED_GROUP_KEPT = {
         " group by entity_id, basis, currency, fiscal_year, left_out_by having max(payees) >= ?)"
     ),
 }
-# On the invented reading of figures across all entities, of the 49 spans 35 hold one entity's
-# figures and 14 two entities', and each of the 7 years and rules left out holds one entity's: the
-# UK's accountant keeps the 2 spans of Chicago and the Dutch government.
 LANDED_UK_ACROSS_SPANS = 2
 
 
@@ -972,10 +913,9 @@ LANDED_UK_ACROSS_SPANS = 2
 def test_two_amounts_at_two_rates_would_split_a_kept_span_over_the_landed_build(
     access: Doc, columns: Doc, aggregates: Doc, landed_warehouse: Path, tmp_path: Path
 ) -> None:
-    """Why a figure across all entities shows one amount: the UK accountant's kept spans are the
-    Dutch government's and Chicago's, and the Dutch figures are in euros, the reporting currency,
-    so at both rates they are equal and the actual-rate total less the constant-rate one would be
-    Chicago's alone, which with the public rates gives Chicago's figure."""
+    """The UK accountant's kept spans are the Dutch government's and Chicago's; the Dutch
+    figures are in euros, so at both rates only Chicago's remains in the difference.
+    """
     persona = "accountant-uk-transport"
     across = all_entity(aggregates)
     db = open_persona(access, columns, across, PURPOSES, persona, landed_warehouse, tmp_path)
@@ -1049,7 +989,6 @@ def test_every_persona_reads_what_its_rules_give_over_the_landed_build(
     }
     counted = builder(landed_warehouse, "select entity_id, count(*) from payments group by 1")
     assert dict(counted) == LANDED_PAYMENTS
-    # Each group-totals row's payees, counted again from its figures' payments.
     assert builder(
         landed_warehouse,
         "select count(*) from group_totals as t join ("
@@ -1107,8 +1046,7 @@ def test_every_persona_reads_what_its_rules_give_over_the_landed_build(
             if reads_aggregate(access, aggregates, persona, "group_totals"):
                 for table, sql in LANDED_GROUP_KEPT.items():
                     ((kept_here[table],),) = builder(landed_warehouse, sql, minimum)
-                # A row of at least the minimum: the UK accountant's spans across all entities
-                # above are kept by such a row of another entity.
+                # Kept by a row of another entity at or above the minimum.
                 assert kept_here["group_totals"] > 0
             for table, kept in kept_here.items():
                 assert reads_aggregate(access, aggregates, persona, table), (persona, table)

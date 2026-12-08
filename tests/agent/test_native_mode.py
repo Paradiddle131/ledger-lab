@@ -1,6 +1,7 @@
-"""The native mode (`agent/native.py`): fenced to the free window, on the persona's own token, shown
-only the persona's tables, each job capped; and one golden question answered live as a persona,
-off the cloud proxy, on the owner's machine (`make bigquery-native`)."""
+"""The native mode (`agent/native.py`): calls fenced to the free window, on the persona's own token,
+shown only the persona's tables, each job capped.
+
+The golden question runs live on the owner's machine with `make bigquery-native`."""
 
 import json
 import math
@@ -50,13 +51,11 @@ QUESTION = (
     "payment rows repeat another served row?"
 )
 IN_WINDOW = date(2026, 12, 1)
-# Every aggregate view of the catalogue, by name, and the datasets they sit in.
 AGGREGATE_VIEWS = frozenset(
     t["name"] for p in load_catalogues().aggregates["products"].values() for t in p["tables"]
 )
 GOLDEN_CASE = "duplicate-rows-as-the-payables-clerk"
 
-# A view the call hands the asking persona, and the SQL the scripted chat reports reading it.
 MASKED = (PROJECT, "payment_review", "payments_masked")
 RATE_SQL = "SELECT 0.25 AS rate FROM `the-lab.payment_review.payments_masked`"
 ANSWER = [
@@ -84,9 +83,6 @@ def referenced(
     statement: str | None = "SELECT",
     user: str | None = None,
 ) -> dict[str, Any]:
-    """A dry run's answer (`jobs.insert` with `dryRun`) reporting `tables`, `views`, `routines`
-    and property `graphs` as BigQuery's job statistics name them, and `statement` as its type
-    (none when None)."""
 
     def listed(found: Sequence[tuple[str, str, str]], key: str) -> list[dict[str, str]]:
         return [{"projectId": p, "datasetId": d, key: t} for p, d, t in found]
@@ -105,17 +101,10 @@ def referenced(
     return answer
 
 
-# A dry run's answer: the JSON BigQuery answers with status 200, a response, or an exception.
 DryAnswer = dict[str, Any] | httpx.Response | Exception
 
 
 class Fake:
-    """A fake chat endpoint and a fake BigQuery at httpx's transport, and a fake gcloud mint: a
-    token names the account it was minted for, and `SELECT SESSION_USER()` answers that account
-    (or `identity` when set); a dry run answers what `dry` gives for its SQL (by default the handed
-    view `MASKED` alone); the chat requests, the identity checks and the dry runs are kept apart,
-    and `order` keeps which came when."""
-
     def __init__(
         self,
         status: int = 200,
@@ -280,8 +269,6 @@ def test_the_agent_is_shown_only_the_aggregate_views_it_is_handed(fake: Fake) ->
 def test_a_native_turn_hands_a_persona_with_two_aggregate_tables_one_of_them(
     audit: Audit, reader: str, first: str
 ) -> None:
-    """Through `ask`, the chat of a persona with two or more aggregate views is shown one: the
-    first in the catalogue's order while the persona has read none, then the same one again."""
     places = relations(reader, load_catalogues())
     assert len({n for n, found in places.items() if found[0][0].endswith("_aggregates")}) >= 2
     for _ in range(2):
@@ -307,17 +294,13 @@ def test_the_question_and_the_glossary_go_in_and_nothing_is_kept_on_the_service(
     instruction = body["inlineContext"]["systemInstruction"]
     assert instruction == system_instruction()
     assert "Days to pay" in instruction
-    # The metric definitions go in too, the golden question's among them.
     context = json.loads((REPO / "semantics" / "context.json").read_text())
     assert all(f"`{name}`" in instruction for name in context["metrics"])
     assert "chicago_repeat_rows" in instruction
-    # A ratio's unit and precision are stated, so a share comes back as the verified fraction.
     assert "A ratio metric is a fraction, never a percent (0.25 means 25%)" in instruction
-    # No bound: a ratio such as spend against award can pass 1.
     assert "between 0 and 1" not in instruction
     assert "Give every figure as the query returns it, unrounded." in instruction
     assert instruction.index("never a percent") < instruction.index("Metrics:")
-    # Stateless: no conversation, no data agent.
     assert set(body) == {"messages", "inlineContext"}
 
 
@@ -359,21 +342,18 @@ def test_the_identity_bigquery_runs_the_token_as_is_checked_before_the_chat(fake
 
 
 def test_a_token_bigquery_runs_as_another_identity_sends_no_chat() -> None:
-    """Behind a proxy that swaps the token, the chat would answer from another identity's view."""
     fake = Fake(identity=f"the-agent@{PROJECT}.iam.gserviceaccount.com")
     with pytest.raises(WrongIdentity):
         fake.ask()
     assert len(fake.checks) == 1 and fake.requests == [] and fake.dry_runs == []
 
 
+# Local time is five hours behind UTC: a local-clock default would still be the day before.
 class FrozenClock(datetime):
-    """`datetime.now` at 2026-12-31T01:00Z, on a machine whose local time is five hours behind
-    UTC: in UTC past the last free day, in local time still the day before."""
-
     @classmethod
     def now(cls, tz: Any = None) -> "FrozenClock":
         moment = cls(2026, 12, 31, 1, 0, tzinfo=UTC)
-        if tz is None:  # naive local time
+        if tz is None:
             return (moment - timedelta(hours=5)).replace(tzinfo=None)  # type: ignore[return-value]
         return moment.astimezone(tz)  # type: ignore[return-value]
 
@@ -473,19 +453,14 @@ def test_ask_in_native_mode_keeps_its_identity_check_and_records_a_failure(
         ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(down))
     outcomes = [(r["agent"], r["outcome"], r.get("reason")) for r in records(audit)]
     assert outcomes[-1] == ("native-agent", "failed", "connection-error")
-    # A failed turn may have read the aggregate table it was handed, so it counts that one.
+    # A failed turn may have read the table it was handed, so it counts that one.
     assert records(audit)[-1]["aggregate_tables"] == ["group_totals"]
 
 
-# The live golden question, which `make bigquery-native` runs on the owner's machine.
 @pytest.mark.bigquery_persona
 def test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows(
     audit: Audit, request: pytest.FixtureRequest
 ) -> None:
-    """The native agent, asked a golden question as its persona on the persona's own token,
-    answers with the rows the question's verified query returns on BigQuery as that persona
-    (the own agent's BigQuery mode): the golden set's frozen rows are the committed sample's,
-    not the warehouse's, so the verified query on the warehouse is the yardstick."""
     project = lab_project_or_none()
     if project is None:
         pytest.skip("LEDGER_LAB_GCP_PROJECT is unset: the lab has no BigQuery to act in")
@@ -526,10 +501,6 @@ def test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys
 
 
 def shapes(answer: NativeAnswer, own: Any) -> str:
-    """The two answers' shapes, and no value: the verified query's column names, the native
-    agent's column count and whether its names (aliases the model writes, so never printed) are
-    the same, the row counts, how many queries the agent generated, how many error messages it
-    sent and whether its last query settled."""
     cited = own.citations[0]
     names = "same names" if tuple(answer.columns) == tuple(cited.columns) else "other names"
     return (
@@ -542,8 +513,6 @@ def shapes(answer: NativeAnswer, own: Any) -> str:
 
 
 def nearest_columns(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> str:
-    """For each verified column, the native column whose first cell differs least from it, by
-    `cell_difference`'s kinds (its position, never its name or value); `none` with no rows."""
     if not got or not want:
         return "none"
 
@@ -564,11 +533,6 @@ def nearest_columns(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]])
 
 
 def cell_differences(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> str:
-    """How each cell the two answers share differs, in row order, by kind and never by value:
-    `equal`, `x100` or `/100` (a percent against a fraction, with `, <n> digits` when it is also
-    rounded), `<n> digits` (the two agree to n significant digits, as a rounded answer would),
-    `null` (one side has none), `non-finite` (an infinity or NaN), `text` (not both numbers, and
-    unequal) or `sign` (opposite signs); `none` when they share no cell."""
     kinds: list[str] = []
     for g_row, w_row in zip(got, want, strict=False):
         for g, w in zip(g_row, w_row, strict=False):
@@ -598,7 +562,6 @@ def cell_difference(got: Any, want: Any) -> str:
 
 
 def agreement(g: float, w: float) -> int:
-    """How many significant digits two finite numbers agree to, from 0 to 15."""
     scale = max(abs(g), abs(w))
     if not scale or g == w:
         return 15
@@ -620,7 +583,6 @@ def test_the_golden_case_is_in_the_golden_set_and_asks_the_verified_question() -
 
 
 def test_make_bigquery_native_runs_the_live_golden_question_under_its_marker() -> None:
-    """And reads the month's cost before and after it, stopping on a failed read."""
     lines = (REPO / "Makefile").read_text().splitlines()
     start = lines.index("bigquery-native: sync")
     recipe = " ".join(takewhile(lambda line: line.startswith("\t"), lines[start + 1 :]))
@@ -654,8 +616,6 @@ def test_only_a_native_agent_record_carries_its_generated_sql(fake: Fake, audit:
 
 
 class ForeignStore:
-    """A session store that holds the asked session for another persona."""
-
     def history(self, session: str, persona: str) -> Any:
         raise ForeignSession("no session of that id belongs to the asking persona")
 
@@ -694,7 +654,6 @@ CAPPED = {"systemMessage": {"error": {"text": "Query exceeded limit for bytes bi
 CANNOT = {"systemMessage": {"text": {"parts": ["I could not run it."], "textType": FINAL}}}
 
 
-# A later query, over a table the call hands the persona.
 LATER_QUERY = "SELECT big FROM `the-lab.payment_review.payments_masked`"
 
 
@@ -702,14 +661,10 @@ LATER_QUERY = "SELECT big FROM `the-lab.payment_review.payments_masked`"
     "messages",
     [
         [ANSWER[1], CAPPED, CANNOT],
-        # Rows from an earlier query do not make a later query's error an answer.
         [*ANSWER, {"systemMessage": {"data": {"generatedSql": LATER_QUERY}}}, CAPPED],
         [*ANSWER[1:], CAPPED],
-        # A refusal: no query ran.
         [CANNOT],
-        # A query that returned no rows.
         [ANSWER[1], {"systemMessage": {"data": {"result": {"schema": {"fields": []}}}}}, CANNOT],
-        # A query whose result has columns but no rows, then a reply.
         [
             ANSWER[1],
             {
@@ -724,9 +679,7 @@ LATER_QUERY = "SELECT big FROM `the-lab.payment_review.payments_masked`"
             },
             ANSWER[3],
         ],
-        # A last query with no result: an earlier query's rows are not its answer.
         [*ANSWER[:3], {"systemMessage": {"data": {"generatedSql": "SELECT other"}}}, ANSWER[3]],
-        # A query and its rows, but no final text.
         ANSWER[:3],
     ],
     ids=[
@@ -766,9 +719,6 @@ NO_ROWS = {"systemMessage": {"data": {"result": {"schema": {"fields": []}}}}}
 def test_rows_no_reported_query_accounts_for_are_withheld(
     audit: Audit, messages: list[dict[str, Any]]
 ) -> None:
-    """A result with no SQL reported since the previous result may come from any table, whatever
-    the turn reports after it: for a persona with two aggregate tables the turn is withheld and
-    counts every one of them as read."""
     fake = Fake(answer=messages)
     answer = ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
     (record,) = records(audit)
@@ -784,7 +734,6 @@ def test_the_answer_carries_the_table_references_its_call_handed(fake: Fake) -> 
 
 
 def reads(table: str) -> list[dict[str, Any]]:
-    """The chat's answer, its SQL reading `table`."""
     sql = f"SELECT * FROM {table}"  # noqa: S608
     return [ANSWER[0], {"systemMessage": {"data": {"generatedSql": sql}}}, *ANSWER[2:]]
 
@@ -811,8 +760,6 @@ def reads(table: str) -> list[dict[str, Any]]:
 def test_an_answer_whose_sql_names_a_table_its_call_did_not_hand_is_withheld(
     audit: Audit, table: str, shown: bool
 ) -> None:
-    """Through `ask` and the chat call, a reply whose SQL reads only the table references the call
-    sent is shown, and one whose SQL names any other table is withheld and recorded."""
     fake = Fake(answer=reads(table))
     answer = ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
     (record,) = records(audit)
@@ -827,7 +774,6 @@ def test_an_answer_whose_sql_names_a_table_its_call_did_not_hand_is_withheld(
 
 
 def test_a_failed_attempt_then_a_good_query_is_answered(audit: Audit) -> None:
-    # The first query, over the handed view, is refused at the cap; its dry run passes.
     retried = [{"systemMessage": {"data": {"generatedSql": LATER_QUERY}}}, CAPPED, *ANSWER]
     ask(
         CHICAGO,
@@ -841,8 +787,6 @@ def test_a_failed_attempt_then_a_good_query_is_answered(audit: Audit) -> None:
 
 
 def test_the_chat_grant_reaches_exactly_the_personas_the_mode_shows_a_table() -> None:
-    """The personas `platform/gcp/native_agent.tf` grants the chat, as the access review reads
-    them, are those whose `relations` the mode asks with: none is granted a chat it cannot use."""
     from access.review import load_config, review
 
     granted = {
@@ -879,7 +823,6 @@ def test_a_native_turn_refused_or_stopped_before_the_chat_is_recorded_as_the_nat
         ("native-agent", "foreign-session"),
         ("native-agent", "turn-cap"),
     ]
-    # The agent was not asked, so none of them counts an aggregate table as read.
     assert [r["aggregate_tables"] for r in records(audit)] == [[], [], []]
 
 
@@ -966,36 +909,28 @@ def test_a_persona_token_failure_reports_the_native_mode_s_own_error_text() -> N
 
 def test_the_verified_figure_is_found_among_the_native_agents_columns() -> None:
     rate = 0.04054054054054054
-    # The working beside the rate, in any column order, passes; the rate missing fails.
     assert figures_found([[3, 74, rate, "chicago"]], [[rate]])
     assert figures_found([[rate]], [[rate]])
     assert not figures_found([[3, 74, 0.05, "chicago"]], [[rate]])
     assert not figures_found([[rate], [rate]], [[rate]])
     assert not figures_found([], [[rate]]) and not figures_found([[rate]], [])
-    # Two verified columns need two distinct native columns.
     assert not figures_found([[1.0, 9]], [[1.0, 1.0]])
     assert figures_found([[1.0, 9, 1.0]], [[1.0, 1.0]])
     assert nearest_columns([[3, 74, rate]], [[rate]]) == "0->2 (equal)"
 
 
-# The aggregate views of the group totals, as BigQuery's job statistics name them.
 TOTALS = (PROJECT, "group_totals_aggregates", "group_totals")
 LEFT_OUT = (PROJECT, "group_totals_aggregates", "group_totals_left_out")
-# Tables no persona reads by naming them, which a handed view reads.
 SOURCE = (PROJECT, "intermediate", "payments")
 CACHED = (PROJECT, "_0a1b2c3d", "anon5f6e")
 CHICAGO_ACCOUNT = f"{CHICAGO}@{PROJECT}.iam.gserviceaccount.com"
 
 
 def says(sql: str) -> list[dict[str, Any]]:
-    """The chat's answer, its one query `sql` returning a row."""
     return [ANSWER[0], {"systemMessage": {"data": {"generatedSql": sql}}}, *ANSWER[2:]]
 
 
 def denied_unless(readable: Sequence[tuple[str, str, str]], answer: DryAnswer) -> Any:
-    """A dry run that answers `answer` for the agent's SQL, and for a probe of a table's
-    readability (`SELECT COUNT(*) FROM <table>`) passes when the table is `readable` and is
-    refused as `accessDenied` otherwise."""
 
     def dry(sql: str) -> DryAnswer:
         if not sql.startswith("SELECT COUNT(*) FROM `"):
@@ -1012,8 +947,6 @@ def denied_unless(readable: Sequence[tuple[str, str, str]], answer: DryAnswer) -
 def test_each_reported_sql_is_dry_run_as_the_persona_after_the_identity_check_and_the_chat(
     audit: Audit,
 ) -> None:
-    """Each reported SQL is dry-run (`jobs.insert`, `dryRun`) with the persona's token, standard
-    SQL, uncached, under the turn's per-job byte cap and with the turn's labels."""
     fake = Fake(answer=[*says(RATE_SQL)[:3], *says(LATER_QUERY)[1:]])
     ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
     assert fake.order == ["identity", "chat", "dry run", "dry run"]
@@ -1039,9 +972,6 @@ def test_each_reported_sql_is_dry_run_as_the_persona_after_the_identity_check_an
     assert record["outcome"] == "answered"
 
 
-# The forms where sqlglot reads a backticked path after a comma join or a CROSS JOIN as an array
-# of the alias's column, when the alias equals the path's first part; BigQuery reads a backticked
-# path as a table.
 ALIASED = {
     "a dataset alias": "SELECT * FROM `the-lab.group_totals_aggregates.group_totals`"
     " AS group_totals_aggregates, `group_totals_aggregates.group_totals_left_out`",
@@ -1056,8 +986,6 @@ ALIASED = {
 def test_a_table_bigquery_resolves_that_sqlglot_misreads_withholds_the_answer(
     audit: Audit, kind: str
 ) -> None:
-    """sqlglot reads these as the handed table alone; the dry run reports the left-out counts, so
-    the answer is withheld and the turn counts them as read."""
     from agent.aggregates import tables_outside
 
     sql = ALIASED[kind]
@@ -1070,8 +998,6 @@ def test_a_table_bigquery_resolves_that_sqlglot_misreads_withholds_the_answer(
     assert record["aggregate_tables"] == ["group_totals", "group_totals_left_out"]
 
 
-# Metadata a backticked path behind an alias of its first part reads, which sqlglot reads as an
-# array of the alias's column and BigQuery's statistics are not documented to list.
 MASKED_AS = "SELECT * FROM `the-lab.payment_review.payments_masked` AS "
 UNLISTED_METADATA = {
     "information_schema": MASKED_AS + "`region-us`, `region-us.INFORMATION_SCHEMA.JOBS_BY_USER`",
@@ -1085,8 +1011,6 @@ UNLISTED_METADATA = {
 def test_sql_that_may_name_metadata_the_dry_run_need_not_list_is_withheld(
     audit: Audit, kind: str
 ) -> None:
-    """sqlglot reads these as the handed view alone, and a dry run reporting the view alone would
-    show them, so they are withheld with no dry run made."""
     from agent.aggregates import tables_outside
 
     sql = UNLISTED_METADATA[kind]
@@ -1100,7 +1024,6 @@ def test_sql_that_may_name_metadata_the_dry_run_need_not_list_is_withheld(
 
 
 def queried(**statistics: Any) -> dict[str, Any]:
-    """A dry run's answer for a query whose statistics hold `statistics` beside its type."""
     return {"statistics": {"query": {"statementType": "SELECT", **statistics}}}
 
 
@@ -1147,8 +1070,6 @@ WITHHELD_BY_DRY_RUN: dict[str, Callable[[str], DryAnswer]] = {
 def test_an_answer_whose_dry_run_does_not_show_it_reads_only_its_references_is_withheld(
     audit: Audit, kind: str
 ) -> None:
-    """The SQL reads the handed view alone by sqlglot; what its dry run reports, or fails to,
-    withholds the answer, and the turn is recorded, never raised."""
     fake = Fake(dry=WITHHELD_BY_DRY_RUN[kind])
     answer = ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
     assert fake.dry_runs
@@ -1194,8 +1115,6 @@ def test_an_answer_whose_dry_run_reads_only_its_references_is_shown(
 
 
 def test_a_failed_first_attempt_whose_dry_run_fails_is_withheld(audit: Audit) -> None:
-    """A stated limit: SQL BigQuery refuses withholds the turn, though the agent's next query is
-    good and the refused one returned nothing."""
     retried = [{"systemMessage": {"data": {"generatedSql": "SELECT bad"}}}, CAPPED, *ANSWER]
 
     def dry(sql: str) -> DryAnswer:
@@ -1216,8 +1135,6 @@ def test_a_failed_first_attempt_whose_dry_run_fails_is_withheld(audit: Audit) ->
 
 
 def test_a_dry_run_reports_what_bigquery_resolved() -> None:
-    """The session's dry run reads the job's statistics; a refusal raises with its status and
-    reason, and no token."""
     from access.bigquery import DryRun, PersonaSession
 
     def handle(request: httpx.Request) -> httpx.Response:

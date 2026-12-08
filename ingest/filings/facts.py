@@ -1,39 +1,6 @@
-"""The securities regulator's annual-report facts for a fixed list of listed companies: the step
-that lands them as one set.
+"""The securities regulator's annual-report revenue facts for the listed companies, as Parquet.
 
-The SEC's Financial Statement Data Sets publish, once a quarter, one zip of the numbers on the
-primary financial statements of every report filed with XBRL that quarter, "without change from
-the as filed financial reports": `sub.txt` holds one row per submission (its accession number,
-the filer's CIK, the form, the filing date, the period it reports), `num.txt` one row per number
-(the accession number, the concept and its taxonomy, the period's end rounded to a month end and
-its length in quarters, the unit, the dimensions it is broken down by, a co-registrant, the value
-as filed); both are tab-separated UTF-8 under a fixed header (`SUB_COLUMNS`, `NUM_COLUMNS`). A
-filing is never changed once accepted, so a value a later report restates is a second number in
-a second filing, and an amended report is a submission of its own whose form ends in `/A`.
-
-`step` receives the verified quarters by URL and lands one Parquet file: for each annual report
-(`FORMS`) of a company in `companies.yaml`, every revenue figure (`CONCEPTS`, the US GAAP
-taxonomy's only) for the company as a whole (no dimension, no co-registrant), one row per fact per
-filing (`COLUMNS`): the CIK, the filing's accession number, form, amendment flag, filing date and
-the period the filing reports, then the concept, the fact's period end, its length in quarters as
-filed (a filer can get it wrong: L3Harris's 2025 annual revenue is served as one quarter long),
-its unit and its value as filed. Every column but the flag is the publisher's text, so a value
-never passes through a float, and a nil value lands as null; nothing is collapsed to a latest
-value.
-
-Only what an archive in the set holds lands, and the set is first quarters only, so a report or
-amendment filed from April to December is not seen: SoundThinking's 2023 report (filed 1 April
-2024) and Axon's amended 2024 report (filed 7 May 2025, with revenue in it) do not land. An
-archive also need not hold every report filed in its quarter: Ameresco's 2025 report, filed 3 March
-2026, is not in the 2026 file. A consumer reading "amended" off this landing sees only amendments
-filed in a first quarter.
-
-The step refuses, naming the file and row, never a value: an archive without both files or with
-another header, a row of another width, a submission neither filed nor accepted in the quarter its
-archive is named for (so none is in two archives), a quarter or a submission served twice, a period
-end or length that is no date or count, a value that is not a plain decimal, one fact served twice
-in one filing, a company of the list with no annual report in the set, and a set with no fact at
-all.
+`step` refuses a set it cannot check, rather than guessing.
 """
 
 import csv
@@ -58,15 +25,8 @@ HERE = Path(__file__).resolve().parent
 COMPANIES = HERE / "companies.yaml"
 SCHEMA = HERE / "companies.schema.json"
 
-# The annual reports: a 10-K, a transition-period 10-KT, and an amendment of either.
 FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A"})
-# Total revenue as the listed companies tag it in the pinned quarters: 13 use the contract-with-
-# customer concept, 6 `Revenues`, and CNA Financial both (`Revenues` is its total, premiums and
-# investment income included; the other leaves its premiums out); none moves between them over the
-# four years, and none
-# uses the taxonomy's third, `RevenueFromContractWithCustomerIncludingAssessedTax`. A company that
-# moves to it leaves a report with no revenue for the period it reports, which the landed test
-# refuses, so a re-pin finds it.
+# Revenue concepts the listed companies use; a re-pin must check them.
 CONCEPTS = frozenset({"Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax"})
 SUB_COLUMNS: tuple[str, ...] = (
     "adsh", "cik", "name", "sic", "countryba", "stprba", "cityba", "zipba", "bas1", "bas2",
@@ -96,11 +56,11 @@ COUNT = re.compile(r"[0-9]+")
 
 
 class FilingsError(StepError):
-    """The served archives are not the financial statement data sets this step knows."""
+    """The served archives are not the expected financial statement data sets."""
 
 
 def companies(path: Path = COMPANIES) -> list[dict[str, str]]:
-    """The listed companies, refusing a file that breaks its schema or repeats a company."""
+    """The listed companies, after schema and uniqueness checks."""
     doc = yaml.safe_load(path.read_text())
     validator = Draft202012Validator(json.loads(SCHEMA.read_text()))
     errors = [
@@ -117,7 +77,7 @@ def companies(path: Path = COMPANIES) -> list[dict[str, str]]:
 
 
 def _quarter(source: str) -> tuple[date, date]:
-    """The first and last day of the quarter an archive is named for (`2025q1.zip`)."""
+    """First and last day of the quarter an archive is named for."""
     named = QUARTER.fullmatch(source)
     if not named:
         raise FilingsError(f"{source}: not a quarterly archive's name")
@@ -135,7 +95,7 @@ def _day(text: str) -> date | None:
 
 
 def _rows(archive: zipfile.ZipFile, member: str, columns: tuple[str, ...]) -> Iterator[list[str]]:
-    """A member's rows after its header, each split on tabs, the header checked."""
+    """Each row of a member after its header, split on tabs; the header must match."""
     if member not in archive.namelist():
         raise FilingsError(f"{member}: missing from the archive")
     with archive.open(member) as raw:
@@ -156,8 +116,7 @@ def _filings(
         if len(row) != len(SUB_COLUMNS):
             raise FilingsError(f"{source} sub.txt row {number}: not {len(SUB_COLUMNS)} fields")
         sub = dict(zip(SUB_COLUMNS, row, strict=True))
-        # A report accepted after hours on a quarter's last day carries the next day's filing
-        # date; its acceptance day (the timestamp's date) still lies in the quarter.
+        # After-hours acceptance: check both dates.
         days = (_day(sub["filed"]), _day(sub["accepted"][:10].replace("-", "")))
         if not any(day is not None and first <= day <= last for day in days):
             raise FilingsError(f"{source} sub.txt row {number}: filed outside the quarter")
@@ -172,7 +131,7 @@ def _filings(
 def _facts(
     source: str, archive: zipfile.ZipFile, filings: Mapping[str, Mapping[str, str]]
 ) -> Iterator[dict[str, Any]]:
-    """The kept filings' revenue facts for the company as a whole, as rows of `COLUMNS`."""
+    """The kept filings' revenue facts, as rows of `COLUMNS`."""
     for number, row in enumerate(_rows(archive, "num.txt", NUM_COLUMNS), start=2):
         if row[0] not in filings or len(row) < 2 or row[1] not in CONCEPTS:
             continue
@@ -204,8 +163,7 @@ def _facts(
 
 
 def facts(files: Mapping[str, bytes], ciks: Iterable[str]) -> list[dict[str, Any]]:
-    """Every listed company's annual-report revenue facts in the verified archives, by URL, one
-    row per fact per filing, in a fixed order."""
+    """The listed companies' revenue facts, one row per fact per filing."""
     ciks = frozenset(ciks)
     seen_quarters: set[str] = set()
     reported: set[str] = set()
@@ -237,8 +195,7 @@ def facts(files: Mapping[str, bytes], ciks: Iterable[str]) -> list[dict[str, Any
 
 
 def step(files: Mapping[str, bytes], listed: Iterable[str] | None = None) -> bytes:
-    """The verified quarters, by URL, as one Parquet file of the listed companies' facts (the
-    CIKs of `companies.yaml` unless given)."""
+    """Land the verified quarters as one Parquet file of the listed companies' facts."""
     ciks = [c["cik"] for c in companies()] if listed is None else listed
     out = io.StringIO()
     writer = csv.DictWriter(out, COLUMNS, lineterminator="\n")

@@ -1,6 +1,7 @@
-"""The bucket landing lands a set all or none, against an in-memory file system in place of Cloud
-Storage; only the lab's own landing bucket is accepted, before any call. The `bucket` test reads
-the real bucket's listing and compares it with a local landing."""
+"""The bucket landing: a set lands all or none, against an in-memory file system.
+
+Only the lab's own landing bucket is accepted, and that check runs before any call. The `bucket`
+test reads the real bucket's listing."""
 
 import base64
 import contextlib
@@ -43,9 +44,8 @@ class Killed(BaseException):
 
 
 class Faulty(MemoryFileSystem):
-    """An in-memory bucket whose uploads, copies and deletes are counted, and fail from the
-    `fail_from`th of them on with `error`, or only on the calls `fail_on` picks; a new one each
-    time, never fsspec's cached instance."""
+    """An in-memory bucket failing on chosen calls; a new one each time, never fsspec's cached
+    instance."""
 
     cachable = False
 
@@ -90,7 +90,7 @@ def bucket(fs: Faulty) -> Iterator[Bucket]:
 
 
 def held(bucket: Bucket) -> dict[str, bytes]:
-    """Every object in the bucket by name, hidden ones included."""
+    """Every object name in the bucket, hidden ones included."""
     return {name: bucket.read(name) for name in bucket.names()}
 
 
@@ -156,8 +156,6 @@ def test_a_failure_landing_a_new_set_leaves_the_bucket_empty(bucket: Bucket, fs:
 def test_a_failed_rollback_keeps_the_old_files_under_the_hidden_names_it_reports(
     bucket: Bucket, fs: Faulty
 ) -> None:
-    """The second new file cannot be placed and the first old one cannot be put back: neither new
-    file stays, and both old ones stay whole under hidden names, which the error names."""
     put(bucket, OLD)
     fs.fail_on = lambda *c: (
         c[0] == "copy"
@@ -176,9 +174,6 @@ def test_a_failed_rollback_keeps_the_old_files_under_the_hidden_names_it_reports
 def test_a_process_killed_at_any_call_never_leaves_an_old_file_beside_a_new_one(
     bucket: Bucket, fs: Faulty, killed_at: int
 ) -> None:
-    """Killed outright before its `killed_at`th upload, copy or delete (no cleanup runs after it),
-    the bucket holds no new file beside an old one and every old file somewhere until each new
-    one is in place; once the stale lock is deleted, landing again places every new file."""
     put(bucket, OLD)
     fs.fail_from, fs.error = killed_at, Killed()
     with contextlib.suppress(Killed):
@@ -231,8 +226,6 @@ def test_any_other_bucket_is_refused(landing: str, env: dict[str, str], refusal:
 def test_ctrl_c_at_any_call_keeps_every_old_file(
     bucket: Bucket, fs: Faulty, interrupted_at: int
 ) -> None:
-    """Ctrl-C once, at any upload, copy or delete: the landing puts the old files back, or has
-    already placed the whole new set, and an old file is never deleted while it is the only copy."""
     put(bucket, OLD)
     fs.fail_on = lambda *call: len(fs.calls) == interrupted_at + 1
     fs.error = KeyboardInterrupt()
@@ -249,8 +242,6 @@ def test_ctrl_c_at_any_call_keeps_every_old_file(
 def test_a_copy_whose_response_is_lost_never_leaves_an_old_file_beside_a_new_one(
     bucket: Bucket, fs: Faulty
 ) -> None:
-    """`set-1` was landed before and `set-2` is new to the bucket; placing `set-2` succeeds on the
-    server but the client sees an error: the rollback removes `set-2` too."""
     put(bucket, {"set-1": b"old one"})
     copy = Faulty.cp_file
 
@@ -278,8 +269,6 @@ def test_a_second_landing_is_refused_while_one_holds_the_lock(bucket: Bucket) ->
 def test_a_landing_started_during_another_never_mixes_the_sets(
     bucket: Bucket, fs: Faulty, at: int
 ) -> None:
-    """Landing A of the new files meets, at its `at`th call, a whole landing B of other bytes:
-    the bucket ends holding one whole set, and a refused landing says why."""
     put(bucket, OLD)
     other = {"set-1": b"b one", "set-2": b"b two"}
     refusals: list[str] = []
@@ -306,11 +295,8 @@ def test_a_landing_started_during_another_never_mixes_the_sets(
 def test_a_killed_landing_leaves_its_lock_and_the_next_one_reports_what_it_left(
     bucket: Bucket, fs: Faulty
 ) -> None:
-    """Killed after moving the old files aside: the lock stays, so the next landing refuses until
-    an operator deletes it; then the next landing removes the stale uploads of its own names and
-    keeps every `.old.` copy, which it reports, since one may be the only copy of a file."""
     put(bucket, {**OLD, ".other.new.0": b"not ours"})
-    fs.fail_from, fs.error = 7, Killed()  # the lock, 2 uploads, 2 × (copy aside, delete)
+    fs.fail_from, fs.error = 7, Killed()
     with contextlib.suppress(Killed):
         bucket.land_all(NEW)
     fs.fail_from = None
@@ -337,9 +323,6 @@ except BucketError as error:
 
 
 def test_a_failing_call_prints_neither_the_bucket_nor_the_account() -> None:
-    """gcsfs logs a non-retriable error with Google's words, which name the bucket and the
-    account, through Python's last-resort handler to stderr; the client made here keeps them off,
-    and the error names only the object. A process of its own, since pytest captures logging."""
 
     class Refusing(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -382,9 +365,6 @@ def test_a_failing_call_prints_neither_the_bucket_nor_the_account() -> None:
 
 @pytest.mark.bucket
 def test_the_landing_bucket_holds_the_local_landing_byte_for_byte() -> None:
-    """Every file of the local landing (`LEDGER_LAB_LANDING`) is an object of the lab's landing
-    bucket of the same name, size, MD5 and CRC32C, and the bucket holds nothing else, no hidden
-    object of an interrupted landing included; one listing, no object read."""
     local = landing_path()
     files = {p.name: p.read_bytes() for p in local.iterdir() if p.is_file()}
     assert files, "the local landing is empty"
@@ -407,16 +387,14 @@ def test_the_landing_bucket_holds_the_local_landing_byte_for_byte() -> None:
 @pytest.mark.parametrize(
     ("injected", "token"),
     [
-        ("proxy-injected", "anon"),  # behind the cloud session's proxy, which adds the credential
-        (None, "google_default"),  # the owner's machine: application default credentials
-        (" \t", "google_default"),  # blank, as platform/cost_check.py reads it
+        ("proxy-injected", "anon"),
+        (None, "google_default"),
+        (" \t", "google_default"),
     ],
 )
 def test_the_client_sends_no_credential_behind_the_proxy_and_the_machines_elsewhere(
     monkeypatch: pytest.MonkeyPatch, injected: str | None, token: str
 ) -> None:
-    """The landing's and the eval runs' client (`cloud_storage()`, the environment read as both
-    call it) takes the credential the session's own signal names."""
     import gcsfs.core
 
     made: list[dict[str, Any]] = []
@@ -432,8 +410,6 @@ def test_the_client_sends_no_credential_behind_the_proxy_and_the_machines_elsewh
 def test_a_client_that_cannot_be_made_is_a_bucket_error_the_landing_reports(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Off the proxy with no application default credentials gcsfs refuses to make the client;
-    the landing reports it as its own error, never a traceback."""
     import gcsfs.core
 
     from ingest import fetch

@@ -1,5 +1,6 @@
-"""The payments data product's contract (`models/contracts/payments.odcs.yaml`): kept by the
-sample build and the real landing, in step with the dbt project, and guarded by the gate."""
+"""Tests the payments data product contract (`models/contracts/payments.odcs.yaml`) against the dbt
+build.
+"""
 
 import json
 import os
@@ -22,10 +23,7 @@ from tests.models.dbt_build import PROJECT, Build, built, query
 CONTRACT = gate.REPO / gate.CONTRACT
 MART_YAML = PROJECT / "models" / "marts" / "payments" / "_payments__models.yml"
 Contract = dict[str, Any]
-# The dbt side of the mart: the manifest, the model's YAML and the built columns with their types.
 DbtSide = tuple[dict[str, Any], dict[str, Any], list[tuple[str, str]]]
-# Presence and type of all 17 columns, 8 required, 1 unique, 2 accepted-values and 2 bound checks,
-# and the 7 quality rules.
 CHECKS = 2 * 17 + 8 + 1 + 2 + 2 + 7
 
 
@@ -55,8 +53,7 @@ def engine_env() -> None:
 
 
 def contract_test(database: Path, directory: Path) -> dict[str, str]:
-    """`datacontract test` over a dbt build: each check's result, by its quality rule's id in the
-    contract for a rule, else by the CLI's key for the check."""
+    """Each check's result from `datacontract test`, by its quality rule id, else the CLI's key."""
     results = directory / "contract-results.json"
     copied = engine.for_the_cli(database, directory / "for_the_cli.duckdb")
     run = engine.in_engine_env(
@@ -77,8 +74,7 @@ def contract_test(database: Path, directory: Path) -> dict[str, str]:
     return checks
 
 
-# The library call the CLI's `test` command makes, for many databases in one process of the
-# engine's environment, since every start of the command costs seconds.
+# One process for all databases: each start of the CLI costs seconds.
 BATCH = """
 import json, os, sys
 from datacontract.data_contract import DataContract
@@ -101,7 +97,6 @@ def test_the_sample_build_keeps_the_contract(build: Build, tmp_path: Path) -> No
     assert len(checks) == CHECKS
 
 
-# One break of the sample build per rule, and the checks it fails: each rule fails on its own break.
 BREAKS = {
     "a key served twice": (
         "insert into payments select * from payments where entity_id = 'chicago' limit 1",
@@ -110,7 +105,6 @@ BREAKS = {
     "a hashed name flagged clear": (
         "update payments set vendor_is_hashed = false where payment_key ="
         " (select min(payment_key) from payments where vendor_is_hashed)",
-        # The split columns follow the flag, so a wrong flag breaks them too.
         {
             "hashed-exactly-when-the-name-is-a-hash",
             "payee-columns-split-the-published-name",
@@ -129,7 +123,6 @@ BREAKS = {
 def broken(
     engine_env: None, build: Build, tmp_path_factory: pytest.TempPathFactory
 ) -> dict[str, dict[str, str]]:
-    """The contract test's results on one copy of the sample build per break."""
     databases = {}
     for name, (sql, _) in BREAKS.items():
         directory = tmp_path_factory.mktemp("broken")
@@ -153,7 +146,6 @@ def test_the_contract_test_fails_on_a_build_that_breaks_a_rule(
 
 
 def dbt_tests(model: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Each column's generic dbt tests by name, with their arguments."""
     found: dict[str, dict[str, Any]] = {}
     for col in model["columns"]:
         tests: dict[str, Any] = {}
@@ -165,7 +157,6 @@ def dbt_tests(model: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def logical(physical: str | None) -> str | None:
-    """The ODCS logical type of a DuckDB type the mart uses."""
     if physical is not None and physical.startswith("DECIMAL"):
         return "number"
     families = {"VARCHAR": "string", "DATE": "date", "BIGINT": "integer", "BOOLEAN": "boolean"}
@@ -175,14 +166,9 @@ def logical(physical: str | None) -> str | None:
 def differences(
     contract: Contract, manifest: dict[str, Any], model: dict[str, Any], mart: list[tuple[str, str]]
 ) -> list[str]:
-    """Where the contract and the dbt project disagree about the mart: its columns and their order
-    in the dbt YAML and in the built table, each column's physical type as built and its logical
-    type's family, the model's and each column's description as dbt renders it, and whether dbt
-    runs a not-null, unique or accepted-values test (with the same values) on each column.
-
-    It cannot see a bound, the primary key or a classification, which dbt does not hold, nor a dbt
-    test's own configuration: a test with severity `warn` or a `where` filter counts as present.
-    `datacontract test` holds the bounds and the key to the build itself."""
+    """Where the contract and dbt disagree about the mart's columns, types, descriptions and tests.
+    It cannot see bounds, keys or classifications, which dbt does not hold.
+    """
     (schema,) = contract["schema"]
     props = schema["properties"]
     node = manifest["nodes"]["model.ledger_lab.payments"]
@@ -347,7 +333,6 @@ NOT_BREAKING = {
 
 
 def git_repo(tmp_path: Path, main: dict[str, str] | None) -> Path:
-    """A repository whose `origin/main` holds the files `main`, or (None) no `origin/main`."""
     repo = tmp_path / "repo"
     repo.mkdir()
     git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com"]
@@ -369,7 +354,6 @@ def git_repo(tmp_path: Path, main: dict[str, str] | None) -> Path:
 
 
 def with_files(repo: Path, files: dict[str, str]) -> Path:
-    """The working tree's contract files replaced by `files`."""
     for old in repo.rglob(f"*{gate.SUFFIX}"):
         old.unlink()
     for path, text in files.items():
@@ -380,7 +364,6 @@ def with_files(repo: Path, files: dict[str, str]) -> Path:
 
 @pytest.fixture(scope="module")
 def published_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A clone whose `origin/main` holds the committed contract where it is committed."""
     return git_repo(
         tmp_path_factory.mktemp("published"), {str(gate.CONTRACT): CONTRACT.read_text()}
     )
@@ -408,7 +391,6 @@ def test_a_change_that_breaks_no_consumer_passes_the_gate(published_repo: Path, 
 
 
 def another_contract(c: Contract) -> None:
-    """The contract as a new one, over a table of its own."""
     c["id"] = "other"
     c["schema"][0].update(name="other", physicalName="other")
 
@@ -487,10 +469,6 @@ def test_the_real_landing_keeps_the_contract(tmp_path: Path) -> None:
     split_payees_and_documents(build, landing)
 
 
-# The landed files' own counts: hashed and clear payees per entity, Chicago's voucher numbers a
-# clear column may show (a clear payee's, no placeholder, carried by no hashed payee's row), and
-# the hashed rows whose amount and served date no other payee shares, which the publisher's file
-# then names the payee by.
 LANDED_SPLIT = """
 with rows as (
     select 'chicago' as entity_id, vendor_name as payee, voucher_number as number,
@@ -520,9 +498,6 @@ group by rows.entity_id
 
 
 def uk_shared_transactions(landing: Path) -> dict[str, int]:
-    """The UK numbers a row shows in clear that a hashed or redacted row of the same paying body
-    carries as a keyed hash, found by the landing's own transaction hasher, and the placeholders
-    the landing keyed; counts only."""
     as_id = transaction_hasher()
     rows = (
         duckdb.connect()
@@ -545,12 +520,6 @@ def uk_shared_transactions(landing: Path) -> dict[str, int]:
 
 
 def split_payees_and_documents(build: Build, landing: Path) -> None:
-    """The split columns on the real landing: as many person keys, organisation names and clear
-    references per entity as the landed files' own counts give; every clear name an organisation
-    by the landing's own classifier and register; no clear name whose person hash is a key; no
-    clear reference a hashed payee's row carries; no clear UK number a hashed row of its paying
-    body carries, by the landing's own hasher; and no UK reference, which the published
-    contract's rule holds null."""
     files = {
         "chicago": str(landing / "chicago-payments"),
         "uk": str(landing / "uk-transport-spend-2025"),
@@ -589,8 +558,7 @@ def split_payees_and_documents(build: Build, landing: Path) -> None:
         "chicago": register.vouched(names["chicago"]),
         "uk-transport": {*BODIES, *register.vouched(names["uk-transport"])},
     }
-    # Counts only, so a failure prints no name: the UK department's own placeholder names no one,
-    # and every other clear name is an organisation.
+    # Counts only, so a failure prints no name.
     not_organisations = {
         e: {n for n in names[e] if not is_organisation(n, known[e])} for e in names
     }

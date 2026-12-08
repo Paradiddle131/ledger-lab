@@ -1,8 +1,7 @@
 """The ECB's euro reference rates land one row per date and currency, with closing days left out.
 
-The rows below are real reference rates around Easter 2024 (Source: European Central Bank), as the
-data API serves them; the ECB publishes them for information purposes only.
-"""
+The rows are real reference rates around Easter 2024 (Source: European Central Bank), as the data
+API serves them; the ECB publishes them for information purposes only."""
 
 from datetime import date, timedelta
 from decimal import Decimal
@@ -19,7 +18,6 @@ from ingest.ecb.rates import COLUMNS, RatesError, step
 
 SOURCE = "ecb-rates"
 HEADER = ",".join(COLUMNS)
-# Easter 2024: Good Friday (29 March) and Easter Monday (1 April) are TARGET closing days.
 SERVED_ROWS = [
     "EXR.D.GBP.EUR.SP00.A,D,GBP,EUR,SP00,A,2024-03-27,0.85768",
     "EXR.D.GBP.EUR.SP00.A,D,GBP,EUR,SP00,A,2024-03-28,0.8551",
@@ -51,7 +49,6 @@ def landed(tmp_path: Path, raw: bytes) -> Path:
 
 
 def easter(year: int) -> date:
-    """Easter Sunday in the Gregorian calendar (the anonymous algorithm, after Meeus)."""
     a = year % 19
     b, c = divmod(year, 100)
     d, e = divmod(b, 4)
@@ -64,9 +61,7 @@ def easter(year: int) -> date:
 
 
 def closing_days(year: int) -> set[date]:
-    """The days TARGET, the euro settlement system, is closed on top of weekends, so the ECB
-    publishes no reference rate: New Year's Day, Good Friday, Easter Monday, 1 May, 25 and 26
-    December."""
+    """The TARGET closing days on top of weekends, when the ECB publishes no rate."""
     sunday = easter(year)
     return {
         date(year, 1, 1),
@@ -79,7 +74,6 @@ def closing_days(year: int) -> set[date]:
 
 
 def working_days(first: date, last: date) -> tuple[set[date], set[date]]:
-    """The days in the period that carry a rate, and the weekdays that are closing days."""
     open_days: set[date] = set()
     gaps: set[date] = set()
     day = first
@@ -179,8 +173,6 @@ def test_the_rates_are_pinned_to_a_closed_period_over_the_covered_years() -> Non
 
 @pytest.mark.landed
 def test_the_landed_rates_cover_every_working_day_and_no_closing_day() -> None:
-    """Which days have a rate, by the TARGET calendar; the rates' keys, values and counts are
-    their quality suite's (`ingest/quality`)."""
     con = duckdb.connect()
     con.read_parquet(str(landed_file(SOURCE))).create_view("r")
     first, last = pinned_period()

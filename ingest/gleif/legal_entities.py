@@ -1,41 +1,6 @@
-"""The GLEIF legal-entity register: the step that lands it, and the profile of what landed.
+"""The GLEIF legal-entity register step: lands its records for the vendors' countries, screened.
 
-`step` reads the one CSV inside a verified golden-copy archive and turns the records whose legal
-address is in a vendor's country (`COUNTRIES`) into Parquet, keeping only the columns the vendor
-matching needs (`SERVED_COLUMNS`) as the text the register served, with blanks as nulls, each under
-its served name with every dot an underscore (`COLUMNS`: `Entity.LegalName` lands as
-`Entity_LegalName`), since BigQuery loads no Parquet column whose name holds a dot; a rename that
-would give two columns one name is refused.
-
-What may name a person never lands, and doubt means a person. A record is left out when:
-- the register files it as a sole proprietor, an individual acting in a business capacity, whose
-  LEI finds the name again in the public register, so hashing the name would hide nothing;
-- its category is blank or one this step does not know (`CATEGORIES`);
-- its legal form is a sole proprietorship (`SOLE_PROPRIETORSHIPS`) or a partnership that is no
-  separate legal person and is usually named after its partners (`PARTNERSHIPS`), whatever its
-  category;
-- it has no real legal-form code (`NO_LEGAL_FORM`: blank, "other" or "not available") and
-  `ingest.individuals.is_organisation` does not call its legal name an organisation.
-In a record that lands, an other or transliterated name the classifier does not call an
-organisation is blanked, with its language and type.
-
-Not screened: the legal name of a record with a real legal-form code, which lands as the register
-records it; partnerships that only a free-text legal form reveals (an English general partnership
-has no code); and other names the classifier passes (a company named after a person, `Jane Doe
-Ltd`, is one on purpose). Matching on a headquarters address is out of scope: only the legal
-address's country is landed. So the matching must let a register entry vouch that a name is an
-organisation only when its legal form makes a separate legal person, and never a record without a
-real legal-form code.
-
-The unzipped CSV (about 5 GB for the whole world) is never written: it is decompressed and read
-one record at a time in memory, and an archive declaring more than `MAX_UNZIPPED` is refused before
-any of it is read. Only the screened records that land are written, to a temporary CSV in a private
-folder (`.gleif-legal-entities.<random>`, mode 0700) under the landing path, next to the landed
-file, or in the system's temporary folder when the landing is the bucket, and DuckDB writes the
-Parquet beside it; the step removes the folder before it returns, also on an error. A process
-killed outright leaves that folder behind, holding at most those screened records and a partial
-Parquet file, never more than the landing would. What the step left out is
-counted by reason in the Parquet file's key-value metadata (`left out`), which `profile` reads.
+Records that may name a person are left out before anything is written.
 """
 
 import csv
@@ -52,16 +17,12 @@ import duckdb
 
 from ingest.individuals import is_organisation
 
-# The legal-address countries the entities' vendors sit in.
 COUNTRIES = ("GB", "NL", "US")
-# The register's entity category for an individual acting in a business capacity.
 SOLE_PROPRIETOR = "SOLE_PROPRIETOR"
-# The other categories the register uses; a record with any other or a blank one is left out.
 CATEGORIES = frozenset(
     {"GENERAL", "FUND", "BRANCH", "RESIDENT_GOVERNMENT_ENTITY", "INTERNATIONAL_ORGANIZATION"}
 )
-# Sole proprietorships by legal-form code, from GLEIF's list of entity legal forms for the
-# vendors' countries (England and Wales has none).
+# Sole proprietorships by GLEIF legal-form code.
 SOLE_PROPRIETORSHIPS = {
     "4QXM": "eenmanszaak (NL)",
     "88XU": "sole proprietorship (US-MI)",
@@ -69,10 +30,7 @@ SOLE_PROPRIETORSHIPS = {
     "EQAQ": "sole proprietorship (US-AK)",
     "XHT1": "sole proprietorship (US-MD)",
 }
-# Partnerships that make no separate legal person, or a general partnership whose name is usually
-# its partners', by legal-form code from the same list. A Dutch European economic interest
-# grouping (5WU6) is a legal person under Dutch law and lands; so do limited partnerships and
-# limited liability partnerships, which are registered with a name of their own.
+# Partnerships by GLEIF code; a Dutch EEIG (5WU6) is a legal person, so not listed.
 PARTNERSHIPS = {
     "62Y3": "vennootschap onder firma (NL)",
     "9AAK": "maatschap (NL)",
@@ -100,18 +58,13 @@ PARTNERSHIPS = {
     "UK9P": "general partnership (US-ID)",
     "WNKG": "partnership (US-AK)",
 }
-# Legal-form codes that name no form: blank, "other" (described only in free text) and
-# "not available".
 NO_LEGAL_FORM = frozenset({"", "8888", "9999"})
-# The largest unzipped CSV the step reads: the pinned file declares 5,060,480,759 bytes, and the
-# register grows by a few per cent a year, so 6 GiB leaves room for a re-pin and refuses a wrong
-# or hostile archive before any of it is decompressed.
+# Refuses a hostile archive before any decompression.
 MAX_UNZIPPED = 6 * 1024**3
 SERVED_COUNTRY = "Entity.LegalAddress.Country"
 SERVED_CATEGORY = "Entity.EntityCategory"
 SERVED_LEGAL_FORM = "Entity.LegalForm.EntityLegalFormCode"
 SERVED_LEGAL_NAME = "Entity.LegalName"
-# The golden-copy CSV carries up to five other and five transliterated names a record.
 OTHER_NAMES = tuple(
     f"Entity.{group}.{name}.{n}"
     for group, name in (
@@ -121,7 +74,6 @@ OTHER_NAMES = tuple(
     for n in range(1, 6)
 )
 
-# The served columns that land, in the golden copy's names.
 SERVED_COLUMNS: tuple[str, ...] = (
     "LEI",
     SERVED_LEGAL_NAME,
@@ -139,11 +91,11 @@ SERVED_COLUMNS: tuple[str, ...] = (
 
 
 class LegalEntitiesError(ValueError):
-    """The served archive is not the golden copy this step knows."""
+    """A served file that is not the golden copy this step expects."""
 
 
 def landed_name(served: str) -> str:
-    """A served column's landed name: every dot an underscore, nothing else changed."""
+    """A served column's landed name: every dot an underscore."""
     return served.replace(".", "_")
 
 
@@ -156,13 +108,12 @@ def landed_columns(served: Sequence[str]) -> tuple[str, ...]:
     return landed
 
 
-# The landed columns, in order, and the ones the matching reads.
 COLUMNS = landed_columns(SERVED_COLUMNS)
 COUNTRY = landed_name(SERVED_COUNTRY)
 CATEGORY = landed_name(SERVED_CATEGORY)
 LEGAL_FORM = landed_name(SERVED_LEGAL_FORM)
 LEGAL_NAME = landed_name(SERVED_LEGAL_NAME)
-# The reasons a record is left out, each counted even when nothing was.
+# Each counted even at zero.
 REASONS = (
     "sole proprietor category",
     "unknown or blank category",
@@ -195,8 +146,7 @@ def reason_to_leave_out(country: str, category: str, form: str, legal_name: str)
 
 
 def _blank_people(row: list[str], names: Sequence[int]) -> int:
-    """Blank each other name the classifier does not call an organisation, with its language and
-    type (the two columns after it); the count blanked."""
+    """Blank other names that are not organisations; count them."""
     blanked = 0
     for at in names:
         if row[at] and not is_organisation(row[at]):
@@ -226,8 +176,7 @@ def _screen(
     out: io.TextIOBase,
     served: Sequence[str] = SERVED_COLUMNS,
 ) -> Counter[str]:
-    """Write the records that land, screened, under their landed names, and count what was left
-    out."""
+    """Write the screened records under their landed names; count what was left out."""
     landed = landed_columns(served)
     missing = [column for column in served if column not in header]
     if missing:
@@ -255,9 +204,9 @@ def _screen(
 
 
 def step(raw: bytes) -> bytes:
-    """The verified archive's records for the vendors' countries as Parquet, with everything that
-    may name a person left out."""
-    from ingest.fetch import work_folder  # the kit imports this module to register its step
+    """Land the verified archive's screened records for the vendors' countries as Parquet."""
+    # Imported here: the kit imports this module to register its step.
+    from ingest.fetch import work_folder
 
     archive, member = _member(raw)
     with (
@@ -280,8 +229,7 @@ def step(raw: bytes) -> bytes:
 
 
 def profile(path: Path) -> Profile:
-    """The landed file's records counted by country, what the step left out, and any landed
-    record it should have left out."""
+    """Summarise a landed file, including records still to leave out."""
     con = duckdb.connect()
     con.read_parquet(str(path)).create_view("e")
     stored = con.execute(

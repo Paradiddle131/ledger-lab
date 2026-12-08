@@ -1,5 +1,4 @@
-# Runs on every budget notification (an Eventarc Pub/Sub event). Below the kill threshold it only
-# returns; above it, it unlinks billing from the project it runs in.
+# Runs on each budget notification: above the kill threshold it unlinks billing from its project.
 main:
   params: [event]
   steps:
@@ -13,7 +12,7 @@ main:
           - condition: ${cost > threshold}
             next: unlink
         next: keep
-    # Workflows has no Cloud Billing connector: call the API directly as the workflow's identity.
+    # No Cloud Billing connector in Workflows, so the API is called directly.
     - unlink:
         call: http.put
         args:

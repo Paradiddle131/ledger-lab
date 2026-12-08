@@ -1,10 +1,7 @@
-"""The load step runs one Parquet load job per landed file into the `landed` dataset of the lab's
-own project while it holds the landing's lock, against a stand-in for `bq` and an in-memory bucket;
-it refuses another project, a location outside the free regions and a name no landing step writes
-before any call, and a held lock or a missing object before any load. Its queries name
-only `<lab project>.landed.<table>`, built from a landed file's name and the table's own columns.
-The `warehouse` tests read the loaded tables live and hold them to the local landing: the same
-rows, columns and content digest, and no name the landing hashes in clear."""
+"""The load step: one Parquet load job per landed file into the lab's own `landed` dataset.
+
+Runs against a stand-in for `bq` and an in-memory bucket; refusals come before any call. The
+`warehouse` tests read the loaded tables live and compare them with the local landing."""
 
 import json
 import os
@@ -61,7 +58,6 @@ BUCKET = f"{PROJECT}-landing"
 ENV = {"LEDGER_LAB_GCP_PROJECT": PROJECT, "LEDGER_LAB_BQ_LOCATION": "us-central1"}
 ENV_KEYED = {**ENV, "LEDGER_LAB_HASH_KEY": "invented-key-0000000000000000000000000000"}
 LANDED = ("chicago-contracts", "ecb-rates")
-# DuckDB's reading of a Parquet type, and the type a BigQuery load job gives that column.
 BIGQUERY_TYPE = {"VARCHAR": "STRING", "BIGINT": "INTEGER", "BOOLEAN": "BOOLEAN"}
 
 
@@ -79,8 +75,6 @@ def parquet_columns(path: Path) -> list[tuple[str, str]]:
 
 
 def on_duckdb(sql: str, tables: dict[str, Path]) -> list[dict[str, Any]]:
-    """A BigQuery query run on DuckDB over the stand-in's tables, as sqlglot reads it, its answer
-    as `bq --format=json` gives one: every value text, nulls null."""
     parsed = sqlglot.parse_one(sql, read="bigquery")
     for table in parsed.find_all(exp.Table):
         assert (table.catalog, table.db) == (PROJECT, DATASET), table.sql("bigquery")
@@ -100,10 +94,7 @@ def on_duckdb(sql: str, tables: dict[str, Path]) -> list[dict[str, Any]]:
 
 
 class Bq:
-    """A stand-in for `bq`: records every command; a load adds its table to `landed`; `show`
-    describes a table from the Parquet file `tables` holds for it, or as `rows` rows of `size`
-    bytes; `ls` lists `landed`; a dry run scans `scanned` bytes and a query runs on DuckDB over
-    `tables`, or answers `rows_answered`. `during_load` runs inside each load."""
+    """Stand-in for `bq`: records each command and answers from the in-memory state."""
 
     def __init__(self, rows: int = 7, size: int = 1000, scanned: int = 10) -> None:
         self.calls: list[list[str]] = []
@@ -177,9 +168,8 @@ class Bq:
 
 
 def bucket_holding(*names: str) -> MemoryFileSystem:
-    """A bucket of its own: fsspec's memory file system keeps one store for every instance, which
-    other tests read, so each stand-in is a class with a fresh store."""
 
+    # fsspec shares one memory store across instances, so each bucket is its own class.
     class Own(MemoryFileSystem):
         store: dict[str, Any] = {}
         pseudo_dirs = [""]
@@ -194,9 +184,6 @@ def bucket_holding(*names: str) -> MemoryFileSystem:
 
 def locked(fs: MemoryFileSystem) -> bool:
     return fs.exists(f"{BUCKET}/{LOCK}")
-
-
-# The load.
 
 
 def test_each_landed_file_is_one_parquet_load_job_replacing_its_landed_table() -> None:
@@ -277,9 +264,6 @@ def test_another_project_or_a_location_outside_the_free_regions_is_refused_befor
     ],
 )
 def test_a_name_no_landing_step_writes_is_refused_before_any_call(name: str) -> None:
-    """Among them a set's name whose step lands its members, a quarter of the securities filings
-    (the fetch kit would land it alone as the publisher's file) and a month of the transport spend
-    (the fetch kit refuses to land it alone: it names people and has no step of its own)."""
     bq, fs = Bq(), bucket_holding(*LANDED)
     if name and "/" not in name:
         fs.pipe_file(f"{BUCKET}/{name}", b"PAR1")
@@ -307,8 +291,6 @@ def test_the_landed_names_are_the_seven_files_the_landing_steps_write() -> None:
 def test_a_name_off_the_landed_pattern_is_refused_though_the_landed_names_hold_it(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The pattern's own refusal: each name here is put in the landed names, so only the pattern
-    refuses it."""
     with pytest.raises(LoadError, match="not a landed file"):
         table_name(name, frozenset({name}))
     monkeypatch.setattr("ingest.load.landed_names", lambda: frozenset({name}))
@@ -336,8 +318,6 @@ def test_no_load_starts_while_a_landing_holds_the_lock_and_none_takes_it() -> No
 
 
 def test_no_landing_starts_during_a_load() -> None:
-    """The verifier's case: a landing that starts while the first file loads, to replace the
-    second, is refused, so the set loads as it was when the load began."""
     bq, fs = Bq(), bucket_holding("chicago-contracts", "chicago-payments")
     refusals: list[str] = []
 
@@ -356,7 +336,6 @@ def test_no_landing_starts_during_a_load() -> None:
 
 
 def test_no_load_starts_during_a_landing() -> None:
-    """A load asked for while a landing uploads is refused, and the landing completes."""
     fs = bucket_holding(*LANDED)
     refusals: list[str] = []
     upload = fs.pipe_file
@@ -439,8 +418,6 @@ def test_what_landed_already_holds_counts_against_the_storage_cap() -> None:
     ids=["an empty answer", "an empty list", "a list without the loaded table"],
 )
 def test_a_listing_that_leaves_out_a_table_this_run_loaded_is_refused(listing: str) -> None:
-    """The reviewer's case: the load's own `bq show` reports three times the cap, and a listing
-    without its table, given after the load, would count none of it."""
     bq, fs = Bq(size=STORAGE_CAP * 3), bucket_holding("chicago-contracts")
 
     def run(command: Sequence[str]) -> str:
@@ -511,8 +488,6 @@ def test_a_run_that_starts_above_the_storage_cap_loads_nothing() -> None:
 def test_a_zero_row_table_and_a_landed_dataset_at_exactly_the_cap_are_accepted(
     earlier: int, loaded: int
 ) -> None:
-    """The landed dataset holds exactly `STORAGE_CAP` bytes at each check, the one before the load
-    in the first case and the one after it in both, and the loaded table holds no row."""
     bq, fs = Bq(rows=0), bucket_holding("chicago-contracts")
     bq.listed = {"from_an_earlier_run"} if earlier else set()
 
@@ -532,10 +507,6 @@ def test_a_zero_row_table_and_a_landed_dataset_at_exactly_the_cap_are_accepted(
 
 
 def test_a_negative_byte_count_cancels_no_other_tables_bytes() -> None:
-    """An earlier table holds three quarters of the cap, and the table this run loads reports a
-    negative size at each `bq show`: the load is refused at the first such answer, before a
-    negative could offset the bytes of a table loaded after it. The reviewer's case, an earlier
-    table of one and a half caps, is refused before any load."""
     bq = Bq(size=0)
     bq.listed = {"from_an_earlier_run"}
 
@@ -629,8 +600,6 @@ def test_a_table_answer_of_another_shape_project_dataset_or_table_is_refused(ans
 
 
 def test_a_table_answer_with_no_project_is_taken_as_the_lab_projects() -> None:
-    """`bq show` is asked for `<lab project>:landed.<table>`; an answer that names no project is
-    read as that table, and one that names another project is refused (above)."""
     answer = shown(datasetId=DATASET, tableId="chicago_contracts")
     assert table_of("chicago-contracts", answer, PROJECT).table == "landed.chicago_contracts"
     bq = Bq()
@@ -648,7 +617,6 @@ def test_a_table_answer_with_no_project_is_taken_as_the_lab_projects() -> None:
 
 
 def counted(rows: Any, size: Any) -> str:
-    """A `bq show` answer for `landed.chicago_contracts` with these JSON values as its counts."""
     return json.dumps(
         {
             "tableReference": {"datasetId": DATASET, "tableId": "chicago_contracts"},
@@ -659,8 +627,6 @@ def counted(rows: Any, size: Any) -> str:
     )
 
 
-# Values that are no JSON string of 1 to 19 ASCII digits, each tried at every count the loader
-# reads. `float("inf")` goes out as JSON's `Infinity`, which `json.loads` reads back.
 NOT_A_COUNT = [
     True,
     False,
@@ -761,9 +727,6 @@ def test_definitions_with_no_region_validation_refuse_every_location(
         load(LANDED, ENV, bq, fs)
     assert bq.calls == []
     assert not locked(fs)
-
-
-# The queries.
 
 
 def queries(bq: Bq) -> list[str]:
@@ -960,9 +923,6 @@ def test_every_query_names_only_the_lab_projects_landed_table(tmp_path: Path) ->
 
 
 def test_the_bigquery_digest_is_the_local_digest_of_the_same_rows(tmp_path: Path) -> None:
-    """The BigQuery digest's SQL, read by sqlglot and run on DuckDB, gives the local digest of the
-    same file: one rule on both sides (nulls, empty text, quotes, new lines, accents, negative
-    numbers, booleans)."""
     path = landed_table(tmp_path, ROWS)
     bq = Bq()
     bq.tables["chicago_contracts"] = path
@@ -987,10 +947,6 @@ def test_the_local_digest_holds_no_column_type_without_a_rule(tmp_path: Path, ki
 
 
 def test_the_digest_sums_eight_adjacent_slices_of_eight_hex_digits(tmp_path: Path) -> None:
-    """Each engine's digest SQL has eight sums, `s0` to `s7`, each the `SUM` of one slice of the
-    row hash's text cast from hex to an integer, the slices eight digits long and starting at digit
-    1, 9, ..., 57, so they are adjacent and together are digits 1 to 64; eight hex digits summed
-    over a million rows stay below 2**52; the local digest gives eight sums."""
     assert (SLICES, SLICE) == (8, 8)
     assert 1_000_000 * (16**SLICE - 1) < 2**52
     assert len(local_digest(landed_table(tmp_path, ROWS)).sums) == 8
@@ -1018,8 +974,6 @@ LOCAL_SUMS = ", ".join(f"{i} AS s{i}" for i in range(8))
 def test_a_local_digest_answered_with_other_than_one_row_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sql: str, rows: int
 ) -> None:
-    """DuckDB answers the digest's aggregate with one row; a query that answers none or two is
-    refused as a `LoadError` naming the number of rows."""
     path = landed_table(tmp_path, ROWS)
     monkeypatch.setattr(
         "ingest.load.duckdb_digest_sql",
@@ -1030,16 +984,7 @@ def test_a_local_digest_answered_with_other_than_one_row_is_refused(
 
 
 def guarded[T](what: str, env: Mapping[str, str], call: Callable[[], T]) -> T | str:
-    """`call()`'s answer, or on an `Exception` fixed text: `what`, the exception's type and, for a
-    `LoadError`, its message with each value of `env` but the location, stripped of surrounding
-    whitespace, hidden: each place in the message where a value occurs, overlapping places
-    included, is found, and each run of places that overlap or touch is replaced by one
-    `<hidden>`, so a value that holds another (a session project that holds the lab's) or that
-    starts inside another is hidden whole. An
-    interrupt (a `BaseException` that is no `Exception`) is raised again as a new exception of its
-    type with no arguments, after the `except` block, so its traceback starts in this frame and
-    holds no frame of `call` and no exception context; this frame's locals are then `what`, `env`,
-    `call`, the type and the new exception."""
+    """Returns `call()`'s answer, or fixed text on failure, with the lab's values hidden."""
     interrupted: type[BaseException] | None = None
     try:
         return call()
@@ -1070,17 +1015,12 @@ def guarded[T](what: str, env: Mapping[str, str], call: Callable[[], T]) -> T | 
 
 
 def shown_table(name: str, env: Mapping[str, str], run: Any) -> Any:
-    """The loaded table's metadata, in the project and location `lab` gives, so another lab's
-    session is refused before the call."""
     project, where = lab(env)
     return table_of(name, run(show_command(project, where, table_name(name))), project)
 
 
 def check_table(name: str, path: Path, env: Mapping[str, str], run: Any) -> str | None:
-    """Why the loaded table of a landed file differs from the local file, or None: its rows from
-    the table's metadata, its columns, each column's non-null cells, and its content digest. The
-    three BigQuery calls run through `guarded`, so a failed one comes back as its fixed text, and
-    this frame holds no project of its own; `env` is the caller's (`lab_env` in the live test)."""
+    """Why the loaded table of a landed file differs from the local file, or None."""
     loaded = guarded("not loaded", env, lambda: shown_table(name, env, run))
     if isinstance(loaded, str):
         return loaded
@@ -1161,8 +1101,6 @@ def test_a_loaded_table_matches_its_local_file_only_when_it_holds_the_same_rows(
 
 
 def test_the_live_comparison_in_another_labs_session_makes_no_call(tmp_path: Path) -> None:
-    """With both project variables set, the live comparison's first read, the table's metadata,
-    is refused through `lab`, so `check_table` answers not loaded and `bq` is never called."""
     bq = Bq()
     bq.tables["chicago_contracts"] = landed_table(tmp_path, ROWS, "loaded")
     env = {**ENV, "GCP_PROJECT": "another-lab"}
@@ -1174,8 +1112,6 @@ def test_the_live_comparison_in_another_labs_session_makes_no_call(tmp_path: Pat
 
 
 def test_a_digest_tells_a_cell_from_its_neighbour_and_a_null_from_text(tmp_path: Path) -> None:
-    """Each cell's text carries its length and a null its own mark, so text moved across a column
-    boundary, or a null for the text `N`, changes the row."""
     digests = [
         local_digest(landed_table(tmp_path, [row], f"f{i}"))
         for i, row in enumerate(
@@ -1187,8 +1123,6 @@ def test_a_digest_tells_a_cell_from_its_neighbour_and_a_null_from_text(tmp_path:
 
 
 def test_a_digest_leaves_out_the_column_names_and_types(tmp_path: Path) -> None:
-    """The stated limit: an integer 10 and the text `10`, under another column name, give one
-    digest, so the live check compares the schema's names and types beside it."""
     paths = []
     for i, (kind, value) in enumerate([("BIGINT", 10), ("VARCHAR", "10")]):
         path = tmp_path / f"t{i}"
@@ -1200,10 +1134,6 @@ def test_a_digest_leaves_out_the_column_names_and_types(tmp_path: Path) -> None:
     assert local_digest(paths[0]) == local_digest(paths[1])
 
 
-# The live comparisons: the loaded tables against the local landing.
-
-# The landed tables' columns that hold a payee's or supplier's name, hashed as a person's where
-# the landing step found no evidence of an organisation.
 HASHED_NAMES = {
     "chicago-contracts": "vendor_name",
     "chicago-payments": "vendor_name",
@@ -1213,9 +1143,7 @@ HASH = re.compile(r"^person:[0-9a-f]{64}$")
 
 
 class LabEnv(Mapping[str, str]):
-    """The variables the live comparisons read (the lab's project, the session's project, the
-    location and the hash key), copied from `source` and nothing else, with a `repr` that names
-    the variables present and shows no value."""
+    """The variables the live comparisons read, with a repr that shows no value."""
 
     KEYS = ("LEDGER_LAB_GCP_PROJECT", "GCP_PROJECT", LOCATION_VARIABLE, KEY_VARIABLE)
 
@@ -1247,13 +1175,6 @@ def test_the_lab_env_holds_only_the_variables_read_and_shows_no_value() -> None:
     assert all(value not in shown for value in source.values())
 
 
-# The check of `lab_env()` itself runs in a child Python that imports this module, plants an
-# invented value on each of the hash key, the location and `SOME_TOKEN` that its inherited
-# environment leaves unset or blank, calls `lab_env()` and compares what it gives against its own
-# `os.environ`. It prints one fixed token per check to stdout and writes what `lab_env()` gave to
-# stderr when a check fails, for a person running it by hand; the parent discards that stderr.
-# `LAB_ENV_REGRESSION`, set only by the probe below, names a regression the child applies to
-# `lab_env` or `LabEnv` before the call; a name it does not know stops it before it prints a token.
 LAB_ENV_CHILD = """
 import os
 import secrets
@@ -1354,13 +1275,6 @@ LAB_ENV_BAD = tuple(f"{check}:bad" for check in LAB_ENV_CHECKS)
 
 
 def lab_env_checks() -> tuple[str, ...]:
-    """The child's verdict on `lab_env()`, as fixed tokens only: each line of its stdout, read as
-    bytes and decoded as ASCII with replacement, that is one of `LAB_ENV_OK` or `LAB_ENV_BAD`; any
-    other line as "unexpected"; "timeout" when the child does not finish in 120 seconds; and "not
-    run" for any other exception out of the run or the decode, which is caught here, so no frame
-    of the run reaches pytest. The child inherits this process's environment (no mapping of it is
-    built here) and its stderr is discarded. Limits: an interrupt (`KeyboardInterrupt`) is not
-    caught."""
     try:
         return tuple(
             [
@@ -1390,23 +1304,9 @@ def lab_env_checks() -> tuple[str, ...]:
 
 
 def test_the_live_tests_env_is_a_lab_env_of_the_process_environment() -> None:
-    """`lab_env()` itself, which the live tests call, checked in a child process against the
-    child's environment, with invented values on those of the hash key, the location and
-    `SOME_TOKEN` that the environment leaves unset or blank: the call returns; its answer's type
-    is `LabEnv` exactly; it holds the child's values of `LabEnv.KEYS` that the child's environment
-    carries and no other variable; its `repr` and `str` show none of those values and not the
-    value of `SOME_TOKEN`; it does not hold `SOME_TOKEN`; the child prints nothing else to stdout.
-    This frame holds the fixed tokens only. Limits: the live `warehouse` tests bind
-    `env = lab_env()` themselves and are not covered here; `LEDGER_LAB_GCP_PROJECT` and
-    `GCP_PROJECT` keep the environment's own values, so the `repr` check sees them only when the
-    environment sets them."""
     assert lab_env_checks() == LAB_ENV_OK
 
 
-# Prints, for the file `argv[1]`, the checks whose bad token the file holds as pytest shows one,
-# and "unexpected" if it holds that token, comma-separated or "-" for none; then how many times it
-# holds the strings `argv[3:]`, and how many times it holds this process's non-blank values of the
-# comma-separated names in `argv[2]`: a word and two integers, nothing else.
 LAB_ENV_COUNT = """
 import os
 import sys
@@ -1427,17 +1327,7 @@ LAB_ENV_CONTRACT = (
 
 
 def lab_env_probe(regression: str, out: Path, *target: str) -> tuple[int, str, int, int]:
-    """Runs `target` (pytest arguments; by default the check of `lab_env()`) under pytest `-l
-    -vvv` in a subprocess whose environment is this process's with `LAB_ENV_REGRESSION` set to
-    `regression` and invented values on the hash key, the location and `SOME_TOKEN`, which the
-    check's child keeps; the output goes to `out`. Returns pytest's exit code; the checks whose bad
-    token the output holds, and "unexpected" when it holds that token, comma-separated, or "-";
-    how many times the output holds the invented values, which stand in for the hash key, the
-    location and `SOME_TOKEN`; and how many times it holds this process's non-blank values of
-    `LabEnv.KEYS`, which past the invented ones are those of `LEDGER_LAB_GCP_PROJECT` and
-    `GCP_PROJECT` when they are set. The counting runs in a further child, so no frame of this
-    process holds the output, and `out` is deleted before this returns. Any exception out of
-    either run comes back as -1, "-" and two zeros."""
+    """Runs `target` under pytest in a subprocess with invented lab values."""
     planted = [f"invented-{secrets.token_hex(16)}" for _ in range(3)]
     try:
         with out.open("w") as sink:
@@ -1486,10 +1376,6 @@ def lab_env_probe(regression: str, out: Path, *target: str) -> tuple[int, str, i
 
 
 def test_the_lab_env_check_passes_and_its_output_shows_no_value(tmp_path: Path) -> None:
-    """The probe's baseline: with no regression, the check of `lab_env()` passes under `-l -vvv`,
-    and its output holds no bad token, none of the invented values (which stand in for the hash
-    key, the location and `SOME_TOKEN`) and no non-blank value of this process's
-    `LEDGER_LAB_GCP_PROJECT` or `GCP_PROJECT`."""
     assert lab_env_probe("", tmp_path / "out") == (0, "-", 0, 0)
 
 
@@ -1512,25 +1398,9 @@ def test_the_lab_env_check_passes_and_its_output_shows_no_value(tmp_path: Path) 
 def test_a_lab_env_regression_fails_the_check_and_its_output_shows_no_value(
     tmp_path: Path, regression: str, bad: str
 ) -> None:
-    """Eleven regressions, each applied in the check's child only. `lab_env()` returns: `None`; a
-    `dict` of the environment; `os.environ` itself; a `LabEnv` of the environment's `str` (which
-    raises inside `LabEnv.__init__`, its `source` local bound to that text); a `LabEnv` subclass
-    whose `repr` shows its values and whose `__contains__` raises; a `LabEnv` after writing the
-    hash key's value and a byte that is not ASCII to stdout; or a `LabEnv` subclass that changes
-    nothing. Or `LabEnv` itself is changed: its `__init__` reads, past `LabEnv.KEYS`, a variable
-    the environment does not hold (which raises with its `source` local bound to the environment);
-    its `__init__` leaves out the hash key; its `repr` shows its values; or its `__contains__`
-    answers yes for `SOME_TOKEN`. Under each, pytest `-l -vvv` fails the check (exit code 1), its
-    output holds the bad tokens of exactly the checks `bad` names (the last four each fail one
-    check alone), and it holds none of the invented values (which stand in for the hash key, the
-    location and `SOME_TOKEN`) and no non-blank value of this process's `LEDGER_LAB_GCP_PROJECT`
-    or `GCP_PROJECT`. Limits: these eleven regressions only; the rest of the environment is not
-    counted; a value short enough to occur in pytest's own text fails this test without a leak."""
     assert lab_env_probe(regression, tmp_path / "out") == (1, bad, 0, 0)
 
 
-# A copy of the check that binds the environment to a local, which `-l` prints when it fails: the
-# probe's positive control.
 LAB_ENV_LEAKY_CHECK = """
 import os
 import sys
@@ -1547,10 +1417,6 @@ def test_leaky_check():
 
 
 def test_the_probe_counts_a_leak_when_the_check_shows_one(tmp_path: Path) -> None:
-    """The probe's positive control: a copy of the check whose frame holds a `dict` of the
-    environment, run by the probe under the "a copy" regression, fails with the checks' bad
-    tokens, and the probe counts the invented values in its output at least three times, so a
-    counter that stops counting them fails this test."""
     paths = ", ".join(repr(str(p)) for p in (REPO, REPO / "tests", REPO / "tests" / "ingest"))
     leaky = tmp_path / "leaky_check.py"
     leaky.write_text(LAB_ENV_LEAKY_CHECK.format(paths=paths))
@@ -1575,10 +1441,6 @@ def local_files() -> list[str]:
 
 @pytest.mark.warehouse
 def test_each_landed_table_holds_the_same_rows_as_its_local_file() -> None:
-    """Every file of the local landing is a `landed` table with as many rows, the same columns in
-    the same order and of the matching types, as many non-null cells in each column, and the same
-    content digest, so the same rows in some order. Prints each file's result, then fails on any
-    that differs or is not loaded."""
     env = lab_env()
     found = {
         name: check_table(name, landing_path() / name, env, run_tool) for name in local_files()
@@ -1592,11 +1454,6 @@ def test_each_landed_table_holds_the_same_rows_as_its_local_file() -> None:
 def hashed_name_counts(
     name: str, column: str, path: Path, env: Mapping[str, str], run: Any
 ) -> dict[str, int] | str:
-    """How the loaded column of names compares with the local file's: values missing and extra,
-    hashes and clear values, malformed hashes, and clear values whose keyed hash as a person is one
-    of the column's hashes. Only counts come back, so the caller's frame holds no value; the work
-    runs through `guarded`, so a failure comes back as its fixed text and the traceback of an
-    interrupt holds no frame that holds the values."""
     return guarded("hashed names", env, lambda: _hashed_name_counts(name, column, path, env, run))
 
 
@@ -1624,9 +1481,6 @@ def _hashed_name_counts(
 
 
 def test_the_hashed_name_counts_are_counts_and_an_error_is_its_type(tmp_path: Path) -> None:
-    """Four tables against one local file: the same rows; one more row holding a hash of a clear
-    name; one row fewer and a malformed hash; and two failures, a refused query and a missing
-    file. Each answer is integers or the failure's fixed text."""
     path = landed_table(tmp_path, ROWS)
     bq = Bq()
     as_person = person_hasher(ENV_KEYED)
@@ -1763,12 +1617,6 @@ def test_overlapping_or_touching_values_are_hidden_as_one(
     assert guarded("it", env, refuse) == f"it: LoadError: {seen}"
 
 
-# A probe of the live tests' path, run by pytest in a subprocess. The bq stand-in is `Bq` over the
-# probe's landed file, so each call answers as a loaded table that holds the file's rows would, but
-# one: the `show`, the counts query, the digest query or the distinct-values query (each the run,
-# not its dry run). That call raises a `LoadError` whose message holds the invented project and key,
-# or interrupts, after writing its name to the file `PROBE_REACHED` names. The invented project and
-# key come from the subprocess's environment, so the probe's source holds neither.
 PROBE = """
 import os
 import sys
@@ -1828,16 +1676,12 @@ def test_names(landing):
     T.test_no_name_the_landing_hashes_is_in_clear_in_the_warehouse("chicago-contracts")
 """
 
-# The stand-in's message as `guarded` reports it with the project and key hidden.
 HIDDEN = "LoadError: denied in <hidden> for <hidden>"
 
 
 ALL = ["--tb=long", "-l", "--full-trace"]
 
 
-# An interrupt runs only under `ALL`: without `--full-trace` pytest prints a `KeyboardInterrupt` as
-# one line, where it was raised and its type, so the other flag sets would show the hiding nothing;
-# with it, pytest prints each frame with its arguments, never its locals.
 @pytest.mark.parametrize(
     ("interrupt", "flags"),
     [(False, []), (False, ALL), (False, ["-vv", "-l"]), (True, ALL)],
@@ -1855,13 +1699,6 @@ ALL = ["--tb=long", "-l", "--full-trace"]
 def test_a_failing_live_test_prints_no_project_and_no_key(
     tmp_path: Path, flags: list[str], interrupt: bool, test: str, fail_at: str, what: str
 ) -> None:
-    """Each live test's path, made to fail at its first `show`, its counts query, its digest query
-    or its distinct-values query (the run, not the dry run), by a `LoadError` whose message holds
-    the invented project and key under pytest's default traceback, under `--tb=long -l
-    --full-trace` and under `-vv -l`, and by an interrupt under `--tb=long -l --full-trace` only
-    (without `--full-trace` pytest prints no frame of an interrupt): the failing call is reached,
-    the output shows the failure (for a `LoadError`, its message with both hidden) and holds
-    neither the invented project nor the invented key."""
     project = f"invented-{secrets.token_hex(6)}"
     key = f"invented-key-{secrets.token_hex(16)}"
     paths = ", ".join(repr(str(p)) for p in (REPO, REPO / "tests", REPO / "tests" / "ingest"))
@@ -1908,11 +1745,6 @@ def test_a_failing_live_test_prints_no_project_and_no_key(
 @pytest.mark.warehouse
 @pytest.mark.parametrize("name", sorted(HASHED_NAMES))
 def test_no_name_the_landing_hashes_is_in_clear_in_the_warehouse(name: str) -> None:
-    """The loaded column of names holds the local landing's distinct values, none missing and none
-    extra, holds hashes and clear values, every hash well formed, and no clear value whose keyed
-    hash as a person is one of the column's hashes: the landing's leak hunts (`pytest -m landed`)
-    hold for the table. The comparison runs in `hashed_name_counts`, so this test's frame and its
-    failure messages hold counts only."""
     column = HASHED_NAMES[name]
     found = hashed_name_counts(name, column, landed_file(name), lab_env(), run_tool)
     assert isinstance(found, dict), found

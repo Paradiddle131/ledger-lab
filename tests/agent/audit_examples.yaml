@@ -1,9 +1,5 @@
-# Invented example records of the audit log, for the tests only: no value here is data. The
-# personas, sources and metric are the catalogues' own; every other name, time, figure, salt and
-# text is made up, the landed files' and commit's digests are repeated letters, and the seals and
-# digests are computed from the invented values (agent/audit.py). `records` is the log, one answer,
-# one proposal and the approval of that proposal, chained from the first record; `sealed` is what
-# is kept outside the log, the salt and value of each seal by record position and field path.
+# Invented audit-log records for the tests only; digests and seals are computed from them.
+# `sealed` holds each seal's salt and value, kept outside the log.
 records:
 - seq: 0
   prev: '0000000000000000000000000000000000000000000000000000000000000000'

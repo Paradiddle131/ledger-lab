@@ -1,15 +1,6 @@
-"""The row access policies on the entity-scoped products (`access/row_policies.py`), generated from
-the persona mapping, and the governed copies they sit on: the clear table and its masked copy.
-
-Offline: the policies follow the grants, and a grant change moves them; each row reader gets one
-copy of each entity it reads; the statements the owner runs; a publish that checks every copy's
-policies and columns before it writes a row, and refuses a copy whose policies or columns differ;
-its writes going as the publisher, minted through the agent; the command refusing a session with no
-lab project. Live, on the owner's machine (`bigquery_persona`, `make bigquery-row-policies`): each
-human persona reads, of its own copy, only its granted entities and every one of them the copy
-holds rows of, and none of the other copy, through each view of its purposes over the copy
-(`access/purpose_views.py`), which is where a persona reads the copy; one with no row grant on
-payments cannot read either copy.
+"""The row access policies of the entity-scoped products (`access/row_policies.py`), generated
+from the persona mapping, and the governed copies they sit on. The live check runs against the
+lab's BigQuery project (`make bigquery-row-policies`); the offline tests need no project.
 """
 
 import copy
@@ -129,7 +120,6 @@ def test_the_masked_copy_grants_each_entitys_rows_to_its_masked_readers(
 def test_every_row_reader_gets_one_copy_of_each_entity_it_reads(
     access: dict[str, Any], columns: dict[str, Any]
 ) -> None:
-    """Of each table, its clear copy or its masked one, never both and never neither."""
     granted: dict[tuple[str, str, str], list[str]] = {}
     for p in policies(access, columns):
         for persona in p.personas:
@@ -207,7 +197,7 @@ def test_the_owner_statements_grant_each_policy_to_exactly_its_accounts(
             if table.group(1) == "payments"
             else held - clear(columns, "payments")
             if table.group(1) == "payments_masked"
-            else held  # no tagged column: every reader reads it as it is
+            else held
         )
         assert grantees == {account(p) for p in want}
         assert not grantees & {account(PUBLISHER), account(AGENT)}
@@ -228,7 +218,7 @@ def test_a_name_outside_its_shape_is_refused(project: str, dataset: str, table: 
 
 
 class Warehouse:
-    """A stand-in for `bq`: the policies and columns it reports, and each statement it was given."""
+    """A fake `bq`: reports the policies and columns it holds and records each statement."""
 
     def __init__(
         self,
@@ -410,10 +400,7 @@ HELD: dict[tuple[str, str], set[str]] = {}
 
 
 def entities_with_rows(project: str, table: str) -> set[str]:
-    """The entities a published copy holds rows of, read once as the publisher, whose policy is
-    `TRUE`: an entity with no payments (the Dutch government's, today) is granted but has no rows to
-    show. Read from the copy itself, not the mart dbt replaces, so a build since the last publish
-    moves nothing."""
+    """The entities a published copy holds rows of, read from the copy, not the dbt mart."""
     if (project, table) not in HELD:
         accounts = chain(service_account(PUBLISHER, project), project, os.environ)
         sql = f"SELECT DISTINCT entity_id FROM `{project}.payments.{table}`"  # noqa: S608

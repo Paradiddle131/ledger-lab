@@ -1,8 +1,4 @@
--- The payments data product as its masked readers read it: each column a tag in
--- access/columns.yaml marks under that tag's masking rule, every other column as it is. A test
--- holds `masked` to the column list and rules of columns.yaml. On BigQuery its governed copy in
--- the product's dataset is what the masked readers' row access policies grant
--- (access/row_policies.py).
+-- Payments as masked readers see them; tagged columns follow access/columns.yaml.
 {%- set masked = {
     'vendor_name': 'hash',
     'document_number': 'hash',

@@ -1,4 +1,3 @@
--- Each entity's day falls in exactly one fiscal period: overlapping periods put a day in two.
 select
     entity_id,
     calendar_date,

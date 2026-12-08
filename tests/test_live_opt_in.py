@@ -1,14 +1,4 @@
-"""A test whose marker calls GCP (`bucket`, `warehouse`, `fences`, `bigquery_persona`) runs only
-with `LEDGER_LAB_LIVE_GCP_TESTS=1`: a child pytest given a widened `-m` and a project, with no
-opt-in, reports each such test skipped by the opt-in, and runs no `gcloud`, `bq` or `gsutil`.
-
-Each live make target, run by `make -s` over a stub `uv` that logs each call, runs the cost check,
-its pytest (the one LIVE_PYTEST pins) with the opt-in, and the cost check again; a failed read
-before stops the pytest, and a failed pytest or read fails make. No GCP call is made: the stub
-stands in for every `uv` command the recipes run. `make warehouse-parity`, run the same way, reads
-the cost before and after its two GCP steps, and a failed step or read fails make. Make runs with
-an invented lab project, and every read, pytest and step must see it, so a read run with the
-project emptied, unset or overridden by a foreign `GCP_PROJECT` (one that reads nothing) fails."""
+"""Live GCP targets read the cost around their tests, over a stub `uv` that makes no GCP call."""
 
 import json
 import os
@@ -42,8 +32,6 @@ LIVE = {"bucket": BUCKET, "warehouse": WAREHOUSE, "fences": FENCES, "bigquery_pe
 
 
 def run_child(tmp_path: Path, marker: str, opt_in: str | None) -> tuple[str, bool]:
-    """The child pytest's report, and whether it ran a GCP command, for `-m "<marker> or not
-    <marker>"` on that marker's live test, with an invented project and landing set."""
     bin_dir, log = tmp_path / "bin", tmp_path / "ran"
     bin_dir.mkdir()
     for tool in ("gcloud", "bq", "gsutil"):
@@ -124,14 +112,11 @@ def test_each_live_make_target_sets_the_opt_in() -> None:
 
 
 def live_targets() -> list[str]:
-    """The targets the Makefile's one opt-in line exports LEDGER_LAB_LIVE_GCP_TESTS for."""
     lines = (REPO / "Makefile").read_text().splitlines()
     (export,) = [line for line in lines if line.endswith(f"export {LIVE_GCP_OPT_IN} := 1")]
     return sorted(export.split(":")[0].split())
 
 
-# Each live target's pytest command, as the stub `uv` logs it; every live target reads the month's
-# cost before and after it, and a live target not listed here fails the tests below.
 LIVE_PYTEST = {
     "ingest-live": "run pytest -m 'warehouse or bucket' tests/ingest",
     "bigquery-personas": "run pytest -m bigquery_persona tests/access/test_bigquery_personas.py",
@@ -162,17 +147,7 @@ LIVE_PYTEST = {
     ),
 }
 
-# The stub `uv`: it logs `sync` for the `sync` target's calls, `cost` for the cost read, `pytest`
-# for a pytest run (keeping its arguments and the opt-in it sees), `step` for any other Python run
-# (keeping its arguments), and anything else as `other`; the cost read exits with the next code of
-# FAKE_COST_CODES and a step with the next of FAKE_STEP_CODES (0 once they run out), pytest with
-# FAKE_PYTEST_CODE. At each cost read, pytest and step it also logs the lab project that
-# `platform/gcp_project.py` sees in that call's environment (`<none>` for none, a blank one or a
-# foreign session), so a call run with the project emptied, unset or overridden shows, and the
-# call's whole environment and working directory, which make_live compares with make's own: with
-# its arguments, they are every input a call's behaviour depends on but the repository's files, so
-# a pytest the stub accepts runs as the reviewed recipe's does. It stands in for every `uv` call,
-# so nothing the recipes start reaches GCP.
+# The stub `uv` stands in for every uv call, so no recipe reaches GCP.
 FAKE_UV = f"""#!{sys.executable}
 import json, os, shlex, sys
 args = sys.argv[1:]
@@ -217,37 +192,25 @@ else:
     note("other " + line)
 """
 
-# The variables pytest reads its options and plugins from, set in make_live's make to options that
-# would leave the tests unrun; each live target clears them for its pytest.
+# Pytest options that would leave the live tests unrun; cleared.
 PYTEST_FROM_ENVIRONMENT = {
     "PYTEST_ADDOPTS": "--collect-only",
     "PYTEST_PLUGINS": "an_invented_plugin",
 }
-# What make itself adds to its recipes' environment, beside PWD, which the shell sets.
 MAKES_OWN = ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")
-# The GCP tools a recipe could call directly: make_live puts failing stubs of them first on PATH,
-# with no proxy variable, and fails if any ran.
+# Failing stubs of the GCP tools, first on PATH.
 GCP_TOOLS = ("gcloud", "bq", "gsutil", "curl")
 
 
-# The lab project make_live's make runs with: invented, and seen only by the stub `uv`.
 PROJECT = "example-lab-project"
 
 
 def differing(seen: dict[str, str], expected: dict[str, str]) -> list[str]:
-    """The names of the variables whose values differ between the two, unset counting as a value;
-    names only, so no value of the environment reaches a report."""
     return sorted(k for k in set(seen) | set(expected) if seen.get(k) != expected.get(k))
 
 
 def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[str], Path]:
-    """`make -s <target>` over the stub `uv`, first on PATH beside failing stubs of the GCP tools,
-    with an invented lab project and no other lab variable, no foreign one, no injected token, no
-    proxy variable and nothing a parent make hands down, but with PYTEST_ADDOPTS and PYTEST_PLUGINS
-    set: its exit code, output, the stub's events but `sync`, and the stub's log. Every cost read,
-    pytest and step must see that same lab project, run in the repository with make's environment,
-    changed only by make's own variables, the opt-in for a live target and, for pytest, those two
-    variables cleared; and no GCP tool may run."""
+    """Run `make -s <target>` over the stub `uv`."""
     stubs = tmp_path / "bin"
     stubs.mkdir()
     (stubs / "uv").write_text(FAKE_UV)
@@ -312,8 +275,6 @@ def test_every_live_target_has_its_pytest_command_pinned() -> None:
 def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
     tmp_path: Path, target: str
 ) -> None:
-    """The $0.00 guardrail reads the cost around a GCP step: a live target runs the cost check,
-    then its live tests with the opt-in, then the cost check again."""
     code, out, events, log = make_live(tmp_path, target)
     assert code == 0, out
     pytest_runs = Path(f"{log}.pytest").read_text().splitlines()
@@ -324,7 +285,6 @@ def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
 
 @pytest.mark.parametrize("target", live_targets())
 def test_a_failed_live_test_fails_its_make_target(tmp_path: Path, target: str) -> None:
-    """A failing live proof never lets make succeed, and the cost is still read after it."""
     code, out, events, _ = make_live(tmp_path, target, FAKE_PYTEST_CODE="1")
     assert code != 0, out
     assert events == ["cost", "pytest", "cost"], out
@@ -349,8 +309,6 @@ def test_a_failed_cost_read_after_fails_the_live_target(
     assert events == ["cost", "pytest", "cost"], out
 
 
-# `make warehouse-parity`'s two GCP steps, the payments mart's contract test on BigQuery and the
-# comparison with the local build, as the stub `uv` logs them, the DuckDB path at its default.
 PARITY_STEPS = [
     "run python models/contracts/warehouse.py",
     "run python -m tests.models.bigquery_parity models/target/ledger_lab.duckdb",
@@ -370,7 +328,6 @@ def test_warehouse_parity_reads_the_cost_before_and_after_its_steps(tmp_path: Pa
 def test_a_failed_warehouse_parity_step_fails_make_and_is_still_read_after(
     tmp_path: Path, codes: str, steps: list[str]
 ) -> None:
-    """A failed contract test skips the comparison; either failure fails make after the read."""
     code, out, events, _ = make_live(tmp_path, "warehouse-parity", FAKE_STEP_CODES=codes)
     assert code != 0, out
     assert events == ["cost", *steps, "cost"], out
@@ -401,8 +358,6 @@ def test_a_failed_cost_read_after_fails_warehouse_parity(
 def test_warehouse_parity_hands_the_comparison_its_duckdb_path_as_one_argument(
     tmp_path: Path, path: str
 ) -> None:
-    """A path that would end the shell line, or comment out its rest, is one argument of the
-    comparison, and the read after still runs."""
     code, out, events, log = make_live(tmp_path, "warehouse-parity", LEDGER_LAB_DUCKDB_PATH=path)
     assert code == 0, out
     assert events == ["cost", "step", "step", "cost"], out

@@ -1,5 +1,4 @@
-"""What `make lint` reads: an untidy file under `.claude/` (an agent's worktree) is left out of
-`ruff check` and `ruff format --check`, while one in the tree is reported."""
+"""`make lint` leaves out untidy files under `.claude/` but reports those in the tree."""
 
 import shutil
 import subprocess

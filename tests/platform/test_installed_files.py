@@ -1,8 +1,4 @@
-"""The project environment's installed files (platform/installed_files.py): a file a distribution
-recorded and the disk lacks is found, and `make sync` restores the `dbt` namespace's `__init__.py`
-that a sync with the `bigquery` group, then one without it, deletes. The sync case runs both syncs
-and `make sync` on a copy of the project's lock and Makefile, into an environment of its own under
-the test's temporary folder, so no checkout's `.venv` is touched."""
+"""Missing installed files are found, and `make sync` restores the `dbt` namespace `__init__.py`."""
 
 import importlib.metadata
 import os
@@ -13,7 +9,6 @@ from pathlib import Path
 import installed_files
 
 REPO = Path(installed_files.__file__).resolve().parents[1]
-# What `make sync` reads from the checkout.
 COPIED = (
     "pyproject.toml",
     "uv.lock",
@@ -74,12 +69,11 @@ def test_make_sync_after_a_bigquery_sync_leaves_dbt_importable(tmp_path: Path) -
         for info in shared.glob("*.dist-info")
         if "\ndbt/__init__.py," in "\n" + (info / "RECORD").read_text()
     )
-    # The bigquery group's wheel ships the namespace file too, so the next sync removes it.
+    # The bigquery group's wheel ships this file too, so the next sync removes it.
     assert owners == ["dbt_bigquery", "dbt_core", "dbt_duckdb"]
     assert (shared / "dbt" / "__init__.py").is_file()
 
     synced = run(["make", "sync"], project, env)
-    # The plain sync inside `make sync` deleted the file, and the repair put it back.
     assert "dbt-core: dbt/__init__.py" in synced.stderr, synced.stderr
     assert "installed files restored" in synced.stderr, synced.stderr
     assert not list(shared.glob("dbt_bigquery-*.dist-info"))

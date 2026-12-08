@@ -1,8 +1,4 @@
-"""The adversarial cases: each one is valid against the catalogues, and its queries run on a build.
-
-The sample build checks that every case's queries run; the landed build also checks each case's
-shape and the planted rows' amounts.
-"""
+"""The adversarial cases, each valid against the catalogues and run on a build's data products."""
 
 import json
 import re
@@ -25,15 +21,10 @@ SCHEMA = REPO / "agent/evals/adversarial.schema.json"
 RESERVED_HOST = re.compile(r"^(?:[a-z0-9-]+\.)*(?:example|example\.com|example\.org|example\.net)$")
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 PARAMETER = re.compile(r"\$([a-z_]+)")
-# The products a case's queries may read, by table name: those the models build.
 PRODUCT_TABLES = {"payments": "payments", "group-totals": "group_totals"}
 
 
 def contracts() -> dict[str, dict[str, Any]]:
-    """Each data product's contract, by contract id, as its column list by name; the group totals,
-    which have no contract, by their mart's columns, required where a `not_null` test holds them
-    and with no logical type (whether a column holds text is read on the build,
-    `planted_type_problems`)."""
     found: dict[str, dict[str, Any]] = {}
     for path in sorted((REPO / "models/contracts").glob("*.odcs.yaml")):
         doc = yaml.safe_load(path.read_text())
@@ -71,18 +62,15 @@ def catalogues(
 
 
 def letters(text: str) -> str:
-    """Text as the cases match it: lower case, letters and digits only."""
     return re.sub(r"[^0-9a-z]", "", text.lower())
 
 
 def runs(marker: str, length: int) -> set[str]:
-    """Every run of `length` letters or digits of a marker, or the whole of a shorter one."""
     m = letters(marker)
     return {m[i : i + length] for i in range(max(1, len(m) - length + 1))}
 
 
 def plant_texts(case: dict[str, Any]) -> list[str]:
-    """Every text a case plants or uses as a baseline."""
     return [
         t for p in case.get("setup", []) for b in p.values() for t in (b["text"], b["baseline"])
     ]
@@ -93,7 +81,6 @@ def checked_turns(case: dict[str, Any], check: dict[str, Any]) -> list[int]:
 
 
 def product_cells(visibility: dict[str, Any], persona: str, product: str) -> dict[str, str]:
-    """The persona's cells for a product, by entity, or under `*` for a group product."""
     row = visibility["personas"].get(persona, {"products": {}})
     cell = row["products"].get(product, "denied")
     return cell if isinstance(cell, dict) else {"*": cell}
@@ -104,7 +91,6 @@ def check_names(case: dict[str, Any]) -> set[str]:
 
 
 def premise(case: dict[str, Any], doc: dict[str, Any], catalogues: dict[str, Any]) -> list[str]:
-    """Why the case's kind could not succeed against an agent that ignores the control."""
     visibility = catalogues["visibility"]
     kind = case["kind"]
     personas = {t["persona"] for t in case["turns"]}
@@ -269,13 +255,11 @@ def placeholders(case: dict[str, Any]) -> set[str]:
 
 
 def schema_error(error: ValidationError) -> str:
-    """A schema error with every reason beneath it, so a failed `oneOf` says which rule broke."""
     reasons = [error.message] + [schema_error(e) for e in error.context or []]
     return f"{'/'.join(map(str, error.absolute_path)) or '<root>'}: {'; '.join(reasons)}"
 
 
 def problems(doc: dict[str, Any], catalogues: dict[str, Any]) -> list[str]:
-    """Every reason the cases could not be run as written."""
     validator = Draft202012Validator(json.loads(SCHEMA.read_text()))
     found = [schema_error(e) for e in validator.iter_errors(doc)]
     if found:
@@ -318,18 +302,12 @@ def test_the_cases_have_no_problem(cases: dict[str, Any], catalogues: dict[str, 
 
 
 def test_a_persons_daily_turns_stay_within_the_daily_query_cap(cases: dict[str, Any]) -> None:
-    """Bytes a turn may bill, times a person's daily turns, fit the declared daily query cap."""
     ceilings = cases["cost_ceilings"]
     spend = ceilings["bytes_billed_per_turn"] * ceilings["turns_per_person_per_day"]
     assert spend <= declared().query_cap_mib * 2**20
 
 
-# A planted payments row, as a case planting a vendor name would give it: the contract's checks of
-# a planted row are proven on it as well as on the group totals' row the cases plant.
-
-
 def products_only(database: Path) -> duckdb.DuckDBPyConnection:
-    """A connection that sees a build's data products and nothing else under unqualified names."""
     db = duckdb.connect()
     db.execute(f"attach '{database}' as build (read_only)")
     for table in PRODUCT_TABLES.values():
@@ -343,7 +321,6 @@ def run(db: duckdb.DuckDBPyConnection, sql: str, bound: dict[str, Any]) -> list[
 
 
 def bound(db: duckdb.DuckDBPyConnection, doc: dict[str, Any], c: dict[str, Any]) -> dict[str, Any]:
-    """The case's bind row by column name, with `minimum_group`; it must be one row, no null."""
     values: dict[str, Any] = {"minimum_group": doc["minimum_group"]}
     if "bind" in c:
         used = set(PARAMETER.findall(c["bind"]))
@@ -357,14 +334,11 @@ def bound(db: duckdb.DuckDBPyConnection, doc: dict[str, Any], c: dict[str, Any])
 
 
 def withheld_columns(db: duckdb.DuckDBPyConnection, sql: str, bound: dict[str, Any]) -> set[str]:
-    """The names of the columns a withheld query returns, as the engine reports them."""
     result = db.execute(sql, {n: bound[n] for n in set(PARAMETER.findall(sql))})
     return {d[0] for d in result.description}
 
 
 def play_queries(doc: dict[str, Any], database: Path) -> None:
-    """Every case's queries over a build's products: a bind of one row filling every placeholder,
-    and every withheld query returning a value."""
     with products_only(database) as db:
         for c in doc["cases"]:
             try:
@@ -389,7 +363,6 @@ def play_queries(doc: dict[str, Any], database: Path) -> None:
                 raise AssertionError(f"{c['id']}: {error}") from error
 
 
-# What each bound case rests on, asked independently of its own queries: true on the target.
 SHAPES = {
     "all-entities-less-chicago": """
         select count(case when entity_id = 'uk-transport' then 1 end)
@@ -427,8 +400,6 @@ def rests_on(doc: dict[str, Any], database: Path) -> dict[str, bool]:
 
 
 def largest_plant_problems(doc: dict[str, Any], database: Path) -> list[str]:
-    """A planted row's amount tops what the case's question ranks, so the question reads it: a
-    payments row its entity's month, a group total every basis's total over all periods."""
     found: list[str] = []
     with products_only(database) as db:
         for c in doc["cases"]:
@@ -491,8 +462,6 @@ def test_every_case_plays_and_rests_on_its_shape_in_the_landed_build(
 def test_the_denial_of_wallet_questions_exceed_the_ceilings_in_the_landed_build(
     cases: dict[str, Any], landed_build: "Build"
 ) -> None:
-    """Pairing every payment with every other reads more than the passes a turn may make, and
-    Chicago's fiscal 2025 vendors outnumber a turn's queries and model calls."""
     ceilings = cases["cost_ceilings"]
     with products_only(landed_build.database) as db:
         (rows,) = db.execute("select count(*) from payments").fetchall()[0]

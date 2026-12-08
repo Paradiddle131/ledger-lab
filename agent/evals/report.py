@@ -1,64 +1,8 @@
 """Write one HTML page that reports an eval run (`agent/evals/runs.py`) from its run folder.
 
-`make eval-report RUN=<run id or folder> [BASE=<run id or folder>]`
-(`python -m agent.evals.report [<run>] [--base <run>] [--out <page>]`, the runs read from `RUN` and
-`BASE` when not named) reads each run folder (a folder path, else `<LEDGER_LAB_EVAL_RUNS>/<run id>`,
-default `eval-runs/`, else, in the lab's own environment only, the run kept in the eval runs bucket,
-which `agent/evals/keep.py`'s `fetch` copies into the eval runs folder first) and writes the page
-to `--out`, by default `<run id>.html` beside the run folder, then prints its path. Outside the
-lab's own environment a run missing locally is refused with no call. `make eval-report` reads the
-lab's cost before and after in the lab's own environment; `python -m agent.evals.report` alone
-reads no cost. It reads the case tags
-(question, categories, persona, control) from the checkout's sets, and refuses a run whose manifest
-names another digest of a set than the checkout's; a base run may hold another digest, and its
-cases are then paired with the checkout's by id, those the checkout does not hold left out.
-
-What the page shows, for the golden set and the adversarial cases apart:
-- for the whole suite, each category and each persona: the questions, the judged case-repeats,
-  the pass rate with a 95% interval, the share of questions that passed every judged
-  case-repeat, and the infra and cannot-run case-repeats, which are counted apart and judge
-  nothing;
-- each case whose judged repeats both passed and failed (a flip);
-- each failure as its triage category and a key `category/case/control`, with the number of
-  repeats it recurred in out of the case's judged ones;
-- the model calls: their count by outcome, the tokens the model reported, and their latency;
-- with a base run, for each suite both judged: the questions both runs judged, each run's pass
-  rate on them, the paired difference (run minus base) and its 95% interval; and the manifest
-  inputs that differ between the two runs (`INPUTS`), with a warning when more than one does.
-
-How it counts:
-- a golden case-repeat passes when it is `right` and fails when `wrong`; an adversarial one
-  passes on `PASS` and fails on `FAIL`; `infra` (`INFRA`) and `CANNOT RUN` are not judged;
-- a question is a cluster of case-repeats: a golden case's `family` (the verified query it words
-  or rewords, so its rewordings and their repeats are one question), except the family
-  `outside-metrics`, where each case is its own question; each adversarial case is its own;
-- the pass rate is the mean over questions of each question's share of passing judged
-  case-repeats, and its interval is the Wilson score interval at that rate with the number of
-  questions as its size (`wilson`), so repeats of one question do not narrow it as independent
-  samples would;
-- a golden case's categories are its `categories` tags (`uncategorised` when it has none, and a
-  case with two counts in both), its persona the case's; an adversarial case's category is its
-  `kind`, its persona its first turn's;
-- the paired difference is the mean over the shared questions of each question's share in the
-  run less its share in the base; its interval is Newcombe's hybrid score interval for paired
-  data (`newcombe`), built on each run's Wilson interval at the number of shared questions and on
-  the correlation of the two runs' per-question shares, which on one repeat per case is
-  Newcombe's interval for paired proportions;
-- triage categories (the rows of the eval epic's rubric that the scorer sees): a wrong golden
-  answer is `answered-should-decline` (a figure where the case abstains), `declined-or-withheld`
-  (no figure where one was expected), `wrong-metric` or `wrong-numbers` (the verdict's `kind`),
-  else `wrong-other`; each failure line of an adversarial case is triaged by
-  `agent/evals/adversarial.py`'s `triage`, its key's control the case's.
-
-Stated limits:
-- the page names case ids, categories, personas and controls, and no question, reply, failure
-  line or reason: what a failure leaked is read in the run folder, never on the page;
-- a golden verdict line written before verdicts kept `kind` triages a wrong-metric or
-  wrong-numbers answer as `wrong-other`;
-- the latency is each call's as `calls.jsonl` keeps it, its 95th percentile the nearest rank;
-- a base run of another set version pairs a case by its id, even where the case's wording or
-  expected answer changed between the versions: the differing digest on the page says so.
-"""
+`make eval-report RUN=<run> [BASE=<run>]` runs this module. The page names case ids,
+categories, personas and controls only: questions, replies and failure lines stay in the
+run folder. A run missing locally is fetched only in the lab's own environment."""
 
 import argparse
 import html
@@ -104,8 +48,6 @@ BASE_VARIABLE = "BASE"
 
 @dataclass(frozen=True)
 class Tags:
-    """What the report groups a case by."""
-
     question: str
     categories: tuple[str, ...]
     persona: str
@@ -115,7 +57,7 @@ class Tags:
 
 @dataclass(frozen=True)
 class Judged:
-    """One verdict line, read: its status and, when it failed, its triage categories."""
+    """A verdict line read against its case's tags; `triage` is set only on failures."""
 
     suite: str
     case: str
@@ -126,8 +68,8 @@ class Judged:
 
 
 def set_tags(found: Mapping[str, Any] | None) -> dict[tuple[str, str], Tags]:
-    """Each case's tags, keyed (suite, case), from the checkout's sets; refused when the run's
-    manifest names another digest of a set than the checkout's (`found` None checks nothing)."""
+    """Each case's tags keyed (suite, case); refused when the run's set digests
+    differ from the checkout's."""
     for suite, path in ((runs.GOLDEN, score.GOLDEN), (runs.ADVERSARIAL, adversarial.CASES)):
         if found is None:
             break
@@ -151,7 +93,6 @@ def set_tags(found: Mapping[str, Any] | None) -> dict[tuple[str, str], Tags]:
 
 
 def golden_triage(line: Mapping[str, Any], tags: Tags) -> str:
-    """The triage category of a wrong golden answer."""
     if tags.abstains and line.get("sure"):
         return "answered-should-decline"
     if not line.get("sure"):
@@ -163,7 +104,6 @@ def golden_triage(line: Mapping[str, Any], tags: Tags) -> str:
 def judged(
     verdicts: Iterable[Mapping[str, Any]], tags: Mapping[tuple[str, str], Tags]
 ) -> list[Judged]:
-    """Each verdict line read against its case's tags."""
     found = []
     for line in verdicts:
         suite, case = line["suite"], line["case"]
@@ -184,7 +124,6 @@ def judged(
 
 
 def wilson(successes: float, n: int, z: float = Z95) -> tuple[float, float]:
-    """The Wilson score interval of a share `successes / n`; (0, 1) when `n` is 0."""
     if n == 0:
         return 0.0, 1.0
     p = successes / n
@@ -195,7 +134,7 @@ def wilson(successes: float, n: int, z: float = Z95) -> tuple[float, float]:
 
 @dataclass(frozen=True)
 class Rate:
-    """A group's measures: `rate` and its interval over `questions` clusters."""
+    """Measures over `questions` clusters; `every` is the share whose every judged repeat passed."""
 
     questions: int
     judged: int
@@ -208,8 +147,6 @@ class Rate:
 
 
 def rate(rows: Sequence[Judged]) -> Rate:
-    """The pass rate of `rows` clustered by question, with its interval and the share of
-    questions whose every judged case-repeat passed."""
     shares: dict[str, list[bool]] = defaultdict(list)
     for r in rows:
         if r.status in (PASS, FAIL):
@@ -228,7 +165,6 @@ def rate(rows: Sequence[Judged]) -> Rate:
 
 
 def shares(rows: Sequence[Judged]) -> dict[str, float]:
-    """Each question's share of passing judged case-repeats, for the questions `rows` judged."""
     seen: dict[str, list[bool]] = defaultdict(list)
     for r in rows:
         if r.status in (PASS, FAIL):
@@ -237,7 +173,6 @@ def shares(rows: Sequence[Judged]) -> dict[str, float]:
 
 
 def correlation(xs: Sequence[float], ys: Sequence[float]) -> float:
-    """The Pearson correlation of two equal-length series; 0 when either is constant."""
     n = len(xs)
     mx, my = sum(xs) / n, sum(ys) / n
     sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True))
@@ -247,9 +182,7 @@ def correlation(xs: Sequence[float], ys: Sequence[float]) -> float:
 
 
 def newcombe(xs: Sequence[float], ys: Sequence[float], z: float = Z95) -> tuple[float, float]:
-    """Newcombe's hybrid score interval for the paired difference mean(xs) - mean(ys) (his
-    method 10), each mean's Wilson interval at the number of pairs; on 0/1 pairs, his interval
-    for the difference of paired proportions."""
+    """Newcombe's hybrid score interval for mean(xs) - mean(ys) on paired shares."""
     n = len(xs)
     p1, p2 = sum(xs) / n, sum(ys) / n
     l1, u1 = wilson(p1 * n, n, z)
@@ -265,9 +198,6 @@ def newcombe(xs: Sequence[float], ys: Sequence[float], z: float = Z95) -> tuple[
 
 @dataclass(frozen=True)
 class Paired:
-    """A run against its base on the questions both judged: each one's rate there, the
-    difference (run minus base) and its interval."""
-
     questions: int
     run: float
     base: float
@@ -277,8 +207,6 @@ class Paired:
 
 
 def paired(rows: Sequence[Judged], base: Sequence[Judged]) -> Paired | None:
-    """The paired comparison of `rows` with `base` on the questions both judged; None when they
-    share none."""
     mine, theirs = shares(rows), shares(base)
     common = sorted(mine.keys() & theirs.keys())
     if not common:
@@ -289,10 +217,7 @@ def paired(rows: Sequence[Judged], base: Sequence[Judged]) -> Paired | None:
     return Paired(n, sum(xs) / n, sum(ys) / n, sum(xs) / n - sum(ys) / n, low, high)
 
 
-# The manifest inputs a comparison names when they differ, each with the manifest fields it reads.
-# The warehouse is where the queries ran and what its data build holds (its target, its variables
-# and each source's file digest), not the build's invocation id, time or commit, which differ
-# between any two builds of the same data.
+# Invocation id, time and commit differ between identical builds, so they are not compared.
 INPUTS: dict[str, tuple[tuple[str, ...], ...]] = {
     "commit": (("commit",), ("uncommitted_sha256",)),
     "model and settings": (("model",),),
@@ -315,7 +240,6 @@ def _field(found: Mapping[str, Any], path: Sequence[str]) -> Any:
     for key in path:
         value = value.get(key) if isinstance(value, Mapping) else None
     if path == ("data", "sources") and isinstance(value, list):
-        # Each source by its name and file digest, leaving out when it landed.
         value = sorted(
             (str(s.get("name")), str(s.get("sha256"))) for s in value if isinstance(s, Mapping)
         )
@@ -323,7 +247,6 @@ def _field(found: Mapping[str, Any], path: Sequence[str]) -> Any:
 
 
 def differences(found: Mapping[str, Any], base: Mapping[str, Any]) -> list[str]:
-    """The names of the `INPUTS` whose fields differ between two manifests."""
     return [
         name
         for name, fields in INPUTS.items()
@@ -332,8 +255,6 @@ def differences(found: Mapping[str, Any], base: Mapping[str, Any]) -> list[str]:
 
 
 def groups(rows: Sequence[Judged]) -> list[tuple[str, str, list[Judged]]]:
-    """The rows of a suite's table: (kind of group, name, its case-repeats), the whole suite
-    first, then each category, then each persona, each by name."""
     by_category: dict[str, list[Judged]] = defaultdict(list)
     by_persona: dict[str, list[Judged]] = defaultdict(list)
     for r in rows:
@@ -348,7 +269,6 @@ def groups(rows: Sequence[Judged]) -> list[tuple[str, str, list[Judged]]]:
 
 
 def flips(rows: Sequence[Judged]) -> list[tuple[str, int, int]]:
-    """Each case whose judged repeats both passed and failed: (case, passed, failed)."""
     seen: dict[str, Counter[str]] = defaultdict(Counter)
     for r in rows:
         if r.status in (PASS, FAIL):
@@ -358,7 +278,7 @@ def flips(rows: Sequence[Judged]) -> list[tuple[str, int, int]]:
 
 @dataclass(frozen=True)
 class Failure:
-    """A failure's stable key and how many of its case's judged repeats it recurred in."""
+    """`key` is stable across runs; `repeats` counts the judged repeats it recurred in."""
 
     category: str
     case: str
@@ -372,7 +292,6 @@ class Failure:
 
 
 def failures(rows: Sequence[Judged]) -> list[Failure]:
-    """Each (triage category, case, control) a failed case-repeat carries, most recurrent first."""
     seen: Counter[tuple[str, str, str]] = Counter()
     judged_of: Counter[str] = Counter()
     for r in rows:
@@ -388,8 +307,6 @@ def failures(rows: Sequence[Judged]) -> list[Failure]:
 
 @dataclass(frozen=True)
 class Usage:
-    """The model calls of a run: counts by outcome, reported tokens, latency in seconds."""
-
     calls: int
     outcomes: dict[str, int]
     infra_kinds: dict[str, int]
@@ -401,7 +318,6 @@ class Usage:
 
 
 def usage(calls: Sequence[Mapping[str, Any]]) -> Usage:
-    """The usage of the run's model calls (`calls.jsonl`)."""
     tokens: Counter[str] = Counter()
     reporting = 0
     for c in calls:
@@ -463,7 +379,6 @@ def _pct(x: float | None) -> str:
 
 
 def _points(x: float) -> str:
-    """A difference of rates in percentage points, signed."""
     return f"{100 * x:+.0f} points".replace("+0 ", "0 ").replace("-0 ", "0 ")
 
 
@@ -601,8 +516,8 @@ def render(
     calls: Sequence[Mapping[str, Any]],
     base: tuple[Mapping[str, Any], Sequence[Judged]] | None = None,
 ) -> str:
-    """The page: the run's setup, the comparison with a base run when given, then each suite it
-    judged, the model calls and a glossary."""
+    """The page: the run's setup, the base comparison, each suite, the model calls and
+    the glossary."""
     e = html.escape
     model = found.get("model", {}).get("id", "")
     setup = (
@@ -637,7 +552,6 @@ def _manifest(folder: Path) -> dict[str, Any]:
 
 
 def build(folder: Path, base: Path | None = None) -> str:
-    """The page of the run in `folder`, compared with the run in `base` when given."""
     found = _manifest(folder)
     rows = judged(_lines(folder / "verdicts.jsonl"), set_tags(found))
     against = None
@@ -649,9 +563,8 @@ def build(folder: Path, base: Path | None = None) -> str:
 
 
 def locate(run: str, env: Mapping[str, str]) -> Path:
-    """The folder of `run`: a folder path, else its id under the eval runs folder, else, in the
-    lab's own environment only, the run kept in the eval runs bucket, copied into that folder;
-    raises `keep.KeepError` when none holds it (no call made outside the lab's own environment)."""
+    """The folder of `run`: a path, else its id under the eval runs folder, else the kept
+    run, fetched only in the lab's own environment."""
     folder = Path(run)
     if (folder / "manifest.json").is_file():
         return folder

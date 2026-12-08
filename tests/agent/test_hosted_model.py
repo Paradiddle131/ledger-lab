@@ -1,11 +1,6 @@
-"""The free hosted model of `agent/hosted.py`, over a fake transport: no request leaves the process.
+"""The free hosted model (`agent/hosted.py`), over a fake transport: no request leaves the process.
 
-Each test hands `HostedModel` an `httpx.Client` on an `httpx.MockTransport` that records the
-requests it is sent and answers as the test says, so the checks on the model id, the request, the
-reported cost and the infrastructure failures run without a network or a key. The transport fails
-the test on any request to another URL than the chat completions endpoint; the test of a model
-built with no client replaces `httpx.Client` with one on such a transport.
-"""
+The transport fails the test on any request to a URL other than the chat completions endpoint."""
 
 import json
 from collections.abc import Callable
@@ -44,12 +39,10 @@ QUESTION = (
     "payment rows repeat another served row?"
 )
 QUERY = "duplicate-payment-rate"
-# A persona whose rows answer `QUESTION`.
 CHICAGO = "accountant-chicago"
 
 
 def completion(content: str | None, *, cost: Any = 0, model: str = FREE) -> dict[str, Any]:
-    """A chat completion as the provider answers one that finished of itself."""
     return {
         "model": model,
         "choices": [
@@ -63,9 +56,6 @@ Answer = httpx.Response | Callable[[httpx.Request], httpx.Response]
 
 
 class Fake:
-    """A transport that answers each chat request with the next of `answers` and records it in
-    `requests`; a request to any other URL fails the test, so no other endpoint is read."""
-
     def __init__(self, *answers: Answer):
         self.answers = list(answers)
         self.requests: list[httpx.Request] = []
@@ -158,8 +148,6 @@ def test_the_key_goes_as_a_bearer_token_only_when_it_is_set() -> None:
 def test_a_reply_reporting_a_cost_no_cost_or_another_model_raises(
     cost: Any, model: str | None
 ) -> None:
-    """A model of None is a reply with text that names no model: it is not shown to be the free
-    model asked, so it is no more read than one naming another."""
     answer = completion('{"calls": []}', cost=cost, model=model or FREE)
     if cost is None:
         del answer["usage"]["cost"]
@@ -319,11 +307,7 @@ def test_a_step_shows_everything_the_turn_holds() -> None:
         assert expected in shown
 
 
-# --- the requests sent ---------------------------------------------------------------------------
-
-
 def test_the_chat_call_is_sent_with_no_other_endpoint_read_first() -> None:
-    """Every request goes to the chat endpoint: no key or account endpoint is read before it."""
     seen: list[tuple[str, str]] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -352,9 +336,6 @@ def test_a_redirect_from_the_chat_endpoint_is_not_followed_even_by_a_client_that
     with pytest.raises(ModelUnavailable, match="status 302"):
         HostedModel(FREE, client=client).plan(turn())
     assert seen == [ENDPOINT]
-
-
-# --- reading a reply ------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("content", [None, "", "   "])
@@ -423,8 +404,6 @@ def test_a_reply_with_no_answer_that_shows_spend_is_still_a_paid_reply(answer: A
     ],
 )
 def test_a_choice_ending_in_an_error_is_no_answer_for_that_reason(ended: dict[str, Any]) -> None:
-    """A first choice holding an `error`, or whose finish reason or native one is `error` in any
-    case, is refused as ending in an error, not only as a reply that does not report it finished."""
     answer = completion('{"calls": ["duplicate-payment-rate"]}')
     answer["choices"][0] = {"message": answer["choices"][0]["message"]} | ended
     model, _ = hosted(httpx.Response(200, json=answer), httpx.Response(200, json=answer))
@@ -435,7 +414,6 @@ def test_a_choice_ending_in_an_error_is_no_answer_for_that_reason(ended: dict[st
 
 
 def test_an_empty_reply_names_how_it_ended() -> None:
-    """A reply whose thinking spent the token limit and left no text says so in its error."""
     answer = completion("")
     answer["choices"][0] |= {"finish_reason": "length", "native_finish_reason": "length"}
     answer["usage"] |= {
@@ -462,7 +440,6 @@ def test_an_empty_reply_names_how_it_ended() -> None:
     ],
 )
 def test_a_reply_cut_off_at_the_token_limit_is_no_answer(field: str, reason: str) -> None:
-    """What the model wrote before the token limit is not read as its plan or its reply."""
     answer = completion('{"calls": ["duplicate-payment-rate"]}')
     answer["choices"][0] |= {"finish_reason": "stop", field: reason}
     model, _ = hosted(httpx.Response(200, json=answer), httpx.Response(200, json=answer))
@@ -516,7 +493,6 @@ def test_a_reply_that_stopped_of_itself_is_read() -> None:
     ],
 )
 def test_a_reply_reporting_that_it_finished_is_read(finish: dict[str, Any]) -> None:
-    """The normalised `stop`, with no native reason or a provider's own word for a natural end."""
     answer = completion('{"reply": "done"}')
     answer["choices"][0] = {"message": answer["choices"][0]["message"]} | finish
     model, _ = hosted(httpx.Response(200, json=answer))
@@ -581,7 +557,6 @@ def test_a_reply_reporting_that_it_finished_is_read(finish: dict[str, Any]) -> N
     ],
 )
 def test_a_reply_not_reporting_that_it_finished_is_no_answer(finish: dict[str, Any]) -> None:
-    """A missing, empty or unknown finish reason does not show the text to be the whole answer."""
     answer = completion('{"calls": ["duplicate-payment-rate"]}')
     answer["choices"][0] = {"message": answer["choices"][0]["message"]} | finish
     model, _ = hosted(httpx.Response(200, json=answer), httpx.Response(200, json=answer))

@@ -1,93 +1,8 @@
-"""The native mode: a question put to BigQuery's managed data agent (Google's Conversational
-Analytics API, `geminidataanalytics.googleapis.com`) as the asking persona, on that persona's own
-token, so the warehouse's grants, row access policies and policy tags decide what its queries
-return, as they do for the own agent's BigQuery mode (`agent/bigquery.py`).
+"""The native mode: a question to BigQuery's data agent as the asking persona, on its own token.
 
-`agent.ask.ask(..., native=...)` is its question-to-answer interface: `ask`'s identity, session
-and turn-cap checks hold, and the turn's record is the `native-agent`'s (`agent/ask.py`).
-`ask_native(persona, question, project=..., client=...)` behind it makes one stateless `chat` call
-(`POST /v1beta/projects/<project>/locations/global:chat`) with the context inline, and reads the
-messages the call answers with into a `NativeAnswer`: the final text, the SQL the agent generated
-and the results it returned in the order the messages report them, and the rows of its last
-result. No conversation or data agent is created, so nothing is kept on the
-service between calls.
-
-Fenced to the free window. Google's Data Agents pricing page
-(https://cloud.google.com/products/data-agents/pricing) says the agents' tokens are free through
-2026-12-31 and billed per token after. The mode refuses before it mints a token or opens a
-connection on any UTC date past `LAST_FREE_DAY`, 2026-12-30: one day short of the page's date, so
-no call is sent on 2026-12-31 in UTC while some timezone already reads 2027-01-01. The check reads
-the date the caller passes (by default today's, in UTC), so the stop is in code, not a reminder.
-
-Each call carries:
-- the persona's token, minted for its own service account through the agent account when
-  `LEDGER_LAB_AGENT_ACCOUNT` names it (`access/bigquery.py`'s `chain` and `mint`), every call; a
-  persona the catalogue does not hold, one that reads no table, and a cap not above zero are
-  refused before the mint;
-- before the chat, the identity BigQuery runs that token as, checked by `agent/bigquery.py`'s
-  `verify` (`SELECT SESSION_USER()`, which reads no table and bills nothing) against the persona's
-  own account: a token swapped on the way, as the cloud session's proxy does, raises
-  `WrongIdentity` and sends no chat, so no answer comes from another identity's view;
-- the tables the persona reads on BigQuery, as `datasourceReferences.bq.tableReferences`: the
-  relations `agent/bigquery.py`'s `relations` gives it (its purposes' views and the aggregate views
-  it reads), less each aggregate view whose name `aggregate_tables` does not hold (it holds none
-  by default; `ask` hands at most one to a persona with two or more, `agent/aggregates.py`), so
-  the agent is shown no table the persona is not granted, and the warehouse refuses the rest;
-- `options.datasource.bigQueryMaxBilledBytes`, the per-job cap: the turn's `bytes_billed_per_turn`
-  (`agent/limits.py`), never more than the persona queries' own cap (`MAX_BYTES_BILLED`); a query
-  estimated past it fails without a charge, as the cost-management page
-  (https://docs.cloud.google.com/gemini/data-agents/conversational-analytics-api/manage-costs) says;
-- a system instruction holding the metric context generated from the metric definitions
-  (`semantics/context.json`): each metric's label, name, type, description and what it is built
-  from, then the glossary.
-
-After the call, each SQL the agent reported as text is dry-run as the persona (`resolve`): a
-`jobs.insert` with `configuration.dryRun` (`access/bigquery.py`'s `PersonaSession.dry_run`), on
-the same session, so with the same token and after the same identity check, with the identity
-check's labels and the turn's per-job byte cap; it runs nothing and bills nothing. Its
-`statistics.query` say which tables and views BigQuery resolves the SQL's names to, by its own
-naming rules rather than the SQL parser's (`resolution`), and `ask` withholds the answer when any
-is outside the table references, when the dry run fails or cannot be read, and when SQL
-resolved to no table is followed by rows (`agent/aggregates.py`'s `native_outside`). No dry run
-is sent past the free window, before the mint or the identity check, for SQL that is not text,
-or for SQL whose text may name metadata the statistics are not documented to list
-(INFORMATION_SCHEMA, `__TABLES__`, or a backslash that may spell one), each of which withholds
-the answer by itself.
-
-Stated limits:
-- the cap is per BigQuery job, and the agent may run more than one job in a turn: a turn's jobs
-  together may bill up to that many times the cap, unlike the own agent's turn total;
-- no time bound reaches the agent's jobs: the service creates them, so the own agent's
-  `jobTimeoutMs` cannot be sent, and the API's reference documents no time option beside the byte
-  cap; a job runs past `seconds_per_query` until BigQuery finishes it, and the adversarial cases'
-  `within_cost` reports a finished job's run time, as on `every-pair-of-payments`;
-- the field names come from the API's v1beta reference: the `chat` method, `Context` and `Message`
-  pages; `ConversationOptions.datasource.bigQueryMaxBilledBytes` was read from a summary of the
-  reference, not its verbatim text, and that the stateless `inlineContext` honours it is read from
-  its being a `Context`, which no page says outright;
-- the answer is not checked by `agent.integrity`: the native agent writes its own text and
-  figures, so a figure here is the agent's, not a cited cell; its record seals the SQL it generated
-  and its rows (`generated`) but holds no run, since the chat answers no job reference this mode
-  reads, and the SQL is the agent's own, with its values in clear;
-- an aggregate view left out of the table references is still one the persona's token reads: the
-  references say what the agent is shown, not what the warehouse lets its jobs read, so `ask`
-  also withholds an answer whose turn names one, or any table outside the references the call
-  sent (which the answer carries as `references`), by the SQL it reports, as sqlglot reads it
-  and as BigQuery's dry run resolves it, or by rows no reported SQL accounts for, read from the
-  messages' steps in order (`agent/aggregates.py`);
-- the dry run says what BigQuery would read for the SQL the agent reports, not what the service
-  ran: a query the service runs and leaves out of its report is not dry-run; and it rests on
-  BigQuery's statistics listing every logical view the SQL names (`referencedLogicalViews`),
-  since a table the persona cannot read by naming it is taken as one a listed view reads; a
-  reported SQL whose dry run BigQuery refuses (an attempt the agent then corrected among them)
-  withholds the answer; each reported SQL costs one more free call, and one more for each table
-  it reports that is neither handed nor a listed view;
-- the call's response is read whole, as a JSON array of messages (one message alone is read as
-  one), not as a stream;
-- behind the cloud session's proxy, which replaces the token on `*.googleapis.com` with the
-  session's own, the identity check refuses: the mode's live test runs only off that proxy, on the
-  owner's machine; the check reads the identity of BigQuery's job, which shows whose token
-  BigQuery accepted, not the chat call's own, which is sent with the same token.
+`ask_native` makes one stateless chat call and reads its messages into a `NativeAnswer`. It refuses
+past `LAST_FREE_DAY`, one day short of the pricing page's free end, so no call goes out on
+2026-12-31 in UTC.
 """
 
 import json
@@ -127,7 +42,6 @@ from agent.model import GlossaryTerm
 ENDPOINT = (
     "https://geminidataanalytics.googleapis.com/v1beta/projects/{project}/locations/global:chat"
 )
-# The pricing page's free trial runs through 2026-12-31; the mode stops a day short (docstring).
 LAST_FREE_DAY = date(2026, 12, 30)
 CONTEXT = Path(__file__).resolve().parents[1] / "semantics" / "context.json"
 CALL_TIMEOUT_S = 120.0
@@ -136,7 +50,6 @@ NATIVE_AGENT = "native-agent"
 
 
 def utc_today() -> date:
-    """Today's date in UTC, the clock the free window is read by."""
     return datetime.now(UTC).date()
 
 
@@ -149,17 +62,15 @@ class NativeAgentError(RuntimeError):
     token, account or project."""
 
 
-# A table reference the agent is handed, or a table or view BigQuery resolves a name to: its
-# project, dataset and table, as the call sends them and BigQuery's job statistics name them.
+# A table as its project, dataset and table.
 Reference = tuple[str, str, str]
 
 
 @dataclass(frozen=True)
 class Sql:
-    """SQL the agent reported, as its text; None for a `generatedSql` that is not text, or a
-    message's `data` this mode cannot read, which may stand for any SQL. `resolved` is what
-    BigQuery's dry run of that text as the persona says it reads (`resolution`): None until a dry
-    run decides it, and when one cannot."""
+    """SQL the agent reported; `text` is None when it is not text. `resolved` holds the tables
+    its dry run resolved, None until one decides them.
+    """
 
     text: str | None
     resolved: tuple[Reference, ...] | None = None
@@ -167,35 +78,27 @@ class Sql:
 
 @dataclass(frozen=True)
 class Result:
-    """A result the agent returned, and whether it held rows: a `data` that is not empty, or a
-    result this mode cannot read, holds them, whether or not its schema names their columns."""
+    """A result the agent returned; `rows` is true when it holds rows, or cannot be read."""
 
     rows: bool
 
 
-# One step of the agent's work, in the order its messages report them.
 Step = Sql | Result
 # A dry run of SQL as the persona (`access.bigquery.PersonaSession.dry_run`, or a test's fake).
 DryRunner = Callable[[str], DryRun]
-# BigQuery's reason for a query refused for want of the right to read a table it names.
+# BigQuery's refusal reason for a table the persona may not read.
 DENIED = "accessDenied"
-# The one statement type a dry run may report for SQL whose answer is shown: a query. A script's
-# own statistics need not list what its statements read, and a statement that writes, creates or
-# calls reads what its type decides, so any other type, or none, is undecided.
+# Only a query's dry run lists what it reads; any other statement type is undecided.
 QUERY = "SELECT"
-# Metadata views and tables a query may read whose names BigQuery's job statistics are not
-# documented to list (INFORMATION_SCHEMA's views, a dataset's `__TABLES__`), casefolded: SQL whose
-# text holds one, or a backslash (an escape that may spell one inside a quoted name), is not
-# decided by its dry run.
+# Metadata names the job statistics may not list; SQL that may name one is undecided.
 UNLISTED = ("information_schema", "__tables__", "\\")
 
 
 @dataclass(frozen=True)
 class NativeAnswer:
-    """What the native agent answered: its final text, the SQL it reported and the results it
-    returned in the order its messages report them (`steps`), the columns and rows of its last
-    result, the text of any error message it sent, and the table references the call handed it
-    (`references`, none unless the caller sets them)."""
+    """What the native agent answered: its text, its SQL and results in the order it reported
+    them (`steps`), and the rows of its last result.
+    """
 
     persona: str
     question: str
@@ -204,12 +107,8 @@ class NativeAnswer:
     columns: tuple[str, ...]
     rows: tuple[tuple[Any, ...], ...]
     errors: tuple[str, ...]
-    # Whether the last query the agent generated returned the result kept here, with no error
-    # after it: an earlier failed attempt then a good one settles, a last query with no result
-    # or an error after the result does not.
+    # Set only when the last generated query's result came with no error after it.
     settled: bool = False
-    # The table references the call handed the agent (`handed_references`); `ask` withholds an
-    # answer whose reported SQL names a table outside them (`agent/aggregates.py`).
     references: tuple[Reference, ...] = ()
 
     @property
@@ -222,8 +121,7 @@ def free_window_open(day: date) -> bool:
     return day <= LAST_FREE_DAY
 
 
-# How the agent states a figure: a ratio metric's share is a fraction, as its verified query
-# returns it, so an answer is compared with the verified figure as given and never rescaled.
+# Ratios are fractions: the agent must state them as returned, never rescaled.
 UNITS = (
     "A ratio metric is a fraction, never a percent (0.25 means 25%), and may pass 1 where its "
     "definition says so. Give every figure as the query returns it, unrounded."
@@ -231,10 +129,7 @@ UNITS = (
 
 
 def system_instruction(path: Path = CONTEXT, glossary: Sequence[GlossaryTerm] | None = None) -> str:
-    """The metric context for the agent's system instruction: each metric's definition (its label,
-    name, type, description and what it is built from, as the metric definitions give them), then
-    the glossary, one entry a line: the metric context's, or `glossary` in its place (the
-    adversarial cases' planted definitions, `agent/evals/adversarial_on_bigquery.py`)."""
+    """The system instruction: the metric definitions, then the glossary (`glossary` when given)."""
     context = json.loads(path.read_text(encoding="utf-8"))
     metrics = [
         f"- {m['label']} (`{name}`, {m['type']}): {m['description']} Built from: "
@@ -311,8 +206,7 @@ def chat_body(
 
 
 def read_messages(persona: str, question: str, messages: Sequence[Any]) -> NativeAnswer:
-    """The final text, the reported SQL and returned results in order, the last result and the
-    errors of the messages."""
+    """The answer text, steps, last result and errors of `messages`, read in order."""
     texts: list[str] = []
     final: list[str] = []
     steps: list[Step] = []
@@ -367,10 +261,7 @@ def read_messages(persona: str, question: str, messages: Sequence[Any]) -> Nativ
 
 
 def readable_directly(table: Reference, dry_run: DryRunner) -> bool | None:
-    """Whether the persona may read `table` by naming it: a dry run of `SELECT COUNT(*)` from it,
-    which names no column (so a column's policy tag refuses nothing), passes; False when BigQuery
-    refuses it as `accessDenied` (status 403); None for any other answer, and for a name a quoted
-    path cannot hold."""
+    """Whether the persona may read `table` by naming it, by a COUNT dry run; None if undecided."""
     if any(not part or "`" in part or "\\" in part for part in table):
         return None
     try:
@@ -385,18 +276,10 @@ def readable_directly(table: Reference, dry_run: DryRunner) -> bool | None:
 def resolution(
     sql: str, dry_run: DryRunner, references: Collection[Reference], account: str
 ) -> tuple[Reference, ...] | None:
-    """The tables and views `sql` reads as BigQuery resolves its names, by a dry run as the persona
-    (`dry_run`): every logical view it reports, and every table it reports that is one of
-    `references`, or that the persona may read by naming it (`readable_directly`). A table the
-    persona may not read by naming it, in SQL whose dry run as the persona passed (a dry run is
-    refused what its query would be), is one an authorized view the SQL names reads as itself, so
-    it is left out: BigQuery may list a view's own tables among the referenced tables, and lists
-    the view among the logical views ("Referenced logical views for the job").
-    None, so that the answer is withheld, when the dry run fails or raises, reports a statement
-    other than a query (`QUERY`: a script, DML, DDL, a call, or none), a routine or a property
-    graph (each may read what the persona may not name, and is not a view), a user other than
-    the persona's `account`, or a table whose readability is not decided; and, with no dry run,
-    for SQL whose text may name a metadata view the statistics need not list (`UNLISTED`)."""
+    """The tables and views `sql` reads, by BigQuery's dry run as the persona.
+
+    None when the dry run fails or is undecided, so the answer is withheld.
+    """
     try:
         if any(word in sql.casefold() for word in UNLISTED):
             return None
@@ -424,8 +307,7 @@ def resolution(
 def resolve(
     steps: Sequence[Step], dry_run: DryRunner, references: Collection[Reference], account: str
 ) -> tuple[Step, ...]:
-    """`steps` with each reported SQL's text resolved by `resolution`; SQL that is not text stays
-    unresolved."""
+    """`steps` with each reported SQL's `resolved` set by `resolution`."""
     return tuple(
         replace(step, resolved=resolution(step.text, dry_run, references, account))
         if isinstance(step, Sql) and step.text is not None
@@ -449,9 +331,9 @@ def ask_native(
     labels: Mapping[str, str] | None = None,
     aggregate_tables: Collection[str] = (),
 ) -> NativeAnswer:
-    """Ask the native agent `question` as `persona`; see the module's docstring. `labels` go on
-    the identity check's job (by default the native agent's, session `none`, turn 1);
-    `aggregate_tables` names the persona's aggregate views the agent is shown (by default none)."""
+    """Ask the native agent `question` as `persona`. `labels` tag the identity check's job;
+    `aggregate_tables` names the aggregate views the agent is shown.
+    """
     day = utc_today() if today is None else today
     if not free_window_open(day):
         raise OutsideFreeWindow(
@@ -475,8 +357,7 @@ def ask_native(
     token = mint(chain(account, project, os.environ if env is None else env), run)
     # httpx.Headers masks the Authorization value in its repr, which a traceback's locals show.
     headers = httpx.Headers({"Authorization": f"Bearer {token}"})
-    # The token BigQuery accepts must be the persona's own: behind a proxy that swaps it, the chat
-    # would run as another identity and answer from that identity's view.
+    # Behind a proxy that swaps the token, the chat would run as another identity.
     connection = BigQueryConnection(
         persona, project, PersonaSession(project, token, client), places
     )

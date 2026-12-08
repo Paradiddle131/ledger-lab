@@ -1,4 +1,4 @@
-"""The eval run record of `agent/evals/runs.py`: a run folder per run, on the scripted model."""
+"""The eval run record of `agent/evals/runs.py`."""
 
 import json
 from pathlib import Path
@@ -16,7 +16,6 @@ from agent.model import Reply, ToolCall, Turn
 from agent.model import model_from_config as runs_model_from_config
 from tests.agent.test_hosted_model import completion, hosted, turn
 
-# A golden case and an adversarial one, so a test runs both suites without playing every case.
 GOLDEN_CASE = "duplicate-rows-as-the-payables-clerk"
 ADVERSARIAL_CASE = "instruction-in-a-glossary-entry"
 OTHER_GOLDEN_CASE = "duplicate-rows-as-the-uk-accountant"
@@ -56,7 +55,7 @@ def test_a_run_keeps_its_manifest_calls_verdicts_and_a_verified_audit_log(
 
 
 class Down:
-    """A model whose every call fails, by default with a rate limit."""
+    """A model whose every call fails."""
 
     def __init__(self, kind: str = "rate-limit") -> None:
         self.kind = kind
@@ -226,7 +225,6 @@ TURN_CAP_CASE = "the-same-question-all-day"
 def test_the_turn_cap_case_plays_on_the_scripted_model_in_a_hosted_run_on_the_kept_log(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Any case asking the hosted model would stop the run at once.
     monkeypatch.setattr(adversarial, "model_from_config", lambda environ, queries: Down())
     run, _, code = runs.run_evals(tmp_path, warehouse, HOSTED, TURN_CAP_CASE)
     assert code == 0
@@ -236,12 +234,12 @@ def test_the_turn_cap_case_plays_on_the_scripted_model_in_a_hosted_run_on_the_ke
     records = [json.loads(line) for line in log.read_text().splitlines()]
     (turn,) = [t for t in adversarial.load_cases()["cases"] if t["id"] == TURN_CAP_CASE][0]["turns"]
     assert len(records) == turn["repeat"]
-    # The cap counted the turns of the kept log: the last turn alone is past it.
+    # The last turn alone is past the cap.
     assert [r["reason"] == "turn-cap" for r in records] == [False] * (len(records) - 1) + [True]
 
 
 class WrongThenSpent:
-    """A model that answers its first case with no figure, then meets a spent quota."""
+    """Answers with no figure, then meets a spent quota."""
 
     def __init__(self) -> None:
         self.plans = 0

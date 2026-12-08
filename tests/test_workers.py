@@ -1,5 +1,4 @@
-"""The worker count `make check`'s `-n auto` starts (`tests/workers.py`): the CPUs, capped by the
-memory available, and the environment's count when one is set."""
+"""`make check`'s `-n auto` worker count (`tests/workers.py`)."""
 
 import os
 import subprocess
@@ -12,7 +11,6 @@ GIB = 1 << 30
 
 
 def test_a_many_cpu_low_memory_machine_gets_one_worker_a_gibibyte() -> None:
-    # The machine that froze: 28 CPUs and 15 GB, of which about 12 GB available to new work.
     assert auto_workers(28, 12 * GIB) == 12
     assert auto_workers(28, 12 * GIB + GIB // 2) == 12
 
@@ -38,17 +36,12 @@ def test_the_available_memory_is_read_from_meminfo(tmp_path: Path) -> None:
     assert WORKER_MEMORY == GIB
 
 
-# The CPUs the child's hook is told it may use: more than either memory below holds workers for,
-# so the count the hook starts is the memory's alone, whatever this machine's CPUs.
 CPUS = 8
-# Two memories whose caps differ: xdist's own count, which a disabled hook leaves, is this
-# machine's CPUs at both, so it cannot match both caps.
+# Two memories with different caps, to show the cap follows the memory and not the CPUs.
 CAPS = {2 * GIB: 2, 3 * GIB: 3}
 
 
 def run_auto(env: dict[str, str], tmp_path: Path, memory: int | None = None) -> str:
-    """A child pytest at `-n auto` over one trivial test, with its worker line shown; with
-    `memory`, the child's hook reads that memory available and `CPUS` CPUs, through a plugin."""
     test = Path(__file__).with_name("test_workers.py")
     plugin = []
     if memory is not None:

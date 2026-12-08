@@ -1,33 +1,6 @@
-"""`uv run python -m ingest.quality <source>`: check a landed file against its source's suite.
+"""`python -m ingest.quality <source>`: check a landed file against its source's GX suite.
 
-Each landed source has a GX Core expectation suite here, `<source>.json`, in GX's own suite format,
-and the query that shapes its batch, `<source>.sql`: DuckDB reads the landed Parquet file as the
-view `landed`, and the query returns every landed column as landed, then the typed values and the
-per-row measures the suite's rules read, each named for what it holds. GX validates that one batch
-in memory through a checkpoint and returns its own validation result; nothing here evaluates a rule.
-
-A suite covers the file's schema (its columns in order, and their types), the keys that may not be
-null, the shapes and ranges of its values, and its known mess: each mess threshold is an exact
-count measured on the file the pins in `ingest/sources.yaml` serve, a suite parameter
-(`{"$PARAMETER": <name>}`) whose value there is the suite's `meta.pinned`, so a count that moves
-fails the check. Each pinned rule is written so its report line prints the value it observed (a
-count, a sum, a maximum, or a list written as one text and read as the column's most common
-value), never only how many rows broke it. To re-measure after a re-pin: land the source, run
-`uv run python -m ingest.quality <source>`, read each failing pinned rule's observed value,
-confirm the move is the publisher's change and not a broken landing, copy the value into
-`meta.pinned` and run the command again until it passes; the diff of `meta.pinned` is the
-reviewed change. A test passes the values its own fixture holds instead.
-
-Columns that can hold a name, or a keyed hash of one, are the suite's `meta.names`: they carry only
-rules whose result is a count (a test holds every suite to it), and a failed rule's result keeps
-the count and never a value (`RESULT_FORMAT`), so neither the result nor the report, which prints
-its observed values and counts, can carry a name. GX runs here with its usage statistics off, no
-progress bars, no data docs and no action, so a run reads the local landing and calls out to no
-network.
-
-`<source>` is a landed file's name, or a set's name for every landed file it prefixes
-(`chicago` checks `chicago-contracts` and `chicago-payments`). The command exits non-zero on a
-broken rule, on a file that is not landed, and on a landing that is not a local folder.
+Results carry counts, never values.
 """
 
 import json
@@ -48,13 +21,12 @@ from great_expectations.data_context.types.base import (
 )
 
 HERE = Path(__file__).resolve().parent
-# Counts only: a failed rule's result lists none of the values that broke it (GX's default lists
-# up to twenty).
+# Counts only, never values.
 RESULT_FORMAT = {"result_format": "BASIC", "partial_unexpected_count": 0}
 
 
 class QualityError(Exception):
-    """A suite cannot run: no such suite, nothing landed, or a landing that is not local."""
+    """Raised when a suite cannot run."""
 
 
 @dataclass(frozen=True)
@@ -74,7 +46,6 @@ class Suite:
 
 
 def sources() -> list[str]:
-    """Every landed source with a suite."""
     return sorted(p.stem for p in HERE.glob("*.json"))
 
 
@@ -88,7 +59,7 @@ def suite(source: str) -> Suite:
 
 
 def local_landing() -> Path:
-    """The local landing; a bucket or any other URL is refused without naming it."""
+    """The local landing; a bucket or other URL is refused."""
     value = os.environ.get("LEDGER_LAB_LANDING") or "landing"
     if "://" in value:
         raise QualityError("LEDGER_LAB_LANDING is not a local folder; the checks read one")
@@ -96,8 +67,7 @@ def local_landing() -> Path:
 
 
 def batch(the: Suite, path: Path) -> pd.DataFrame:
-    """The suite's batch: its query over the landed file, held in memory. The query reads the
-    file's rows as `landed` and the key-value metadata its step wrote as `landed_metadata`."""
+    """The suite's query over the landed file, held in memory."""
     con = duckdb.connect(
         config={"autoinstall_known_extensions": False, "autoload_known_extensions": False}
     )
@@ -113,8 +83,7 @@ def batch(the: Suite, path: Path) -> pd.DataFrame:
 def validate(
     the: Suite, frame: pd.DataFrame, parameters: dict[str, Any] | None = None
 ) -> ExpectationSuiteValidationResult:
-    """GX's validation of the frame against the suite, with the pinned values unless `parameters`
-    gives a fixture's own."""
+    """GX's validation of the frame against the suite."""
     context = gx.get_context(
         mode="ephemeral",
         project_config=DataContextConfig(
@@ -125,7 +94,7 @@ def validate(
     )
     expectations = gx.ExpectationSuite(name=the.source, expectations=the.expectations)
     if len(expectations.expectations) != len(the.expectations):
-        # GX logs and skips an expectation it cannot build; a rule must never vanish silently.
+        # A rule must not vanish silently.
         raise QualityError(f"{the.source}: the suite holds an expectation GX cannot build")
     asset = context.data_sources.add_pandas("landed").add_dataframe_asset(the.source)
     definition = context.validation_definitions.add(
@@ -149,21 +118,18 @@ def validate(
 
 
 def check(source: str, path: Path, parameters: dict[str, Any] | None = None) -> list[str]:
-    """Validate one landed file and return its report, one line per rule; the first word of a
-    line is `ok` or `FAIL`."""
+    """One line per rule; each line starts `ok` or `FAIL`."""
     the = suite(source)
     try:
         frame = batch(the, path)
     except duckdb.Error as error:
-        # A column the query reads is missing or of another type: a schema break. DuckDB's
-        # message can quote a value, so only its class is reported.
+        # DuckDB's message can quote a value.
         return [f"FAIL schema: the suite's query cannot read the file ({type(error).__name__})"]
     return report(the, validate(the, frame, parameters))
 
 
 def raised(info: dict[str, Any]) -> bool:
-    """Whether GX caught an exception evaluating a rule: its flag is on the result, or on one of
-    the metrics the rule needed."""
+    """Whether GX caught an exception evaluating the rule."""
     return bool(info.get("raised_exception")) or any(
         isinstance(v, dict) and v.get("raised_exception") for v in info.values()
     )
@@ -180,8 +146,7 @@ def report(the: Suite, result: ExpectationSuiteValidationResult) -> list[str]:
         found, observed = outcome.result or {}, (outcome.result or {}).get("observed_value")
         evaluated = not raised(outcome.exception_info or {}) and bool(found)
         if not evaluated:
-            # GX's exception message can quote the data, so only the fact is reported, as a
-            # failure whatever GX's own verdict.
+            # GX's message can quote data.
             detail = "could not be evaluated"
         elif observed is not None:
             detail = f"observed {observed}"
@@ -197,7 +162,7 @@ def report(the: Suite, result: ExpectationSuiteValidationResult) -> list[str]:
 
 
 def landed_names(name: str) -> list[str]:
-    """The landed files a name checks: the file itself, or every file a set's name prefixes."""
+    """The landed files a name checks; a set's name prefixes its members."""
     known = sources()
     if name in known:
         return [name]

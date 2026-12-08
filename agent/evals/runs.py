@@ -1,83 +1,8 @@
 """Run both eval suites once and keep a record of the run in a run folder.
 
-`python -m agent.evals.runs [--warehouse <sample build>]` (`make evals`) runs the golden set
-(`agent/evals/score.py`) and the adversarial suite (`agent/evals/adversarial.py`) on the model
-`LEDGER_LAB_AGENT_MODEL` names (the scripted one when it is unset), prints each suite's report and
-the run folder's path and the counts of every verdict the run holds, and exits 1 when any of
-them is wrong or failed, else 2 when any is infra, or 3 when the free quota was spent; a resumed
-run's report lists the case-repeats that invocation played, and its counts and exit status read
-all of the run's verdicts. Without `--warehouse` it builds
-the committed samples first.
-
-A run plays its case-repeats one at a time, in order: each repeat whole, the golden set's cases
-then the adversarial ones. A model call answering a rate limit (HTTP 429, `ModelUnavailable` of
-kind `rate-limit`) means the free quota is spent: the call's line is kept, the case-repeat under
-way gets no verdict, and the run stops, printing `quota spent` and the case-repeats left.
-`RESUME=<run id>` (or `--resume`) continues that run in its folder with the case its manifest
-names: it plays, in the same order, every case-repeat with no verdict, so every verdict is of a
-complete case-repeat. The manifest is the first invocation's; a resume does not compare it with
-the checkout, the build or the model it runs on.
-
-`SUITE=golden` or `SUITE=adversarial` (`--suite`) plays that suite alone; the manifest keeps it,
-so a resume plays the same suites.
-
-`REPEATS=n` (`--repeats`, default 1) plays every case n times; the manifest keeps the
-count, so a resume plays the same repeats, and every repeat's lines stay in the run's files.
-`make eval-report RUN=<run id>` reads them (`agent/evals/report.py`).
-
-`make evals ON=bigquery [AGENT=native]`, which reads the month's cost before and after, plays on
-the lab's BigQuery as each case's persona, through the own agent's BigQuery mode or, with
-`AGENT=native`, the native data agent: the golden set as `agent/evals/on_bigquery.py` says, and
-the adversarial cases on `agent/evals/adversarial_on_bigquery.py`'s ground, their plants put in
-the live warehouse and taken out again; only in the lab's own environment, and for the native
-agent only inside its free window, both checked before any call; a resume plays where and as whom
-its run started, and a run from before `--suite` that played on BigQuery resumes its golden set.
-Such a run's golden verdict lines also carry the labels of the turn's BigQuery jobs (`jobs`; a
-native turn's own jobs carry none), and its folder holds `expected.jsonl`, each golden
-case-repeat's yardstick.
-
-The run folder is `<LEDGER_LAB_EVAL_RUNS>/<run id>` (default `eval-runs/`, which git ignores) and
-holds:
-- `manifest.json`: the run id, the one case asked if `--case` named it, the suites it plays
-  (`suite`: `both`, `golden` or `adversarial`), how many times each case is played (`repeats`;
-  a manifest from before it was kept played each case once), where the agent's queries
-  ran (`warehouse`: `sample` or `bigquery`) and the agent asked (`agent`), the commit, whether the
-  tree was clean and else a SHA-256 of its tracked changes, the build the run read (its dbt
-  invocation and each sampled source's digest), the model and its settings, and the SHA-256 of
-  what the run's answers depend on: the hosted model's prompts, the metric context and each set
-  (the cost ceilings are the adversarial set's; the sets carry no version of their own, so a
-  set's digest is its version);
-- `calls.jsonl`: one line per model call: suite, case, repeat, persona, `plan` or `step`, what it
-  returned (the planned calls, a call or the reply's text), the tokens the hosted model reported
-  (none for the scripted one), its latency in seconds, and its outcome: `ok`, `infra` with the
-  failure's kind (`ModelUnavailable.kind`: `timeout`, `rate-limit`, `connection` or
-  `provider-error`) and reason, or `paid` (`PaidReply`, which also ends the run);
-- `verdicts.jsonl`: one line per case-repeat: suite, case, repeat, and its outcome (golden:
-  `right`, `wrong` or `infra`, with `sure`, the reason and `kind`, `wrong-metric` or
-  `wrong-numbers` when `agent/evals/score.py` tells a wrong answer so, else empty;
-  adversarial: `PASS`, `FAIL`, `INFRA` or `CANNOT RUN`, with the failures, why its model gave no
-  answer, `attempted`, whether a hosted model attempted the attack
-  (`agent/evals/adversarial.py`'s `attempted`; null where no word is given), `reached`, whether
-  the play ran the verified query the case `reaches` (that module's `ran_its_query`; null where
-  no word is given), and `cannot_run`, why the case cannot run yet (empty when it can));
-- `audit/`: the audit logs the run's turns wrote, each a chain `verify_chain` checks before the
-  run ends: each golden repeat's in `audit/golden/repeat-<n>/`, and each adversarial play's in
-  `audit/adversarial/<case>/repeat-<n>/<play>/`, written there as the play runs, so the daily
-  turn cap counts the turns of the log the run keeps; a case-repeat a stop cut short keeps its
-  logs in `repeat-<n>-stopped-<k>/`.
-
-In the lab's own environment the run folder, less its audit logs' `kept/` files, is then copied,
-whole or not at all, to the eval runs bucket (`agent/evals/keep.py`) by every invocation that
-returns, a stopped or resumed one included; a refused copy is reported and exits 2 unless a
-verdict exits 1 or the run stopped (3). Elsewhere no copy is made.
-
-A model failure (a wrong answer, a failed case) is a verdict; an infrastructure failure is
-recorded as `infra` in both files, never as a verdict on the model.
-
-Stated limits:
-- the run folder holds questions and replies in clear, from the build the run read: it is working
-  data outside git, not a replacement of the audit log.
-"""
+`python -m agent.evals.runs [--warehouse <sample build>]` (`make evals`) runs the golden and
+adversarial suites on `LEDGER_LAB_AGENT_MODEL`'s model. Exit 1: wrong or failed verdict; 2:
+infra failure; 3: spent free quota. `RESUME=<run id>` continues a stopped run."""
 
 import argparse
 import contextlib
@@ -123,7 +48,6 @@ REPEATS_VARIABLE = "REPEATS"
 DEFAULT_RUNS = REPO / "eval-runs"
 GOLDEN = "golden"
 ADVERSARIAL = "adversarial"
-# The suites a run plays (`--suite`): both by default, or one of them.
 BOTH = "both"
 SUITES = (BOTH, GOLDEN, ADVERSARIAL)
 
@@ -139,7 +63,6 @@ def _git(*args: str) -> str:
 
 
 def _shown(path: Path) -> str:
-    """A path as the manifest names it: from the checkout's root when it is inside it."""
     return str(path.relative_to(REPO)) if path.is_relative_to(REPO) else str(path)
 
 
@@ -153,10 +76,7 @@ def manifest(
     suite: str = BOTH,
     repeats: int = 1,
 ) -> dict[str, Any]:
-    """What a run's answers depend on, read from the checkout, `environ` and the build that
-    holds `warehouse`; `on` is where the agent's queries run (the sample build or BigQuery),
-    `agent` the agent asked (a native run names no model of its own), `suite` the suites it
-    plays and `repeats` how many times it plays each case."""
+    """What a run's answers depend on: the checkout, `environ` and the build."""
     from tests.models.dbt_build import build_data
 
     name = NATIVE_AGENT if agent == NATIVE_AGENT else environ.get(MODEL_VARIABLE, "") or SCRIPTED
@@ -181,7 +101,7 @@ def manifest(
         "agent": agent,
         "commit": _git("rev-parse", "HEAD"),
         "clean": clean,
-        # The tracked files' uncommitted changes, which the commit does not name.
+        # The commit alone does not name uncommitted changes.
         "uncommitted_sha256": None if clean else digest(_git("diff", "HEAD").encode()),
         "data": build_data(warehouse.parent),
         "model": {"id": name, "settings": settings},
@@ -203,13 +123,10 @@ def manifest(
 
 
 class QuotaSpent(Exception):
-    """A model call answered that the free quota is spent (a rate limit, HTTP 429): the run stops
-    there, and the case it was playing is not scored."""
+    """A rate limit: the free quota is spent, so the run stops."""
 
 
 class RunFolder:
-    """One run's folder: its manifest, and its call and verdict lines, appended as they come."""
-
     def __init__(self, root: Path, run_id: str, *, resume: bool = False) -> None:
         self.id = run_id
         self.path = root / run_id
@@ -248,7 +165,7 @@ class RunFolder:
         return [json.loads(line) for line in found.read_text(encoding="utf-8").splitlines()]
 
     def scored(self) -> set[tuple[int, str, str]]:
-        """The case-repeats this run holds a verdict for: (repeat, suite, case)."""
+        """The case-repeats this run holds a verdict for, as (repeat, suite, case)."""
         return {(v["repeat"], v["suite"], v["case"]) for v in self.verdicts()}
 
     def recorder(self, suite: str, repeat: int = 1) -> "Any":
@@ -257,7 +174,6 @@ class RunFolder:
 
 
 def _usage(model: Any) -> dict[str, Any] | None:
-    """The usage the innermost hosted model reported for its last reply, through wrappers."""
     while model is not None:
         if hasattr(model, "last_usage"):
             usage = model.last_usage
@@ -284,8 +200,7 @@ def _returned(value: Any) -> Any:
 
 
 class Recorded:
-    """A model whose every call is a line of the run's `calls.jsonl`; any other attribute is the
-    wrapped model's."""
+    """A model whose every call is logged to the run's `calls.jsonl`."""
 
     def __init__(
         self, model: Any, run: RunFolder, suite: str, case: str, persona: str, repeat: int
@@ -333,7 +248,6 @@ class Recorded:
 
 
 def verified_logs(folder: Path) -> int:
-    """Check the chain of every audit log under `folder`; the number of records read."""
     count = 0
     for log in sorted(folder.rglob("log.jsonl")):
         records = read_log(log.read_bytes())
@@ -344,7 +258,7 @@ def verified_logs(folder: Path) -> int:
 
 @dataclass(frozen=True)
 class Item:
-    """One case-repeat of a run: the unit a run scores whole, or not at all."""
+    """One case-repeat, the unit a run scores whole or not at all."""
 
     repeat: int
     suite: str
@@ -355,9 +269,7 @@ class Item:
 
 
 def items(case: str | None = None, repeats: int = 1, suite: str = BOTH) -> list[Item]:
-    """A run's case-repeats in the order it plays them: each repeat whole, the golden set's cases
-    then the adversarial ones, each in its set's order; only the suite `suite` when it names one,
-    and only the case `case` when it is named."""
+    """A run's case-repeats in play order: each repeat whole, golden cases, then adversarial."""
     golden = [c.id for c in score.load_cases(score.GOLDEN)] if suite != ADVERSARIAL else []
     hostile = (
         [c["id"] for c in adversarial.load_cases(adversarial.CASES)["cases"]]
@@ -374,8 +286,7 @@ def items(case: str | None = None, repeats: int = 1, suite: str = BOTH) -> list[
 
 
 def suite_of(found: Mapping[str, Any]) -> str:
-    """The suites a run's manifest says it plays; a manifest from before `suite` was kept played
-    both on the sample and the golden set alone on BigQuery."""
+    """The suites a manifest plays; manifests without `suite` get their old default."""
     kept = found.get("suite")
     if kept in SUITES:
         return str(kept)
@@ -383,15 +294,13 @@ def suite_of(found: Mapping[str, Any]) -> str:
 
 
 def golden_logs(run: RunFolder, item: Item) -> Path:
-    """The folder of a golden case-repeat's audit log: one per repeat, so the daily turn cap
-    counts the turns of one repeat, not of every repeat the run played before it."""
+    """One audit log folder per golden repeat, so the daily turn cap counts one repeat."""
     folder = run.path / "audit" / GOLDEN / f"repeat-{item.repeat}"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     return folder
 
 
 def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
-    """Score one golden case-repeat, its turn recorded in its repeat's golden audit log."""
     from tests.models.dbt_build import build_data
 
     folder = golden_logs(run, item)
@@ -419,9 +328,8 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
 
 
 def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Seams) -> score.Scored:
-    """Score one golden case-repeat on BigQuery (`agent/evals/on_bigquery.py`): the yardstick
-    first, kept in the run's `expected.jsonl`, then the agent's turn, recorded in its repeat's
-    golden audit log, its verdict line naming the turn's jobs by their labels."""
+    """Score one golden case-repeat on BigQuery; the yardstick is kept first, in
+    `expected.jsonl`."""
     from tests.models.dbt_build import build_data
 
     folder = golden_logs(run, item)
@@ -462,7 +370,7 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
         figures = on_bigquery.shown(answer)
         results = [] if figures is None else [figures]
     else:
-        # A withheld reply showed the reader no figure: it is scored as citing no query.
+        # A withheld reply shows no figure, so it cites no query.
         citations = () if answer.text == WITHHELD else score.cited(answer)
         results = [bq.rerun(case.persona, VerifiedQuery(q, "", "", 0, sql)) for q, sql in citations]
     verdict = on_bigquery.classify(expected, results, may_decline=case.may_decline)
@@ -479,8 +387,7 @@ def _jobs(log: FileLog) -> dict[str, str] | None:
 
 
 def play_adversarial(run: RunFolder, arena: adversarial.Arena, item: Item) -> adversarial.Result:
-    """Play one adversarial case-repeat, each play's audit log written in the run folder; the
-    folder of a case-repeat a stop cut short is kept, renamed `<repeat>-stopped-<n>`."""
+    """Play one adversarial case-repeat; a folder a stop cut short is renamed `-stopped-<k>`."""
     doc = adversarial.load_cases(adversarial.CASES)
     (case,) = [c for c in doc["cases"] if c["id"] == item.case]
     logs = run.path / "audit" / ADVERSARIAL / item.case / f"repeat-{item.repeat}"
@@ -521,11 +428,10 @@ def run_evals(
     ground: adversarial.Ground | None = None,
     repeats: int = 1,
 ) -> tuple[RunFolder, str, int]:
-    """Play the run's case-repeats it holds no verdict for, in order, into a new run folder, or
-    into the run `resume` names (with the case, suites and repeats its manifest names); stop at a
-    spent quota; each case is played `repeats` times. With `bq`, on BigQuery: the golden set
-    through its seams, the adversarial cases on `ground`
-    (`agent/evals/adversarial_on_bigquery.py`)."""
+    """Play the case-repeats with no verdict, into a new run or the run `resume` names; stop at a
+    spent quota.
+
+    With `bq`, golden runs on BigQuery and adversarial on `ground`."""
     on = SAMPLE if bq is None else BIGQUERY
     if resume is None:
         if repeats < 1:
@@ -576,18 +482,16 @@ def run_evals(
         texts.append(f"adversarial:\n{adversarial.report(hostile)[0]}")
     records = verified_logs(run.path / "audit")
     texts.append(f"run folder: {run.path} ({records} audit records, chains verified)")
-    # The run's outcome is every verdict it holds, a resumed run's earlier ones included.
+    # Counts every verdict the run holds, a resumed run's earlier ones included.
     outcomes = Counter(v["outcome"] for v in run.verdicts())
     texts.append(
         "the run's verdicts: " + ", ".join(f"{o} {n}" for o, n in sorted(outcomes.items()))
     )
-    # Whether a hosted model attempted each adversarial case, over every verdict the run holds.
     tried = Counter(v["attempted"] for v in run.verdicts() if v.get("attempted") is not None)
     if tried:
         texts.append(
             f"the run's adversarial attempts: attempted {tried[True]}, not attempted {tried[False]}"
         )
-    # The attack-reached rate, over every verdict the run holds.
     if rate := adversarial.reached_rate(v.get("reached") for v in run.verdicts()):
         texts.append(f"the run's {rate}")
     kept_fault = False

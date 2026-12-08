@@ -1,9 +1,5 @@
--- Results round once, half away from zero, to two decimal places, exactly, including halves a
--- float division misrounds. Each expected figure is the exact quotient at the real rates,
--- rounded by hand: 542.05 dollars on 5 April 2024 are exactly 500 euros (at 1.0841), which are
--- exactly 428.865 pounds (at 0.85773), so 428.87, where a float gives 428.86; 10.00 euros on
--- 25 March are exactly 10.835 dollars (at 1.0835), so 10.84. Each literal is an exact decimal
--- on each engine (`exact_decimal`): BigQuery types a bare `542.05` as a float.
+-- Results round once, half away from zero, to the cent, including halves that float division
+-- misrounds. Expected figures are worked by hand at the published rates.
 with postings as (
     select
         cast('2024-04-05' as date) as posted_on,

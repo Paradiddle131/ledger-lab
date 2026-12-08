@@ -1,9 +1,6 @@
-"""Where the project's nodes land on BigQuery, read by the metric versions gate's own outcome check
-(semantics/versions.py `start_bigquery`): dbt-bigquery's parse of the project on a throwaway
-profile that names an invented project and a stand-in token, run from uv's cache with the network
-refused. The gate's `ROUTING_REFUSED` cases (tests/semantics/test_metric_versions.py) show it
-refusing each placement it is for; these show the committed project landing where the routing says,
-the environment refusing the network, and the gate refusing when the group is not cached.
+"""Tests where the project's nodes land on BigQuery, from a parse on a throwaway profile.
+
+The network is refused, so the parse runs offline.
 """
 
 import json
@@ -19,7 +16,6 @@ REFUSED = 97  # semantics/offline/refusal.py's exit status
 
 
 def copy_project(into: Path) -> Path:
-    """The tracked files of the dbt project and the metric definitions it reads, copied."""
     listed = subprocess.run(
         ["git", "ls-files", "-z", "models", "semantics/metricflow"],  # noqa: S607
         cwd=versions.REPO,
@@ -41,7 +37,6 @@ def outcome(tree: Path, work: Path) -> list[str]:
 
 
 def test_the_offline_environment_refuses_the_network() -> None:
-    """A name lookup in the group's environment ends the process with the refusal's status."""
     probe = "import socket; socket.getaddrinfo('example.com', 443)"
     looked_up = versions.offline_run("python", "-c", probe)
     assert versions.group_failure(looked_up.stderr) is None, looked_up.stderr[-500:]
@@ -65,9 +60,6 @@ def test_the_project_lands_where_the_routing_says_on_bigquery(tmp_path: Path) ->
 def test_each_probe_is_the_projects_bigquery_output_but_for_what_the_environment_gives(
     tmp_path: Path,
 ) -> None:
-    """Each probe's profile keeps the real BigQuery output's name, as its target, and every
-    literal setting; only the method, token, project and region are its own, and the two probes
-    differ in project and region, the first region being the lab's (platform/gcp/variables.tf)."""
     tree = copy_project(tmp_path / "tree")
     real = yaml.safe_load((tree / "models" / "profiles.yml").read_text())["ledger_lab"]
     variables = (versions.REPO / "platform" / "gcp" / "variables.tf").read_text()
@@ -89,7 +81,6 @@ def test_each_probe_is_the_projects_bigquery_output_but_for_what_the_environment
 def test_the_gate_refuses_when_the_bigquery_group_is_not_cached(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With uv's cache empty, the outcome check cannot run, and the gate says how to cache it."""
     monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "empty-cache"))
     with pytest.raises(versions.GateError) as refused:
         outcome(copy_project(tmp_path / "tree"), tmp_path / "bigquery")

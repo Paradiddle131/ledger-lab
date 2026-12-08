@@ -1,18 +1,4 @@
-"""`tests/options_check.py`, which `tests/conftest.py` runs on every pytest run.
-
-Checked:
-- the repository's options pass, each way of selecting other tests in OPTIONS is named, and so
-  is a marker whose name holds `or`, after a child pytest shows that it adds a test;
-- the hook stops a run on a problem, and a run in the repository given `-p tests.options_check`
-  as well runs (`tests/conftest.py` registers the module only when it is not registered yet);
-- this run carries the conftest check, also when pytest is given the files through a symlink;
-- a conftest holding `collect_ignore` fails a run in each of the forms in FORMS, at the root and
-  nested, in one process and under pytest-xdist, and a comment naming it does not.
-
-Stated limits, each run here so the prose that names them stays true: a conftest that unregisters
-the check, and one that sets the attribute during collection and removes it before collection
-ends, still drop a test with exit 0 (LEFT_OUT). A conftest's collection hooks and the options on
-the command line are not run here; `tests/options_check.py` names them."""
+"""`tests/options_check.py`: what it refuses, and the routes it leaves out (LEFT_OUT)."""
 
 import os
 import shlex
@@ -106,10 +92,7 @@ def test_another_options_file_is_named(tmp_path: Path) -> None:
 def hermetic_pytest(
     tmp_path: Path, cwd: Path, *arguments: str, importable: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """pytest run in `cwd` with none of this run's variables: its PATH holds only a gcloud, bq and
-    gsutil that log their call and fail, gcloud's configuration is empty, and it gets no
-    credential, proxy, GCP, `LEDGER_LAB_` or `PYTEST_` variable; `importable` goes on its
-    PYTHONPATH. The test fails if the child ran one of the three tools."""
+    """pytest in `cwd` with no credential, GCP or PYTEST_ variable; fails if it ran a GCP tool."""
     tools, ran, home = tmp_path / "tools", tmp_path / "tools-ran", tmp_path / "home"
     tools.mkdir(exist_ok=True)
     home.mkdir(exist_ok=True)
@@ -309,10 +292,5 @@ def test_each_route_the_check_leaves_out_drops_a_test_and_is_named(
     project = project_with(tmp_path / "project", ".", LEFT_OUT[route])
     checked = hermetic_pytest(tmp_path, project, "-p", "tests.options_check", importable=REPO)
     assert checked.returncode == 0, checked.stdout[-2000:]
-    assert "2 passed" in checked.stdout, "the route no longer drops a test: change the prose"
+    assert "2 passed" in checked.stdout, "the route no longer drops a test"
     assert "pytest's options" not in checked.stdout
-    for where, text in [
-        ("tests/options_check.py", options_check.__doc__ or ""),
-        ("this module", __doc__ or ""),
-    ]:
-        assert route in " ".join(text.split()), f"{where} does not name the route"

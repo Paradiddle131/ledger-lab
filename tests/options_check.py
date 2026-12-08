@@ -1,31 +1,7 @@
-"""What a plain pytest run selects, checked from the configuration and the conftests pytest read.
+"""Checks that a plain pytest run selects what `pyproject.toml` says, and stops it otherwise.
 
-`tests/conftest.py` runs `problems` in `pytest_configure`, on every run whatever it selects, and
-stops the run on any problem; under pytest-xdist the run's summary no longer counts the tests the
-`-m` expression deselects, so this is where that expression is held. A plain run must read its
-options from the repository's `pyproject.toml` (a `pytest.ini`, `tox.ini` or `setup.cfg` that pytest
-would prefer is refused), and those options must hold:
-- markers declared by bare names (a Python identifier that is no keyword), so no name can hold
-  `or`, `and`, `not` or a parenthesis that the `-m` expression would read as an operator;
-- one marker expression that leaves out exactly the declared markers, each as a `not <marker>`
-  term, in any order, and no other option that selects or drops tests (`-k`, `--deselect`,
-  `--ignore`, a second `-m`);
-- `testpaths` holding `tests` alone, and no other setting that changes what is collected
-  (`norecursedirs`, `python_files` and the like);
-- `empty_parameter_set_mark = "fail_at_collect"`, so a parametrize given an empty list fails
-  collection rather than skipping its test.
-`tests/conftest.py` then registers this module as a plugin, which fails a run in which any conftest
-pytest loaded, at the root, under `tests/` or nested and loaded during collection, has a
-`collect_ignore` or `collect_ignore_glob` attribute: it asks each conftest module for the
-attribute as pytest does, so how its code bound the name does not matter, and a comment naming it
-is no attribute.
-What it leaves out: a test skipped by `skipif` (it is still collected, and `-ra` names it); code
-that changes what is collected while the run goes, which only a reading of the code shows: a
-conftest's or plugin's collection hooks (`pytest_ignore_collect`, `pytest_collection_modifyitems`,
-a module `pytest_plugins` names), a conftest that sets the attribute during collection and removes
-it before collection ends, or one that unregisters the check; and options given on the
-command line or in `PYTEST_ADDOPTS` (`-m`, `-k`, `-o`, `--ignore`, `-p no:tests.options_check`),
-the caller's choice. A `-c` naming another file is refused like any other options file.
+`tests/conftest.py` runs `problems` on every run and registers `ConftestIgnores` as a plugin. It
+cannot see collection hooks, options given on the command line, or a conftest that unregisters it.
 """
 
 import keyword
@@ -80,14 +56,10 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 class ConftestIgnores:
-    """Fails a run in which a conftest pytest loaded has `collect_ignore` or `collect_ignore_glob`.
+    """Fails a run in which a loaded conftest has `collect_ignore` or `collect_ignore_glob`.
 
-    pytest reads each with `getattr` on the conftest module while it collects that conftest's
-    directory, and loads a nested conftest only once collection reaches its directory, so the
-    check asks each conftest with `hasattr` when pytest registers it and again once collection
-    ends. By then the tests the attribute left out are gone; the check reports a collection error
-    naming the conftest and the attribute and drops every collected test, so no test runs and the
-    run exits non-zero: 2 from pytest, 1 under pytest-xdist."""
+    Nested conftests load during collection, so each is asked when registered and again at the end.
+    """
 
     def __init__(self, root: Path) -> None:
         self.root = root

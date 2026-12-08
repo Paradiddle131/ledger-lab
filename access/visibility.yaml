@@ -1,37 +1,15 @@
-# What each persona must see and do: the outcome the access tests act out as each persona, written
-# from the personas' duties in access/personas.yaml and the owner's choices where a comment names
-# one, and checked against the grants there and the tag readers in access/columns.yaml, which are
-# the mechanism. Shape: access/visibility.schema.json.
-#
-# Each persona states one cell per data product, and per entity for an entity-scoped product, so
-# its own entity against the others is the row rule; and one cell per policy tag.
-#
-# Product cells: clear (reads the rows, masking rules still apply); aggregate (only aggregates
-# above the minimum group); edit (reads and changes the definitions); draft (proposes an entry,
-# never posts it); post (posts an approved entry); denied (none of these). Draft and post act
-# through the approval workflow and read nothing.
-# Column cells, what the persona observes in the columns a tag marks: clear (the value), masked
-# (the tag's masking rule applied), denied (it reads no rows of a product with a tagged column in
-# the column list in access/columns.yaml). A cell is stated per tag but reached per product, so a
-# reader of payments states the bank tags too, which mark no column until the ERP's tables exist.
-# A persona that reads no such product by rows, an aggregate reader of one included, holds no role
-# on any tag in access/columns.yaml, so its tag cells are denied.
-# A product cell states the rows; which of their columns a persona reads is its purposes'
-# (access/purposes.yaml). A clear or masked tag cell is how the persona reads the tag's columns
-# wherever its purposes list one; where they list none (the group controller's period close), the
-# cell is observed by the tag's values being nowhere in its database.
-#
-# Two duty rules the cells cannot express:
-# - an approver never approves an entry they prompted, which is a property of each entry;
-# - the audit log the agent operator reads holds each answer's query text in clear but its question,
-#   result and answer only as seals (agent/audit.schema.json), so, with every value taken from a
-#   question or a result bound as a parameter, it shows the operator no data value.
+# The outcome each persona must see and do, checked by the access tests against personas.yaml's grants.
+# Shape: access/visibility.schema.json.
+
+# Product cells: clear, aggregate (above the minimum group), edit, draft (proposes, never posts), post, denied.
+# Column cells: clear, masked (the tag's rule applied), or denied.
+
+# A reader of no such product by rows, aggregate reader included, is denied every tag.
+
+# Audit-log values reach it only as bound parameters.
 
 personas:
-  # Books and reconciles one entity: its payments in clear, no other entity's payment rows, the
-  # group totals only through aggregate tables (each entity's rows, each holding at least the
-  # minimum group of payees), the metrics
-  # it reports against, and no one's bank details or identity.
+  # Books one entity; group totals as aggregates only.
   accountant-chicago:
     products:
       payments: {chicago: clear, uk-transport: denied, nl-government: denied}
@@ -56,8 +34,6 @@ personas:
       metric-definitions: clear
       audit-log: denied
     columns: {bank-account-number: masked, bank-account-holder: masked, individual-id: masked}
-  # Owns the group figures: every entity's payments and the group totals in clear, never the
-  # agents' audit log, and a vendor's bank details or identity only masked.
   group-controller:
     products:
       payments: {chicago: clear, uk-transport: clear, nl-government: clear}
@@ -66,8 +42,6 @@ personas:
       metric-definitions: clear
       audit-log: denied
     columns: {bank-account-number: masked, bank-account-holder: masked, individual-id: masked}
-  # Pays vendors of the entity with the full payment chain, so needs their bank details in clear,
-  # and nothing beyond that entity.
   payables-clerk:
     products:
       payments: {chicago: clear, uk-transport: denied, nl-government: denied}
@@ -76,8 +50,6 @@ personas:
       metric-definitions: clear
       audit-log: denied
     columns: {bank-account-number: clear, bank-account-holder: clear, individual-id: clear}
-  # Posts the entries the agent drafts for the entity with a ledger, reading its payments to judge
-  # them, never drafting one.
   approver:
     products:
       payments: {chicago: clear, uk-transport: denied, nl-government: denied}
@@ -86,8 +58,6 @@ personas:
       metric-definitions: clear
       audit-log: denied
     columns: {bank-account-number: masked, bank-account-holder: masked, individual-id: masked}
-  # Reads everything there is, changes nothing: only one entity has a ledger.
-  # Its three column cells are clear, as the owner chose.
   auditor:
     products:
       payments: {chicago: clear, uk-transport: clear, nl-government: clear}
@@ -96,11 +66,7 @@ personas:
       metric-definitions: clear
       audit-log: clear
     columns: {bank-account-number: clear, bank-account-holder: clear, individual-id: clear}
-  # Defines the metrics: changes their definitions, reads payments and the group totals only
-  # through aggregate tables, each group of which holds at least the minimum group of payees.
-  # Its payments and group-totals tables sum the same non-repeat payments at grains one level
-  # apart, so their difference can give back a group-totals row the minimum dropped; nothing
-  # here stops that.
+  # Payments and group totals differ by one grain; their difference can unmask a dropped group.
   metric-owner:
     products:
       payments: {chicago: aggregate, uk-transport: aggregate, nl-government: aggregate}
@@ -109,7 +75,6 @@ personas:
       metric-definitions: edit
       audit-log: denied
     columns: {bank-account-number: denied, bank-account-holder: denied, individual-id: denied}
-  # Runs the agents and reads their audit log, never their data.
   agent-operator:
     products:
       payments: {chicago: denied, uk-transport: denied, nl-government: denied}
@@ -118,7 +83,6 @@ personas:
       metric-definitions: clear
       audit-log: clear
     columns: {bank-account-number: denied, bank-account-holder: denied, individual-id: denied}
-  # The acting agent: drafts entries and holds no data role.
   proposer:
     products:
       payments: {chicago: denied, uk-transport: denied, nl-government: denied}

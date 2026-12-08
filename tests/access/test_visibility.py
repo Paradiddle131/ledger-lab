@@ -1,45 +1,9 @@
 """The visibility matrix acted out: every persona's own connection, every cell observed.
 
-`access/visibility.yaml` says what each persona must see. This file opens each persona's
-connection on an engine and makes, for every cell, the observation that proves it, against the
-source read with full rights; the matrix test beside it checks the matrix against the grants, this
-one against what the engine returns. The observations, per kind of cell:
-
-- product `clear`, and `edit`, which reads as clear: each table of the product the persona's
-  purposes list (`access/purposes.yaml`) is there as `<purpose>.<table>` with exactly the columns
-  its purpose lists, and its rows of the entity (every row, for a group product) are as many as
-  the source's and equal them row for row on every untagged column it holds; the product's table
-  itself, and any other table of its rows, is not there;
-- product `denied`, and `draft` and `post`, which read nothing in the warehouse: no table of the
-  product, under any schema, holds a row of the entity, a group product has no such table, and no
-  aggregate of it either;
-- product `aggregate`: no row table of the product; each of its aggregate tables in
-  `access/aggregates.yaml` there with exactly its grain, sums and units as columns; its groups (of
-  the entity, for an entity-scoped product) equal to the groups worked out here from the source,
-  in Python, apart from the compiler; none below the minimum group;
-- tag `clear`: each column the tag marks holds the stored value on every row the persona reads, in
-  each purpose's table that lists the column;
-- tag `masked`: it holds the tag's masking rule applied to the stored value, worked out here, in
-  each purpose's table that lists it, and no column of any table the persona holds has a stored
-  value of the tag that no untagged column has; where no purpose of the persona lists a column of
-  the tag, that absence is the observation;
-- tag `denied`: no table the persona holds has a column the tag marks, nor such a value anywhere;
-- beyond the cells, the persona holds no table but its own purposes' and the aggregate tables.
-
-A cell is proven on a build when the source holds something there for it to show or hide, its
-support. The products the models build no table of yet (the ledger, the metric definitions, the
-audit log), the bank tags, which mark no column until the ERP's tables exist, an entity with no
-rows and an aggregate that keeps no group are acted out on invented tables, labelled as such, in a
-copy of the build, and are reported as proven on invented tables only.
-
-The engine is a parameter: an engine opens a persona's connection and the source with full rights,
-and every observation reads them through the same reader methods (counts, row digests, distinct
-values, groups), each engine writing its own SQL, so the BigQuery twin
-(`tests/access/visibility_on_bigquery.py`, `make bigquery-visibility`) keeps the cells. It cannot
-hold invented tables or rebuild the rules, so there a cell the build holds nothing for is counted
-as left to the local engine, and the tests that rebuild the rules skip. Failure messages name
-persona, place, the expected cell and what was observed, in counts and names of tables and
-columns, never a data value.
+`access/visibility.yaml` says what each persona must see. This file opens each persona's connection
+on an engine and observes every cell against the source read with full rights. The BigQuery twin
+(`tests/access/visibility_on_bigquery.py`) runs the same cells. Invented tables are labelled and
+reported as proven on invented tables only.
 """
 
 import shutil
@@ -75,20 +39,18 @@ from tests.conftest import landed_file, load_access
 Doc = dict[str, Any]
 Row = tuple[Any, ...]
 Columns = Mapping[str, Mapping[str, str]]
-# The cells that read rows; every other product cell reads none.
 READS = frozenset({"clear", "edit"})
 PERSONAS = [p["id"] for p in load_access()["personas"]]
 
 
 def select(what: str, table: str, where: str = "") -> str:
-    """A select from a table named as `Reader.tables` names it: `<schema>.<table>` outside the
-    main schema. No catalogue name holds a dot."""
+    """Select from a `Reader.tables` name; no catalogue name holds a dot."""
     named = ".".join(quote(part) for part in table.split(".", 1))
     return f"select {what} from {named}{where}"  # noqa: S608
 
 
 def of_entities(entities: set[str] | None) -> str:
-    """The filter to the entities' rows; none for every row. Entity ids are schema-checked."""
+    """The filter to the entities' rows; none for every row."""
     if entities is None:
         return ""
     return (
@@ -104,8 +66,7 @@ class Catalogues:
     purposes: Doc
 
     def purpose_tables(self, persona: str, table: str) -> dict[str, list[str]]:
-        """Each `<purpose>.<table>` the persona's purposes read the product table as, with the
-        columns its purpose lists."""
+        """The purpose tables the persona reads `table` as, with each one's listed columns."""
         return {
             f"{schema_of(p['id'])}.{table}": p["tables"][table]
             for p in self.purposes["purposes"]
@@ -114,29 +75,26 @@ class Catalogues:
 
 
 class Reader(Protocol):
-    """A connection: the source read with full rights, or one persona's own. Tables are named as
-    `tables` names them; every read of rows goes through these methods, so each engine writes its
-    own SQL and reads a large table without bringing its rows back where it can."""
+    """A connection to the source or to one persona's database. Every read of rows goes
+    through these methods, so each engine writes its own SQL.
+    """
 
     def tables(self) -> dict[str, dict[str, str]]:
-        """Each table and view the connection's database holds, in any schema, with its columns
-        and their types in order; one outside the main schema is named `<schema>.<table>`."""
+        """Tables and views with their column types; a non-main schema is `<schema>.<table>`."""
         ...
 
     def views(self) -> set[str]:
-        """The names of `tables` that are views the engine's own rules did not generate as
-        generated."""
+        """The names in `tables` that are views, not generated by the engine's rules."""
         ...
 
     def is_string(self, kind: str) -> bool: ...
 
     def count(self, table: str, entities: set[str] | None, column: str | None = None) -> int:
-        """The rows of the entities (every row, for None), or their non-null cells of a column."""
+        """Rows of the entities (all, for None), or non-null cells of a column."""
         ...
 
     def read(self, table: str, columns: Sequence[str]) -> list[Row]:
-        """Every row of the columns, as the connection gives a table that small (an aggregate
-        table)."""
+        """Every row of the columns, for a table small enough to bring back whole."""
         ...
 
     def digest(
@@ -146,9 +104,7 @@ class Reader(Protocol):
         entities: set[str] | None,
         apart: Mapping[str, str | None] | None = None,
     ) -> object:
-        """The rows of the entities over the columns, as a multiset equal for equal rows; each
-        column in `apart` under its masking rule, or as stored for None, so a value can be held to
-        its rule. `missing` compares two."""
+        """Rows as a multiset; columns in `apart` are masked by their rule, or kept as stored."""
         ...
 
     def unique(self, table: str, column: str) -> bool:
@@ -168,20 +124,16 @@ class Reader(Protocol):
         of: str,
         entities: set[str] | None,
     ) -> list[tuple[Row, list[Any], Any]]:
-        """Per group of the keys, which hold `entity_id`: its sums and its units, the set of
-        distinct values of `of` for `count_distinct` (or their count, where the engine counts
-        them), the largest `of` for `max`."""
+        """Per group: its sums, its units, and the distinct values of `of` for count_distinct."""
         ...
 
     def rows(self, sql: str) -> list[Row]:
-        """The rows of a query in the engine's own SQL, for the tests that run on the local
-        engine alone."""
+        """A query's rows in the engine's own SQL, for tests that run on the local engine alone."""
         ...
 
 
 def missing(want: object, got: object) -> int | None:
-    """How many of the wanted rows the other multiset lacks: a count where both are counted
-    rows, else 0 for equal digests and None for digests that differ by an unknown number."""
+    """Rows the other multiset lacks; None where digests differ by an unknown number."""
     if isinstance(want, Counter) and isinstance(got, Counter):
         return sum((want - got).values())
     return 0 if want == got else None
@@ -193,8 +145,7 @@ def some(n: int | None) -> str:
 
 class Engine(Protocol):
     catalogues: Catalogues
-    # Why a test cannot change the engine's rules or tables, so `invented` and `rebuilt` refuse;
-    # None where it can.
+    # Why invented and rebuilt refuse here; None where they can.
     fixed: str | None
 
     def source(self, persona: str | None = None) -> Reader:
@@ -204,15 +155,12 @@ class Engine(Protocol):
     def persona(self, persona: str) -> Reader: ...
 
     def invented(self) -> "Engine":
-        """The same engine over a copy of its build holding the invented tables below."""
+        """The same engine over a copy of its build holding the invented tables."""
         ...
 
     def rebuilt(self, catalogues: Catalogues) -> "Engine":
-        """The same engine and build with the personas' rules made from other catalogues."""
+        """The same engine and build with the rules made from other catalogues."""
         ...
-
-
-# The local engine.
 
 
 class LocalReader:
@@ -266,8 +214,7 @@ class LocalReader:
         entities: set[str] | None,
         apart: Mapping[str, str | None] | None = None,
     ) -> Counter[Row]:
-        """DuckDB's hash of each row's columns outside `apart`, and each column in it as stored
-        or under its masking rule, worked out here in Python."""
+        """DuckDB's hash of the columns outside `apart`; the others masked here, in Python."""
         rules = apart or {}
         hashed = [c for c in columns if c not in rules]
         kept = [c for c in columns if c in rules]
@@ -300,8 +247,7 @@ class LocalReader:
         of: str,
         entities: set[str] | None,
     ) -> list[tuple[Row, list[Any], Any]]:
-        """Each entity's sums summed here in DuckDB and, for `count_distinct`, the distinct values
-        of `of` brought back, so groups across entities combine them in Python."""
+        """Sums summed in DuckDB; distinct values of `of` brought back for Python to combine."""
         listed = ", ".join(quote(k) for k in keys)
         rows = of_entities(entities)
         totals = ", ".join([*(f"sum({quote(s)})" for s in sums), f"max({quote(of)})"])
@@ -321,9 +267,10 @@ class LocalReader:
 
 @dataclass
 class LocalEngine:
-    """DuckDB: a persona's connection is its compiled database (`access/compile.py`). `mutate`
-    runs statements on a persona's database once built, with the source attached as the compiler
-    attaches it, so a test can break what the compiler wrote."""
+    """DuckDB: a persona's connection is its compiled database (`access/compile.py`).
+
+    `mutate` runs statements on a persona's database once built, so a test can break it.
+    """
 
     warehouse: Path
     catalogues: Catalogues
@@ -375,8 +322,7 @@ class LocalEngine:
         return child
 
     def close(self) -> None:
-        """Close every connection and delete every database built, derived data with hashed names
-        in it."""
+        """Close every connection and delete every database built here."""
         for child in self.children:
             child.close()
             shutil.rmtree(child.directory, ignore_errors=True)
@@ -387,14 +333,8 @@ class LocalEngine:
             shutil.rmtree(built)
 
 
-# The invented tables, every value labelled `invented`, never data: a ledger with rows of every
-# entity, the metric definitions and the audit log as tables of their products; the ERP's bank
-# details as columns of payments, the product whose readers the matrix states the bank tags for;
-# twelve payments of an invented year to twelve payees of each entity, half of them people, so
-# every entity has rows and a group of payments kept; and a span and year every entity brings
-# figures of more payees than the minimum to, so each entity's group-totals row of it is kept, as
-# is the span across all entities for a reader of one entity's rows on the invented all-entity
-# reading.
+# Invented tables and values, labelled `invented`: a ledger, metric definitions, an audit log,
+# the bank columns of payments, and rows for every entity, so each entity has kept groups.
 INVENTED_TABLES = {
     "ledger": "ledger",
     "metric-definitions": "metric_definitions",
@@ -404,8 +344,6 @@ INVENTED_BANK = {
     "payments.vendor_bank_account_number": "bank-account-number",
     "payments.vendor_bank_account_holder": "bank-account-holder",
 }
-# The invented tables' columns, each read whole by an invented purpose of its product's row readers;
-# and the purposes the invented bank columns are added to: those that follow a payment to its payee.
 INVENTED_COLUMNS = {
     "ledger": ["entity_id", "entry_key", "account", "amount"],
     "metric_definitions": ["metric"],
@@ -429,7 +367,7 @@ def invent(access: Doc) -> list[str]:
     for entity, currency in (
         (literal(e["id"]), literal(e["currency"])) for e in access["entities"]
     ):
-        # Invented values only; the entity ids and currencies are the catalogue's, quoted.
+        # Invented values only; entity ids and currencies come from the catalogue.
         sql += [
             f"insert into ledger select {entity}, 'invented-' || i, 'invented', i"  # noqa: S608
             " from range(2) r(i)",
@@ -462,10 +400,7 @@ def invent(access: Doc) -> list[str]:
 
 
 def invented_catalogues(catalogues: Catalogues) -> Catalogues:
-    """The catalogues naming the invented tables as their products', tagging the invented bank
-    columns, which the ledger then awaits no longer, and reading both through purposes: each
-    invented table whole, by its product's row readers, and the bank columns in the purposes that
-    follow a payment to its payee."""
+    """Catalogues with the invented tables as products, and the invented bank columns tagged."""
     access = {**catalogues.access, "data_products": []}
     purposes = [
         {**p, "tables": {t: list(c) for t, c in p["tables"].items()}}
@@ -505,13 +440,10 @@ def invented_catalogues(catalogues: Catalogues) -> Catalogues:
     )
 
 
-# What a persona is observed to see.
-
-
 @dataclass
 class Seen:
     persona: str
-    place: str  # "<product> <entity>", "<product>", "tag <tag>", or "tables"
+    place: str
     cell: str
     support: int = 0
     failures: list[str] = field(default_factory=list)
@@ -530,8 +462,7 @@ def cells_of(row: Doc) -> Iterator[tuple[str, str | None, str]]:
 
 
 def read_entities(row: Doc, product: str) -> set[str] | None:
-    """The entities whose rows of the product the persona reads; None for all of a group product
-    it reads; an empty set when it reads none."""
+    """Entities whose product rows the persona reads; None for all rows of a group product."""
     cells = row["products"][product]
     if isinstance(cells, str):
         return None if cells in READS else set()
@@ -539,8 +470,7 @@ def read_entities(row: Doc, product: str) -> set[str] | None:
 
 
 def known_entities(row: Doc, aggregates: Doc) -> set[str]:
-    """The entities whose share of a group the persona can work out: those whose rows it reads in
-    some entity-scoped product, and those it reads per entity in an aggregate table."""
+    """Entities whose share of a group the persona can work out from its own reads."""
     apart = {p for p, e in aggregates["products"].items() if e["entity_rows"]}
     return {
         e
@@ -560,7 +490,7 @@ def tagged_columns(columns: Doc) -> dict[str, dict[str, str]]:
 
 
 def mask(rule: str, value: str | None) -> str | None:
-    """A masking rule of access/columns.yaml on a stored value, as BigQuery's renders it."""
+    """A masking rule of access/columns.yaml on a stored value, as BigQuery renders it."""
     if value is None or rule == "nullify":
         return None
     if rule == "last-four" and len(value) > 4:
@@ -569,7 +499,7 @@ def mask(rule: str, value: str | None) -> str | None:
 
 
 def spec_columns(spec: Doc, entry: Doc) -> tuple[list[str], list[str], str, str, str]:
-    """An aggregate table's grain, sums, units column, units count and the column it counts."""
+    """An aggregate table's grain, sums, units and counted column."""
     rows = entry["entity_rows"]
     grain = [*spec["group_by"], *(spec["entity_group_by"] if rows else [])]
     sums = [*spec["sum"], *(spec.get("entity_sum", []) if rows else [])]
@@ -581,9 +511,9 @@ def spec_columns(spec: Doc, entry: Doc) -> tuple[list[str], list[str], str, str,
 class Group:
     """One group of an aggregate table's grain, with each entity's share of it."""
 
-    kind: str  # how the units count: `count_distinct` or `max`
-    sums: dict[str, list[Any]] = field(default_factory=dict)  # per entity, its sums
-    # Per entity, its payees (or their count, where the engine counts them) or largest count.
+    kind: str
+    sums: dict[str, list[Any]] = field(default_factory=dict)
+    # Per entity: its payees, or their count, or its largest count.
     units: dict[str, Any] = field(default_factory=dict)
 
     def total(self, entities: Sequence[str] | None = None) -> list[Any]:
@@ -595,8 +525,7 @@ class Group:
         if self.kind == "count_distinct":
             if all(isinstance(n, set) for n in each):
                 return len(set().union(*each))
-            # Counted in the source per entity: one entity's count is the group's, and two
-            # entities' payees, which may overlap, cannot be combined from their counts.
+            # Payees of two entities may overlap, so their counts cannot be combined.
             if len(each) != 1:
                 raise ValueError("payees counted per entity cannot be combined across entities")
             return int(each[0])
@@ -610,8 +539,7 @@ def _sum(values: Sequence[Any]) -> Any:
 
 
 def groups_of(source: Reader, spec: Doc, entry: Doc, scope: set[str] | None) -> dict[Row, Group]:
-    """The aggregate table's groups over the source's rows of the entities in scope (all, for
-    None), each entity's sums and units summed in the source and combined here in Python."""
+    """The groups over the entities in scope, summed in the source and combined in Python."""
     grain, sums, _, kind, of = spec_columns(spec, entry)
     keys = list(dict.fromkeys([*grain, ENTITY]))
     groups: dict[Row, Group] = {}
@@ -624,9 +552,7 @@ def groups_of(source: Reader, spec: Doc, entry: Doc, scope: set[str] | None) -> 
 
 
 def kept(group: Group, entry: Doc, aggregates: Doc, known: set[str]) -> bool:
-    """Whether the group is shown: at least the minimum group and, for figures across all
-    entities, the entities the persona reads no rows of numbering the minimum entities, their rows
-    alone holding the minimum group."""
+    """Whether a group is shown: at least the minimum payees, counted per entity when apart."""
     minimum = aggregates["minimum_group"]
     everyone = group.count()
     if everyone is None or everyone < minimum:
@@ -646,7 +572,7 @@ def expected_groups(
     scope: set[str] | None,
     known: set[str],
 ) -> list[Row]:
-    """The rows an aggregate table must hold: its kept groups, each with its sums and units."""
+    """The rows an aggregate table must hold: its kept groups with their sums and units."""
     return [
         (*key, *group.total(), group.count())
         for key, group in groups_of(source, spec, entry, scope).items()
@@ -682,7 +608,7 @@ def observe(engine: Engine, matrix: Doc, persona: str) -> list[Seen]:
     for product, entity, cell in cells_of(sight.row):
         place = Seen(persona, f"{product} {entity}" if entity else product, cell)
         seen.append(place)
-        if tables_of[product]:  # else nothing is built to act on: the invented copy acts it out
+        if tables_of[product]:
             observe_product(sight, place, product, entity, tables_of[product])
     seen += observe_tags(sight)
     listed = {
@@ -712,8 +638,7 @@ def observe_product(
         shape[name] = [*grain, *sums, units]
 
     def row_tables(table: str) -> list[str]:
-        """The tables the persona holds under the product table's name, in any schema; a
-        group-totals aggregate table has its source table's name, and its columns tell it apart."""
+        """The tables under the product table's name, in any schema, its aggregate included."""
         return [
             name
             for name in held
@@ -732,7 +657,7 @@ def observe_product(
             for name in sorted(set(row_tables(table)) - set(mine)):
                 place.fail(f"observed {name}, which no purpose of it lists")
             for name, listed in mine.items():
-                # What a cell shows; an aggregate cell is proven by the groups it is given.
+                # An aggregate cell is proven by the groups it is given.
                 place.support += total
                 if name not in held:
                     place.fail(f"observed no table {name}")
@@ -754,7 +679,7 @@ def observe_product(
             continue
         place.support += 0 if place.cell == "aggregate" else total
         for name in row_tables(table):
-            # A product the persona reads no rows of has no row table at all, not an empty one.
+            # A product the persona reads no rows of has no row table, not an empty one.
             if not reads or entity is None or ENTITY not in held[name]:
                 place.fail(f"observed a row table {name}")
             elif n := sight.count(me, name, one):
@@ -798,9 +723,7 @@ def observe_product(
 
 
 def row_key(sight: Sight, table: str, listed: Sequence[str]) -> list[str]:
-    """The columns that tell the table's rows apart for a tagged value, of those a purpose lists:
-    the first untagged column unique in the source, else every untagged one it lists, so a tag's
-    cell reads its own column."""
+    """Columns telling the table's rows apart: the first unique untagged one, else all."""
     tagged = tagged_columns(sight.catalogues.columns).get(table, {})
     plain = [c for c in sight.built[table] if c not in tagged and c in listed]
     for column in plain:
@@ -818,12 +741,10 @@ def compared(
     key: Sequence[str],
     rule: Mapping[str, str | None] | None = None,
 ) -> int | None:
-    """How many of the source's rows of the entities over the columns the persona's table lacks
-    (None where the engine tells only that they differ), each column in `rule` under its rule on
-    the source's side and as the persona reads it on its own: 0 when they match. Where BigQuery
-    refuses a read as over the bytes-billed cap, the columns are compared in parts, each keeping
-    the row key, `entity_id` and the ruled columns, so equal parts still mean equal rows wherever
-    the key tells the rows apart."""
+    """Rows of the entities over the columns that the persona's table lacks; 0 when they match.
+
+    Over BigQuery's bytes-billed cap the columns are compared in parts, each keeping the row key.
+    """
     rules = dict(rule or {})
 
     def both(part: tuple[str, ...]) -> tuple[object, object]:
@@ -851,8 +772,7 @@ def strings_held(sight: Sight) -> dict[str, set[Any]]:
 
 
 def secrets(sight: Sight, marks: list[tuple[str, str]]) -> set[Any]:
-    """The tag's stored values that no untagged column of their table holds: those a masked or
-    denied reader must never read in any column."""
+    """The tag's stored values that no untagged column of their table holds."""
     tagged, source = tagged_columns(sight.catalogues.columns), sight.source
 
     def values(table: str, column: str) -> set[Any]:
@@ -889,16 +809,16 @@ def observe_tags(sight: Sight) -> list[Seen]:
             if mark == tag and table in sight.built
         ]
         if not marks:
-            continue  # it marks no column of the build: the invented copy acts it out
+            continue
         reached = False
         if cell in ("clear", "masked"):
             for table, column in marks:
                 entities = read_entities(sight.row, product_of[f"{table}.{column}"])
                 if entities == set():
-                    continue  # the persona reads no rows of this product
+                    continue
                 for name, listed in cat.purpose_tables(sight.persona, table).items():
                     if column not in listed:
-                        continue  # the purpose leaves it out: the product cell holds it absent
+                        continue
                     reached = True
                     if name not in sight.held or column not in sight.held[name]:
                         place.fail(f"observed no column {name}.{column}")
@@ -914,8 +834,7 @@ def observe_tags(sight: Sight) -> list[Seen]:
                         )
         if cell in ("masked", "denied"):
             hidden = secrets(sight, marks)
-            # Denied, or masked where no purpose lists a column of the tag: the stored values
-            # being nowhere, and no column of the tag, is what the cell is observed by.
+            # Denied, or masked with no purpose listing the tag: the absence is the observation.
             if cell == "denied" or not reached:
                 place.support += len(hidden)
                 for _, column in marks:
@@ -929,12 +848,8 @@ def observe_tags(sight: Sight) -> list[Seen]:
     return seen
 
 
-# Running the matrix.
-
-
 def act_out(engine: Engine, matrix: Doc, personas: Sequence[str]) -> dict[str, list[Seen]]:
-    """Every cell of each persona, on the build and, where the engine can hold them, on the
-    invented copy of it."""
+    """Every cell of each persona, on the build and on the invented copy where possible."""
     runs = {"build": [s for p in personas for s in observe(engine, matrix, p)]}
     if engine.fixed is None:
         invented = engine.invented()
@@ -942,16 +857,12 @@ def act_out(engine: Engine, matrix: Doc, personas: Sequence[str]) -> dict[str, l
     return runs
 
 
-# The kind's suffix for a cell an engine with no invented copy acted out on no row: proven, if at
-# all, on the local engine's invented tables, never counted as proven here.
+# Cells of an engine with no invented copy count as left to the local engine.
 LEFT = " left to the local engine"
 
 
 def verdict(runs: Mapping[str, list[Seen]]) -> tuple[list[str], dict[str, Counter[str]]]:
-    """The failures, and per persona the cells proven by kind: `<kind>` on the build, `<kind>
-    invented` on invented tables only. A cell proven on neither is a failure; without an invented
-    run, a cell the build holds nothing for is tallied as `<kind> left to the local engine`,
-    apart from the proven ones."""
+    """Failures, and each persona's cells proven per kind: on the build or invented tables."""
     failures = [f for seen in runs.values() for s in seen for f in s.failures]
     where: dict[tuple[str, str], str] = {}
     cells: dict[tuple[str, str], Seen] = {}
@@ -984,11 +895,7 @@ def engine(
     purposes: Doc,
     tmp_path: Path,
 ) -> Iterator[Engine]:
-    """The engine a persona's connection is opened on: the local engine over the dbt build of
-    the samples, or BigQuery in the lab's own project (`tests/access/visibility_on_bigquery.py`),
-    as each persona's own service account, which a plain run leaves out by its marker
-    (`make bigquery-visibility` runs it on the owner's machine) and which skips before any build
-    or GCP call without the lab's project."""
+    """Engine for a persona's connection: local DuckDB, or the lab's BigQuery project."""
     if request.param == "bigquery":
         if lab_project_or_none() is None:
             pytest.skip("LEDGER_LAB_GCP_PROJECT is unset: the lab has no BigQuery to act in")
@@ -1014,8 +921,7 @@ def kinds(tally: Mapping[str, Counter[str]]) -> dict[str, int]:
     return dict(sorted(sum(tally.values(), Counter()).items()))
 
 
-# The cells proven over the samples, by kind, across the personas: on the build, and on invented
-# tables only. 120 cells; a change to the samples, the catalogues or an observation moves them.
+# Cells proven over the samples, by kind; a change to the samples or catalogues moves them.
 SAMPLE_PROVEN = {
     "aggregate": 6,
     "aggregate invented": 2,
@@ -1036,9 +942,7 @@ SAMPLE_PROVEN = {
 
 
 def live_proven() -> dict[str, dict[str, int]]:
-    """Each persona's cells on BigQuery, by kind: those the local engine proves over the landed
-    build, which BigQuery holds, proven there too, and those it proves on invented tables only
-    left to it."""
+    """Each persona's cells on BigQuery, by kind, as the local engine proves them."""
     return {
         persona: {
             kind.removesuffix(" invented") + (LEFT if kind.endswith(" invented") else ""): n
@@ -1049,9 +953,7 @@ def live_proven() -> dict[str, dict[str, int]]:
 
 
 def test_every_persona_sees_its_matrix(engine: Engine, visibility: Doc) -> None:
-    """On BigQuery, every cell the landed data holds something for is proven, and the cells it
-    holds nothing for (no table, no tagged column, no rows) are named and left to the local
-    engine's invented tables; a cell proven there or left to it in other numbers fails."""
+    """Cells the landed data holds nothing for are left to the local engine, not proven."""
     runs = act_out(engine, visibility, PERSONAS)
     failures, tally = verdict(runs)
     if failures:
@@ -1074,9 +976,7 @@ def test_every_persona_sees_its_matrix(engine: Engine, visibility: Doc) -> None:
         )
 
 
-# The harness fails for every kind of cell: each change below breaks one persona's compiled
-# database the way a faulty compiler would, on the samples' build, and the matrix goes red on
-# exactly the cells it touches.
+# Each change breaks one persona's compiled database as a faulty compiler would.
 MUTATIONS = [
     "leak-another-entitys-rows",
     "change-a-value-in-a-clear-row",
@@ -1098,14 +998,12 @@ MUTATIONS = [
     "add-an-omitted-column",
 ]
 WAREHOUSE = f"{SOURCE}.main"
-# The mutations acted out on an invented copy of the aggregates catalogue with the group totals as
-# figures across all entities, the reading the entities apart guard, which no catalogue line gives
-# today.
+# Mutations on an invented copy of the aggregates catalogue, with all-entity figures.
 ENTITIES_APART = {"drop-the-entities-apart"}
 
 
 def regroup(spec: Doc, entry: Doc, having: str) -> str:
-    """The aggregate table rebuilt from the source at its grain, with the given condition."""
+    """The aggregate table rebuilt from the source at its grain, with the condition."""
     grain, sums, units, kind, of = spec_columns(spec, entry)
     keys = ", ".join(quote(c) for c in grain)
     count = f"count(distinct {quote(of)})" if kind == "count_distinct" else f"max({quote(of)})"
@@ -1120,8 +1018,7 @@ def regroup(spec: Doc, entry: Doc, having: str) -> str:
 def mutation(
     name: str, cat: Catalogues, warehouse: Path, matrix: Doc
 ) -> tuple[str, list[str], set[str]]:
-    """The persona a change breaks, the statements that break its database and the cells they
-    touch."""
+    """The persona a change breaks, its statements, and the cells they touch."""
     tagged = tagged_columns(cat.columns)["payments"]
     plain = ", ".join(quote(c) for c, _ in source_schema(warehouse)["payments"] if c not in tagged)
     minimum = cat.aggregates["minimum_group"]
@@ -1132,7 +1029,6 @@ def mutation(
     )
     stored = f"(select max(vendor_person_key) from {WAREHOUSE}.payments)"  # noqa: S608
     (review,) = cat.purpose_tables("accountant-chicago", "payments")
-    # The metric owner reads no tag and holds only aggregate tables: one of them takes the value.
     totals_read = "group_totals_left_out"
     if name == "leak-another-entitys-rows":
         persona = "accountant-chicago"
@@ -1205,7 +1101,7 @@ def mutation(
         (rows,) = [s for s in totals["tables"] if s["name"] == "group_totals"]
         return ("metric-owner", [regroup(rows, totals, "")], {"group-totals"})
     if name == "drop-the-entities-apart":
-        # Acted out on the invented reading of figures across all entities (`ENTITIES_APART`).
+        # Acted out on the invented reading of all-entity figures (`ENTITIES_APART`).
         left_out = totals["tables"][1]
         return (
             "accountant-uk-transport",
@@ -1236,8 +1132,7 @@ def mutation(
             "group-controller",
             [
                 f"alter table {close} add column contract_number varchar",
-                # Group close keeps no row key, so every row takes one contract number of the
-                # source's.
+                # No row key: every row takes one of the source's contract numbers.
                 f"update {close} set contract_number ="  # noqa: S608
                 f" (select max(contract_number) from {WAREHOUSE}.payments)",
             ],
@@ -1354,16 +1249,12 @@ def test_the_matrix_goes_red_on_exactly_the_cells_a_broken_database_touches(
             for (v,) in db.execute(f"select distinct {quote(column)} from payments").fetchall()  # noqa: S608
             if v and len(v) >= 8
         }
-    # The catalogue's entity ids are words of the matrix, not data.
     values -= {e["id"] for e in access["entities"]}
     assert not [v for v in values for m in messages if v in m], "a message holds a data value"
 
 
-# The small cell and the differencing pair.
-
-
 def sql_value(value: Any) -> str:
-    """A grain value as a SQL literal: dates, numbers, flags and catalogue words, never a payee."""
+    """A grain value as a SQL literal; never a payee."""
     if value is None:
         return "null"
     if isinstance(value, bool):
@@ -1376,8 +1267,7 @@ def sql_value(value: Any) -> str:
 
 
 def aggregate_cells(row: Doc, aggregates: Doc) -> Iterator[tuple[Doc, Doc, set[str] | None]]:
-    """Each aggregate table the persona reads, with its product's entry and the entities in scope
-    (None for a group product)."""
+    """Each aggregate table the persona reads, with its entry and the entities in scope."""
     for product, entry in aggregates["products"].items():
         cells = row["products"][product]
         if isinstance(cells, str):
@@ -1392,10 +1282,7 @@ def aggregate_cells(row: Doc, aggregates: Doc) -> Iterator[tuple[Doc, Doc, set[s
 def test_a_small_cell_query_returns_nothing(
     engine: Engine, visibility: Doc, aggregates: Doc
 ) -> None:
-    """Each aggregate reader asks its aggregate tables for every group of the source of fewer
-    payees than the minimum, by its grain, and is given none. On BigQuery, which runs none of the
-    local engine's SQL, the small cells are `make bigquery-thresholds`': each view's rows are
-    exactly its kept groups, and a column finer than the payments view's grain is refused."""
+    """On BigQuery, the small cells are checked by `make bigquery-thresholds`."""
     if engine.fixed:
         pytest.skip("on BigQuery the small cells are the thresholds tests' kept groups")
     asked: Counter[str] = Counter()
@@ -1431,9 +1318,7 @@ def cents(value: Fraction) -> Decimal:
 
 
 def own_shares(engine: Engine, persona: str, entities: set[str]) -> dict[Row, list[Any]]:
-    """The figures and constant-rate amount the persona's own entities bring to each span of the
-    group totals, worked out from the payments it reads in clear and two public tables: the
-    entities' fiscal calendars and the ECB's rates on the day the constant rates are taken."""
+    """A span's figures and constant-rate amount from the persona's own entities' payments."""
     source = engine.source()
     ((reporting, day),) = source.rows(
         select("distinct reporting_currency, constant_rates_on", "group_totals")
@@ -1467,14 +1352,11 @@ def own_shares(engine: Engine, persona: str, entities: set[str]) -> dict[Row, li
 
 
 def one_entitys_figures(engine: Engine, matrix: Doc, minimum: int) -> dict[str, Counter[str]]:
-    """Per reader of figures across all entities, the figures that are one other entity's, alone
-    (`alone`) or once the reader takes away its own entities' share (`less own`).
+    """Figures of one other entity, alone or less the reader's own share (`less own`).
 
-    With the entities apart at one, each such figure is given and, less the reader's own share,
-    is exactly the other entity's figure; at the catalogue's two, none is given. The share is the
-    one the persona works out from the payments it reads (`own_shares`) where that equals its
-    entities' share; one it cannot work out from its rows (an entity whose figures are not
-    payments) is taken from the source, as the public files give it, and counted apart."""
+    At one entity apart each is given; at two, none is. A share the persona cannot work out from its
+    rows is taken from the source.
+    """
     cat = engine.catalogues
     at = {**cat.aggregates, "minimum_group": minimum}
     strict = engine.rebuilt(Catalogues(cat.access, cat.columns, at, cat.purposes))
@@ -1511,8 +1393,7 @@ def one_entitys_figures(engine: Engine, matrix: Doc, minimum: int) -> dict[str, 
                 elif derivable and worked.get(key, [0, Decimal(0)]) == group.total(own):
                     taken, how = worked[key], "less own"
                 else:
-                    # Not in the rows the persona reads (the Dutch figures are budget lines, not
-                    # payments): the share comes from the source, as the public files give it.
+                    # Not in the persona's rows (the Dutch figures are budget lines).
                     taken, how = group.total(own), "less a share from the source"
                 difference = [
                     None if a is None else a - (b or 0)
@@ -1526,8 +1407,7 @@ def one_entitys_figures(engine: Engine, matrix: Doc, minimum: int) -> dict[str, 
 
 
 def across_entities(engine: Engine) -> Engine:
-    """Invented: the engine over the catalogues with the group totals as figures across all
-    entities, the reading the entities apart guard, which no catalogue line gives today."""
+    """Invented: the engine over catalogues with group totals as all-entity figures."""
     cat = engine.catalogues
     return engine.rebuilt(
         Catalogues(cat.access, cat.columns, all_entity(cat.aggregates), cat.purposes)
@@ -1541,13 +1421,9 @@ def test_two_aggregates_whose_difference_isolates_one_entity_are_suppressed(
         pytest.skip(f"{engine.fixed}: the pair is acted out at other minimums, rebuilt")
     # The samples' groups are small, so both lines run at a minimum group of two.
     assert aggregates["minimum_entities"] == 2
-    # Each entity's group totals apart, as the catalogue gives them, take nothing away.
     assert one_entitys_figures(engine, visibility, 2) == {}
     isolated = one_entitys_figures(across_entities(engine), visibility, 2)
     assert any(c["less own"] for c in isolated.values()), "no share worked out from own rows"
-
-
-# Over the whole landed build.
 
 
 @pytest.fixture(scope="module")
@@ -1560,9 +1436,7 @@ def landed_warehouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return built(tmp_path_factory.mktemp("dbt-landed"), "landed", landing_path().resolve()).database
 
 
-# Each persona's cells proven over the landed build by kind, and on invented tables only. Every
-# aggregate reader of the group totals is given each entity's rows of at least the minimum group,
-# so its group-totals cell is proven on the landed build.
+# Each persona's cells proven on the landed build by kind, and on invented tables only.
 LANDED_PROVEN = {
     "accountant-chicago": {
         "aggregate": 1,
@@ -1644,11 +1518,7 @@ LANDED_PROVEN = {
         "tag denied invented": 2,
     },
 }
-# Per reader of figures across all entities and table, on the invented reading of the group totals
-# as such figures, the groups of at least the minimum over the landed build: (of its own entities
-# only, of one other entity alone, of one other and its own, of two others or more). Without the
-# entities apart every one of them would be given; with them only the last. The metric owner knows
-# every entity's share from its payments by entity, so every group is its own.
+# Apart, a reader is given only groups of two or more other entities.
 CHICAGO_READER = {"group_totals": (34, 1, 14, 0), "group_totals_left_out": (6, 1, 0, 0)}
 LANDED_ISOLATING = {
     "accountant-chicago": CHICAGO_READER,
@@ -1680,7 +1550,7 @@ def test_every_persona_sees_its_matrix_over_the_landed_build(
     )
     try:
         failures, tally = verdict(act_out(engine, visibility, PERSONAS))
-        # Each entity's group totals apart, as the catalogue gives them, isolate nothing.
+        # Each entity's group totals apart isolate nothing.
         assert isolating_groups(engine, visibility, aggregates) == {}
         assert one_entitys_figures(engine, visibility, aggregates["minimum_group"]) == {}
         across = across_entities(engine)
@@ -1696,9 +1566,7 @@ def test_every_persona_sees_its_matrix_over_the_landed_build(
     assert failures == []
     assert {p: dict(sorted(t.items())) for p, t in tally.items()} == LANDED_PROVEN
     assert isolating == LANDED_ISOLATING
-    # The figures of one other entity, alone or less the reader's own share worked out from its
-    # own rows, each given at one entity apart and exactly the other's figure, none given at two.
-    # The Dutch accountant's own share is budget lines, which it does not read.
+    # Given at one entity apart; the Dutch accountant's own share is budget lines.
     assert isolated == {
         "accountant-chicago": Counter({"alone": 2, "less own": 14}),
         "approver": Counter({"alone": 2, "less own": 14}),
@@ -1715,9 +1583,7 @@ def test_every_persona_sees_its_matrix_over_the_landed_build(
 def isolating_groups(
     engine: Engine, matrix: Doc, aggregates: Doc
 ) -> dict[str, dict[str, tuple[int, int, int, int]]]:
-    """Per reader of figures across all entities and per table, the groups of at least the
-    minimum: of its own entities only, of one other entity alone, of one other and its own (the
-    difference isolating the other), and of two others or more, the only ones it is given."""
+    """The groups of at least the minimum a reader of all-entity figures is given, per table."""
     found: dict[str, dict[str, tuple[int, int, int, int]]] = {}
     for persona in PERSONAS:
         row = matrix["personas"][persona]

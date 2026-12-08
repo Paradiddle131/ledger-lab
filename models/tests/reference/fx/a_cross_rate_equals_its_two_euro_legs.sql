@@ -1,10 +1,5 @@
--- A dollar amount translated to pounds is the amount taken to euros at the dollar's rate and on
--- to pounds at the pound's, both legs from the same day's set, rounded once: it lies within half
--- a penny of amount ÷ dollars per euro × pounds per euro. The check multiplies instead of
--- dividing (|pounds × dollars per euro − amount × pounds per euro| ≤ half a penny × dollars per
--- euro), so it is exact on every engine (each literal an exact decimal there,
--- `exact_decimal`). The same holds from pounds to dollars, on every
--- publication date.
+-- A cross-rate translation stays within half a penny of the two euro legs on every publication
+-- date. The check multiplies rather than divides, so it is exact on every engine.
 with amounts as (
     select {{ exact_decimal('1.00') }} as amount
     union all

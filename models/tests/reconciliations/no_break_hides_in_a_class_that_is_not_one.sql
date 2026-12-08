@@ -1,7 +1,3 @@
--- Every contract paid over the award it is held to is a break, and every class that is not a
--- break holds only what it says: a tie within the rounding allowance, a contract paid less or
--- nothing, or an award of 0. A rule that let an over-award contract through as anything but a
--- break fails here.
 select contract_number, break_class, award_held_to, paid, difference
 from {{ ref('chicago_contract_reconciliation') }}
 where

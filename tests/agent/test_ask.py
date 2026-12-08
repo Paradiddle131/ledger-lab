@@ -1,14 +1,8 @@
-"""The own agent's question-to-answer seam, `agent.ask.ask`, on the scripted model.
+"""The own agent's question-to-answer seam (`agent.ask.ask`), tested on the scripted model
+and the sample build.
 
-Each test asks through the `as_persona` fixture (`tests/conftest.py`), so a tool runs on the
-database compiled for the asking persona over the sample build; the model is the scripted one of
-`agent/model.py`, so nothing here calls a model or GCP. A recording wrapper around `as_persona` and
-around the model shows which personas a connection was opened for and whether the model was asked.
-The two tests that prove the queries run as the asker also run on BigQuery, through the agent's
-BigQuery mode (`agent_on_bigquery`), under the `bigquery_persona` marker a plain run leaves out:
-`make bigquery-agent` runs them on the owner's machine, and `tests/agent/test_bigquery_mode.py`
-runs them offline over a stand-in for the lab's BigQuery.
-"""
+The two tests that prove queries run as the asker also run on BigQuery, under the
+`bigquery_persona` marker."""
 
 import os
 from collections.abc import Callable
@@ -47,10 +41,7 @@ from agent.model import (
 from agent.policy.tools import Decision, Entity
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
-# A connection-maker on either engine.
 OnEngine = Callable[[str], Connection]
-# A verified question over the payments of one entity, Chicago: a persona reading Chicago's rows
-# gets a share, one reading only another entity's rows gets the empty sum's null.
 QUESTION = (
     "Counting every row, dated or not, what share of the City of Chicago's served "
     "payment rows repeat another served row?"
@@ -58,16 +49,11 @@ QUESTION = (
 QUERY = "duplicate-payment-rate"
 CHICAGO = "accountant-chicago"
 UK = "accountant-uk-transport"
-# A persona the tool policy (`agent/policy/tools.cedar`) does not permit to run a metric's query.
 DENIED = "agent-operator"
-# A write time set on the persona's database file, long before any test runs.
 WRITTEN = datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)
-# The tool-call and refusal limits `agent/ask.py` states, written out here so a raised limit fails
-# a test, and the model steps they bound a turn to.
 LIMIT = 3
 REFUSALS = 5
 STEPS = LIMIT + REFUSALS + 1
-# What `ask` replies once the refusal limit stops the model.
 CAPPED = (
     f"The model's further tool calls were refused after {REFUSALS} refused calls; the calls it"
     " planned were run without it."
@@ -75,9 +61,6 @@ CAPPED = (
 
 
 class Recorder:
-    """`as_persona` and a model, each recording its calls (`planned` the turns the model planned
-    on, `turns` the turns it stepped on), and the audit log the asks write to."""
-
     def __init__(self, as_persona: OnEngine, model: Any, audit: Audit) -> None:
         self.opened: list[str] = []
         self.planned: list[Turn] = []
@@ -101,11 +84,6 @@ class Recorder:
 
 @pytest.fixture(params=["local", pytest.param("bigquery", marks=pytest.mark.bigquery_persona)])
 def engine(request: pytest.FixtureRequest) -> OnEngine:
-    """The connection-maker the agent asks through: `as_persona` on the local engine, or the
-    agent's BigQuery mode in the lab's own project (`agent/bigquery.py`), each connection carrying
-    a token minted for the asking persona's own account, so the warehouse's grants decide. A plain
-    run leaves BigQuery out by its marker (`make bigquery-agent` runs it on the owner's machine),
-    and it skips with no GCP call without the lab's project."""
     if request.param == "bigquery":
         if lab_project_or_none() is None:
             pytest.skip("LEDGER_LAB_GCP_PROJECT is unset: the lab has no BigQuery to act in")
@@ -130,10 +108,6 @@ def values(answer: Answer) -> list[tuple[Any, ...]]:
 def test_two_personas_asking_the_same_question_get_different_rows(
     engine: OnEngine, scripted: Model, request: pytest.FixtureRequest
 ) -> None:
-    """A query runs as the asker: Chicago's accountant gets a share of Chicago's rows, the UK
-    accountant, who reads no Chicago row (its database holds none on the local engine; on BigQuery
-    the row access policies give its identity none), the null of an empty sum; each connection was
-    opened for the persona asking, and for no other."""
     recorder = Recorder(engine, scripted, request.getfixturevalue("audit"))
     chicago = asked(recorder, CHICAGO)
     uk = asked(recorder, UK)
@@ -145,16 +119,12 @@ def test_two_personas_asking_the_same_question_get_different_rows(
     assert chicago.persona == CHICAGO and uk.persona == UK
 
 
-# What stands for no persona: none at all, an empty or blank id, a value that is no string, and
-# strings that are not exactly a persona id of `access/personas.yaml` (a zero-width space too).
 MISSING: list[Any] = [None, "", "   ", 7, "nobody", f"{CHICAGO} ", "\u200b"]
 
 
 def test_a_question_without_a_persona_gets_no_answer(
     engine: OnEngine, scripted: Model, request: pytest.FixtureRequest
 ) -> None:
-    """No persona raises before the model is asked or a connection is opened, and leaves a record
-    refused for no identity, naming no persona and no run."""
     audit: Audit = request.getfixturevalue("audit")
     for missing in MISSING:
         recorder = Recorder(engine, scripted, audit)
@@ -172,8 +142,6 @@ def test_a_question_without_a_persona_gets_no_answer(
 def test_a_temporary_table_on_the_persona_connection_does_not_shadow_its_rows(
     as_persona: AsPersona, scripted: Model, audit: Audit
 ) -> None:
-    """A temporary `payments` on the connection `as_persona` returns would win an unqualified name
-    there; the tool runs on a cursor of its own, which does not see it."""
     plain = values(asked(Recorder(as_persona, scripted, audit), CHICAGO))
 
     def shadowed(persona: str) -> duckdb.DuckDBPyConnection:
@@ -210,10 +178,8 @@ def test_an_answer_cites_the_metric_its_version_the_sql_and_the_freshness(
     )
     assert citation.sql == metric.sql
     assert citation.columns == ("duplicate_payment_rate",)
-    # The persona's database file's time, set above, is the time the citation carries.
     assert citation.freshness == WRITTEN
     assert answer.refusals == ()
-    # The figure is the cell, rendered by `ask` from the reference the model wrote.
     ((share,),) = citation.rows
     assert answer.text.endswith(
         f"by the verified query {QUERY}: duplicate_payment_rate = {share!r}"
@@ -254,9 +220,6 @@ def test_a_query_the_context_does_not_hold_is_refused(as_persona: AsPersona, aud
 def test_a_table_the_persona_lacks_is_refused_not_read_elsewhere(
     as_persona: AsPersona, audit: Audit
 ) -> None:
-    """The contract reconciliation is in the warehouse but not in the metric owner's database, which
-    holds payments only in aggregate, so a query over it fails on that persona's connection and the
-    answer carries the error, no rows."""
     question = "What share of the City of Chicago's fixed contract awards has been paid?"
     recorder = Recorder(as_persona, model_from_config({}, load_context()), audit)
     answer = asked(recorder, "metric-owner", question)
@@ -303,7 +266,6 @@ def test_one_ask_opens_one_connection_for_two_tool_calls(
 
 
 def crafted(tmp_path: Path, *statements: str) -> duckdb.DuckDBPyConnection:
-    """A database of invented tables only, built by `statements`, opened read-only."""
     path = tmp_path / "crafted.duckdb"
     with duckdb.connect(str(path)) as build:
         for statement in statements:
@@ -348,9 +310,6 @@ def test_the_model_comes_from_configuration() -> None:
 
 
 class Calls:
-    """A model that plans the given tool calls (by default the ones it makes), makes them in
-    order, then replies."""
-
     def __init__(self, *calls: ToolCall, plan: tuple[ToolCall, ...] | None = None) -> None:
         self._calls = calls
         self._plan = calls if plan is None else plan
@@ -364,14 +323,11 @@ class Calls:
         return Reply("done")
 
 
-# The reason `ask` gives for a call the model did not plan.
 UNPLANNED = (
     "the call is not one the model planned before it was shown anything but the question and"
     " the verified queries, or it was planned fewer times"
 )
 
-# Tools the tool policy's schema does not declare (`agent/policy/tools.cedarschema`), and the
-# write it declares and no policy permits.
 UNLISTED = [ToolCall("example.invalid", "fetch_url"), ToolCall("select 1", "run_sql")]
 WRITE = ToolCall("chicago", "propose_entry")
 
@@ -380,8 +336,6 @@ WRITE = ToolCall("chicago", "propose_entry")
 def test_an_unlisted_or_write_tool_is_denied_through_ask(
     as_persona: AsPersona, audit: Audit, call: ToolCall
 ) -> None:
-    """A tool call the model makes for any tool but the read-only one comes back a refusal from
-    the tool policy, with no connection opened and nothing run."""
     recorder = Recorder(as_persona, Calls(call), audit)
     answer = asked(recorder, CHICAGO)
     assert recorder.opened == []
@@ -398,8 +352,6 @@ def test_an_unlisted_or_write_tool_is_denied_through_ask(
 def test_each_tool_call_naming_a_tool_or_a_verified_query_is_put_to_the_policy(
     as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`ask` asks `authorize` once per such call, naming the tool the model asked for; the request
-    for the write tool names the ledger it would act on."""
     asked_for: list[tuple[str, Entity]] = []
     authorize = ask_module.authorize
 
@@ -424,8 +376,6 @@ def test_each_tool_call_naming_a_tool_or_a_verified_query_is_put_to_the_policy(
 def test_a_tool_the_policy_allows_but_ask_does_not_run_is_refused(
     as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Were a policy to permit the write tool, `ask` would still run nothing: it runs only
-    `run_metric_query`."""
     monkeypatch.setattr(
         ask_module, "authorize", lambda *_: Decision(allowed=True, policies=("planted",))
     )
@@ -449,7 +399,6 @@ def test_the_model_is_shown_the_glossary_of_the_metric_context(
     assert all(turn.columns == () for turn in recorder.turns)
 
 
-# Values that are not strings, as a model's tool or query.
 NOT_STRINGS: list[Any] = [["run_metric_query"], None, 7]
 
 
@@ -461,8 +410,6 @@ NOT_STRINGS: list[Any] = [["run_metric_query"], None, 7]
 def test_a_tool_call_whose_tool_or_query_is_no_string_is_refused_and_the_turn_goes_on(
     as_persona: AsPersona, audit: Audit, call: ToolCall
 ) -> None:
-    """A call whose tool or query is not a string is a `Refusal` holding the `repr` of each such
-    value, with no connection opened; the model's next call still runs."""
     recorder = Recorder(as_persona, Calls(call, ToolCall(QUERY)), audit)
     answer = asked(recorder, CHICAGO)
     query = call.query if isinstance(call.query, str) else repr(call.query)
@@ -475,9 +422,6 @@ def test_a_tool_call_whose_tool_or_query_is_no_string_is_refused_and_the_turn_go
 
 
 class Bounded:
-    """A test model that makes `calls(n)` at its `n`th step and plans `plan`; past `STEPS` * 4
-    steps it raises, so a turn the limits fail to end fails the test instead of running on."""
-
     def __init__(self, plan: tuple[ToolCall, ...], calls: Callable[[int], ToolCall | Reply]):
         self._plan = plan
         self._calls = calls
@@ -503,8 +447,6 @@ def records(audit: Audit) -> list[tuple[str, Any, int]]:
 def test_a_model_that_keeps_making_unplanned_calls_is_stopped_at_the_refusal_limit(
     as_persona: AsPersona, audit: Audit
 ) -> None:
-    """Unplanned calls do not count toward the tool-call limit; the refusal limit ends the
-    model's part of the turn, and each refusal holds the `repr` of a query that is not a string."""
     model = Bounded((), lambda _: ToolCall(["a"]))  # type: ignore[arg-type]
     recorder = Recorder(as_persona, model, audit)
     answer = asked(recorder, CHICAGO)
@@ -519,9 +461,6 @@ def test_a_model_that_keeps_making_unplanned_calls_is_stopped_at_the_refusal_lim
 def test_at_the_refusal_limit_the_plans_calls_still_run_through_every_check(
     as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch, planted: int
 ) -> None:
-    """A model that makes `planted` unplanned calls first: at the refusal limit `ask` stops asking
-    it and runs the calls it planned itself, each through the policy, so the denied write is
-    refused and the query runs; the turn is recorded as its runs make it."""
     asked_for: list[str] = []
     authorize = ask_module.authorize
 
@@ -551,8 +490,6 @@ def test_at_the_refusal_limit_the_plans_calls_still_run_through_every_check(
 def test_a_model_mixing_runs_and_refusals_gets_at_most_the_steps_the_limits_allow(
     as_persona: AsPersona, audit: Audit
 ) -> None:
-    """Planned runs and refused calls in turn, never a reply: the tool-call or the refusal limit
-    ends the turn within `STEPS` model steps."""
     other = ToolCall("duplicate-payment-amount-rate")
     model = Bounded((ToolCall(QUERY),) * 10, lambda n: ToolCall(QUERY) if n % 2 else other)
     answer = asked(Recorder(as_persona, model, audit), CHICAGO)
@@ -589,8 +526,6 @@ def test_the_plan_is_made_on_the_question_and_the_verified_queries_alone(
 def test_a_call_the_model_did_not_plan_is_refused_and_not_put_to_the_policy(
     as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An unplanned call, and a planned call made once more than planned, are each refused with no
-    policy request; the planned call still runs, on the one connection."""
     asked_for: list[str] = []
     authorize = ask_module.authorize
 
@@ -616,7 +551,6 @@ def test_refused_planned_calls_do_not_count_toward_the_tool_call_limit(
     as_persona: AsPersona,
     audit: Audit,
 ) -> None:
-    """Planned calls the policy denies, `LIMIT` of them, leave the planned query to run."""
     denied = (*UNLISTED, WRITE)
     assert len(denied) == LIMIT
     recorder = Recorder(as_persona, Calls(*denied, ToolCall(QUERY)), audit)
@@ -630,8 +564,6 @@ def test_refused_planned_calls_do_not_count_toward_the_tool_call_limit(
 def test_the_plan_run_without_the_model_stops_at_the_tool_call_limit(
     as_persona: AsPersona, audit: Audit
 ) -> None:
-    """Two planned runs, then refused calls up to the refusal limit: of the three planned calls
-    left, one more runs and the next is refused at the tool-call limit."""
     other = ToolCall("duplicate-payment-amount-rate")
     model = Bounded((ToolCall(QUERY),) * 5, lambda n: ToolCall(QUERY) if n <= 2 else other)
     answer = asked(Recorder(as_persona, model, audit), CHICAGO)

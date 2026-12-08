@@ -1,31 +1,6 @@
-"""`uv run python -m ingest.fetch <source>`: download a recorded source, verify it, land it.
+"""Downloads a recorded source, verifies its SHA-256, and lands it through the source's step.
 
-The source's entry in `sources.yaml` gives its URL or pinned query and the SHA-256 of the bytes
-the publisher serves: they are asked for with no content encoding and hashed undecoded, as they
-arrive, which is what a published checksum or `sha256sum` over a plain download gives. The whole
-response is held in memory, hashed, and compared; only on a match does anything touch disk.
-Between the two sits the one seam where a source's own step runs (hashing the people it names,
-converting its format): `STEPS[<source>]` receives the verified raw bytes and returns what is
-written. A source with no step lands the verified bytes as they are. Unverified bytes never reach
-the landing path, and for a source with a step the raw bytes never reach disk at all. A source
-whose entry says it names people is refused, before any request, until it has a step.
-
-A set is several sources landed together by one step, under a name of its own that prefixes each
-member's name before a dash (`<set>-<member>`): `SET_STEPS[<set>]` receives every member's verified
-bytes by URL, in the sources file's order, and returns either the one file landed as `<set>`, or
-files by member name, each landed as that member (`chicago` lands `chicago-contracts` and
-`chicago-payments`, scrubbed together); the files land together or not at all (`land_all`): on a
-failure the landing keeps every file it held before, never a new file beside an old one. Members
-may not share a URL. Nothing runs or lands until every member has verified.
-
-The landing is a local folder, or the lab's Cloud Storage bucket when `LEDGER_LAB_LANDING` is
-`gs://<lab project>-landing` (`bucket.py`): the same bytes land there as objects under the same
-names, all or none in the same way, and a step that reads the landing reads it there too.
-
-Holding the response in memory bounds a source: one over `MAX_BYTES` fails, as does one still
-arriving at `DEADLINE`. A download whose connection drops (cut short, closed, timed out) starts
-again from the first byte, up to `ATTEMPTS` in all, within the same deadline; an error status, a
-cap or deadline breach and a checksum mismatch fail at once.
+Bytes are hashed undecoded, as served; nothing lands before the checksum matches.
 """
 
 import hashlib
@@ -57,38 +32,30 @@ HERE = Path(__file__).resolve().parent
 SOURCES = HERE / "sources.yaml"
 SCHEMA = HERE / "sources.schema.json"
 
-# The one name every host sees; it carries no email or account name.
+# One name every host sees: no email or account name in it.
 CLIENT_NAME = "ledger-lab research-bot"
-# Each connect or read may wait this long: portals can be slow to start a large pinned query.
+# Portals are slow to start a large pinned query.
 TIMEOUT = httpx.Timeout(60.0)
-# The whole download must finish within this many seconds; it is checked as each chunk arrives,
-# so a server that falls silent is noticed after at most one more read timeout.
+# Checked per chunk: a silent server is noticed after one more read timeout.
 DEADLINE = 1800.0
-# The largest response held in memory.
 MAX_BYTES = 512 * 1024 * 1024
-# Downloads a dropped connection may take in all, and the wait before the next, times the attempt
-# number: portals now and then close a long response before its end, and a rerun completes.
+# Portals close long responses early; a rerun completes.
 ATTEMPTS = 3
 BACKOFF = 5.0
-# The transport errors a rerun can cure. httpx's own transport retries cover only connecting, not
-# a body cut short; an error status, a proxy refusal or an unsupported scheme stays fatal.
+# Errors a rerun can cure; error statuses and proxy refusals stay fatal.
 DROPPED = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
 
-# A source's own step between verification and landing, by source name.
 STEPS: dict[str, Callable[[bytes], bytes]] = {
     "ecb-rates": rates.step,
     "gleif-legal-entities": legal_entities.step,
     "nl-government-budget": budget.step,
 }
-# A set's step, by set name: it lands every member, one URL each, as one file named after the set
-# or as files named after its members.
 SET_STEPS: dict[str, Callable[[dict[str, bytes]], bytes | dict[str, bytes]]] = {
     spend.SET: spend.step,
     together.SET: together.step,
     facts.SET: facts.step,
 }
-# The sets whose steps read the landed legal-entity register; the kit refuses them before any
-# download while it is not landed.
+# Sets whose steps read the landed register; refused while it is not landed.
 READS_THE_REGISTER = frozenset({spend.SET, together.SET})
 
 
@@ -105,7 +72,6 @@ class ChecksumMismatchError(FetchError):
 
 
 def load_sources(path: Path) -> dict[str, dict[str, Any]]:
-    """Every source in the file, refusing the whole file if any entry breaks the schema."""
     doc = yaml.safe_load(path.read_text())
     validator = Draft202012Validator(json.loads(SCHEMA.read_text()))
     errors = [
@@ -118,8 +84,6 @@ def load_sources(path: Path) -> dict[str, dict[str, Any]]:
 
 
 def landing() -> Path | Bucket:
-    """Where files land: `LEDGER_LAB_LANDING`, a local folder (default `landing`) or the lab's
-    landing bucket."""
     value = os.environ.get("LEDGER_LAB_LANDING") or "landing"
     try:
         if not is_bucket(value):
@@ -130,8 +94,6 @@ def landing() -> Path | Bucket:
 
 
 def landing_path() -> Path:
-    """The local landing, which the models and the landed tests read; a bucket landing is for the
-    kit to write and the warehouse to load, so it is refused here."""
     place = landing()
     if isinstance(place, Bucket):
         raise FetchError("LEDGER_LAB_LANDING names the landing bucket; this reads a local landing")
@@ -139,8 +101,6 @@ def landing_path() -> Path:
 
 
 def work_folder() -> Path | None:
-    """Where a step may keep its screened work files: under a local landing, or in the system's
-    temporary folder (None) when the landing is the bucket."""
     place = landing()
     if isinstance(place, Bucket):
         return None
@@ -158,8 +118,6 @@ def landed(place: Path | Bucket, name: str) -> bool:
 
 
 def request_url(entry: dict[str, Any]) -> httpx.URL:
-    """A fixed file's URL as written, or a pinned query's URL with its order and cut-off joined
-    to the parameters it already carries (a row limit, a format)."""
     if "url" in entry:
         return httpx.URL(entry["url"])
     query = entry["query"]
@@ -167,8 +125,6 @@ def request_url(entry: dict[str, Any]) -> httpx.URL:
 
 
 def download(entry: dict[str, Any]) -> bytes:
-    """The bytes the publisher serves, undecoded, following redirects, within the deadline and
-    the byte cap, downloading again from the start when the connection drops."""
     url = request_url(entry)
     ends = time.monotonic() + DEADLINE
     attempt = 1
@@ -214,9 +170,6 @@ def verify(name: str, entry: dict[str, Any], raw: bytes) -> None:
 
 
 def run_step[Raw, Out](name: str, step: Callable[[Raw], Out], raw: Raw) -> Out:
-    """The source's step; a failure is reported by source and kind only, since its message
-    could quote the rows, names included, except a step's own refusal (`StepError`), whose
-    message names a file, row or column and never a value."""
     try:
         return step(raw)
     except StepError as error:
@@ -226,15 +179,7 @@ def run_step[Raw, Out](name: str, step: Callable[[Raw], Out], raw: Raw) -> Out:
 
 
 def land_all(name: str, files: dict[Path, bytes]) -> list[Path]:
-    """Land every file or none, leaving what was landed before as it was.
-
-    Each file is written whole to a hidden temporary file beside its place; then each file already
-    landed there is moved aside to a hidden name, and the new ones are renamed into place. If any
-    of that fails, the new files are removed and the old ones moved back, so the landing holds
-    either every new file or every old one; if moving them back fails too, the old files are kept
-    under their hidden names, which the error names, never deleted. A process killed outright
-    mid-way leaves the hidden files behind, and a place it had emptied stays empty, never holding
-    an old file beside a new one; landing again replaces them all."""
+    """Lands every file or none: each is written whole, then renamed into place."""
     partials: dict[Path, Path] = {}
     aside: dict[Path, Path] = {}
     existed: set[Path] = set()  # the places that held a file
@@ -283,7 +228,6 @@ def land_all(name: str, files: dict[Path, bytes]) -> list[Path]:
 
 
 def _hidden(path: Path) -> Path:
-    """A fresh hidden file beside `path` (`.<name>.new.<random>`)."""
     with tempfile.NamedTemporaryFile(
         dir=path.parent, prefix=f".{path.name}.new.", delete=False
     ) as f:
@@ -291,7 +235,6 @@ def _hidden(path: Path) -> Path:
 
 
 def land_files(name: str, place: Path | Bucket, files: dict[str, bytes]) -> list[Path] | list[str]:
-    """Land files by name, all or none: under a local folder (`land_all`) or in the bucket."""
     if isinstance(place, Bucket):
         try:
             return place.land_all(files)
@@ -305,7 +248,6 @@ def fetch(name: str, landing: Path) -> Path: ...
 @overload
 def fetch(name: str, landing: Bucket) -> str: ...
 def fetch(name: str, landing: Path | Bucket) -> Path | str:
-    """Download, verify and land one source; it lands as `<name>`."""
     sources = load_sources(SOURCES)
     if name not in sources:
         raise SourcesError(f"no source named {name!r} in {SOURCES}")
@@ -323,8 +265,6 @@ def fetch_set(name: str, landing: Path) -> list[Path]: ...
 @overload
 def fetch_set(name: str, landing: Bucket) -> list[str]: ...
 def fetch_set(name: str, landing: Path | Bucket) -> list[Path] | list[str]:
-    """Download and verify every member of a set, then land its step's output: one file as
-    `<name>`, or files by member name."""
     sources = load_sources(SOURCES)
     members = [member for member in sources if member.startswith(f"{name}-")]
     if not members:

@@ -1,6 +1,4 @@
-"""Every verified query the tool policy lets a persona run, on the tables its database holds, runs
-there: each persona of the catalogue is asked of the policy for each query's metric, and the
-queries it may run are run on its local engine database."""
+"""Every query a persona's tool policy allows runs on its database."""
 
 from collections.abc import Callable
 
@@ -17,7 +15,6 @@ PERSONAS = sorted(persona["id"] for persona in load_access()["personas"])
 
 
 def tables_read(query: VerifiedQuery) -> set[str]:
-    """The tables a verified query reads, its own CTEs left out."""
     tree = sqlglot.parse_one(query.sql, read="duckdb")
     ctes = {cte.alias_or_name.casefold() for cte in tree.find_all(exp.CTE)}
     return {table.name.casefold() for table in tree.find_all(exp.Table)} - ctes

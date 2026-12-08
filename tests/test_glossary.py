@@ -11,7 +11,6 @@ SCHEMA = Path(__file__).resolve().parents[1] / "semantics/glossary.schema.json"
 
 
 def problems(doc: dict[str, Any]) -> list[str]:
-    """Every reason a glossary is unusable: schema errors, then repeated ids."""
     validator = Draft202012Validator(json.loads(SCHEMA.read_text()))
     found = [
         f"{'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}"

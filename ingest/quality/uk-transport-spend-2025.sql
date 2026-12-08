@@ -1,10 +1,5 @@
--- The landed UK spend, every column as landed, then what the suite's rules read: the amount as a
--- number, the payment day as a yyyymmdd number and its month; how many months each file's rows
--- fall in; whether the supplier is hidden (hashed or redacted), and whether a hidden row kept its description or postcode, or a reference in clear that is no
--- placeholder; whether a hashed reference is one no hidden row carries, or sits on a clear row; the
--- hashed supplier; whether the transaction number is a placeholder (`#`, `DIRECT DEBIT`); and
--- whether the row is a further copy of a row of its file that is identical in every landed cell
--- but its position.
+-- Quality flags over the landed UK spend: each row as landed, plus the typed values and per-row
+-- rule columns the suite reads.
 with typed as (
     select
         *,

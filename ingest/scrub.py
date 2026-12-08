@@ -1,17 +1,6 @@
-"""What the steps that hash people share once the names are hashed: finding a hashed name inside a
-free-text cell, and writing the scrubbed rows to Parquet without them touching disk.
+"""Helpers for steps that hash people: finding hashed names in free text, and Parquet in memory.
 
-A cell's words are its runs of letters and digits after the pseudonymiser's normalisation, so no
-punctuation (`(NAME)`, `NAME'S`, `LAST, FIRST`) can hide a name. `HashedNames` holds the names a
-step hashed, each kept only if a word of it holds a letter (a run of figures alone names no one),
-and finds one inside a cell two ways:
-
-- `in_any_order`: a run of the cell's words is a name's words in some order;
-- `cut_short`: the cell ends in a name's first words, whole, and the start of its next one
-  (`JANE EXAMP`), as a publisher's cut of a long description leaves it.
-
-`parquet_from_csv` reads CSV text held in memory into Parquet through an in-memory filesystem, with
-a DuckDB connection that has no directory to spill to (`in_memory`), and returns the bytes.
+Punctuation cannot hide a name: a cell is compared as its normalised letter-and-digit runs.
 """
 
 import re
@@ -30,13 +19,11 @@ LETTER = re.compile(r"[^\W\d_]")
 
 
 def words(text: str) -> list[str]:
-    """A cell's words: its runs of letters and digits, normalised as a name is."""
+    """A cell's letter-and-digit runs, normalised as a name is."""
     return WORD.findall(normalise(text))
 
 
 class HashedNames:
-    """The names a step hashed, ready to be found inside a cell."""
-
     def __init__(self, names: Iterable[str]) -> None:
         spelt = [w for w in map(words, names) if any(LETTER.search(word) for word in w)]
         self.unordered = {tuple(sorted(w)) for w in spelt}
@@ -65,15 +52,14 @@ class HashedNames:
 
 
 def in_memory() -> duckdb.DuckDBPyConnection:
-    """A DuckDB connection that cannot spill to disk and reads and writes the in-memory files."""
+    """A DuckDB connection that cannot spill to disk, reading the in-memory filesystem."""
     con = duckdb.connect(config={"temp_directory": ""})
     con.register_filesystem(MEMORY)
     return con
 
 
 def parquet_from_csv(text: str, **read_csv: Any) -> bytes:
-    """CSV text with a header row as Parquet bytes, read with DuckDB's `read_csv` options, never
-    on disk; the in-memory files are removed whatever happens."""
+    """CSV text as Parquet bytes, never on disk."""
     work = f"/{uuid.uuid4().hex}"
     try:
         MEMORY.pipe(f"{work}/rows.csv", text.encode())

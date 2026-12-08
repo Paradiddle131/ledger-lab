@@ -1,9 +1,7 @@
 """The refusal of every network call, as an audit hook a process installs on itself.
 
-A connection to a host or a name lookup ends the process at once with `REFUSED`, so no library
-can catch the refusal and carry on. A socket to a local file (a Unix socket) is allowed.
-Importing this module installs nothing; `sitecustomize.py` and `offline_mf.py` beside it do.
-"""
+A connection or name lookup ends the process at once, so no library can catch it. Importing this
+module installs nothing."""
 
 import os
 import socket

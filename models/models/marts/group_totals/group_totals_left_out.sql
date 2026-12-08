@@ -1,7 +1,5 @@
--- What the group totals leave out, beside them: one row per entity, fiscal year (null where the
--- calendars do not cover it), basis and rule, with the count and own-currency amount of the
--- figures that rule leaves out, so a consumer sees each gap and its size, and the distinct payees
--- they were paid to (a figure with no payee counting as its own).
+-- Figures the group totals leave out, per entity, year, basis and rule: count, amount and payees.
+-- A null year means the calendars do not cover it.
 select
     entity_id,
     fiscal_year,

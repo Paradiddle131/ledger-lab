@@ -1,7 +1,4 @@
-# Who may see what: the persona set and the persona -> entity -> data product mapping.
-# A persona becomes a service identity whose account id is its `id`; the project comes from the
-# environment, so no identifier is written here. Tests act as a persona and assert what it sees.
-# This mapping plays the role a group directory would. Shape: access/schema.json.
+# Who may see what: the personas and the persona -> entity -> product mapping.
 
 entities:
   - id: chicago
@@ -17,9 +14,6 @@ entities:
     currency: EUR
     brings: Budget and outturn, with several budget moments in one year.
 
-# A product's `tables` are the warehouse tables the models build for it, which the local engine
-# copies to its readers, narrowed to the columns of each of their purposes in access/purposes.yaml
-# (access/compile.py); a product the models do not build yet lists none.
 data_products:
   - id: payments
     scope: entity
@@ -41,8 +35,7 @@ data_products:
     scope: group
     holds: One record per agent answer and per approval.
 
-# read: rows in clear (masking rules still apply); aggregate: only aggregates above the minimum group;
-# edit: change definitions; draft: propose an entry, never post it; post: post an approved entry.
+# draft proposes an entry and never posts it.
 personas:
   - id: accountant-chicago
     name: Entity accountant, City of Chicago

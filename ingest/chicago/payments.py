@@ -1,20 +1,6 @@
-"""The City of Chicago's payments: how they land, and the profile of their mess.
+"""The City of Chicago's payments as they land, and the profile of their mess.
 
-`TABLE` is how the shared Chicago landing (`table.py`) turns the verified CSV into Parquet, together
-with the contracts as one set (`together.py`). A payee who is a person, or may be one, leaves only
-as a keyed hash. The table has no payee identifier, address or description, and its voucher and
-contract numbers must be codes (a digit and no space, or one of the table's placeholders); a code
-column that reads as words fails the step, since it could carry a name, and the set's landing
-refuses it. The voucher and contract numbers stay in clear on a hashed row, as the keys that tie
-payments to vouchers and contracts; the City's public search can look a payee up by them. The
-department is one of the City's departments; five of them are also payees, hashed for lack of a
-legal form, and stay in clear as departments. Every column lands as the text the publisher served,
-with blanks as nulls; typing is the models' job.
-
-`profile` counts the mess the models must survive. Payments older than two years are rolled up by
-the publisher into one row per vendor, contract and year, dated by the bare year and carrying no
-voucher; those from 1996 to 2002 share the year 2002, so no earlier year appears. A payment on no
-contract carries `DV` (a direct voucher: settlements, refunds, utilities, reimbursements).
+A payee who may be a person leaves only as a keyed hash.
 """
 
 import re
@@ -32,8 +18,7 @@ COLUMNS: tuple[str, ...] = (
     "vendor_name",
 )
 CODES = ("voucher_number", "contract_number")
-# A code holds a digit and no space, so it cannot spell a name; the table's two placeholders are the
-# only codes without one: `DV`, no contract, and `Multiple`, a payment covering several vouchers.
+# Codes hold a digit and no space; placeholders are exceptions.
 CODE = re.compile(r"\S*\d\S*")
 PLACEHOLDERS = frozenset({"DV", "Multiple"})
 
@@ -64,7 +49,6 @@ TABLE = Table(COLUMNS, name="vendor_name", check=_codes_only)
 
 
 def profile(path: Path) -> Profile:
-    """The landed file's mess, counted."""
     con, one = counter(path)
     years = con.execute(
         f"SELECT check_date, count(*) FROM t WHERE {ROLLED_UP} GROUP BY 1 ORDER BY 1"  # noqa: S608

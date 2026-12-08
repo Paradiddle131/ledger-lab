@@ -1,17 +1,6 @@
-"""The policy tags on the clear governed copy of each product table, the second lock on its
-sensitive columns (`access/columns.yaml`).
+"""Policy tags on each product's clear governed copy, a second lock on sensitive columns.
 
-`platform/gcp/columns.tf` declares one taxonomy with a policy tag per tag of columns.yaml, and its
-clear readers' fine-grained reader role on each; the owner applies it. This module attaches each
-tag to its columns on the clear copy `access/row_policies.py` creates: it finds the taxonomy by its
-display name and its tags by theirs (`gcloud data-catalog`), reads the copy's schema
-(`bq show --schema`), sets each tagged column's policy tag and writes the schema back
-(`bq update`), leaving every other column as it is. The masked copy carries no tag: its tagged
-columns hold the masked values already. The row access policies are the first lock: a masked
-reader gets no row of the clear copy, so a tag only matters if those policies are ever lost, and
-whether a tag denies a column on a project with no organization is what the live test shows.
-
-Reading the taxonomy and setting a column's tag are free; nothing here grants a role.
+Reading the taxonomy and setting tags are free; nothing here grants a role.
 """
 
 import json
@@ -45,7 +34,6 @@ def gcloud(project: str, where: str, *command: str) -> list[str]:
 
 
 def tag_names(project: str, where: str, run: Run) -> dict[str, str]:
-    """Each policy tag's display name, a tag id of columns.yaml, to its resource name."""
     taxonomies = [
         t
         for t in json.loads(run(gcloud(project, where, "list")) or "[]")
@@ -64,7 +52,6 @@ def tag_names(project: str, where: str, run: Run) -> dict[str, str]:
 
 
 def tagged(columns: Mapping[str, Any], product: str, table: str) -> dict[str, str]:
-    """A product table's tagged columns, each with its tag's id."""
     listed = columns.get("products", {}).get(product, {}).get("columns", {}) or {}
     return {
         column.split(".", 1)[1]: tag
@@ -76,7 +63,6 @@ def tagged(columns: Mapping[str, Any], product: str, table: str) -> dict[str, st
 def with_tags(
     schema: list[dict[str, Any]], wanted: Mapping[str, str], names: Mapping[str, str]
 ) -> list[dict[str, Any]]:
-    """The schema with each wanted column's policy tag set, every other field unchanged."""
     missing = sorted(set(wanted.values()) - set(names))
     if missing:
         raise RowPolicyError(f"the taxonomy holds no policy tag {', '.join(missing)}")

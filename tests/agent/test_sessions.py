@@ -1,10 +1,8 @@
-"""The own agent's conversations (`agent/sessions.py`): one person to one session, the purge.
+"""The own agent's conversations (`agent/sessions.py`): one person to one session, and
+the purge.
 
-The tests of the store run on this checkout's stack, on a schema of the `agent_sessions` database
-made for each test and dropped after it, so they are marked `stack` and run by `make stack-test`.
-The purge of an audit log's kept values and the planted personal value need no database and run in
-`make check`.
-"""
+Store tests run on the stack in a per-test schema (`make stack-test`); the purge
+tests need no database."""
 
 import logging
 import os
@@ -48,8 +46,6 @@ UK = "accountant-uk-transport"
 
 
 class Recorder:
-    """The scripted model, recording the turns it planned and stepped on."""
-
     def __init__(self) -> None:
         self.planned: list[Turn] = []
         self.turns: list[Turn] = []
@@ -76,8 +72,6 @@ def compose(*args: str) -> str:
 
 @pytest.fixture
 def libpq(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    """libpq's variables for this checkout's stack, set for the test, naming a schema of the
-    `agent_sessions` database made for it (in `PGOPTIONS`) and dropped after it; its name."""
     if "COMPOSE_PROJECT_NAME" not in os.environ:
         pytest.fail("run the live session tests through `make stack-test`")
     environment = yaml.safe_load(compose("config", "--format", "json"))["services"]["db"]
@@ -135,11 +129,9 @@ def test_no_cross_session_recall(as_persona: AsPersona, audit: Audit, store: Ses
     model = Recorder()
     answered = asked(model, connect, audit, CHICAGO, Conversation(store, first))
 
-    # A second session of the same person starts with nothing of the first.
     asked(model, connect, audit, CHICAGO, Conversation(store, second))
     assert model.turns[-1].history == ()
 
-    # The first session, asked again, shows its own exchange, on steps only, and counts the turn.
     asked(model, connect, audit, CHICAGO, Conversation(store, first))
     assert model.turns[-1].history == (Exchange(1, QUESTION, answered.text),)
     assert all(turn.history == () for turn in model.planned)
@@ -148,11 +140,9 @@ def test_no_cross_session_recall(as_persona: AsPersona, audit: Audit, store: Ses
         Exchange(2, QUESTION, answered.text),
     )
 
-    # Another person naming the first session reads nothing of it: no model step, no connection.
     steps, plans = len(model.turns), len(model.planned)
     with pytest.raises(ForeignSession):
         asked(model, connect, audit, UK, Conversation(store, first))
-    # An id no session the store starts can have is refused the same way, under an id `ask` makes.
     with pytest.raises(ForeignSession):
         asked(model, connect, audit, UK, Conversation(store, "Someone-Elses-Session"))
     assert (len(model.turns), len(model.planned)) == (steps, plans)
@@ -172,7 +162,6 @@ def test_no_cross_session_recall(as_persona: AsPersona, audit: Audit, store: Ses
         (records[-2]["asker"]["session"], 1, "refused"),
         (records[-1]["asker"]["session"], 1, "refused"),
     ]
-    # Each refusal is recorded under a session id `ask` made, never the one the caller named.
     made = {r["asker"]["session"] for r in records[-2:]}
     assert len(made) == 2
     assert made.isdisjoint({first, second, "Someone-Elses-Session"})
@@ -192,13 +181,11 @@ def test_the_purge_command_removes_expired_transcripts_and_keeps_young_ones(
 ) -> None:
     log = audit.log
     assert isinstance(log, FileLog)
-    # Written out, not taken from `RETENTION`, so a changed retention fails here.
     old = datetime.now(UTC) - timedelta(days=31)
     stale = store.start(CHICAGO, at=old)
     session = store.start(CHICAGO, at=old)
     young = store.start(CHICAGO, at=datetime.now(UTC) - timedelta(days=29))
     model = Recorder()
-    # The first turn of the kept session ends past the retention, the second within it.
     with monkeypatch.context() as patched:
         patched.setattr(ask_module, "now", lambda: old.strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
         asked(model, as_persona, audit, CHICAGO, Conversation(store, session))
@@ -214,7 +201,6 @@ def test_the_purge_command_removes_expired_transcripts_and_keeps_young_ones(
     assert store.history(young, CHICAGO) == ()
     with pytest.raises(ForeignSession):
         store.history(stale, CHICAGO)
-    # The record of the purged turn stays, and the chain still verifies; its values are gone.
     records = read_log(log.path.read_bytes())
     verify_chain(records)
     assert [r["asker"]["turn"] for r in records] == [1, 2]
@@ -235,14 +221,11 @@ def test_a_purge_refused_by_the_log_leaves_the_transcripts(
     session = store.start(CHICAGO, at=old)
     store.add(session, CHICAGO, Exchange(1, QUESTION, "an old answer"), old)
 
-    # A `--log` that is not a file: refused before anything is purged, and no file is made.
     with pytest.raises(SystemExit) as refused:
         sessions_module.main(["purge", "--log", str(tmp_path / "typo"), "--kept", str(log.kept)])
     assert refused.value.code == 2
     assert not (tmp_path / "typo").exists()
 
-    # A log whose chain does not verify, or a folder of kept values that does not exist: the
-    # log's purge refuses first, so the transcripts stay.
     asked(Recorder(), as_persona, audit, CHICAGO, Conversation(store, session))
     for wrong in ("missing-kept", "torn"):
         kept = tmp_path / "typo-kept" if wrong == "missing-kept" else log.kept
@@ -310,11 +293,8 @@ def test_a_purge_removes_an_approvals_kept_draft_with_its_proposal(tmp_path: Pat
     at = [datetime.fromisoformat(r["at"]) for r in records]
     assert at[0] < at[1] < at[2]
 
-    # Before the proposal: only the answer's values go.
     assert log.purge(at[1]) == [0]
     assert sorted(p.name for p in log.kept.iterdir()) == ["1.json", "2.json"]
-    # Past the proposal but before its approval: the approval's `seen`, sealed under the draft's
-    # salt, goes with the proposal's values.
     assert log.purge(at[1] + timedelta(seconds=1)) == [1, 2]
     assert list(log.kept.iterdir()) == []
     kept = read_log(log.path.read_bytes())
@@ -323,8 +303,6 @@ def test_a_purge_removes_an_approvals_kept_draft_with_its_proposal(tmp_path: Pat
     assert [r["digest"] for r in kept] == [r["digest"] for r in records]
 
 
-# An invented personal value, as a person might type it into a question, and one in the form the
-# store's session ids take.
 PLANTED = "Planted Person, born 1970-01-02, planted.person@example.org"
 SHAPED = "planted-person-1970-01-02-07700900123"
 
@@ -345,7 +323,6 @@ def test_a_planted_personal_value_never_reaches_the_logs(
         assert part not in log.path.read_text(encoding="utf-8")
         assert part not in caplog.text
         assert all(part not in record.getMessage() for record in caplog.records)
-    # The value went through the turn: it is among the kept values the purge deletes.
     assert any(PLANTED in p.read_text(encoding="utf-8") for p in log.kept.iterdir())
 
 
@@ -370,8 +347,6 @@ def test_a_planted_personal_value_asked_in_a_session_never_reaches_the_logs(
             model=Recorder(),
             conversation=Conversation(store, session),
         )
-    # Named as the session: another's real session, the planted text, and a personal value of the
-    # session ids' own form, which only the store can tell from a real id.
     for named in (session, PLANTED, SHAPED):
         with pytest.raises(ForeignSession):
             ask(
@@ -391,5 +366,4 @@ def test_a_planted_personal_value_asked_in_a_session_never_reaches_the_logs(
         assert part not in caplog.text
         assert all(part not in record.getMessage() for record in caplog.records)
         assert part not in written.out + written.err
-    # The value went through the session: its transcript keeps it until the purge.
     assert any(PLANTED in e.question for e in store.history(session, CHICAGO))

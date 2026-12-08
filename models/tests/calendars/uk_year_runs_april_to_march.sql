@@ -1,6 +1,3 @@
--- The UK department's fiscal year opens on 1 April and closes on 31 March, labelled by the
--- calendar year it opens in: 1 April 2024 opens 2024 in period 1, 31 March 2025 closes it in
--- period 12, and no other day opens or closes a year. A calendar without UK days fails too.
 with uk as (
     select
         calendar_date,

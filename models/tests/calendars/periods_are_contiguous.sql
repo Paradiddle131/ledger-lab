@@ -1,5 +1,3 @@
--- Each entity's periods run back to back with no gap, twelve a year, one per period number, and
--- the calendar holds every day of every period.
 with ordered as (
     select
         entity_id,

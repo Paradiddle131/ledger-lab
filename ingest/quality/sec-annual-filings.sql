@@ -1,13 +1,5 @@
--- The landed filings, every column as landed, then what the suite's rules read: the value as a
--- number, the filing day as a yyyymmdd number, null for a day no calendar has, and its month;
--- whether a report period or period end is a day no calendar has; whether the form says
--- amendment; an amended filing's accession number; a period whose revenue differs between two
--- filings, a restatement; a report's accession number when it has no revenue for the period it
--- reports; and, as one text each, every company with the fiscal years of the reports it has in
--- the set (`/A` for an amendment), and every length filed wrong: a report's accession number for
--- each period it reports whose own year's revenue has no four-quarter length, and the accession
--- number with the period end for each four-quarter figure an annual figure is also served as one
--- quarter long beside, so a report listed twice shows twice.
+-- Quality flags over the landed SEC filings: each row as landed, plus the typed values and the
+-- per-filing rule columns the suite reads.
 with companies as (
     select string_agg(cik || ' ' || years, ', ' order by cik) as company_reports
     from (

@@ -1,10 +1,4 @@
-"""The contract gate's one way through for a deliberate break: a new major version of the contract
-whose `breakingChanges` custom property lists exactly the breaks the gate finds against
-`origin/main`, each with a reason, and nothing else; and the breaks no version can declare.
-
-Every contract here is the committed one changed inside the test, in a throwaway clone whose
-`origin/main` the test sets.
-"""
+"""Tests of the contract gate: a new major version must declare exactly the breaks it finds."""
 
 import copy
 import re
@@ -43,14 +37,12 @@ Change = Callable[[Contract], None]
 
 
 def remove_the_payee_name(c: Contract) -> None:
-    """The published payee name gone, with the two rules that read it."""
     drop("vendor_name")(c)
     drop_rule(HASHED)(c)
     drop_rule(SPLIT)(c)
 
 
 def bigquery_types(c: Contract) -> None:
-    """Every column's storage type as BigQuery names it."""
     names = {"VARCHAR": "STRING", "DECIMAL(28,6)": "NUMERIC", "BIGINT": "INT64", "BOOLEAN": "BOOL"}
     for p in properties(c):
         p["physicalType"] = names.get(p["physicalType"], p["physicalType"])
@@ -78,7 +70,7 @@ def both(*changes: Change) -> Change:
 
 
 def found(change: Change) -> list[str]:
-    """The declarable breaks the gate finds in `change` made to the committed contract."""
+    """Breaks the gate finds in `change` to the committed contract."""
     after = committed()
     change(after)
     declarable, refused = gate.breaks(committed(), after)
@@ -87,7 +79,6 @@ def found(change: Change) -> list[str]:
 
 
 def declaring(version: str, entries: object) -> Change:
-    """The contract at `version`, its `breakingChanges` holding `entries`."""
 
     def change(c: Contract) -> None:
         c["version"] = version
@@ -102,7 +93,6 @@ def listed(lines: list[str], reason: str = "The split columns hold the same fact
 
 @pytest.fixture(scope="module")
 def published_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A clone whose `origin/main` holds the committed contract, at version 1.0.0."""
     assert committed()["version"] == "1.0.0"
     return git_repo(tmp_path_factory.mktemp("published"), {PATH: CONTRACT.read_text()})
 
@@ -284,13 +274,10 @@ def test_a_moved_contract_keeps_its_list_and_its_limits(published_repo: Path) ->
 
 
 def at_two(change: Change, lines: list[str]) -> str:
-    """The committed contract changed, at 2.0.0, listing `lines`."""
     return changed(both(change, declaring("2.0.0", listed(lines))))
 
 
 def declared(change: Change, version: str) -> str:
-    """The committed contract changed; at a new major `version`, listing every break the gate
-    may let it declare, exactly as the gate reports it, so only a refusal can fail it."""
     if version == "1.0.0":
         return changed(change)
     return at_two(change, found_any(change))
@@ -327,8 +314,6 @@ def declassify_all(c: Contract) -> None:
 
 
 def twin(name: str, table: str, *, move: bool = False) -> Change:
-    """A copy of the schema, named `name` over `table`, its classifications dropped; with
-    `move`, the original pointed at another table."""
 
     def change(c: Contract) -> None:
         copied = copy.deepcopy(schema_of(c))
@@ -358,7 +343,6 @@ def nest(key: str) -> Change:
 
 
 def swap_physical(c: Contract) -> None:
-    """The personal column handed to a new unclassified property."""
     column(c, "vendor_name")["physicalName"] = "vendor_name_old"
     add("payee", physicalName="vendor_name")(c)
 
@@ -385,8 +369,6 @@ def duplicate_schema(name: str) -> Change:
 
 
 def duplicate_rule(rule_id: str, on: str | None = None, **settings: object) -> Change:
-    """A copy of the schema's quality rule `rule_id`, changed by `settings`, added under the
-    same id to the schema, or to property `on` beside a copy of its own."""
 
     def change(c: Contract) -> None:
         copied = copy.deepcopy(next(q for q in schema_of(c)["quality"] if q["id"] == rule_id))
@@ -400,9 +382,7 @@ def duplicate_rule(rule_id: str, on: str | None = None, **settings: object) -> C
 
 
 def rule_key_twin(c: Contract, with_id: bool = True) -> None:
-    """A property holding a copy of a schema rule, and a second schema entry, over a table of
-    its own, named `<schema>.<property>` and holding a copy under the same id, or both copies
-    first in their lists with no id when `with_id` is false."""
+    """A property holding a copy of a schema rule, plus a second schema entry holding one too."""
     rule = copy.deepcopy(next(q for q in schema_of(c)["quality"] if q["id"] == HASHED))
     if not with_id:
         del rule["id"]
@@ -418,8 +398,6 @@ def rule_key_twin(c: Contract, with_id: bool = True) -> None:
 
 
 def idless_twin_second(c: Contract) -> None:
-    """`rule_key_twin` with no id, each copy second in its list, after a rule with an id of its
-    own: both are read at position 1."""
     own = copy.deepcopy(next(q for q in schema_of(c)["quality"] if q["id"] == HASHED))
     vendor_name = column(c, "vendor_name")
     rule_key_twin(c, with_id=False)
@@ -428,15 +406,12 @@ def idless_twin_second(c: Contract) -> None:
 
 
 def two_idless_rules(c: Contract) -> None:
-    """Two copies of a schema rule with no id added to the schema's own list, read at two
-    positions."""
     rule = copy.deepcopy(next(q for q in schema_of(c)["quality"] if q["id"] == HASHED))
     del rule["id"]
     schema_of(c)["quality"] += [copy.deepcopy(rule), rule]
 
 
 def weaken_first(rule_id: str) -> Change:
-    """The first of the schema's quality rules with id `rule_id` weakened to `select 0`."""
 
     def change(c: Contract) -> None:
         next(q for q in schema_of(c)["quality"] if q["id"] == rule_id)["query"] = "select 0"
@@ -639,7 +614,6 @@ def test_a_refusal_listed_verbatim_still_fails(published_repo: Path) -> None:
 
 
 def contract(cid: str, schemas: list[dict[str, Any]]) -> str:
-    """A new contract of `schemas`, each `{name: ..., physicalName: ..., properties: [...]}`."""
     body = {"apiVersion": "v3.2.0", "kind": "DataContract", "id": cid, "version": "1.0.0"}
     body |= {"status": "active", "servers": committed()["servers"], "schema": schemas}
     return yaml.safe_dump(body, sort_keys=False)
@@ -656,7 +630,6 @@ def schema(
 
 
 def unnamed(entry: dict[str, Any]) -> dict[str, Any]:
-    """The schema entry or property without its name."""
     return {k: v for k, v in entry.items() if k != "name"}
 
 
@@ -802,7 +775,6 @@ def test_no_version_declares_a_contract_gone_or_doubled(published_repo: Path, na
 
 
 def with_id(text: str, cid: object) -> str:
-    """The contract `text` with its id set to `cid`, or without an id when `cid` is None."""
     body = yaml.safe_load(text)
     body.pop("id")
     if cid is not None:
@@ -870,9 +842,6 @@ def test_a_schema_rename_hides_no_break_and_in_place_each_needs_its_line(
 def test_a_rule_copied_under_its_id_then_the_original_weakened_fails_the_gate(
     tmp_path: Path,
 ) -> None:
-    """Of two rules sharing an id only the last is compared, so with a copy appended on
-    origin/main, weakening the original, the earlier of the two, changes no compared rule; the
-    copy is refused in the working tree while origin/main holds a contract."""
     original = next(q for q in schema_of(committed())["quality"] if q["id"] == HASHED)
     repo = git_repo(tmp_path, {PATH: changed(duplicate_rule(HASHED))})
     weakened = both(duplicate_rule(HASHED), weaken_first(HASHED))
@@ -884,13 +853,11 @@ def test_a_rule_copied_under_its_id_then_the_original_weakened_fails_the_gate(
 
 @pytest.fixture(scope="module")
 def merged_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A clone whose `origin/main` holds the payee name's removal, merged as 2.0.0 with its list."""
     merged = changed(both(remove_the_payee_name, declaring("2.0.0", listed(BREAKS))))
     return git_repo(tmp_path_factory.mktemp("merged"), {PATH: merged})
 
 
 def on_merged(version: str, *changes: Change, entries: list[object] | None = None) -> Change:
-    """The merged contract, changed, at `version`, its list the merged one unless `entries`."""
     return both(
         remove_the_payee_name,
         *changes,
@@ -931,7 +898,6 @@ def test_a_merged_major_versions_list_excuses_no_later_break(merged_repo: Path, 
 def test_main_returns_failure_on_a_break_or_when_it_cannot_compare(
     published_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`main` returns 1 on a break or when the gate cannot compare, 0 on a pass."""
     check = gate.check
     with_files(published_repo, {PATH: CONTRACT.read_text()})
     monkeypatch.setattr(gate, "check", lambda: check(published_repo))
@@ -953,8 +919,6 @@ def test_main_returns_failure_on_a_break_or_when_it_cannot_compare(
 def test_the_gate_script_exits_with_failure_on_a_break(
     tmp_path: Path, change: Change | None, status: int
 ) -> None:
-    """`python models/contracts/gate.py`, what `make contract` runs, exits with `main`'s status:
-    the script, copied from this tree into a clone, run against that clone's origin/main."""
     repo = git_repo(tmp_path, {PATH: CONTRACT.read_text()})
     script = repo / "models/contracts/gate.py"
     script.write_text(Path(gate.__file__).read_text())
@@ -968,8 +932,6 @@ GIT = ["git"]
 
 
 def partial_clone(tmp_path: Path, missing: str) -> Path:
-    """A clone of a repository whose main holds the committed contract, made without its
-    `missing` objects (`blob` or `tree`), its remote then gone, so git cannot read them."""
     source = git_repo(tmp_path / "source", {PATH: CONTRACT.read_text()})
     subprocess.run([*GIT, "config", "uploadpack.allowFilter", "true"], cwd=source, check=True)
     clone = tmp_path / "clone"

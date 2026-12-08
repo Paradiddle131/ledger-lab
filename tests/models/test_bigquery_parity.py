@@ -1,7 +1,4 @@
-"""The BigQuery parity check: its local half on DuckDB (what the canonical row text makes equal
-and what it tells apart), the SQL its BigQuery half sends, and its verdict, with `bq` stood in for
-by a stub that answers from a second DuckDB database. The live run is
-`python -m tests.models.bigquery_parity` against the lab project."""
+"""Tests the BigQuery parity check, with `bq` stood in for by a DuckDB-backed stub."""
 
 import json
 import subprocess
@@ -52,8 +49,6 @@ def cell(type_: str, literal: str) -> str | None:
 def test_a_cell_is_written_in_its_familys_canonical_text(
     type_: str, literal: str, text: str
 ) -> None:
-    """The DuckDB half's text for each family; the BigQuery half is expected to give the same text
-    and is checked only by a live run."""
     assert cell(type_, literal) == text
 
 
@@ -74,9 +69,6 @@ def digest(rows: str) -> tuple[int, str]:
 
 
 def test_the_digest_ignores_row_order_and_tells_these_changed_rows_apart() -> None:
-    """Row order kept out, and a changed decimal, a null in place of a decimal and a duplicated
-    row told apart; not a text cell that is U+001E alone or a U+001F inside a text cell (see the
-    module's docstring)."""
     rows = "('a', 1.50::decimal(28,6)), ('b', 2::decimal(28,6))"
     same = digest(rows)
     assert digest("('b', 2::decimal(28,6)), ('a', 1.50::decimal(28,6))") == same
@@ -112,8 +104,7 @@ def test_the_bigquery_digest_sql_of_one_column_of_each_family(type_: str, cell_s
     assert bigquery_digest_sql("intermediate", "t", [Column("c", type_)]) == expected
 
 
-# The type pairs (local, BigQuery) of the 34 relations the landed build makes, as the last live
-# parity run printed them.
+# Type pairs (local, BigQuery) that the landed build's relations hold.
 BUILT_PAIRS = [
     ("BIGINT", "INTEGER"),
     ("BOOLEAN", "BOOLEAN"),
@@ -132,10 +123,6 @@ ENV = {"LEDGER_LAB_GCP_PROJECT": "the-lab", "LEDGER_LAB_BQ_LOCATION": "us-centra
 
 
 class StubBq:
-    """`bq` answering `ls`, `show` and `query` for the relations of `remote`, each given as its
-    BigQuery column types and a DuckDB table whose digest stands in for BigQuery's, keyed by
-    `<dataset>.<relation>`, or by the relation alone for one in `intermediate`."""
-
     def __init__(self, remote: dict[str, tuple[list[Column], tuple[int, str]]]) -> None:
         self.remote = {k if "." in k else f"intermediate.{k}": v for k, v in remote.items()}
         self.calls: list[list[str]] = []
@@ -159,7 +146,6 @@ class StubBq:
 
 
 def remote_digest(rows: str, columns: str) -> tuple[int, str]:
-    """The digest BigQuery's half would give, taken with DuckDB's half over the same rows."""
     with duckdb.connect() as db:
         db.execute(f"create table r as select * from (values {rows}) as v({columns})")  # noqa: S608
         found = db.execute(duckdb_digest_sql("r", local_relations(db)["r"])).fetchone()
@@ -205,7 +191,6 @@ def test_a_relation_equal_on_both_sides_matches(
 def test_a_decimal_against_a_float_or_a_text_column_differs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remote_type: str
 ) -> None:
-    """Even when the remote cells' text, and so the digest, is the same."""
     columns = [Column("k", "STRING"), Column("amt", remote_type)]
     status, _ = run(tmp_path, monkeypatch, LOCAL, {"r": (columns, remote_digest(ROWS, "k, amt"))})
     assert status == 1
@@ -224,14 +209,12 @@ def test_a_digest_or_a_row_count_that_differs_differs(
 def test_a_row_count_alone_that_differs_differs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The same digest stubbed with another count, which the digest itself would not allow."""
     columns = [Column("k", "STRING"), Column("amt", "NUMERIC")]
     rows, digest_ = remote_digest(ROWS, "k, amt")
     assert run(tmp_path, monkeypatch, LOCAL, {"r": (columns, (rows + 1, digest_))})[0] == 1
 
 
 def test_a_renamed_column_differs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Even with the same digest."""
     columns = [Column("k", "STRING"), Column("amount", "NUMERIC")]
     status, _ = run(tmp_path, monkeypatch, LOCAL, {"r": (columns, remote_digest(ROWS, "k, amt"))})
     assert status == 1
@@ -251,7 +234,6 @@ def test_a_relation_on_one_side_only_differs(
 def test_a_relation_in_a_routed_dataset_is_compared_there(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The build's datasets are the profile's and the routing's; a relation is read where it is."""
     assert bigquery_parity.DATASETS == ("intermediate", "group_totals")
     columns = [Column("k", "STRING"), Column("amt", "NUMERIC")]
     remote = {"group_totals.r": (columns, remote_digest(ROWS, "k, amt"))}
@@ -263,8 +245,6 @@ def test_a_relation_in_a_routed_dataset_is_compared_there(
 def test_a_relation_in_two_of_the_build_datasets_differs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A copy left in the profile's dataset beside the routed one, even with the same rows; a
-    second relation matches, so the copy is the only difference."""
     columns = [Column("k", "STRING"), Column("amt", "NUMERIC")]
     same = (columns, remote_digest(ROWS, "k, amt"))
     local = LOCAL | {"s": LOCAL["r"]}
@@ -281,7 +261,6 @@ def test_nothing_compared_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 def test_each_type_pair_the_build_makes_matches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_type: str, remote_type: str
 ) -> None:
-    """A null of the local type against BigQuery's type, the digest taken from the same row."""
     select = f"select cast(null as {local_type}) as c"
     with duckdb.connect() as db:
         db.execute(f"create table r as {select}")

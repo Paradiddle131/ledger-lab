@@ -1,11 +1,5 @@
--- The landed register records, every column as landed, then what the suite's rules read: the last
--- update as a yyyymmdd number, null for a day no calendar has; the countries with their numbers
--- of records, as one text; whether the record has no real legal-form code (8888 or 9999); and,
--- from the counts the step wrote in the file's metadata, the records it left out as the
--- register's sole proprietor category, under a sole-proprietorship form, under a partnership form
--- that is no separate legal person (and of those, as a Dutch firm, 62Y3), or without a real
--- legal-form code and with a legal name that is not evidence of an organisation, and the other
--- names it blanked.
+-- Quality flags over the landed GLEIF register: each record as landed, plus the typed values and
+-- the counts of records the filter left out, read from the file's metadata.
 with countries as (
     select string_agg(country || ' ' || records, ', ' order by country) as records_of_countries
     from (

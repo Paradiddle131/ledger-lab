@@ -1,8 +1,5 @@
--- Fails on every pair of lines under one year, kind, chapter code and article number that carry
--- the same non-zero figure at the same moment: a repeat is the file's evidence that two served
--- rows are one article, so lines sharing one were split apart. The pairs listed are the
--- publisher's own error, not a split: in 2026 the Algemene Zaken article filed under chapter IIB
--- carries the Raad van State's September figure.
+-- Fails on each pair of lines sharing a non-zero figure at the same moment: the file repeats a
+-- figure across two lines of one article. `known` lists the publisher's own errors.
 {%- set figures = [
     'draft_budget_eur',
     'first_supplementary_eur',

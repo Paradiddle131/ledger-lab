@@ -1,46 +1,7 @@
-"""BigQuery's purposes: each purpose of `access/purposes.yaml` as a dataset of authorised views, the
-only way a persona reads the rows of a product the models build tables of.
+"""BigQuery's purposes: each purpose of `access/purposes.yaml` as a dataset of authorised views.
 
-A purpose's dataset is its id with `_` for `-` (`payment_review`, `group_close`, `audit`), the
-schema the local engine stores the purpose's tables in. In it, for each table the purpose lists,
-a view of that name selects exactly the purpose's columns, in the purpose's order, from the table
-as a persona read it before: for an entity-scoped product, its governed copy in the product's
-dataset (`access/row_policies.py`), and for a table with a tagged column also a view
-`<table>_masked` over the masked copy, since the row access policies give a tag's masked readers
-rows of the masked copy alone; for a group product, its own table in its dataset. A view holds no
-filter and no other logic: the row access policies and the policy tags on its source act on the
-persona querying it, so a persona reads through a view exactly what it read of the source.
-
-`platform/gcp/warehouse.tf` declares the datasets, keeps the agent out of them (a view there reads
-its source as itself), authorizes each one's views on the datasets its views read, and grants each
-persona data viewer on its purposes' datasets in place of the product's.
-
-A dataset's authorization covers every view in it, so a view the catalogues no longer give (a
-table a purpose stopped listing) would keep reading its source for the purpose's personas. Each
-run therefore lists what every purpose dataset holds (`bq ls`, its tables and its routines, free
-metadata reads) before it writes: each view the module does not generate is dropped, and anything
-else there that it did not generate (a table, a materialized view, any other kind of table, a
-routine, or a name it cannot write as text, a generated name held by something other than a view
-among them) is refused, never dropped, and stops the run before any view is written. The live
-test (`make bigquery-purposes`) holds each purpose dataset to exactly its generated views, each
-with its generated definition. A purpose removed from the catalogue leaves its dataset to
-`platform/gcp`, whose next apply removes its grants and its authorization.
-
-Views are DDL, so the owner's login runs them: `python -m access.purpose_views plan` lists the
-datasets and prints the statements, the drops first, `apply` runs them. The project comes from
-`LEDGER_LAB_GCP_PROJECT` and the location from `LEDGER_LAB_BQ_LOCATION`; nothing is written to
-disk. Views store nothing, and listing, creating and dropping one bills nothing.
-
-The owner's steps, in order, cost read before and after with `make cost-check`:
-1. a targeted `tofu apply` of the additions alone, with the product grants still in place: the
-   purpose datasets (`google_bigquery_dataset.warehouse["<purpose dataset>"]`), their views'
-   authorizations (`google_bigquery_dataset_access.purposes_read_sources`) and the purpose grants
-   (`google_bigquery_dataset_access.persona_reads_purposes`);
-2. `python -m access.purpose_views plan`, then `apply`, which also drops each view not generated;
-3. `LEDGER_LAB_PRODUCT_GRANTS=kept make bigquery-purposes`, which skips the one case that needs
-   the product grants gone;
-4. the full `tofu apply`, which removes the product grants;
-5. `make bigquery-purposes`, every case.
+A dataset's authorization covers every view in it, so each run drops stale views and stops on any
+other entry. `python -m access.purpose_views plan|apply` runs the DDL under the owner's login.
 """
 
 import json
@@ -62,15 +23,11 @@ PERSONAS = ACCESS / "personas.yaml"
 COLUMNS = ACCESS / "columns.yaml"
 PURPOSES = ACCESS / "purposes.yaml"
 AGGREGATES = ACCESS / "aggregates.yaml"
-# The model layers platform/gcp declares beside the products' and the aggregates' datasets.
 LAYERS = ("landed", "intermediate")
-# The statements are built as text, so every column in them is checked against its shape.
+# Statements are built as text, so names are checked first.
 COLUMN = re.compile(r"^[a-z][a-z0-9_]*$")
-# A name found in a purpose dataset that the module can write into a statement, as `path` checks.
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
-# The most entries one listing returns; a listing that reaches it may leave entries out. BigQuery's
-# routine listing refuses more than 1000 (`maxResults must be less than or equal to the maximum of
-# 1000`), so both listings ask for 1000.
+# BigQuery refuses a listing above 1000.
 LISTED = 1000
 VIEW_KIND = "VIEW"
 ROUTINE_KIND = "ROUTINE"
@@ -84,10 +41,6 @@ class PurposeError(ValueError):
 
 @dataclass(frozen=True)
 class View:
-    """One view of a purpose's dataset: the purpose, the view, the source it selects from, the
-    purpose's columns of it, and whom its source's rows are for (`all`, or `clear` or `masked` for
-    a table with a tagged column, as `access/row_policies.py` names a governed copy's readers)."""
-
     purpose: str
     dataset: str
     name: str
@@ -99,7 +52,6 @@ class View:
     audience: str
 
     def select(self, project: str) -> str:
-        """The view's query: the purpose's columns of its source, and nothing else."""
         for column in self.columns:
             if not COLUMN.fullmatch(column):
                 raise PurposeError(f"{column!r} is not a column name")
@@ -116,9 +68,6 @@ class View:
 
 @dataclass(frozen=True)
 class Found:
-    """An entry a purpose dataset holds: its name and kind, a table's type as `bq ls` gives it
-    (`VIEW`, `TABLE`, `MATERIALIZED_VIEW` and the like) or `ROUTINE`."""
-
     dataset: str
     name: str
     kind: str
@@ -157,7 +106,6 @@ def _listed(answer: str, dataset: str, reference: str, key: str, kind: str | Non
 
 
 def contents(project: str, where: str, dataset: str, run: Run) -> list[Found]:
-    """Every table, view and routine a purpose dataset holds, by `bq ls`."""
     tables = run(list_command(project, where, dataset))
     routines = run(list_command(project, where, dataset, "--routines"))
     return [
@@ -168,16 +116,12 @@ def contents(project: str, where: str, dataset: str, run: Run) -> list[Found]:
 
 @dataclass(frozen=True)
 class Drift:
-    """What the purpose datasets hold beyond the generated views: the views to drop, the entries
-    refused (never dropped) and the generated views missing."""
-
     stale: tuple[Found, ...]
     refused: tuple[Found, ...]
     missing: tuple[View, ...]
 
     def refusal(self) -> str:
-        """One line naming each refused entry by dataset and kind, and by name where the name is
-        one the module could write; a name outside that shape is only counted."""
+        """One line naming each refused entry; a name it cannot write is only counted."""
         named = [
             f"{e.dataset}.{e.name} ({e.kind.lower()})"
             for e in self.refused
@@ -193,8 +137,7 @@ class Drift:
 
 
 def drift(generated: Sequence[View], found: Sequence[Found]) -> Drift:
-    """The found entries the generated views do not account for: a view of a name the module
-    could write and does not generate is stale, anything else not a generated view is refused."""
+    """Stale views are views no longer generated; anything else not generated is refused."""
     wanted = {(v.dataset, v.name) for v in generated}
     stale: list[Found] = []
     refused: list[Found] = []
@@ -213,7 +156,6 @@ def drop_sql(project: str, entry: Found) -> str:
 
 
 def definition(project: str, where: str, dataset: str, name: str, run: Run) -> str:
-    """A view's stored query, by `bq show`."""
     answer = run(bq(project, where, "--format=json", "show", f"{project}:{dataset}.{name}"))
     try:
         return str(json.loads(answer)["view"]["query"])
@@ -224,8 +166,7 @@ def definition(project: str, where: str, dataset: str, name: str, run: Run) -> s
 
 
 def same_query(stored: str, generated: str) -> bool:
-    """A stored view query against the generated one, compared without spacing, case or a trailing
-    semicolon."""
+    """Compares two queries without spacing, case or a trailing semicolon."""
 
     def normal(text: str) -> str:
         return re.sub(r"\s+", " ", text).strip().rstrip(";").strip().lower()
@@ -234,7 +175,6 @@ def same_query(stored: str, generated: str) -> bool:
 
 
 def survey(generated: Sequence[View], project: str, where: str, run: Run) -> Drift:
-    """Each purpose dataset's contents against its generated views."""
     found = [
         entry
         for dataset in sorted({v.dataset for v in generated})
@@ -248,13 +188,10 @@ def load(file: Path) -> dict[str, Any]:
 
 
 def dataset_of(name: str) -> str:
-    """A dataset id from a product's or a purpose's id: underscores, not hyphens."""
     return name.replace("-", "_")
 
 
 def declared_datasets(catalogue: Mapping[str, Any], aggregates: Mapping[str, Any]) -> set[str]:
-    """Every other dataset `platform/gcp` declares: the layers, one per product and one per
-    product with aggregate tables."""
     products = {dataset_of(p["id"]) for p in catalogue["data_products"]}
     return {*LAYERS, *products, *(f"{dataset_of(p)}_aggregates" for p in aggregates["products"])}
 
@@ -262,8 +199,6 @@ def declared_datasets(catalogue: Mapping[str, Any], aggregates: Mapping[str, Any
 def purpose_datasets(
     purposes: Mapping[str, Any], catalogue: Mapping[str, Any], aggregates: Mapping[str, Any]
 ) -> dict[str, str]:
-    """Each purpose's dataset, by purpose id; refuses two purposes on one dataset and a purpose
-    whose dataset is another dataset platform/gcp declares."""
     found: dict[str, str] = {}
     taken = declared_datasets(catalogue, aggregates)
     for purpose in purposes["purposes"]:
@@ -282,8 +217,6 @@ def views(
     purposes: Mapping[str, Any],
     aggregates: Mapping[str, Any],
 ) -> list[View]:
-    """Every purpose's views, in the purposes' and their tables' order; refuses a table no product
-    has, a purpose persona with no row grant on the table's product, and two views of one name."""
     datasets = purpose_datasets(purposes, catalogue, aggregates)
     products = {
         table: product
@@ -343,16 +276,13 @@ def plan(
     aggregates: Mapping[str, Any],
     project: str,
 ) -> list[str]:
-    """The statements the owner runs: every purpose view, created or replaced."""
     return [v.sql(project) for v in views(catalogue, columns, purposes, aggregates)]
 
 
 def run_plan(
     generated: Sequence[View], project: str, where: str, run: Run, write: bool
 ) -> tuple[list[str], list[str]]:
-    """The drops of every stale view, then the generated views; with `write`, each is run. The
-    drops run first, so a view the catalogues took away stops reading its source even when the
-    rest is refused; a refused entry stops the run before any view is written."""
+    """Drops go first, so a removed view stops reading its source even if the run is refused."""
     found = survey(generated, project, where, run)
     drops = [drop_sql(project, e) for e in found.stale]
     for statement in drops if write else []:

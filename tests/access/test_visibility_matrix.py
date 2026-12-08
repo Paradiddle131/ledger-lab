@@ -1,15 +1,5 @@
-"""The visibility matrix in `access/visibility.yaml`: complete, dutiful and agreeing with the
-grants that produce it.
-
-The matrix is the outcome the access tests act out as each persona; the grants in
-`access/personas.yaml`, the tag readers in `access/columns.yaml`, the purposes in
-`access/purposes.yaml` and the BigQuery grants `platform/gcp` generates from them are the
-mechanism. The matrix must state one cell for every
-persona, product, entity and tag of the catalogues, every cell must be what the mechanism gives,
-and the cells must keep the personas' duties, so a change made to a catalogue and the matrix
-together still fails when it breaks a duty. The planted failures act on an invented catalogue
-written here, so a change to the real catalogues moves none of them.
-"""
+"""The visibility matrix in `access/visibility.yaml`: complete, dutiful, and agreeing with the
+grants."""
 
 import copy
 import json
@@ -35,25 +25,16 @@ from tests.platform.test_access_rules import (
 )
 
 MATRIX = Path(__file__).resolve().parents[2] / "access/visibility.yaml"
-# The conflicting pairs of duties, one definition shared with the access review.
 CONFLICTS = yaml.safe_load((MATRIX.parent / "review.yaml").read_text())["conflicts"]
-# A product cell's place: persona, product and, for an entity-scoped product, the entity.
 Key = tuple[str, str, str | None]
 Doc = dict[str, Any]
-# The cell each access in access/personas.yaml gives, stated here apart from the matrix; a persona
-# with no grant on a product, or on an entity of it, is denied there.
 CELL = {"read": "clear", "aggregate": "aggregate", "edit": "edit", "draft": "draft", "post": "post"}
 ACCESS = {cell: access for access, cell in CELL.items()}
-# The cells that take a BigQuery dataset role, as the generated grants give it to their access.
 DATASET_ROLE = {CELL[access]: role for access, role in DATASET_ROLES.items()}
 KINDS = ("clear", "masked")
-# The cells that reach rows, those that only aggregate them, and those that change something.
 ROWS = {"clear", "edit"}
 WRITES = {"edit", "draft", "post"}
-# Each group product of figures summed from an entity-scoped product's rows, stated here: a
-# group-totals row sums one entity's figures of a span and basis, so read in clear it can cover
-# fewer payees than the minimum group, and a persona that reads payments in aggregate reads it in
-# aggregate too, or not at all.
+# A group-totals row in clear can cover fewer payees than the minimum.
 SUMMED_FROM = {"group-totals": "payments"}
 
 
@@ -76,7 +57,7 @@ def product_cells(matrix: Doc) -> Iterator[tuple[Key, str]]:
 
 
 def row_cells(row: Doc, products: list[str] | None = None) -> set[str]:
-    """The cells of one persona's row, on the products named or on all of them."""
+    """The cells of one persona's row."""
     return {
         cell
         for product, cells in row["products"].items()
@@ -86,8 +67,7 @@ def row_cells(row: Doc, products: list[str] | None = None) -> set[str]:
 
 
 def reader_role(cell: str) -> str | None:
-    """The tag role a column cell needs: its own kind, and none for a denied cell, which a persona
-    states exactly when it reads no rows of a product carrying a tagged column."""
+    """The tag role a column cell needs; none for a denied cell."""
     return None if cell == "denied" else cell
 
 
@@ -121,11 +101,7 @@ def gaps(matrix: Doc, access: Doc, columns: Doc) -> list[str]:
 
 
 def contradictions(matrix: Doc, access: Doc, columns: Doc) -> list[str]:
-    """Every cell the grants or the tag readers do not give, and every grant with no cell.
-
-    A column cell is what the persona observes: denied exactly when it reads no rows of a product
-    with a tagged column in the column list, and then the persona holds no reader role on the tag.
-    """
+    """Every cell the grants or tag readers do not give, and every grant with no cell."""
     granted: dict[Key, str] = {
         (g["persona"], g["product"], g.get("entity")): CELL[g["access"]] for g in access["grants"]
     }
@@ -186,8 +162,6 @@ def duty_breaches(
     if len(paid) != 1:
         found.append(f"payables-clerk payments: one entity's rows, the matrix gives {len(paid)}")
     for persona, row in matrix["personas"].items():
-        # The conflicting pairs of duties in access/review.yaml, which the access review checks on
-        # the grants, held here on the cells: a persona's cells hold a pair's two sides.
         held = [
             Grant(product, e, ACCESS[c])
             for (p, product, e), c in cells
@@ -213,12 +187,11 @@ def duty_breaches(
     return found
 
 
-# A product read through purposes: by persona, the datasets of its purposes that read the product.
 Routes = Mapping[str, Mapping[str, set[str]]]
 
 
 def purpose_routes(purposes: Doc, tables: Mapping[str, str]) -> dict[str, dict[str, set[str]]]:
-    """Each product a purpose reads a table of, by persona, the datasets of its purposes there."""
+    """Each product a purpose reads, by persona, with the datasets of its purposes."""
     routes: dict[str, dict[str, set[str]]] = {}
     for purpose in purposes["purposes"]:
         for table in purpose["tables"]:
@@ -234,15 +207,7 @@ def bigquery_contradictions(
     readers: Mapping[str, set[tuple[str, str]]],
     routes: Routes | None = None,
 ) -> list[str]:
-    """Where the BigQuery grants differ from what the matrix needs.
-
-    A product cell of clear or edit on any entity needs its dataset role (the row rule within the
-    dataset is the table's row access policies), every other cell no role; on a product read
-    through purposes (`routes`) a clear cell needs data viewer on each of the persona's purposes'
-    datasets that read it instead, an edit cell there has no grant that writes, and a clear cell
-    no purpose of the persona reads is reported; a column cell needs the reader role
-    `reader_role` names, and a denied one none.
-    """
+    """BigQuery grants that differ from what each cell needs."""
     routes = routes or {}
     needed: set[tuple[str, str, str]] = set()
     unserved: list[str] = []
@@ -285,7 +250,7 @@ def bigquery_contradictions(
 
 
 def repeated_keys(text: str) -> list[str]:
-    """Keys written twice in one mapping, which a YAML load would silently collapse into one."""
+    """Keys written twice in one mapping, which a YAML load collapses silently."""
     repeated: list[str] = []
     nodes: list[yaml.Node] = [yaml.compose(text)]
     while nodes:
@@ -326,8 +291,6 @@ def test_the_matrix_keeps_the_personas_duties(visibility: Doc, access: Doc) -> N
 def test_the_matrix_agrees_with_the_bigquery_grants_as_the_access_rules_tests_derive_them(
     visibility: Doc, purposes: Doc
 ) -> None:
-    # `tests/platform/test_access_rules.py` derives these from the catalogues and pins the HCL's
-    # generating expressions to the same rule; the tofu twin below reads what OpenTofu evaluates.
     readers = {kind: expected_readers(kind) for kind in KINDS}
     grants = expected_dataset_grants() | {
         (p, d, DATASET_ROLES["read"]) for p, d in expected_purpose_grants()
@@ -356,8 +319,6 @@ def test_the_matrix_agrees_with_the_bigquery_grants_tofu_evaluates(
     assert bigquery_contradictions(visibility, grants, readers, routes) == []
 
 
-# An invented catalogue, tag list and matrix, in the shapes of the real ones, that the planted
-# failures below change: two entities, the real products' ids and the personas the duties name.
 FIXTURE_ACCESS = """
 entities: [{id: east}, {id: west}]
 data_products:
@@ -464,10 +425,8 @@ personas:
       audit-log: denied
     columns: {account: denied}
 """
-# The invented catalogue's group product summed from its payments.
 FIXTURE_SUMMED = {"totals": "payments"}
 VIEWER, EDITOR = DATASET_ROLES["read"], DATASET_ROLES["edit"]
-# The BigQuery grants the generated configuration would give the invented catalogue.
 FIXTURE_DATASET_GRANTS = {
     ("payables-clerk", "payments", VIEWER),
     *(
@@ -517,7 +476,6 @@ def test_a_key_written_twice_is_found() -> None:
     assert repeated_keys(entity_twice) == ["east"]
 
 
-# Changes the matrix, the catalogue or the tags in place; what it returns is ignored.
 Mutation = Callable[[Doc, Doc, Doc], object]
 
 
@@ -549,7 +507,7 @@ def set_cell(matrix: Doc, persona: str, product: str, entity: str | None, cell: 
 def give(
     matrix: Doc, access: Doc, persona: str, product: str, entity: str | None, cell: str
 ) -> None:
-    """Change a cell and its grant together, as a coordinated change to both files would."""
+    """Change a cell and its grant together."""
     set_cell(matrix, persona, product, entity, cell)
     access["grants"] = [
         g
@@ -564,7 +522,6 @@ def set_column(matrix: Doc, persona: str, cell: str) -> None:
     matrix["personas"][persona]["columns"]["account"] = cell
 
 
-# Each contradiction planted in the grants, the tag readers or the matrix, and what it reports.
 CONTRADICTIONS: dict[str, tuple[Mutation, list[str]]] = {
     "a denied cell with a read grant": (
         lambda m, a, c: a["grants"].append(
@@ -666,7 +623,6 @@ def test_a_planted_contradiction_is_reported(planted: str) -> None:
     assert contradictions(matrix, access, columns) == reported
 
 
-# Each duty broken by a change to the grants and the matrix together, and what it reports.
 BREACHES: dict[str, tuple[Mutation, list[str]]] = {
     "the agent operator given clear payments": (
         lambda m, a, c: (
@@ -809,7 +765,6 @@ def test_a_bigquery_grant_the_matrix_needs_and_lacks_or_does_not_need_is_reporte
     ]
 
 
-# The invented catalogue's payments read through two purposes, as the purposes' datasets.
 FIXTURE_ROUTES = {
     "payments": {
         "payables-clerk": {"review"},
@@ -831,8 +786,6 @@ def test_a_product_read_through_purposes_needs_its_purposes_datasets_in_place_of
     matrix, _, _ = fixture()
     readers = fixture_readers()
     assert bigquery_contradictions(matrix, FIXTURE_PURPOSE_GRANTS, readers, FIXTURE_ROUTES) == []
-    # The product's own role left beside the purposes', a purpose grant lost, and one given to a
-    # persona whose cells read nothing there.
     grants = {
         *FIXTURE_PURPOSE_GRANTS,
         ("auditor", "payments", VIEWER),
@@ -843,7 +796,6 @@ def test_a_product_read_through_purposes_needs_its_purposes_datasets_in_place_of
         f"auditor payments {VIEWER}: BigQuery grants it, no matrix cell needs it",
         f"metric-owner review {VIEWER}: BigQuery grants it, no matrix cell needs it",
     ]
-    # A clear cell no purpose of the persona serves, and an edit cell, which no view writes.
     routes = {"payments": {p: d for p, d in FIXTURE_ROUTES["payments"].items() if p != "approver"}}
     set_cell(matrix, "auditor", "payments", "west", "edit")
     assert bigquery_contradictions(matrix, FIXTURE_PURPOSE_GRANTS, readers, routes) == [

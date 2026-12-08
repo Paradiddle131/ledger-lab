@@ -1,14 +1,7 @@
 """Run the MetricFlow command line (`mf`) with its update check off and every network call refused.
 
-The command asks PyPI for a newer release of itself on every run (the `update_checker` package
-sends one request to pypi.org for the package's JSON) and offers no way to turn that off, so this
-runner replaces the check with none. Run it isolated (`python -I`), so nothing in the folder you
-run from can stand in for a module of MetricFlow's; it installs the refusal of `refusal.py`
-beside it before anything else is imported.
-
-    DBT_PROJECT_DIR=models DBT_PROFILES_DIR=models \
-        uv run python -I semantics/offline/offline_mf.py <mf arguments>
-"""
+Its update check asks PyPI on every run, so this runner replaces it. It runs isolated (`python
+-I`), so nothing in the working folder can stand in for a MetricFlow module."""
 
 import sys
 from pathlib import Path

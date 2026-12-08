@@ -1,6 +1,7 @@
-"""The metric context (`semantics/context.json`, from `python -m semantics.export`): the committed
-file is the fresh export, one changed definition changes that metric's entry alone, and the export
-refuses what is out of step."""
+"""The metric context (`semantics/context.json`) written by `python -m semantics.export`.
+
+Checks that the committed file is a fresh export and that one changed definition changes only
+that metric's entry."""
 
 import json
 import subprocess
@@ -17,8 +18,7 @@ Block = dict[str, Any]
 CHANGED = "duplicate_payment_amount_rate"
 PAYMENTS = "semantics/metricflow/payments.yml"
 VERIFIED = "semantics/verified_queries.yaml"
-# The tree a fresh export reads: the dbt project, the definitions, the export and the gate it uses,
-# with the files that name the gate's BigQuery environment, so the copy shares that environment.
+# The copy holds the files that name the gate's BigQuery environment.
 TREE = tracked(
     "models", "semantics", "platform/group_env.py", "pyproject.toml", "uv.lock", ".python-version"
 )
@@ -42,7 +42,6 @@ QUERY_CHANGED = "    metric: duplicate_payment_amount_rate\n    version: 2\n"
 
 @pytest.fixture(scope="module")
 def fresh() -> Block:
-    """A fresh export of the working tree."""
     return export.context()
 
 
@@ -59,7 +58,6 @@ def test_the_committed_export_is_current(fresh: Block) -> None:
 
 
 def edited(fresh: Block, change: Any) -> str:
-    """The fresh export's text with `change` applied to a copy of its content."""
     copy = json.loads(export.render(fresh))
     change(copy)
     return export.render(copy)
@@ -115,7 +113,6 @@ def test_one_definition_changed_changes_that_metric_alone(fresh: Block, tmp_path
     text = export.render(after)
     assert str(tmp_path) not in text and str(export.REPO) not in text
 
-    # The committed export in the copy is now stale: the command says so, then rewrites it.
     command = [sys.executable, "-m", "semantics.export"]
     stale = subprocess.run([*command, "--check"], cwd=repo, capture_output=True, text=True)
     assert stale.returncode == 1, stale.stdout + stale.stderr

@@ -1,5 +1,3 @@
--- Euros to euros, and any known currency to itself, is the amount unchanged on a day the rates
--- cover, a closed day included.
 with postings as (
     select cast('2024-03-27' as date) as posted_on, 'EUR' as currency, 1234.56 as amount
     union all

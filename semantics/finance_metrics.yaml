@@ -1,7 +1,4 @@
-# The finance metrics the platform promises, each with the MetricFlow metrics that answer it
-# (`semantics/metricflow/`, each marked `role: headline` in its meta) or, where the public data
-# cannot answer it, why not. Consumers read this file to know what exists and what does not.
-# Shape: semantics/finance_metrics.schema.json.
+# Finance metrics the platform promises, each answered by MetricFlow metrics or marked unanswerable with the reason.
 
 finance_metrics:
   - id: spend-against-award

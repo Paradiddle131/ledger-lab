@@ -1,15 +1,5 @@
-# The payments data product's contract, in the Open Data Contract Standard: the mart's columns in
-# order, their types, nullability and accepted values, what each means, and the rules its rows keep.
-# `make contract` compares it, matched by its id, with the contract on origin/main: the Data
-# Contract CLI's breaking comparison, its quality rules by id, and what it describes by normalised
-# table and physical column. A break the CLI grades as an error, or a quality rule gone or changed
-# beyond its wording, passes only under a higher major `version` whose `breakingChanges` custom
-# property lists exactly the breaks found, each as the gate reports it and with a reason; the cases
-# that fail under any version, and what the gate does not check, are listed in
-# models/contracts/gate.py's docstring. `make contract-test` runs
-# `datacontract test` over the local dbt build, through a copy in the CLI's older DuckDB format (the
-# `local` server's file); the tests run it over the sample and the landed builds. The descriptions
-# are the dbt docs' text (models/models/marts/payments/), held equal by a test.
+# Payments contract (Open Data Contract Standard); `make contract` gates breaking changes.
+
 apiVersion: v3.2.0
 kind: DataContract
 id: payments
@@ -41,11 +31,8 @@ schema:
       columns hold the published `vendor_name` split by the hash each value carries and the
       document numbers a clear column may show.
     properties:
-      # Not classified personal: it names one payment, not a payee. On a hashed row it is a hash of
-      # the row as landed, hashed name included, so it cannot be recomputed from the publisher's
-      # files without the hash key, and each of a payee's payments gets its own key, so it links
-      # nothing the row does not already show. `document_number` is personal: on the UK's rows a
-      # keyed hash ties together a paying body's rows carrying a number its hidden rows carry.
+      # Not personal: a payment key is a hash of its row, not recomputable without the key.
+      # `document_number` is personal: on UK rows a keyed hash links a body's rows.
       - name: payment_key
         logicalType: string
         physicalType: VARCHAR
@@ -153,9 +140,7 @@ schema:
           That they are the same payment served again rests on paid totals, not on the City saying so: with repeats left out, more contracts are paid exactly their award after revisions than with them.
           Two rows the same but for the vendor name, neither with a department, are not flagged: nothing beside the name pairs them, and a wrong flag would drop a real payment from every total.
           For the UK department no row is flagged: its rows identical as landed are consecutive rows under one transaction number, and nothing in the files tells those identical in every served cell from two equal lines of one document, while hashed ones that differ in the description the landing drops are certainly separate lines (`int_uk_transport__payments` gives the evidence).
-      # Added after the contract was published, each nullable since it holds a value on only some
-      # rows. The person key is personal; the clear name and reference are not, since neither
-      # ever holds a value of a hashed payee's row.
+      # Added later; nullable, as only some rows hold a value.
       - name: vendor_organisation_name
         logicalType: string
         physicalType: VARCHAR

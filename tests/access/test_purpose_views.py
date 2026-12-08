@@ -1,26 +1,4 @@
-"""BigQuery's purposes (`access/purpose_views.py`): a dataset of authorised views per purpose of
-`access/purposes.yaml`, each view the purpose's columns of a table as a persona read it before.
-
-Offline: one dataset per purpose, its id the purpose's with `_` for `-`, and no other declared
-dataset's; one view per table the purpose lists, and for a governed copy with a tagged column one
-more over its masked copy; each view exactly the purpose's columns, in its order, from the product's
-dataset (never the marts), with no filter; the datasets and sources the ones `platform/gcp`
-declares; refusals of what the module cannot write; the command refusing a session with no lab
-project. The live checks below also run here over a simulated warehouse that applies the row access
-policies and dataset grants the catalogues give, and over one changed per kind of fault, each of
-which they report in one line.
-
-Live, on the owner's machine (`bigquery_persona`, `make bigquery-purposes`), as each human persona:
-through each view of its purposes it reads exactly the rows, per entity, by count and a digest of
-the purpose's columns, that the same query returns from the view's source copy for its entities as
-an identity that reads every row (the publisher, for a governed copy; the login running the test,
-the project's owner, for a group product, which no persona or the publisher reads once the product
-grants go), of the copy its tag treatment gives, and none of the other copy; it is refused every
-other purpose's dataset; and, once the product grants are removed, every source dataset directly.
-That run is the proof that a row access policy acts as the persona querying through an authorised
-view. With `LEDGER_LAB_PRODUCT_GRANTS=kept`, while the product grants are still applied, the last
-case skips.
-"""
+"""Authorised views of BigQuery's purposes, checked offline and live."""
 
 import copy
 import json
@@ -81,7 +59,6 @@ def purposes() -> Doc:
 
 
 def products_of(access: Doc) -> dict[str, Doc]:
-    """Each product table's product, read independently of the module."""
     return {t: p for p in access["data_products"] for t in p.get("tables", [])}
 
 
@@ -116,7 +93,6 @@ def test_the_datasets_and_sources_are_the_ones_platform_gcp_declares(
     assert {v.dataset for v in found} == set(expected_purpose_datasets().values())
     assert {(v.dataset, v.source_dataset) for v in found} == expected_purpose_sources()
     assert {v.dataset for v in found} <= expected_datasets()
-    # The governed copy and a group product's own table, never the marts dbt replaces.
     assert "intermediate" not in {v.source_dataset for v in found}
 
 
@@ -148,8 +124,7 @@ def test_the_masked_copys_view_is_for_the_tags_masked_readers_and_the_tables_for
     assert by_name[("payment_review", "payments")].audience == "clear"
     assert by_name[("payment_review", "payments_masked")].audience == "masked"
     assert by_name[("group_close", "group_totals")].audience == "all"
-    # Group close lists no tagged column, and its persona is a tag's masked reader: it reads the
-    # payments rows through the masked copy's view.
+    # Group close lists no tagged column: it reads the masked copy.
     group_close = by_name[("group_close", "payments_masked")]
     assert not set(group_close.columns) & tagged(columns, "payments", "payments")
     assert "group-controller" not in (clear_readers(columns, "payments", "payments") or set())
@@ -245,11 +220,9 @@ LAB = {"LEDGER_LAB_GCP_PROJECT": PROJECT, "LEDGER_LAB_BQ_LOCATION": WHERE}
 
 
 class Bq:
-    """A stand-in for `bq`: what each purpose dataset holds, as `bq ls` lists its tables and its
-    routines, and each statement it was given, dropping or creating the views they name."""
+    """A stand-in for `bq` over a simulated set of purpose datasets."""
 
     def __init__(self, held: dict[str, list[tuple[str, str]]]) -> None:
-        # Each dataset's entries as (name, kind), a routine's kind `ROUTINE`.
         self.held = {d: list(entries) for d, entries in held.items()}
         self.commands: list[list[str]] = []
         self.statements: list[str] = []
@@ -322,7 +295,6 @@ def test_apply_lists_each_purpose_dataset_then_writes_its_views_capped(
     assert listed == [f"{PROJECT}:{d}" for d in datasets for _ in ("tables", "routines")]
     assert stub.statements == plan(access, columns, purposes, aggregates, PROJECT)
     assert "12 views written, 0 not generated dropped" in capsys.readouterr().out
-    # A second apply over what the first wrote finds nothing to drop.
     stub.commands.clear()
     stub.statements.clear()
     assert main(["apply"], LAB) == 0
@@ -357,8 +329,6 @@ def narrowed(purposes: Doc, purpose: str, *tables: str) -> Doc:
 def test_a_view_a_purpose_no_longer_lists_is_dropped_before_any_view_is_written(
     purpose: str, tables: list[str], dropped: list[tuple[str, str]]
 ) -> None:
-    """The views written before stay in the dataset, under its authorization on the source, until
-    a run drops them: `plan` prints the drops and runs nothing, `apply` runs them first."""
     access, columns, purposes, aggregates = catalogues()
     before = views(access, columns, purposes, aggregates)
     after = views(access, columns, narrowed(purposes, purpose, *tables), aggregates)
@@ -411,7 +381,6 @@ def test_anything_else_in_a_purpose_dataset_is_refused_never_dropped_and_stops_t
     generated = views(access, columns, purposes, aggregates)
     held = generated_held(generated)
     held["group_close"] = [e for e in held["group_close"] if e[0] != entry[0]]
-    # Beside it, a stale view, which is still dropped.
     held["group_close"] += [entry, ("gone", "VIEW")]
     stub = Bq(held)
     with pytest.raises(PurposeError) as refused:
@@ -476,9 +445,6 @@ def test_the_survey_names_the_views_missing_and_a_stored_query_is_compared_as_wr
         definition(PROJECT, WHERE, "payment_review", "payments", lambda _: "{}")
 
 
-# The live checks, written over a warehouse that answers the summaries they compare, so they run
-# live as each persona and offline over a simulated warehouse alike.
-
 ENTITY = "entity_id"
 SAFE = re.compile(r"^[a-z][a-z0-9_]*$")
 ENTITY_ID = re.compile(r"^[a-z][a-z0-9-]*$")
@@ -488,16 +454,14 @@ class Warehouse(Protocol):
     def summary(
         self, dataset: str, table: str, columns: Sequence[str], entities: frozenset[str] | None
     ) -> list[tuple[Any, ...]]:
-        """Per entity (when the columns hold `entity_id`), the rows' count and a digest of the
-        columns, of the entities given or every row."""
+        """Row count and digest per entity, of the given entities or every row."""
         ...
 
     def count(self, dataset: str, table: str) -> int: ...
 
 
 def digested(view: View, columns: Doc) -> tuple[str, ...]:
-    """The view's columns its source's every-row reader may read: a tagged column of the clear copy
-    is left out, since its policy tag refuses it to any account without the tag's clear role."""
+    """A clear copy's tagged columns are left out: their tags refuse them."""
     if view.audience != "clear":
         return view.columns
     tags = tagged(columns, view.product, view.table)
@@ -507,9 +471,7 @@ def digested(view: View, columns: Doc) -> tuple[str, ...]:
 def split_summary(
     warehouse: Warehouse, dataset: str, table: str, digest: Sequence[str]
 ) -> list[tuple[tuple[str, ...], list[tuple[Any, ...]]]]:
-    """The summary of every row the warehouse shows of the columns, in parts of columns, each
-    part keeping `entity_id`, where BigQuery refuses the whole as over the persona's bytes-billed
-    cap (`access/bigquery.py`'s `in_parts`)."""
+    """Summary in parts of columns, each keeping `entity_id`, when BigQuery refuses the whole."""
     return in_parts(
         lambda part: warehouse.summary(dataset, table, part, None), digest, keep=(ENTITY,)
     )
@@ -532,8 +494,7 @@ def reads_through_purposes(
     as_persona: Warehouse,
     reference: Callable[[View], Warehouse],
 ) -> list[str]:
-    """Each view of the persona's purposes against its source as an every-row reader reads it:
-    the persona's copy holds exactly its entities' rows, the other copy none."""
+    """Failures of each purpose view against its source, as an every-row reader reads it."""
     mine = {p["id"] for p in purposes["purposes"] if persona in p["personas"]}
     reads = identity(access, persona).reads
     failures = []
@@ -585,16 +546,9 @@ def sources(found: Sequence[View]) -> list[tuple[str, str]]:
     return sorted({(v.source_dataset, v.source) for v in found})
 
 
-# The simulated warehouse: the governed copies under one row access policy per entity granted as
-# access/row_policies.py grants them, a group product's table for all its readers, each view
-# reading its source as its querying persona, and dataset grants as platform/gcp gives them.
-
-
 @dataclass
 class Simulated:
-    """BigQuery as the catalogues set it up, with a fault to plant: `leak` lets the views read
-    every row of their source, `granted` adds a dataset a persona reads, `same_copy` gives the
-    masked readers rows of the clear copy too."""
+    """BigQuery as the catalogues set it up, with the faults a test can plant."""
 
     access: Doc
     columns: Doc
@@ -603,7 +557,7 @@ class Simulated:
     leak: bool = False
     granted: dict[str, set[str]] = field(default_factory=dict)
     same_copy: bool = False
-    # The most columns one summary may name before it is refused as over the bytes-billed cap.
+    # Columns one summary may name before BigQuery refuses it.
     cap: int | None = None
     tables: dict[tuple[str, str], list[dict[str, str]]] = field(init=False)
     summaries: list[tuple[str, ...]] = field(init=False, default_factory=list)
@@ -639,7 +593,7 @@ class Simulated:
         return held | self.granted.get(persona, set())
 
     def visible(self, persona: str | None, dataset: str, table: str) -> list[dict[str, str]]:
-        """The source's rows the persona gets, by the row access policies or a group table."""
+        """Rows the persona may read, by its row access policy or as a group table."""
         rows = self.tables[(dataset, table)]
         if persona is None or dataset != "payments" or self.leak:
             return rows
@@ -692,7 +646,6 @@ class Simulated:
 
 
 def offline_run(simulated: Simulated, access: Doc, columns: Doc, purposes: Doc) -> list[str]:
-    """Every live check, for every human persona, over the simulated warehouse."""
     failures: list[str] = []
     for persona in (p["id"] for p in access["personas"] if p["kind"] == "human"):
         session = simulated.as_persona(persona)
@@ -789,8 +742,6 @@ def test_the_live_checks_report_each_kind_of_fault_in_one_line(
         assert "\n" not in failure and PROJECT not in failure
 
 
-# Live, as each persona, on the owner's machine.
-
 PRODUCT_GRANTS = "LEDGER_LAB_PRODUCT_GRANTS"
 
 
@@ -801,8 +752,7 @@ def summary_sql(
     columns: Sequence[str],
     entities: frozenset[str] | None,
 ) -> str:
-    """Per entity, the rows' count and an order-free digest of the columns, as text, so every
-    reader's answer compares as given; names checked against their shapes, as the text is SQL."""
+    """Per entity: the row count and a column digest, as text; names are checked for SQL."""
     for name in (dataset, table, *columns):
         if not SAFE.fullmatch(name):
             raise PurposeError(f"{name!r} is not a dataset, table or column name")
@@ -853,8 +803,6 @@ def test_the_summary_compares_counts_and_a_digest_per_entity_of_the_entities_giv
 
 @dataclass
 class Live:
-    """A warehouse read by one identity: a persona's session, the publisher or the login."""
-
     project: str
     run: Callable[[str], list[tuple[Any, ...]]]
 
@@ -872,8 +820,7 @@ READ: dict[tuple[str, str], list[tuple[Any, ...]]] = {}
 
 
 def as_publisher(project: str) -> Callable[[str], list[tuple[Any, ...]]]:
-    """The publisher reads every row of a governed copy (its row access policy is `TRUE`), and
-    no tagged column of the clear copy, which the summaries leave out; each answer read once."""
+    """The publisher reads every row of a governed copy, each answer once."""
 
     def run(sql: str) -> list[tuple[Any, ...]]:
         if ("publisher", sql) not in READ:
@@ -888,9 +835,7 @@ def as_publisher(project: str) -> Callable[[str], list[tuple[Any, ...]]]:
 
 
 def as_login(project: str, where: str) -> Callable[[str], list[tuple[Any, ...]]]:
-    """The login running the test, the project's owner, reads a group product's table, which no
-    persona or the publisher reads once the product grants go; by `bq`, capped as the module's
-    statements are, each answer read once."""
+    """The test's login reads a group product's table, by `bq`."""
 
     def run(sql: str) -> list[tuple[Any, ...]]:
         if ("login", sql) not in READ:
@@ -956,8 +901,6 @@ def test_each_persona_is_refused_every_other_purposes_views(
 def test_each_persona_is_refused_the_source_datasets_the_purpose_views_read(
     as_persona_on_bigquery: Callable[[str], PersonaSession], human: str
 ) -> None:
-    """Holds once the product grants are removed; skipped while `LEDGER_LAB_PRODUCT_GRANTS=kept`
-    says they are still applied."""
     from gcp_project import lab_project
 
     kept = os.environ.get(PRODUCT_GRANTS, "").strip()
@@ -976,9 +919,6 @@ def test_each_persona_is_refused_the_source_datasets_the_purpose_views_read(
 def test_each_purpose_dataset_holds_exactly_its_generated_views(
     as_persona_on_bigquery: Callable[[str], PersonaSession],
 ) -> None:
-    """Read as the login running the test, by `bq ls` and `bq show`, free metadata reads; the
-    persona fixture is taken, unused, so a failure reports as a persona test's does, in one
-    line."""
     from ingest.load import lab
 
     project, where = lab(os.environ)
@@ -1018,8 +958,6 @@ def test_the_live_tests_carry_their_marker() -> None:
 def test_the_failures_name_no_project_or_account(
     access: Doc, columns: Doc, purposes: Doc, aggregates: Doc
 ) -> None:
-    """A failure line names the persona and the view; the project, accounts and token stay out,
-    as `tests/conftest.py`'s report hook expects of a `pytest.fail`."""
     found = views(access, columns, purposes, aggregates)
     broken = Simulated(access, columns, found, purposes, leak=True)
     for line in offline_run(broken, access, columns, purposes):

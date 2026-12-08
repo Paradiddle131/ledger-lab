@@ -1,8 +1,7 @@
-"""Chicago's contracts and payments land together as one set, so neither table's free text names a
-payee the other table hashes, and neither lands alone.
+"""Chicago's contracts and payments land together as one set, so neither's free text names a
+payee the other hashes.
 
-Every person's name is invented; the organisations are real rows of the City's tables.
-"""
+Every person's name is invented; the organisations are real rows of the City's tables."""
 
 import csv
 import io
@@ -19,9 +18,7 @@ from ingest.individuals import KEY_VARIABLE, person_hasher
 
 ENV = {KEY_VARIABLE: "k" * 32}
 NONE = Register(())
-# Paid, never contracted: only the payments table names this person.
 PAYEE = "JANE Q EXAMPLE"
-# Contracted, never paid: only the contracts table names this one.
 VENDOR = "JOHN R EXAMPLE"
 ORG = {
     "purchase_order_description": "HORSE TRAILERS",
@@ -50,7 +47,6 @@ def served(columns: tuple[str, ...], *rows: dict[str, str]) -> bytes:
 
 
 def files(contract_rows: list[dict[str, str]], payment_rows: list[dict[str, str]]) -> dict:
-    """The set's two members by URL, payments first: the step tells them apart by their columns."""
     return {
         "https://example.org/payments.csv": served(payments.COLUMNS, *payment_rows),
         "https://example.org/contracts.csv": served(contracts.COLUMNS, *contract_rows),

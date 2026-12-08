@@ -1,6 +1,3 @@
--- A null amount translates to null and raises nothing, even where no rate applies (an unknown
--- currency, a day after the last publication date); an amount with no rate stops the query,
--- which the Python tests show.
 with postings as (
     select
         cast('2024-04-04' as date) as posted_on,

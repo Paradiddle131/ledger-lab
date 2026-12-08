@@ -1,5 +1,3 @@
--- One rate per publication date and currency, each positive and with no more decimal places
--- than the six the decimal type keeps, so typing never rounds a published figure.
 select
     published_on,
     currency

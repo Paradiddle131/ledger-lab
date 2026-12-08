@@ -1,7 +1,4 @@
--- Constant currency: with constant_rates_on, the same dollar amount posted on different days
--- translates to one result, that of the named day's rate set (27 March 2024), whatever the day
--- of the posting; at each posting's own rates the results differ, so the mode is what holds them
--- equal. A named closed day (Saturday 30 March) takes its previous business day's set.
+-- With constant_rates_on, every posting translates at the named day's rates (27 March 2024).
 with postings as (
     select cast('2024-03-25' as date) as posted_on, 1000.00 as amount
     union all

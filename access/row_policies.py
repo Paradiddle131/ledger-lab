@@ -1,36 +1,7 @@
-"""Row access policies on BigQuery's entity-scoped data products, generated from the persona
-mapping, and the governed copy of each product table they sit on.
+"""Row access policies on BigQuery's entity-scoped products, and the governed copy each sits on.
 
-dbt builds the payments mart in `intermediate`, which no persona reads, and replaces it on every
-build, so a policy on it would be dropped each time. The product's own table in its dataset is a
-governed copy instead: created once, empty, with the mart's columns (`create`); its policies are
-applied by the owner, since they grant rows to accounts (`plan` prints the statements, `apply`
-runs them); and each publish (`publish`) first checks that the table holds the generated policies
-by name and filter, not grantees, then replaces its rows from the mart in one transaction, so the
-table, and with it its policies, is never replaced, and rows never sit in it without them.
-
-One policy per product table and entity, `entity_id = '<entity>'`, granted to the personas with a
-`read` or `edit` grant on that entity's product (`access/identities.py`) that read every tagged
-column of the table in clear (`access/columns.yaml`); an aggregate grant gets none, and a tag's
-masked readers get no rows of the clear table, where a policy tag is only a second lock: they
-get the same policies on its masked copy, `<table>_masked`, which the models build with each
-tagged column under its masking rule (`payments_masked.sql`) and which is published the same
-way. One more,
-`TRUE`, is granted to the publisher account (`platform/gcp/identities.tf`), since BigQuery runs a
-DELETE or INSERT on a table with policies only for an account that sees every row of it. BigQuery
-shows a user the union of the policies granting it and no row of a table with policies none of
-which does.
-
-The checks before a publish read metadata as the session's login; the publish's one write runs as
-the publisher, with a token minted through the agent account (`access/bigquery.py`), so the owner's
-login needs only delegation on the agent account and no policy grants it a row. Behind the cloud
-session's proxy that token is replaced with the agent's own credential, which no policy grants every
-row, so a publish there is refused and writes nothing.
-
-The project comes from `LEDGER_LAB_GCP_PROJECT` and the location from `LEDGER_LAB_BQ_LOCATION`;
-the agent account, for the publisher's token, from `LEDGER_LAB_AGENT_ACCOUNT`. Nothing here is
-written down: the statements are printed for the owner and never stored. Queries are capped
-(`MAX_BYTES_BILLED`); a policy listing reads metadata and bills nothing.
+The mart is rebuilt on every build, so policies sit on a governed copy of each product table. The
+owner applies them; `publish` checks them, then replaces the rows in one transaction.
 """
 
 import json
@@ -53,11 +24,9 @@ PERSONAS = HERE / "personas.yaml"
 COLUMNS = HERE / "columns.yaml"
 SOURCE_DATASET = "intermediate"
 ENTITY = "entity_id"
-# The account a publish writes as, declared in platform/gcp/identities.tf, and its policy.
 PUBLISHER = "publisher"
 PUBLISHER_POLICY = "publisher_writes_all_rows"
-# The payments mart reads a sample-sized table on BigQuery; the cap admits it several times over and
-# stays far inside the free tier's 1 TiB a month.
+# Admits the mart several times over and stays far inside the free tier's 1 TiB a month.
 MAX_BYTES_BILLED = 1_000_000_000
 SLUG = re.compile(r"^[a-z][a-z0-9-]*[a-z0-9]$")
 PROJECT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
@@ -73,9 +42,6 @@ class RowPolicyError(RuntimeError):
 
 @dataclass(frozen=True)
 class Policy:
-    """One row access policy: its name, the table it is on, its filter and its grantees, as
-    persona ids and, for the publisher's, the publisher account."""
-
     dataset: str
     table: str
     name: str
@@ -107,9 +73,7 @@ MASKED_SUFFIX = "_masked"
 
 @dataclass(frozen=True)
 class Copy:
-    """A governed copy: its dataset and table, the product it belongs to, and whom its rows are
-    for: `all` for a table with no tagged column, else `clear` (the table) or `masked` (its masked
-    copy, `<table>_masked`, which the models build beside it)."""
+    """A governed copy and whom its rows are for: `all`, `clear` or `masked`."""
 
     dataset: str
     table: str
@@ -118,8 +82,6 @@ class Copy:
 
 
 def copies(catalogue: Mapping[str, Any], columns: Mapping[str, Any]) -> list[Copy]:
-    """Each entity-scoped product table's governed copies, in the catalogue's order: the table,
-    and for a table with a tagged column its masked copy too."""
     found: list[Copy] = []
     for product in catalogue["data_products"]:
         if product["scope"] != "entity":
@@ -135,7 +97,6 @@ def copies(catalogue: Mapping[str, Any], columns: Mapping[str, Any]) -> list[Cop
 
 
 def entity_tables(catalogue: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """Each entity-scoped product's dataset and table, in the catalogue's order."""
     return [
         (product["id"].replace("-", "_"), table)
         for product in catalogue["data_products"]
@@ -145,10 +106,7 @@ def entity_tables(catalogue: Mapping[str, Any]) -> list[tuple[str, str]]:
 
 
 def clear_readers(columns: Mapping[str, Any], product: str, table: str) -> frozenset[str] | None:
-    """The personas that read every tagged column of a product table in clear
-    (`access/columns.yaml`), or None for a table with no tagged column, which every reader reads as
-    it is. A tag's other readers read it masked, so they get no rows of the clear table: a policy
-    tag on its column is a second lock, not the only one."""
+    """Readers of every tagged column in clear, or None when untagged. Others get no clear rows."""
     tagged = {
         tag
         for column, tag in (
@@ -165,10 +123,6 @@ def clear_readers(columns: Mapping[str, Any], product: str, table: str) -> froze
 
 
 def policies(catalogue: Mapping[str, Any], columns: Mapping[str, Any]) -> list[Policy]:
-    """The row access policies of every entity-scoped product table: per entity with a reader,
-    one granting its rows to those of its readers the copy is for (on a table with a tagged column,
-    those that read every tagged column in clear; on its masked copy, the rest), then the
-    publisher's over all rows."""
     personas = [p["id"] for p in catalogue["personas"]]
     entities = [e["id"] for e in catalogue["entities"]]
     for name in (*personas, *entities):
@@ -222,8 +176,7 @@ def run_tool(command: Sequence[str]) -> str:
 
 
 def path(project: str, dataset: str, table: str) -> str:
-    """A table's quoted path, each part checked against its shape, since the statements are built
-    as text: the project an id, the dataset and table lower-case names."""
+    """A quoted table path; each part is checked, since the statements are built as text."""
     if not PROJECT_ID.fullmatch(project):
         raise RowPolicyError("the lab's project is not a project id")
     for part in (dataset, table):
@@ -251,7 +204,6 @@ def policies_sql(project: str, dataset: str, table: str) -> str:
 
 
 def create_sql(project: str, dataset: str, table: str) -> str:
-    """The governed copy, empty, with the mart's columns; a table already there is left as it is."""
     return (
         f"CREATE TABLE IF NOT EXISTS {path(project, dataset, table)}"  # noqa: S608
         f" AS SELECT * FROM {path(project, SOURCE_DATASET, table)} WHERE FALSE"
@@ -259,8 +211,7 @@ def create_sql(project: str, dataset: str, table: str) -> str:
 
 
 def publish_sql(project: str, dataset: str, table: str) -> str:
-    """The copy's rows replaced by the mart's in one transaction: a reader sees the old rows or the
-    new, the table and its policies are never replaced."""
+    """Replaces the copy's rows in one transaction; the table and its policies stay."""
     target = path(project, dataset, table)
     return (
         "BEGIN TRANSACTION;"  # noqa: S608
@@ -275,14 +226,12 @@ def rows(output: str) -> list[dict[str, Any]]:
 
 
 def normal(predicate: str) -> str:
-    """A filter as BigQuery reports it, compared without spacing or case of keywords."""
     return re.sub(r"\s+", "", predicate).lower()
 
 
 def check_policies(
     expected: Sequence[Policy], found: Sequence[Mapping[str, Any]], dataset: str, table: str
 ) -> None:
-    """Refuse a table whose policies differ from the generated ones by name or filter."""
     want = {p.name: normal(p.condition) for p in expected}
     have = {r["row_access_policy_name"]: normal(r["filter_predicate"]) for r in found}
     if want != have:
@@ -320,8 +269,6 @@ def create(
 
 
 def publisher_write(project: str, env: Mapping[str, str]) -> Write:
-    """A statement run as the publisher: its token minted through the agent account when
-    `LEDGER_LAB_AGENT_ACCOUNT` names it, held only for the one query, capped as the others."""
     accounts = chain(service_account(PUBLISHER, project), project, env)
 
     def write(sql: str) -> None:
@@ -340,9 +287,6 @@ def publish(
     write: Write,
     run: Run = run_tool,
 ) -> None:
-    """Each governed copy's rows from its mart, once every copy's policies and columns check out
-    (a copy that fails stops the publish before any copy gets a row): the checks through `run`, the
-    writes through `write`, as the publisher."""
     generated = policies(catalogue, columns)
     each_copy = copies(catalogue, columns)
     for each in each_copy:
@@ -358,7 +302,6 @@ def publish(
 
 
 def plan(catalogue: Mapping[str, Any], columns: Mapping[str, Any], project: str) -> list[str]:
-    """The statements the owner runs: every generated policy, created or replaced."""
     return [p.create(project) for p in policies(catalogue, columns)]
 
 

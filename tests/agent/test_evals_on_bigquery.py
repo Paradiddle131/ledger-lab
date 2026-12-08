@@ -1,7 +1,4 @@
-"""The golden set played on BigQuery (`agent/evals/on_bigquery.py`, `make evals ON=bigquery`), with
-no GCP call: the BigQuery seams stood in by the persona databases over the committed samples, the
-native agent by answers written here, and the seams' own BigQuery calls by the fake BigQuery of
-`tests/agent/test_bigquery_mode.py`."""
+"""Golden set played on BigQuery (`agent/evals/on_bigquery.py`), with no GCP call."""
 
 import json
 from collections.abc import Callable, Iterator, Mapping
@@ -32,8 +29,6 @@ def lines(path: Path) -> list[dict[str, Any]]:
 
 @pytest.fixture
 def stand_in(warehouse: Path) -> Iterator[Seams]:
-    """The own agent's seams over the persona databases of the samples' build: what the BigQuery
-    seams do, on the local engine."""
     with score.personas_over(warehouse) as as_persona:
 
         def ran(persona: str, query: VerifiedQuery) -> score.Result | None:
@@ -46,7 +41,6 @@ Native = Callable[[str, str, Mapping[str, str], frozenset[str]], NativeAnswer]
 
 
 def answering(columns: tuple[str, ...], rows: tuple[tuple[Any, ...], ...]) -> Native:
-    """A native agent whose every turn settles on this last result."""
 
     def answer(
         persona: str, question: str, labels: Mapping[str, str], handed: frozenset[str]
@@ -83,7 +77,6 @@ def test_the_own_agent_on_bigquery_is_scored_against_the_yardstick_run_in_the_sa
 def test_on_bigquery_the_yardstick_not_the_frozen_rows_decides(
     warehouse: Path, tmp_path: Path, stand_in: Seams
 ) -> None:
-    """The warehouse holds other rows than the sample: the frozen rows are not the yardstick."""
     other = replace(
         stand_in, yardstick=lambda p, q: score.Result(("duplicate_payment_rate",), ((0.5,),))
     )

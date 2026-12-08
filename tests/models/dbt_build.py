@@ -1,9 +1,6 @@
-"""Building the dbt project on the local engine, over the committed samples or the real landing.
+"""Builds the dbt project on the local engine, over the committed samples or the real landing.
 
-The build runs with the lab project variable removed and the local target named, so it never
-reaches BigQuery whatever the session's environment holds. The `source_rows` var picks what every
-model reading a fetched source reads: `sample`, the committed seeds (the vendor sample's names and
-register records among them), or `landed`, the files under the landing path.
+The lab project variable is removed, so the build never reaches BigQuery.
 """
 
 import hashlib
@@ -25,7 +22,7 @@ PROJECT = Path(__file__).resolve().parents[2] / "models"
 DBT = Path(sys.executable).with_name("dbt")
 SAMPLE = Path(__file__).with_name("vendor_sample.yaml")
 SEEDS = PROJECT / "seeds" / "intermediate" / "vendors"
-# A hashed vendor as the landing writes one, among the seeds: it must never match.
+# A hashed vendor among the seeds: it must never match.
 HASHED = "person:" + "0" * 64
 
 
@@ -49,8 +46,7 @@ def failed_on_unset_node_relation(result: subprocess.CompletedProcess[str]) -> b
 
 
 def run_dbt(command: list[str], env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    """A dbt command, run once more when it fails on a semantic model's unset `node_relation`
-    (`semantics/versions.py`); a second run that fails has `SECOND_RUN` before its output."""
+    """Runs a dbt command again if it fails on a semantic model's unset `node_relation`."""
 
     def run() -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -69,7 +65,6 @@ def dbt(env: dict[str, str], cwd: Path, *args: str) -> subprocess.CompletedProce
 
 
 def built(tmp_path: Path, source_rows: str, landing: Path | None = None) -> Build:
-    """Seed, build and test the whole project on the local engine, reading `source_rows`."""
     assert DBT.is_file(), "dbt is missing: run `uv sync`"
     database = tmp_path / "ledger_lab.duckdb"
     env = {k: v for k, v in os.environ.items() if k != "LEDGER_LAB_GCP_PROJECT"}
@@ -84,7 +79,6 @@ def built(tmp_path: Path, source_rows: str, landing: Path | None = None) -> Buil
     result = dbt(env, tmp_path, "build", "--vars", json.dumps({"source_rows": source_rows}))
     assert result.returncode == 0, result.stdout + result.stderr
     run = json.loads((tmp_path / "target" / "run_results.json").read_text())
-    # A node's name is its id's third part; a unit test's is its fourth, after its model's.
     results = {
         r["unique_id"].split(".")[3 if r["unique_id"].startswith("unit_test.") else 2]: r["status"]
         for r in run["results"]
@@ -97,8 +91,6 @@ def query(build: Build, sql: str, *params: object) -> list[tuple[Any, ...]]:
         return db.execute(sql, list(params)).fetchall()
 
 
-# The committed samples a `sample` build reads for a source of ingest/sources.yaml that an audit
-# record names; the record lists these by digest, as a landed build lists its landed files.
 SAMPLED_SOURCES = {
     "chicago-contracts": "models/seeds/staging/chicago/chicago_contracts_sample.csv",
     "chicago-payments": "models/seeds/staging/chicago/chicago_payments_sample.csv",
@@ -118,10 +110,9 @@ def record_time(moment: datetime) -> str:
 
 
 def build_data(cwd: Path) -> dict[str, Any]:
-    """An audit record's `data` for a sample build made by `built` in `cwd`: dbt's invocation id
-    and time from its run results there, the checkout's HEAD as its commit, the local target and
-    its variables, and each sampled source's committed file by SHA-256, its time HEAD's commit
-    time. Stated limit: HEAD is named whatever the working tree holds beside it."""
+    """Audit data for a sample build in `cwd`. The commit named is HEAD, whatever the working tree
+    holds.
+    """
     metadata = json.loads((cwd / "target" / "run_results.json").read_text())["metadata"]
     head = git_out("rev-parse", "HEAD")
     committed = record_time(datetime.fromtimestamp(int(git_out("log", "-1", "--format=%ct")), UTC))

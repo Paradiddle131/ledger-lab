@@ -30,10 +30,6 @@ LICENCE = "https://licence.example.org/open"
 
 
 class Site:
-    """A local HTTP server: fixed files, redirects, one live table behind a query, a gzip-encoded
-    file, a server that drips one byte at a time, and one that cuts its first `cuts` responses
-    short."""
-
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {"/file.csv": FILE, "/encoded.csv": GZIPPED}
         self.redirects: dict[str, str] = {"/moved.csv": "/file.csv"}
@@ -103,8 +99,6 @@ class Site:
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
 
     def query(self, params: dict[str, list[str]]) -> bytes:
-        """The table as a portal serves it: in the asked order, up to the asked cut-off, and only
-        a default first page of two rows unless a limit is asked."""
         rows = list(self.table)
         if params.get("$order") == ["id"]:
             rows.sort()
@@ -139,7 +133,6 @@ def landing(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def write_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Path]:
-    """Point the kit at a temporary sources file holding the given entries."""
 
     def write(**entries: dict[str, Any]) -> Path:
         path = tmp_path / "sources.yaml"
@@ -625,7 +618,6 @@ def test_a_set_step_may_land_one_file_per_member(
 def test_files_that_fail_to_land_together_leave_the_old_ones_as_they_were(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
 ) -> None:
-    """A rename that fails, of either file, leaves both old files in place, and nothing else."""
     first, second = tmp_path / "set-1", tmp_path / "set-2"
     first.write_bytes(b"old one")
     second.write_bytes(b"old two")
@@ -647,8 +639,6 @@ def test_files_that_fail_to_land_together_leave_the_old_ones_as_they_were(
 def test_ctrl_c_while_placing_files_puts_the_old_ones_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Interrupted after both old files are moved aside, as the first new one is placed: the old
-    files go back, never deleted while they are the only copy."""
     first, second = tmp_path / "set-1", tmp_path / "set-2"
     first.write_bytes(b"old one")
     second.write_bytes(b"old two")
@@ -669,8 +659,6 @@ def test_ctrl_c_while_placing_files_puts_the_old_ones_back(
 def test_files_whose_rollback_fails_too_keep_the_old_ones_aside(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The second new file cannot be placed and the old first one cannot be moved back: neither new
-    file stays, and both old files stay whole under their hidden names, which the error names."""
     first, second = tmp_path / "set-1", tmp_path / "set-2"
     first.write_bytes(b"old one")
     second.write_bytes(b"old two")
@@ -842,13 +830,11 @@ LAB_BUCKET = "gs://the-lab-project-landing"
 
 @pytest.fixture
 def bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[Bucket]:
-    """The lab's landing bucket as `LEDGER_LAB_LANDING` names it, held in memory in place of
-    Cloud Storage."""
     fs = MemoryFileSystem(skip_instance_cache=True)
     root = f"/bucket-{uuid.uuid4().hex}"
     fs.mkdir(root)
     monkeypatch.setenv("LEDGER_LAB_GCP_PROJECT", "the-lab-project")
-    monkeypatch.delenv("GCP_PROJECT", raising=False)  # the bucket is in memory: no GCP call
+    monkeypatch.delenv("GCP_PROJECT", raising=False)
     monkeypatch.setenv("LEDGER_LAB_LANDING", LAB_BUCKET)
     monkeypatch.setattr(bucket_module, "cloud_storage", lambda: fs)
     monkeypatch.setattr(bucket_module, "bucket_name", lambda landing, env: root)

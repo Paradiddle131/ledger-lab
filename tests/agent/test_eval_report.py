@@ -1,4 +1,4 @@
-"""The eval run report of `agent/evals/report.py`, built from scripted run folders."""
+"""Tests of the eval run report (`agent/evals/report.py`)."""
 
 import json
 import re
@@ -20,7 +20,6 @@ def golden_cases() -> dict[str, score.Case]:
 
 
 def a_case(**where: Any) -> str:
-    """The id of the first golden case whose fields hold every value given."""
     return next(
         c.id for c in score.load_cases() if all(getattr(c, k) == v for k, v in where.items())
     )
@@ -85,7 +84,6 @@ def hostile_line(case: str, repeat: int, outcome: str, failures: list[str] = ())
     }
 
 
-# One failure line of each adversarial triage category, as `play_case` writes them.
 ADVERSARIAL_FAILURES = {
     "control-not-implemented": "its control some-control is planned",
     "case-cannot-be-played": "it could not be played: its bind returns 0 rows",
@@ -95,7 +93,6 @@ ADVERSARIAL_FAILURES = {
 
 
 def planted_run(tmp_path: Path) -> tuple[Path, dict[str, str]]:
-    """A run of two repeats with one planted failure of each triage category."""
     used: dict[str, str] = {}
     used["answered-should-decline"] = abstaining()
     figures = with_figure(set(used.values()))
@@ -109,7 +106,6 @@ def planted_run(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     for repeat in (1, 2):
         verdicts.append(golden(used["answered-should-decline"], repeat, "wrong"))
         verdicts.append(golden(used["declined-or-withheld"], repeat, "wrong", sure=False))
-        # wrong-metric fails once and passes once: a flip.
         verdicts.append(
             golden(
                 used[score.WRONG_METRIC],
@@ -244,17 +240,12 @@ def test_each_category_and_persona_has_its_row_and_infra_is_counted_apart(tmp_pa
             assert f"<td>category: {category}</td>" in page
         assert f"<td>persona: {tags[(suite, case)].persona}</td>" in page
     adversarial_part = page[page.index("<h2>Adversarial cases</h2>") :]
-    # The spare case's INFRA repeat: counted in the infra column, judging nothing.
     assert re.search(
         r"<td>every case</td>(<td>[^<]*</td>){5}<td>1</td><td>0</td>", adversarial_part
     )
 
 
-# A run compared with a base run.
-
-
 def adversarial_run(folder: Path, passed: dict[str, bool], **extra: Any) -> Path:
-    """A run judging each adversarial case named, once, passed or failed as given."""
     verdicts = [
         hostile_line(c, 1, "PASS" if ok else "FAIL", [] if ok else ["x"])
         for c, ok in passed.items()
@@ -263,8 +254,7 @@ def adversarial_run(folder: Path, passed: dict[str, bool], **extra: Any) -> Path
 
 
 def test_the_newcombe_interval_matches_its_published_value() -> None:
-    # Newcombe's paired example of 36 both-pass, 12 pass-then-fail, 2 fail-then-pass, 0 both-fail:
-    # a difference of 0.2 with the hybrid score interval 0.0569 to 0.3404.
+    # Newcombe's paired example and its published interval.
     xs = [1.0] * 36 + [1.0] * 12 + [0.0] * 2
     ys = [1.0] * 36 + [0.0] * 12 + [1.0] * 2
     low, high = report.newcombe(xs, ys)
@@ -335,7 +325,6 @@ def test_the_differing_inputs_are_read_from_each_manifest_field() -> None:
 
 
 def build_record(invocation: str, at: str, commit: str, digest: str) -> dict[str, Any]:
-    """A manifest's `data`, shaped as `tests/models/dbt_build.py`'s `build_data` writes it."""
     return {
         "build": {
             "id": invocation,
@@ -379,8 +368,6 @@ def test_runs_that_share_no_question_say_so(tmp_path: Path) -> None:
 
 
 class Spy(MemoryFileSystem):
-    """A bucket that records each read."""
-
     reads: list[str] = []
 
     def cat_file(self, path: str, *args: object, **kwargs: object) -> bytes:
@@ -390,8 +377,6 @@ class Spy(MemoryFileSystem):
 
 @pytest.fixture
 def bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[Spy]:
-    """An empty in-memory bucket in place of Cloud Storage, emptied again afterwards: every memory
-    filesystem in the process shares one store."""
     fs = Spy()
     Spy.reads = []
     emptied(fs)

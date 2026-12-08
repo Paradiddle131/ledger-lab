@@ -1,11 +1,5 @@
--- One row per landed row of the City's payments, typed, with a key that names it. A check date is
--- a day (`MM/DD/YYYY`) on an itemised payment, or a bare year on a row the publisher rolled up (one
--- row per vendor, contract and year, with no voucher number; `2002` holds 1996 to 2002): a
--- rolled-up row keeps its year and gets no day, never 1 January. The amount is a decimal with its
--- sign as served. The key hashes every landed column with the entity, and numbers rows that are
--- identical in every column (the publisher serves some payments twice), so it is unique and the
--- same in every landing made with the same hash key.
--- The `source_rows` var picks the rows: the landed file or the committed sample of real rows.
+-- One row per landed City payment, typed. A bare-year check date is a rolled-up row: it keeps
+-- its year and gets no day. Identical rows are numbered by `copy_number`, so the key is unique.
 with served as (
     select
         voucher_number,

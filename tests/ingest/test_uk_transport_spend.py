@@ -1,9 +1,8 @@
-"""The Department for Transport's monthly spend lands as one set, every layout mapped to one shape,
-with every supplier who may be a person hashed and nothing else in any row naming them.
+"""The Department for Transport's monthly spend lands as one set, with every supplier who may be
+a person hashed.
 
-The organisation rows are real rows of the Department's files (Contains public sector information
-licensed under the Open Government Licence v3.0); every person's name is invented.
-"""
+Organisation rows are real rows of the Department's files (Contains public sector information
+licensed under the Open Government Licence v3.0); every person's name is invented."""
 
 import calendar
 import csv
@@ -36,7 +35,6 @@ from ingest.uk_transport.spend import (
 )
 
 ENV = {KEY_VARIABLE: "k" * 32}
-# A register that vouches for no name, so only the classifier decides.
 NONE = Register(())
 STANDARD, DEPARTMENTAL_FAMILY, EXPENSE_AREA_SPACED = LAYOUTS
 GRANT = (
@@ -91,7 +89,6 @@ def person_row(date: str = "15/04/2025", supplier: str = "JANE EXAMPLE", **cells
 
 
 def served(*lines: str, header: tuple[str, ...] = STANDARD) -> bytes:
-    """A month as the Department serves it: Windows-1252, CRLF line ends."""
     return "".join(f"{line}\r\n" for line in (",".join(header), *lines)).encode("cp1252")
 
 
@@ -99,18 +96,15 @@ def url(name: str) -> str:
     return f"https://assets.publishing.service.gov.uk/media/0123/{name}"
 
 
-# The months of fiscal year 2025, by `YYYY-MM`.
 YEAR = [f"2025-{m:02d}" for m in range(4, 13)] + [f"2026-{m:02d}" for m in range(1, 4)]
 
 
 def filler(month: str) -> bytes:
-    """A month holding one real organisation row, dated in that month."""
     year, number = month.split("-")
     return served(GRANT.replace("30/04/2025", f"15/{number}/{year}"))
 
 
 def year_files(months: dict[str, bytes], drop: tuple[str, ...] = ()) -> dict[str, bytes]:
-    """The twelve files of a year, by URL `<YYYY-MM>.csv`: the given months, filler elsewhere."""
     return {url(f"{m}.csv"): months.get(m) or filler(m) for m in YEAR if m not in drop}
 
 
@@ -121,19 +115,16 @@ def land(tmp_path: Path, months: dict[str, bytes]) -> Path:
 
 
 def rows(path: Path, month: str | None = None) -> list[dict[str, Any]]:
-    """The landed rows, or only those of one month's file."""
     rel = duckdb.read_parquet(str(path))
     landed = [dict(zip(rel.columns, r, strict=True)) for r in rel.fetchall()]
     return [r for r in landed if month is None or r["source_file"] == f"{month}.csv"]
 
 
 def one_month(tmp_path: Path, *lines: str, header: tuple[str, ...] = STANDARD) -> list[dict]:
-    """A year whose April holds these lines; April's landed rows."""
     return rows(land(tmp_path, {"2025-04": served(*lines, header=header)}), "2025-04")
 
 
 def refused(april: bytes) -> str:
-    """The step's refusal of a year whose April is this file."""
     with pytest.raises(SpendError) as raised:
         step(year_files({"2025-04": april}), ENV, NONE)
     return str(raised.value)
@@ -290,7 +281,6 @@ def test_a_reference_hash_is_keyed_and_never_equals_a_name_hash(tmp_path: Path) 
 def test_a_number_a_hashed_row_carries_is_hashed_on_every_row_of_its_body(
     tmp_path: Path,
 ) -> None:
-    """The person's row is the Maritime and Coastguard Agency's (`person_row`'s default body)."""
     files = {
         "2025-04": served(person_row(number="4400123 ")),
         "2026-01": served(
@@ -402,7 +392,6 @@ def test_free_text_that_only_shares_a_word_with_a_hashed_name_stays(tmp_path: Pa
 
 
 def description(tmp_path: Path, item: str) -> str | None:
-    """The landed description of an organisation's row carrying this one."""
     (row,) = one_month(tmp_path, person_row(supplier="CENTREBUS LTD", item=item))
     return row["item_text"]
 
@@ -522,8 +511,6 @@ def test_the_departments_own_bodies_are_known_organisations(tmp_path: Path) -> N
 def test_a_supplier_the_register_vouches_for_lands_in_clear_and_a_person_stays_hashed(
     tmp_path: Path,
 ) -> None:
-    """Both register records are invented, filed as British private companies; the person-shaped
-    one stays hashed."""
     company = "EXAMPLE RAIL INFRASTRUCTURE OF BRITAIN"
     register = Register(
         (Record(company.title(), "GENERAL", "H0PO"), Record("Jane Example", "GENERAL", "H0PO"))
@@ -574,14 +561,11 @@ def test_the_fetch_kit_lands_the_year_only_as_a_set_through_this_step() -> None:
     assert not set(members) & set(fetch.STEPS), "no month lands alone, past the set's scrub"
 
 
-# The real files, landed with `uv run python -m ingest.fetch uk-transport-spend-2025`.
-
 CONTENT_API = "https://www.gov.uk/api/content/government/publications/dft-spending-over-25000-"
 
 
 def squash(text: str) -> tuple[str, set[int]]:
-    """The leak hunt's own spelling, character by character: letters and digits only, accents
-    dropped, case folded; and the offsets in it where a run of letters and digits began."""
+    """The leak hunt's spelling of a text: letters and digits only, accents dropped, case folded."""
     folded = unicodedata.normalize("NFKD", text).casefold()
     squashed, starts, inside = "", set(), False
     for c in folded:
@@ -595,8 +579,8 @@ def squash(text: str) -> tuple[str, set[int]]:
 
 
 def named_in(cell: str, spellings: set[str]) -> bool:
-    """A spelling of 5 or more characters starting where a word starts, whatever follows it
-    (`NAME'S`, `NAMEPAYMENT`, `(NAME)`); a shorter one only as a whole word."""
+    """A spelling of 5 or more characters starting where a word starts; a shorter one only as a
+    whole word."""
     squashed, starts = squash(cell)
     ends = {*starts, len(squashed)}
     for spelling in spellings:
@@ -610,7 +594,6 @@ def named_in(cell: str, spellings: set[str]) -> bool:
 
 @pytest.fixture(scope="module")
 def real() -> Iterator[tuple[dict[str, bytes], list[dict[str, Any]]]]:
-    """The served files, downloaded again and verified in memory, and the landed set's rows."""
     path = landed_file(SET)
     sources = fetch.load_sources(fetch.SOURCES)
     files = {}
@@ -624,8 +607,6 @@ def real() -> Iterator[tuple[dict[str, bytes], list[dict[str, Any]]]]:
 
 @pytest.mark.landed
 def test_every_served_row_of_the_year_is_landed_once(real: tuple) -> None:
-    """Against the files served again; the months, files and counts of the landed set are its
-    quality suite's (`ingest/quality`)."""
     files, landed = real
     served_rows = sum(
         len(list(csv.reader(io.StringIO(raw.decode("cp1252"))))) for raw in files.values()
@@ -636,10 +617,6 @@ def test_every_served_row_of_the_year_is_landed_once(real: tuple) -> None:
 
 @pytest.mark.pages
 def test_no_pinned_month_has_been_revised_on_gov_uk() -> None:
-    """The Department revises a month by replacing its file on the publication page with a change
-    note; the files themselves mark nothing as provisional. A pin is current while its page still
-    lists it as the only file and notes no change after first publication. Each member is named by
-    its month's abbreviation (`uk-transport-spend-2025-apr`), January to March in the next year."""
     revised = {}
     for name, entry in fetch.load_sources(fetch.SOURCES).items():
         if not name.startswith(f"{SET}-"):
@@ -661,10 +638,6 @@ def test_no_pinned_month_has_been_revised_on_gov_uk() -> None:
 
 @pytest.mark.landed
 def test_no_hashed_supplier_is_named_anywhere_in_the_landed_set(real: tuple) -> None:
-    """Independent of the step's word windows: a hashed supplier's name, squashed character by
-    character to letters and digits, in either word order, must not start at a word in any clear
-    cell of any row but a supplier; their row keeps no reference but a placeholder, and no postcode
-    or description; and no number a hashed row carries appears in clear on any row of its body."""
     files, landed = real
     by_position = {(r["source_file"], r["source_row"]): r for r in landed}
     hashed_names, hashed_refs = set(), set()
@@ -724,10 +697,6 @@ def test_no_hashed_supplier_is_named_anywhere_in_the_landed_set(real: tuple) -> 
 
 @pytest.mark.landed
 def test_no_clear_transaction_number_is_one_a_hashed_row_carries(real: tuple) -> None:
-    """The step's own transaction hasher, applied to every clear number of the landed set with its
-    paying body, finds no hidden row's keyed number; placeholders stay as served on every row.
-    Counts only: rows by what their number is, and the clear numbers another body's hidden row
-    also carries, coincidences of two numbering schemes, which stay in clear."""
     _, landed = real
     as_id = transaction_hasher()
     rows_ = [

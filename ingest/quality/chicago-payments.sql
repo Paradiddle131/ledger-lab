@@ -1,10 +1,5 @@
--- The landed payments, every column as landed, then what the suite's rules read: the amount as a
--- number; whether the row is itemised (dated day, month and year) or rolled up (dated by a bare
--- year), its check day as a yyyymmdd number and its year, and whether it is dated in the
--- itemised form with a day no calendar has; the years rolled up, as one text; whether the row is
--- the 2002 row, which holds 1996 to 2002; whether the voucher is missing, the payment has no
--- contract (`DV`), the amount is negative or zero, or the row is a further copy of an identical
--- row; and whether the payee is hashed, and the hashed payee.
+-- Quality flags over the landed City payments: each row as landed, plus the typed values and
+-- per-row rule columns the suite reads.
 select
     *,
     try_cast(amount as decimal(18, 2)) as amount_value,

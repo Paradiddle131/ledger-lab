@@ -1,8 +1,6 @@
 """The Dutch central government's budget statements land one row per budget moment, as published.
 
-The served lines are real rows of the publisher's file (CC0), with its separator and line ends;
-the odd ones (a blank, a literal `NULL`, a leading zero, a misspelt year) are edited real rows.
-"""
+The served lines are real rows of the publisher's file (CC0); the odd ones are edited real rows."""
 
 from pathlib import Path
 
@@ -33,7 +31,6 @@ KING_2025 = (
     "2025;U;I;De Koning;1;Grondwettelijke uitkering aan de leden van het Koninklijk Huis;"
     "12422;37266;12422;12422;12452"
 )
-# One article served on two rows, each carrying some of its moments.
 TAXES_2024 = (
     "2024;U;IX;Financiën en Nationale Schuld;1;Belastingen;3475108;3602111;0;3993674;3918024",
     "2024;U;IX;Financiën en Nationale Schuld;1;Belastingen;0;0;4053750;3993674;3918024",
@@ -131,11 +128,7 @@ def test_the_profile_counts_rows_and_split_articles(tmp_path: Path) -> None:
 
 @pytest.mark.landed
 def test_the_landed_unit_is_the_one_the_publishers_annual_report_prints() -> None:
-    """The moments each year serves, the unit and the mess are the landed file's quality suite's
-    (`ingest/quality`); this ties the unit to a figure the publisher prints."""
     path = landed_file("nl-government-budget")
-    # The publisher's 2024 annual report for chapter I shows this outturn as 12.043 under
-    # "bedragen x € 1.000" (table 1 of rijksfinancien.nl/jaarverslag/2024/I).
     king = (
         duckdb.connect()
         .execute(

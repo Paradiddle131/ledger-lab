@@ -1,10 +1,5 @@
--- Fails on every figure below that the line differs from, and, over the landed file, on every one
--- whose line is missing. The figures are the publisher's own, in thousands of euros as its annual
--- reports print them ("bedragen x € 1.000" on rijksfinancien.nl), so they hold whatever rule
--- makes the lines: the King's allowance outturn (jaarverslag 2024 and 2025, chapter I, table 1),
--- the taxes article's cash outturn and budget as adopted (jaarverslag 2024, chapter IX, article
--- 1, served on two rows), and the Mobiliteitsfonds main roads after the second supplementary
--- budget of 2025 (chapter A, article 12). The committed sample holds only some of these lines.
+-- Fails when a published figure differs from its budget line, or, on the landed file, is missing.
+-- The figures are the publisher's annual-report numbers, in thousands of euros.
 {%- set published = [
     ('nl-government-2024-U-I-1-1', 'outturn_eur', 12043),
     ('nl-government-2025-U-I-1-1', 'outturn_eur', 12452),

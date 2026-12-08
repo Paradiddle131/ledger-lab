@@ -1,15 +1,11 @@
-# The kill switch: a budget notification on the topic starts a workflow through Eventarc, and the
-# workflow unlinks billing from the project once the month's cost passes the kill threshold.
-# Eventarc's Pub/Sub source is free and the workflow takes a few steps per notification, inside
-# Workflows' free monthly steps; no Cloud Run function, whose image would count against Artifact
-# Registry's free storage. Unlinking billing stops every paid resource and may delete some.
+# The kill switch: past the kill threshold, the workflow unlinks billing, which stops every paid
+# resource and may delete some. Eventarc and Workflows stay inside their free tiers.
 
 resource "google_service_account" "kill_switch" {
   account_id   = "lab-kill-switch"
   display_name = "Unlinks billing when the lab's spend passes the kill threshold"
 }
 
-# Unlinking billing needs the project billing manager role, and only that.
 resource "google_project_iam_member" "kill_switch_billing" {
   project = var.project
   role    = "roles/billing.projectManager"
@@ -59,8 +55,7 @@ resource "google_eventarc_trigger" "budget_to_kill_switch" {
   }
 }
 
-# The cost check reads this account (`make cost-check`): the agent gets that one read on this
-# account alone, not on the project, and no permission that acts as it.
+# The cost check (`make cost-check`) reads this account alone.
 resource "google_project_iam_custom_role" "account_reader" {
   role_id     = "labAccountReader"
   title       = "Reads one service account"

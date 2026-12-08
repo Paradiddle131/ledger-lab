@@ -1,34 +1,6 @@
--- One row per contract number of the City of Chicago, from the contracts table or from a payment
--- that carries a number the contracts table lacks: the award the payments are held to, what was
--- paid against it, the difference, and the one class that says why they differ.
--- Paid totals leave out every row flagged `is_repeat`, so each payment the repeat rule finds
--- served again counts once; direct vouchers (no contract number) are on no contract and stay out.
--- The award held to is the award after revisions, except where revisions that are not all 0 net
--- to 0 (an award withdrawn in full): there it is the highest award ever in force, since a net 0
--- there is no blanket but an award taken back, and payments over what was ever awarded are a break.
--- The City serves each revision's award to the dime, so a contract ties when its paid total is
--- within 5 cents of the award for each revision it has.
--- A payment is placed in time at the end of the period it covers: its day, or 31 December of a
--- rolled-up row's year (of 2002 for the 2002 row, which holds 1996 to 2002).
--- The class is the first that holds, in this order:
---   contract_not_found     payments carry a number the contracts table lacks (a break)
---   negative_award         the revisions take off more than was awarded (a break)
---   no_fixed_award         every revision awards 0: a blanket that depends upon requirements
---   unpaid                 no payment yet
---   paid_in_full           paid the award, to the dime of each revision
---   unspent                paid less than the award: an award is a ceiling, not a debt
---   then, for a contract paid over its award (each a break):
---   paid_under_two_names   without the rows that repeat another row on the contract but for the
---                          vendor name, neither with a department (which the repeat rule leaves
---                          unflagged), it is within its award
---   reduced_after_payment  the paid total is within the award in force at the end of the period
---                          of the last payment: a later revision cut it below what had been paid
---   paid_before_fixed_award  the award in force rose above 0 at some point, and without what was
---                          paid before it first did, the contract is within its award: paid as a
---                          blanket, later given a fixed award
---   unexplained            none of these
--- Two tags describe a break without explaining it: a term agreement, and an excess that all sits in
--- the 2002 row.
+-- One row per Chicago contract: the award held to, what was paid against it, and why they differ
+-- (`break_class`, first matching rule in the CASE below). Paid totals leave out repeats.
+-- Revisions netting to 0 without all being 0 mean an award withdrawn, so the peak is held to.
 {%- set year_end = "cast(cast(rolled_up_year as " ~ dbt.type_string() ~ ") || '-12-31' as date)" %}
 
 with payments as (

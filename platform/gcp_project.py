@@ -1,12 +1,6 @@
-"""The one place that names the lab's GCP project.
+"""The one place that names the lab's GCP project, read only from `LEDGER_LAB_GCP_PROJECT`.
 
-The project comes only from `LEDGER_LAB_GCP_PROJECT`. A session may also carry `GCP_PROJECT` and an
-injected credential that belong to another lab. This module never uses that variable's value: it
-reads only whether it is non-empty, and while it is there is no lab project, whatever
-`LEDGER_LAB_GCP_PROJECT` says, since the credential the session's proxy injects may be the other
-lab's.
-`lab_project_or_none` then answers None and `lab_project` refuses with the reason, so no caller of
-this module makes a GCP call in such a session; the dbt profile applies the same rule on its own.
+A session carrying another lab's `GCP_PROJECT` has no lab project: its credential may be that lab's.
 """
 
 import os
@@ -21,15 +15,12 @@ class NoLabProjectError(RuntimeError):
 
 
 def foreign_session(env: Mapping[str, str] | None = None) -> bool:
-    """Whether the session carries another lab's `GCP_PROJECT`, and so may carry its
-    credential: any non-empty value, spaces included, as the autopilot profile's shell check reads
-    it."""
+    """Whether `GCP_PROJECT` is set to any non-empty value, as the autopilot profile checks it."""
     return bool((os.environ if env is None else env).get(FOREIGN, ""))
 
 
 def lab_project_or_none(env: Mapping[str, str] | None = None) -> str | None:
-    """The lab's project id, or None while the owner has not set one or the session is another
-    lab's."""
+    """The lab's project id, or None when unset or in another lab's session."""
     env = os.environ if env is None else env
     if foreign_session(env):
         return None
@@ -37,8 +28,6 @@ def lab_project_or_none(env: Mapping[str, str] | None = None) -> str | None:
 
 
 def lab_project(env: Mapping[str, str] | None = None) -> str:
-    """The lab's project id; raises when it is unset or the session is another lab's, saying
-    which."""
     env = os.environ if env is None else env
     if foreign_session(env):
         raise NoLabProjectError(
@@ -52,8 +41,6 @@ def lab_project(env: Mapping[str, str] | None = None) -> str:
 
 
 def main(env: Mapping[str, str] | None = None) -> int:
-    """Print `own` in the lab's own environment and `elsewhere` otherwise, never the project id;
-    the Makefile's `test` target reads the word to decide whether to read the cost around pytest."""
     print("own" if lab_project_or_none(env) is not None else "elsewhere")
     return 0
 

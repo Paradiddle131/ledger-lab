@@ -1,28 +1,8 @@
 """The tool policy: whether an identity may call one of the agent's tools on a resource.
 
-`authorize(principal, action, resource, context)` is the seam a caller asks before a tool call.
-Behind it Cedar, through the `cedarpy` bindings in this process, evaluates the policies of
-`tools.cedar` against the schema of `tools.cedarschema`, both beside this module; the policies are
-validated against the schema when they load, and each request is checked against the schema before
-any policy is evaluated.
-
-A `Decision` is allowed only when all of these hold: the engine answers `Allow`, its diagnostics
-carry no error, and it names at least one policy as its reason. Every other outcome is a denial
-carrying its reasons, including:
-- the engine's `Deny`: no permit matches, or a forbid does;
-- a request the schema refuses (the engine's `NoDecision`): an action or entity type it does not
-  declare, an entity type the action does not apply to, a context of another shape;
-- a principal or resource that is not an `Entity` of two strings, an action that is not a string,
-  or a context that is not a mapping;
-- policies or a schema that do not parse, do not validate or cannot be read;
-- an `Exception` the engine raises, including on a context value it cannot convert;
-- an answer naming a decision `cedarpy` does not define, or whose errors or reasons are not lists
-  of strings.
-
-Limits: an exception outside `Exception` (`KeyboardInterrupt`, `SystemExit`) propagates; entities
-go to the engine with no attributes and no parents, so no policy can read either; this module checks
-the types of the principal and resource, not their ids: the policy names the personas it permits by
-id, and no metric's id is checked.
+`authorize` evaluates `tools.cedar` against `tools.cedarschema`, and denies by default: a decision
+is allowed only when the engine allows it, reports no error and names a policy. Entities carry no
+attributes or parents, so no policy reads them.
 """
 
 import functools
@@ -46,12 +26,7 @@ class Entity:
 
 @dataclass(frozen=True)
 class Decision:
-    """The answer to one request: allowed or not, the policies that decided it, and why.
-
-    `policies` names each determining policy by its `@id` annotation where it has one; `reasons`
-    holds the engine's errors or this module's explanation of a denial. Its truth value is
-    `allowed`, so `if decision:` reads as "if allowed".
-    """
+    """Allowed or not, with the deciding policies and the reasons for a denial."""
 
     allowed: bool
     policies: tuple[str, ...] = ()
@@ -105,7 +80,6 @@ class ToolPolicy:
 
     @classmethod
     def from_files(cls, policies: Path | None = None, schema: Path | None = None) -> "ToolPolicy":
-        """The policies and schema read from files, by default `tools.cedar` and its schema."""
         policies_text = (policies or POLICIES).read_text(encoding="utf-8")
         schema_text = (schema or SCHEMA).read_text(encoding="utf-8")
         return cls(policies_text, schema_text)
@@ -158,17 +132,14 @@ class ToolPolicy:
 
 @functools.cache
 def default_policy() -> ToolPolicy:
-    """The policy of `tools.cedar`, loaded once; a load that raises is tried again next call."""
+    """The `tools.cedar` policy, loaded once; a failed load is retried on the next call."""
     return ToolPolicy.from_files()
 
 
 def authorize(
     principal: Entity, action: str, resource: Entity, context: Mapping[str, object]
 ) -> Decision:
-    """Whether `principal` may call the tool `action` on `resource`, under `tools.cedar`.
-
-    Deny by default: see the module's docstring for what comes back as allowed.
-    """
+    """Whether `principal` may call the tool `action` on `resource`; denied by default."""
     try:
         policy = default_policy()
     except Exception as error:

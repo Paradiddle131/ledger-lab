@@ -1,19 +1,8 @@
-"""The landed sets' quality suites (`python -m ingest.quality <source>`): each suite passes on a
-fixture of its source and fails on the same fixture with one planted break of each kind it covers
-(the schema, a null key, a value out of range, a known-mess count moved), and its report never
-prints a value of a column that can hold a name.
+"""The landed sets' quality suites: each passes its fixture and fails on one planted break of
+each kind.
 
-The fixtures are the committed samples of real landed rows (Chicago's contracts and payments, the
-UK spend, the ECB rates, the Dutch budget), and for the register and the filings the real records
-and rows their own step tests land (`tests/ingest/test_gleif_legal_entities.py`,
-`tests/ingest/test_sec_annual_filings.py`), landed here through the source's step. A fixture's
-counts are its own (`FIXTURE_COUNTS`), passed as the suite's parameters in place of the pinned
-file's. Every planted break is made inside the test, on a copy of the fixture written as
-`altered-<kind>`, and is labelled as altered there.
-
-The landed test runs every suite on the landed file under the pinned values, and holds those
-values to the counts each source's own `profile` reads, which share no code with the suites.
-"""
+Fixtures are committed samples of landed rows, or the records their own step tests land. The
+report never prints a value of a column that can hold a name."""
 
 import json
 import os
@@ -49,8 +38,6 @@ SOURCES = quality.sources()
 
 
 def from_sample(sample: Path, out: Path, integers: tuple[str, ...] = ()) -> Path:
-    """A committed sample of landed rows written as the landed Parquet file: text columns, with
-    the columns the landing keeps as integers cast back."""
     with duckdb.connect() as con:
         con.execute(
             "create table t as select * from read_csv(?, all_varchar = true)", [str(sample)]
@@ -62,8 +49,6 @@ def from_sample(sample: Path, out: Path, integers: tuple[str, ...] = ()) -> Path
 
 
 def register(out: Path) -> Path:
-    """Real register records (and an invented sole proprietor and partnership, which the step
-    leaves out) landed through the register's step."""
     out.write_bytes(
         legal_entities.step(register_archive(APPLE, BARCLAYS, ING, SOLE_PROPRIETOR, PARTNERSHIP))
     )
@@ -71,7 +56,6 @@ def register(out: Path) -> Path:
 
 
 def filings(out: Path) -> Path:
-    """Real rows of the regulator's archives landed through the filings' step."""
     out.write_bytes(filings_step(served(), LISTED))
     return out
 
@@ -100,8 +84,6 @@ FIXTURES: dict[str, Callable[[Path], Path]] = {
     "sec-annual-filings": lambda d: filings(d / "sec-annual-filings"),
 }
 
-# Each fixture's own counts, in place of the pinned file's: the sample's, or those of what the step
-# lands from the step test's rows.
 FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
     "chicago-contracts": {
         "rows": 84,
@@ -191,8 +173,6 @@ FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
 def work_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
-    """A landing of the test's own, where the register's step keeps its work files; a landed
-    test keeps the real one."""
     if not request.node.get_closest_marker("landed"):
         monkeypatch.setenv("LEDGER_LAB_LANDING", str(tmp_path / "landing"))
 
@@ -208,8 +188,6 @@ def failed(lines: list[str]) -> list[str]:
 
 
 def landed_files() -> set[str]:
-    """The files the fetch kit lands: each source no set prefixes, each set that lands one file,
-    and each member of the Chicago set, which lands its two tables under their own names."""
     sources = fetch.load_sources(fetch.SOURCES)
     alone = {n for n in sources if not any(n.startswith(f"{s}-") for s in fetch.SET_STEPS)}
     return alone | (set(fetch.SET_STEPS) - {together.SET}) | set(together.TABLES)
@@ -235,7 +213,6 @@ def test_every_parameter_has_its_pinned_value_and_its_fixtures(source: str) -> N
     assert parameters(the) == set(the.pinned) == set(FIXTURE_COUNTS[source])
 
 
-# The rules a column that can hold a name may carry: their result is a count, or the column's type.
 COUNT_RULES = {
     "expect_column_values_to_not_be_null",
     "expect_column_values_to_match_regex",
@@ -248,8 +225,6 @@ COUNT_RULES = {
 def test_a_column_that_can_hold_a_name_carries_only_rules_whose_result_is_a_count(
     source: str,
 ) -> None:
-    """So neither GX's result nor the report can carry a name (a distinct-value set, a minimum or
-    a most common value would); the columns named are columns of the batch."""
     the = quality.suite(source)
     (columns,) = [
         x["kwargs"]["column_list"]
@@ -267,7 +242,6 @@ def test_a_column_that_can_hold_a_name_carries_only_rules_whose_result_is_a_coun
     assert on_names <= COUNT_RULES
 
 
-# Each suite's rules, counted: a rule taken out, or one added, is a reviewed change here.
 RULES = {
     "chicago-contracts": 51,
     "chicago-payments": 33,
@@ -277,7 +251,6 @@ RULES = {
     "sec-annual-filings": 47,
     "uk-transport-spend-2025": 44,
 }
-# Arguments that let a rule pass on a share of the rows, or on rows a condition picks.
 WEAKENING = {"mostly", "row_condition", "condition_parser"}
 
 
@@ -295,8 +268,6 @@ def test_each_suite_keeps_its_rules_and_none_passes_on_a_share_of_the_rows() -> 
 def test_a_rule_that_cannot_be_evaluated_fails_the_check(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A rule on a column the batch lacks raises inside GX; it is reported as failed, whatever
-    GX's own verdict, and the command exits non-zero."""
     the = quality.suite("ecb-rates")
     blind = [
         *the.expectations,
@@ -322,8 +293,7 @@ def test_each_suite_passes_on_its_fixture(source: str, tmp_path: Path) -> None:
 
 
 def plant(path: Path, kind: str, statements: list[str]) -> Path:
-    """A copy of the fixture, altered by the statements over its rows as the table `t`, written
-    as `altered-<kind>` with the fixture's file metadata."""
+    """A copy of the fixture altered by the statements, written as `altered-<kind>`."""
     out = path.parent / f"altered-{kind}"
     with duckdb.connect() as con:
         con.execute("create table t as select * from read_parquet(?)", [str(path)])
@@ -338,12 +308,10 @@ def plant(path: Path, kind: str, statements: list[str]) -> Path:
 
 
 def on_first(assignment: str) -> str:
-    """The statement setting a column on the fixture's first row."""
     return f"update t set {assignment} where rowid = (select min(rowid) from t)"  # noqa: S608
 
 
 EXTRA_COLUMN = ["alter table t add column served_later varchar"]
-# One planted break of each kind for each suite: the kind, the alteration, and the rule it breaks.
 PLANTS: list[tuple[str, str, list[str], str]] = [
     ("chicago-contracts", "schema", EXTRA_COLUMN, "expect_table_columns_to_match_ordered_list"),
     (
@@ -516,7 +484,6 @@ PLANTS: list[tuple[str, str, list[str], str]] = [
 ]
 
 
-# A day no calendar has, in each date a suite types: it must break a rule, never pass as a null.
 IMPOSSIBLE_DAYS: list[tuple[str, str, str]] = [
     (
         "chicago-contracts",
@@ -594,7 +561,7 @@ def test_a_file_missing_a_column_the_suite_reads_fails_as_a_schema_break(tmp_pat
     ]
 
 
-PLANTED_NAME = "Jane Example"  # invented
+PLANTED_NAME = "Jane Example"
 
 
 def test_a_break_in_a_name_column_reports_counts_and_never_the_name(
@@ -603,9 +570,6 @@ def test_a_break_in_a_name_column_reports_counts_and_never_the_name(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A payee planted as a malformed hash that carries an invented clear name breaks the hash
-    rule; the report, GX's validation result, the command's output and the logs hold the count
-    and never the name. GX's own default result format would have listed it."""
     source = "chicago-payments"
     path = fixture(source, tmp_path)
     altered = plant(path, "name", [on_first(f"vendor_name = 'person:{PLANTED_NAME}'")])
@@ -635,7 +599,6 @@ def test_a_break_in_a_name_column_reports_counts_and_never_the_name(
 
 
 def test_a_suite_holding_an_expectation_gx_cannot_build_is_refused(tmp_path: Path) -> None:
-    """GX logs and skips an expectation it cannot build; a suite must never lose a rule silently."""
     the = quality.suite("ecb-rates")
     misspelt = [*the.expectations, {"type": "expect_column_values_to_be_positive", "kwargs": {}}]
     broken = quality.Suite(the.source, misspelt, the.meta, the.query)
@@ -655,8 +618,6 @@ def land(tmp_path: Path, *sources: str) -> Path:
 def test_the_command_exits_non_zero_on_a_break_and_names_each_landed_file_of_a_set(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A fixture is not the pinned file, so its counts break the pinned values; a set's name
-    checks every landed file it prefixes."""
     land(tmp_path, "chicago-contracts", "chicago-payments")
     assert quality.main(["chicago"]) == 1
     out = capsys.readouterr().out.splitlines()
@@ -678,7 +639,6 @@ def test_the_command_refuses_what_is_not_landed_and_a_landing_that_is_not_local(
     assert err == "quality: LEDGER_LAB_LANDING is not a local folder; the checks read one\n"
 
 
-# Runs the command with every way Python opens a connection refused and counted, after `{before}`.
 OFFLINE = """
 import runpy, socket, sys
 attempts = []
@@ -694,8 +654,6 @@ try:
 finally:
     print(f"connections attempted: {{len(attempts)}}", file=sys.stderr)
 """
-# The HTTP client GX would call out with, asking PyPI for its latest release as GX's version
-# check does: the refusal must count it.
 CALLING_OUT = (
     "import requests\n    try: requests.get('https://pypi.org/pypi/great_expectations/json')\n"
     "    except OSError: pass"
@@ -715,10 +673,6 @@ def offline(landing: Path, before: str = "pass") -> subprocess.CompletedProcess[
 
 
 def test_the_command_attempts_no_connection(tmp_path: Path) -> None:
-    """GX's usage statistics are off and nothing of it that calls out is used: a run, imports
-    included, attempts no connection through Python's sockets, while a call through GX's HTTP
-    client is counted; DuckDB reads only the local file, with extension installing and loading
-    off."""
     landing = land(tmp_path, "ecb-rates")
     run = offline(landing)
     assert run.returncode == 1, run.stderr
@@ -729,7 +683,6 @@ def test_the_command_attempts_no_connection(tmp_path: Path) -> None:
 
 
 def ecb_counts(path: Path) -> dict[str, Any]:
-    """The rate counts by plain arithmetic over the landed rows."""
     with duckdb.connect() as con:
         rows = con.execute("select date, currency from read_parquet(?)", [str(path)]).fetchall()
     days: dict[str, list[date]] = {}
@@ -827,7 +780,6 @@ def budget_counts(path: Path) -> dict[str, Any]:
     return {"rows": b["rows"], "articles_on_several_rows": b["articles_on_several_rows"]}
 
 
-# The pinned values each landed file's own profile, or plain arithmetic here, counts too.
 COUNTED: dict[str, Callable[[Path], dict[str, Any]]] = {
     "chicago-contracts": contracts_counts,
     "chicago-payments": payments_counts,

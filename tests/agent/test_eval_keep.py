@@ -1,5 +1,4 @@
-"""Keeping run folders in the eval runs bucket (`agent/evals/keep.py`), against an in-memory file
-system in place of Cloud Storage."""
+"""Keeping run folders in the eval runs bucket (`agent/evals/keep.py`), in memory."""
 
 import io
 import re
@@ -20,15 +19,11 @@ BUCKET = "the-lab-project-eval-runs"
 
 
 class Refuses(MemoryFileSystem):
-    """A bucket that refuses every call, saying so in words that name it."""
-
     def pipe_file(self, path: str, value: bytes, *args: object, **kwargs: object) -> None:
         raise PermissionError(f"403 on {path} for agent@the-lab-project")
 
 
 class Unreadable(MemoryFileSystem):
-    """A bucket that refuses every read, saying so in words that name it."""
-
     def cat_file(self, path: str, *args: object, **kwargs: object) -> bytes:
         raise PermissionError(f"403 on {path} for agent@the-lab-project")
 
@@ -41,8 +36,6 @@ def emptied(fs: MemoryFileSystem) -> None:
 
 @pytest.fixture
 def memory(monkeypatch: pytest.MonkeyPatch) -> Iterator[MemoryFileSystem]:
-    """An empty in-memory bucket, emptied again afterwards: every memory filesystem in the process
-    shares one store, which other tests read."""
     fs = MemoryFileSystem()
     emptied(fs)
     monkeypatch.setattr(keep, "cloud_storage", lambda: fs)
@@ -83,15 +76,12 @@ def test_a_run_folder_is_kept_as_one_object_and_read_back_whole(
     assert [str(p).rsplit("/", 1)[-1] for p in memory.ls(BUCKET, detail=False)] == [
         f"{run.name}.tar.gz"
     ]
-    # Into a folder that exists and holds other runs, as `eval-runs/` does.
     (tmp_path / "back").mkdir()
     back = keep.fetch(run.name, tmp_path / "back", LAB)
     assert back == tmp_path / "back" / run.name
     kept = sorted(str(p.relative_to(back)) for p in back.rglob("*") if p.is_file())
-    # Every file but the sealed values under `kept/`, which never leave the session.
     assert kept == ["audit/golden/log.jsonl", "manifest.json"]
     assert (back / "audit" / "golden" / "log.jsonl").read_text() == "one\n"
-    # Owner-only, as a run folder is made, and nothing left beside it.
     assert {oct(p.stat().st_mode & 0o777) for p in [back, *back.rglob("*")] if p.is_dir()} == {
         "0o700"
     }
@@ -173,8 +163,6 @@ def test_a_client_that_cannot_be_made_is_reported_as_a_refused_copy(
 def test_a_client_refused_for_want_of_credentials_says_so(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The client's own error names its cause (no bucket, no account), so the line the owner reads
-    says what to fix, not only that the client failed."""
     refused = "cannot make the Cloud Storage client (DefaultCredentialsError)"
 
     def no_credentials() -> None:

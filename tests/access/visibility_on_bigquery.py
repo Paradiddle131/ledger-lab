@@ -1,52 +1,4 @@
-"""The visibility matrix's BigQuery engine: each persona's connection is a session on the lab's
-BigQuery carrying a token minted for the persona's own service account (`access/bigquery.py`), so
-the warehouse's applied rules decide every cell, and `tests/access/test_visibility.py` makes the
-same observations through it as through the local engine. Run on the owner's machine
-(`make bigquery-visibility`), off the cloud session's proxy, which replaces minted tokens.
-
-What each observation reads on BigQuery:
-- a persona's tables: every dataset `platform/gcp` declares, listed as the persona (`tables.list`
-  and `tables.get`, free metadata reads); a dataset it may not list (403) or cannot see (404) it
-  holds nothing in. Every table a catalogue names outside the datasets it listed (the governed
-  copies, the group products' tables, the marts the aggregate views read, the other purposes'
-  views and the aggregate views) is also read for its metadata as the persona, and one it is
-  shown counts as held. A table-level grant on a table no catalogue names is not looked for;
-  `platform/gcp` declares none.
-- the names: a view of its purposes' datasets (`access/purpose_views.py`) is held as
-  `<purpose dataset>.<table>`, the copy its tag treatment gives it (the clear copy's view or
-  `<table>_masked`'s); the other copy's view, which its dataset grant also shows it, is counted
-  as the persona and left out only when it returns no row or is refused (403), and is held under
-  its own name, which no purpose lists, when it returns any. An aggregate view
-  (`access/thresholds.py`) is held under its table's name, and read as any table: each is grouped
-  at its grain, its units a column of it. Anything else is held as
-  `<dataset>.<table>`, which no purpose lists. "No views" is held as: every view held is one the
-  modules generate, with its generated query.
-- the source with full rights, the reference each cell is read against, never filtered by the
-  rules of the persona under test: the payments mart in `intermediate`, under no row access policy
-  and no policy tag, as the publisher reads it (the source the governed copies are published from
-  and the aggregate views read, and the local engine's own source); the group totals, which carry
-  no row policy or tag, through the audit purpose's views as the auditor reads them, which list
-  every column, and through the group close purpose's views as the group controller reads them
-  when the auditor is the persona under test.
-- rows: a clear cell's rows, and a tag's values with their row key, are compared as an order-free
-  digest of the rows computed on each side (the count, and the sum and the exclusive or of each
-  row's FARM_FINGERPRINT), since a page of an answer holds 10 MB and a product's rows are more:
-  equal digests are evidence, not proof, and a differing one tells that rows differ, not how
-  many. A masking rule is applied in the reference's query, by this module's SQL, not the models'
-  macro; that SQL is held to `test_visibility.mask` on invented values before any cell is read.
-- distinct values (the stored values a masked or denied reader must not hold anywhere) are read in
-  parts by a bucket of each value's fingerprint, each part one answer, so every value is brought
-  back and compared in Python as on the local engine.
-- an aggregate cell's groups: the source's sums and distinct payees per group are counted in
-  BigQuery, per entity, which combine only for a grain that keeps each entity apart, the only kind
-  `access/thresholds.py` writes.
-- every query is capped (`access/bigquery.py`'s `MAX_BYTES_BILLED`), and one refused as over the
-  cap is compared in parts of its columns (`in_parts`), each keeping the row key.
-
-Not here: the invented tables and the rebuilt catalogues, since a test cannot change BigQuery's
-applied rules or tables; their cells are left to the local engine, counted as such, never as
-proven.
-"""
+"""The visibility matrix's BigQuery engine: each persona reads through its own session."""
 
 import math
 import os
@@ -67,21 +19,16 @@ from tests.access.test_visibility import Catalogues, Row, mask
 
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 ENTITY_ID = re.compile(r"^[a-z][a-z0-9-]*$")
-# The dataset of the marts the publisher reads.
 MARTS = "intermediate"
-# What one answer of distinct values may hold, inside a page's 10 MB, counting each value at the
-# longest one's bytes and a row's framing beside it; an answer that still runs past one page is
-# refused (`access/bigquery.py`) and fails the run, never cut short.
+# An answer over a page's 10 MB is refused, never cut short.
 ANSWER_BYTES = 6_000_000
 ROW_FRAMING = 32
-# The persona that reads the group totals in its stead when the auditor is the one under test.
 STAND_IN = {"auditor": "group-controller"}
 REFERENCE = "auditor"
 FIXED = (
     "BigQuery's rules and tables are the applied ones: a test can neither invent tables there nor"
     " rebuild the rules from other catalogues"
 )
-# Invented values the masking SQL is held to the Python rules on, never data.
 MASK_PROBES = ("invented value", "abc", "")
 
 
@@ -106,7 +53,7 @@ def where(entities: set[str] | None) -> str:
 
 
 def masked_sql(rule: str, value: str) -> str:
-    """A masking rule of access/columns.yaml on a value, as `test_visibility.mask` works it out."""
+    """A masking rule of access/columns.yaml applied to a value."""
     digest = f"TO_BASE64(SHA256({value}))"
     if rule == "nullify":
         return "CAST(NULL AS STRING)"
@@ -137,7 +84,7 @@ def typed(kind: str, value: Any) -> Any:
 
 @dataclass(frozen=True)
 class Place:
-    """Where a table a reader names sits on BigQuery, and the session that reads it."""
+    """Where a table sits on BigQuery, and the session reading it."""
 
     session: PersonaSession
     dataset: str
@@ -153,8 +100,7 @@ def fingerprint(columns: Sequence[str], apart: Mapping[str, str | None]) -> str:
 
 @dataclass
 class BigQueryReader:
-    """One persona's connection, or the source: each table it names, where that table sits, and
-    what it holds."""
+    """One persona's connection, or the source: where each table it names sits."""
 
     project: str
     places: dict[str, Place]
@@ -251,8 +197,7 @@ class BigQueryReader:
         of: str,
         entities: set[str] | None,
     ) -> list[tuple[Row, list[Any], Any]]:
-        """Each group's payees counted in BigQuery: a group of a grain that keeps each entity
-        apart is one entity's, so its count is the group's."""
+        """Counts each group's payees in BigQuery, exact only for a grain keeping entities apart."""
         checked(*keys, *sums, of)
         units = f"COUNT(DISTINCT {of})" if kind == "count_distinct" else f"MAX({of})"
         totals = ", ".join([*(f"SUM({s})" for s in sums), units])
@@ -286,8 +231,7 @@ def generated_query(view: thresholds.View, project: str) -> str:
 
 @dataclass
 class BigQueryEngine:
-    """BigQuery in the lab's own project: `session(<persona>)` opens a persona's session
-    (`as_persona_on_bigquery`), the publisher's is minted here."""
+    """BigQuery in the lab's project: `session(<persona>)` opens a persona's session."""
 
     catalogues: Catalogues
     project: str
@@ -322,8 +266,7 @@ class BigQueryEngine:
             self.client.close()
 
     def check_masks(self) -> None:
-        """The masking SQL against `test_visibility.mask` on invented values, read as the
-        publisher; a literal reads no table and bills nothing."""
+        """The masking SQL checked against `test_visibility.mask` on invented values."""
         rules = sorted({t["masking"] for t in self.catalogues.columns["tags"]})
         cells = [masked_sql(rule, f"'{value}'") for rule in rules for value in MASK_PROBES]
         answer = self._session(PUBLISHER).query(f"SELECT {', '.join(cells)}")
@@ -425,9 +368,9 @@ class BigQueryEngine:
                 except PersonaQueryError as error:
                     if error.status != 403:
                         raise
-                    rows = 0  # refused whole, as a policy tag on its clear columns may refuse it
+                    rows = 0
                 if rows == 0:
-                    return  # the other copy's view, of which the persona reads no row
+                    return
         elif (dataset, name) in aggregates:
             view = aggregates[(dataset, name)]
             generated = generated_query(view, self.project)

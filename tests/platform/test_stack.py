@@ -1,10 +1,4 @@
-"""The container stack: its compose file, checked offline, and its running database, checked live.
-
-The offline tests resolve the file with `docker compose config`, which needs no running daemon.
-The live test is marked `stack` and kept out of `make check`; `make stack-test` starts this
-checkout's stack and runs it against the real server.
-Every test skips where the Docker CLI or its compose plugin is absent.
-"""
+"""The container stack: its compose file checked offline, and its database checked live."""
 
 import json
 import os
@@ -44,13 +38,12 @@ def compose(*args: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]
 
 
 def stack_env(**extra: str) -> dict[str, str]:
-    """The caller's environment without any stack or Compose setting, plus `extra`."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEDGER_LAB_DB_", "COMPOSE_"))}
     return env | extra
 
 
 def resolved(*profiles: str) -> dict[str, Any]:
-    # A throwaway password, made per run so no credential is ever written down.
+    # Made per run, so no credential is written down.
     env = stack_env(LEDGER_LAB_DB_PASSWORD=secrets.token_hex(16))
     flags = [arg for p in profiles for arg in ("--profile", p)]
     result = compose("-f", str(COMPOSE), *flags, "config", "--format", "json", env=env)
@@ -59,7 +52,6 @@ def resolved(*profiles: str) -> dict[str, Any]:
 
 
 def planned_databases(config: dict[str, Any]) -> list[str]:
-    """The per-service databases the stack declares, as the server's init script reads them."""
     return config["services"]["db"]["environment"]["LEDGER_LAB_DATABASES"].split()
 
 
@@ -76,8 +68,7 @@ def test_every_other_service_starts_only_under_its_own_profile() -> None:
 
 def test_the_database_is_health_checked_over_tcp_and_bound_to_loopback() -> None:
     db = resolved()["services"]["db"]
-    # Over TCP, because the image's first-start server listens on its socket only while the init
-    # scripts run: a socket check would call the server ready before its databases exist.
+    # Over TCP: a socket check would pass before the init scripts create the databases.
     check = " ".join(db["healthcheck"]["test"])
     assert "pg_isready" in check
     assert "-h 127.0.0.1" in check
@@ -99,8 +90,6 @@ def test_the_stack_refuses_to_start_without_a_password_from_the_environment() ->
 
 @pytest.mark.stack
 def test_the_running_server_holds_one_database_per_planned_service() -> None:
-    # `make stack-test` names this checkout's stack through COMPOSE_FILE, COMPOSE_PROJECT_NAME and
-    # COMPOSE_ENV_FILES, so every call below reaches the same project the Makefile started.
     env = dict(os.environ)
     if "COMPOSE_PROJECT_NAME" not in env:
         pytest.fail("run the live stack test through `make stack-test`")
@@ -115,8 +104,6 @@ def test_the_running_server_holds_one_database_per_planned_service() -> None:
     with socket.create_connection((host, int(port)), timeout=5):
         pass
 
-    # A one-off client on the stack's network signs in over TCP with the stack's own credentials,
-    # as the services will; the server's host rule asks for the password there.
     query = "SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY datname"
     client = 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h db -U "$POSTGRES_USER" -d postgres -Atc "$0"'
     listed = compose("run", "--rm", "--no-deps", "-T", "db", "sh", "-c", client, query, env=env)

@@ -1,7 +1,5 @@
--- One row per entity and landed vendor name: the legal entity it matches, by which rule, with what
--- score, or why none. A hashed name (`person:`) is never matched: it has no name to match, and an
--- LEI beside it would name the person again. The first rule that finds a candidate decides; the
--- name is matched only when that rule's candidates are one legal entity, and ambiguous otherwise.
+-- One row per entity and vendor name: the legal entity it matches, by which rule, or why none.
+-- Hashed names (`person:`) are never matched.
 with vendors as (
     select 'chicago' as entity_id, 'US' as home_country, vendor_name, count(*) as landed_rows
     from {{ landed_or_sample('landing', 'chicago-contracts', 'vendor_contracts_sample') }}
@@ -56,8 +54,7 @@ entity_keys as (
     from entity_names
 ),
 
--- Every candidate of each rule; only an exact match may be a legal entity of another country
--- than the entity's own.
+-- Only an exact match may name a legal entity in another country.
 candidates as (
     select v.entity_id, v.vendor_name, v.home_country, 1 as rule_rank, e.lei, e.country, e.active
     from vendor_keys as v inner join entity_keys as e on v.match_key = e.match_key
@@ -76,7 +73,6 @@ candidates as (
     inner join entity_keys as e on v.base_key = e.base_key and v.home_country = e.country
 ),
 
--- Of a rule's candidates, those in the entity's own country come first, then the active ones.
 preferred as (
     select
         *,

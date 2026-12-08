@@ -1,20 +1,6 @@
-"""Chicago's payments tied to their contracts' awards: one row per contract number, each with the
-one class that says why its paid total and award differ.
+"""Chicago's payments tied to their contracts' awards: one row per contract number, with its class.
 
-The reconciliation is a control. It passes while every contract number has exactly one class and
-the count and dollars of every class equal a reviewed baseline exactly, so any new or grown break
-fails until a person re-pins the baseline in a reviewed change. `make check` proves the mechanism
-on the committed cut (a planted break moves the cut's pinned table); the control itself is the
-landed run over the full files (`make reconcile-landed`), whose baseline is pinned here: each
-class's count and dollars, and for each break class a digest of its contract numbers and their
-excess (`reconciliation_state.py`), so a break that grows on one contract while another shrinks
-fails too. Where an accepted run (`make reconcile-accept`) left its per-contract list beside the
-landing, a failure names the contract numbers that entered, left or changed excess.
-
-The classes are also worked out a second time here, in Python, from the rows the model starts from
-(each contract's revisions and types, each payment the repeat rule does not flag). That second
-implementation follows the same definitions as the SQL, so it guards the implementation against
-drift and slips, not the definitions themselves.
+The control passes only while each class's count and dollars equal the reviewed baseline.
 """
 
 import json
@@ -47,8 +33,6 @@ BREAKS = {
 }
 NOT_BREAKS = {"no_fixed_award", "unpaid", "paid_in_full", "unspent"}
 DIME = Decimal("0.05")
-# The cut's reviewed baseline: contracts and dollars per class (dollars over the award, or paid
-# where the contracts table lacks the number).
 CUT_BASELINE = {
     "unpaid": (30, Decimal(0)),
     "unspent": (7, Decimal(0)),
@@ -56,7 +40,6 @@ CUT_BASELINE = {
     "contract_not_found": (2, Decimal("388319.79")),
     "no_fixed_award": (1, Decimal(0)),
 }
-# The real landing's reviewed baseline, the control's pass condition over the full files.
 LANDED_BASELINE = {
     "unspent": (32_250, Decimal(0)),
     "unpaid": (26_500, Decimal(0)),
@@ -69,7 +52,6 @@ LANDED_BASELINE = {
     "reduced_after_payment": (40, Decimal("2327908.21")),
     "negative_award": (28, Decimal("80723676.66")),
 }
-# The same run's digest per break class: SHA-256 of its contract numbers and their excess.
 LANDED_DIGESTS = {
     "contract_not_found": "bfda103994d3bbab223840e963b65b52778af48db901ec7c8d3cd8cd564948a1",  # noqa: E501  # pragma: allowlist secret
     "negative_award": "ca0b49c3a55f9ca9b7fc489811a9cc9c2422801139570f8338b6aaaa8ddc059c",  # noqa: E501  # pragma: allowlist secret
@@ -91,7 +73,6 @@ class Payment:
 
     @property
     def paid_by(self) -> date:
-        """The end of the period the payment covers: its day, or 31 December of its year."""
         if self.day is not None:
             return self.day
         assert self.year is not None
@@ -99,8 +80,6 @@ class Payment:
 
 
 def expected_classes(build: Build) -> dict[str, tuple[str, Decimal]]:
-    """Each contract number's class and paid total, by the classes' definitions, from the
-    revisions, the contract types and the payments the repeat rule does not flag."""
     revisions: defaultdict[str, list[tuple[date, Decimal]]] = defaultdict(list)
     for number, approved_on, amount in query(
         build,
@@ -183,7 +162,6 @@ def reconciled(build: Build) -> dict[str, tuple[str, Decimal]]:
 
 
 def class_table(build: Build) -> dict[str, tuple[int, Decimal]]:
-    """Contracts and dollars per class: over the award held to, or paid where not found."""
     return {
         kind: (n, Decimal(total))
         for kind, n, total in query(
@@ -196,9 +174,6 @@ def class_table(build: Build) -> dict[str, tuple[int, Decimal]]:
 
 
 def test_every_contract_number_of_the_cut_has_its_class_and_paid_total(build: Build) -> None:
-    """Every contract of the cut and every number its payments carry that the contracts lack is
-    one row, with the class and paid total the second implementation finds; direct vouchers are
-    on none; and the cut's table of classes is its reviewed baseline."""
     found = reconciled(build)
     assert found == expected_classes(build)
     numbers = {c["purchase_order_contract_number"] for c in CUT["contracts"]}
@@ -235,9 +210,6 @@ def test_the_paid_totals_leave_out_repeats_and_add_up_to_every_contract_payment(
 
 
 def test_the_reconciliation_control_fails_on_a_planted_break(build: Build, tmp_path: Path) -> None:
-    """The cut landed with one invented payment (labelled so, never data) that takes a contract
-    awarded $1,333,731 to $5m paid: the cut's table of classes no longer equals its baseline, by
-    exactly that contract and its excess, so the control fails until the baseline is re-pinned."""
     invented = {
         "voucher_number": "INVENTED1",
         "amount": "5000000",
@@ -277,10 +249,6 @@ def test_the_reconciliation_control_fails_on_a_planted_break(build: Build, tmp_p
 
 @pytest.mark.landed
 def test_the_real_landing_reconciles_every_contract(tmp_path: Path) -> None:
-    """The control over the real landing: every contract number has one class, the second
-    implementation agrees on each, and the count and dollars of every class are the reviewed
-    baseline; the reconciliation with repeats counted is beside it, and the largest unexplained
-    breaks are printed."""
     landing = landing_path().resolve()
     for name in (
         "chicago-contracts",
@@ -304,8 +272,6 @@ def test_the_real_landing_reconciles_every_contract(tmp_path: Path) -> None:
     print("against the accepted run:", *report, sep="\n  ")
     assert (table, digests(rows)) == (LANDED_BASELINE, LANDED_DIGESTS), "\n".join(report)
     assert reconciled(build) == expected_classes(build)
-    # Every payment on a contract number is in the reconciliation once, repeats beside it, and
-    # the 452 rows on numbers the contracts table lacks are all there.
     totals = query(
         build,
         "select sum(paid + paid_in_repeats), sum(payment_rows + repeat_rows),"
@@ -318,7 +284,6 @@ def test_the_real_landing_reconciles_every_contract(tmp_path: Path) -> None:
         "select sum(amount), count(*) from int_chicago__payments where contract_number is not null",
     )
     assert totals == [(*served[0], 452, Decimal("193626608.54"))]
-    # The repeats counted: contracts over their award only because of them.
     both_ways = query(
         build,
         "select count(*) filter (where paid + paid_in_repeats - award_held_to"
