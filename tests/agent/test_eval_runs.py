@@ -51,6 +51,7 @@ def test_a_run_keeps_its_manifest_calls_verdicts_and_a_verified_audit_log(
         "outcome": "right",
         "sure": True,
         "reason": "",
+        "kind": "",
     }
     assert runs.verified_logs(run.path / "audit") == 1
     assert "chains verified" in text
@@ -370,3 +371,25 @@ def test_a_resumed_run_exits_on_every_verdict_it_holds(
     assert [v["outcome"] for v in lines(run.path / "verdicts.jsonl")] == ["wrong", "right"]
     assert code == 1
     assert "the run's verdicts: right 1, wrong 1" in text
+
+
+def test_repeats_play_every_case_that_many_times_and_a_resume_keeps_the_count(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, _, code = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE, repeats=2)
+    assert code == 0
+    assert json.loads((run.path / "manifest.json").read_text())["repeats"] == 2
+    assert [(v["case"], v["repeat"]) for v in lines(run.path / "verdicts.jsonl")] == [
+        (GOLDEN_CASE, 1),
+        (GOLDEN_CASE, 2),
+    ]
+    assert {c["repeat"] for c in lines(run.path / "calls.jsonl")} == {1, 2}
+    found = run.path / "verdicts.jsonl"
+    found.write_text(found.read_text().splitlines()[0] + "\n")
+    _, _, code = runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
+    assert [v["repeat"] for v in lines(found)] == [1, 2]
+
+
+def test_a_run_of_no_repeat_is_refused(warehouse: Path, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="at least once"):
+        runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE, repeats=0)

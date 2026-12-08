@@ -4,7 +4,7 @@
 LOADOUT ?= $(or $(shell sed -n 's/^The collection .* is cloned at `\([^`]*\)`.*/\1/p' $(HOME)/.claude/CLAUDE.md 2>/dev/null),../loadout)
 GUARDS := $(LOADOUT)/cloud/githooks
 
-.PHONY: check sync evals lint typecheck test ids portable scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live fresh-clone reconcile-landed reconcile-accept tofu fences-validate
+.PHONY: check sync evals eval-report lint typecheck test ids portable scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live fresh-clone reconcile-landed reconcile-accept tofu fences-validate
 
 check: lint typecheck test ids portable scan contract metric-versions
 	@echo "make check: all passed"
@@ -269,13 +269,20 @@ reconcile-accept: sync
 fresh-clone: sync
 	@uv run python platform/fresh_clone.py
 
+# One HTML page reporting the eval run RUN names (its id under LEDGER_LAB_EVAL_RUNS, or its folder),
+# written beside the run folder as <run id>.html (agent/evals/report.py), which reads RUN from the
+# environment, as make's command line puts it there; it makes no call.
+eval-report: sync
+	uv run python -m agent.evals.report
+
 # Both eval suites on the model LEDGER_LAB_AGENT_MODEL names (scripted when unset), one run folder
 # under LEDGER_LAB_EVAL_RUNS (default eval-runs/) per run (agent/evals/runs.py); a spent free quota
 # stops the run, and RESUME=<run id> continues it; in the lab's own environment each run folder is
 # also copied to the eval runs bucket (agent/evals/keep.py), with the cost read before and after.
 # ON=bigquery plays on the lab's BigQuery as each persona, AGENT=native through the native data agent
 # (agent/evals/on_bigquery.py, agent/evals/adversarial_on_bigquery.py): the lab's own environment
-# only, off the cloud proxy. SUITE=golden or SUITE=adversarial plays one suite alone.
+# only, off the cloud proxy. SUITE=golden or SUITE=adversarial plays one suite alone; REPEATS=n plays
+# every case n times.
 EVAL_ARGS := $(if $(ON),--on $(ON)) $(if $(AGENT),--agent $(AGENT)) $(if $(SUITE),--suite $(SUITE))
 evals: sync
 	case "$$(uv run --no-sync python -E platform/gcp_project.py)" in \
