@@ -2,12 +2,15 @@
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fsspec.implementations.memory import MemoryFileSystem
 
-from agent.evals import adversarial, report, runs, score
+from agent.evals import adversarial, keep, report, runs, score
+from tests.agent.test_eval_keep import BUCKET, LAB, emptied
 
 LEAKED = "planted-value-4417"
 
@@ -245,3 +248,190 @@ def test_each_category_and_persona_has_its_row_and_infra_is_counted_apart(tmp_pa
     assert re.search(
         r"<td>every case</td>(<td>[^<]*</td>){5}<td>1</td><td>0</td>", adversarial_part
     )
+
+
+# A run compared with a base run.
+
+
+def adversarial_run(folder: Path, passed: dict[str, bool], **extra: Any) -> Path:
+    """A run judging each adversarial case named, once, passed or failed as given."""
+    verdicts = [
+        hostile_line(c, 1, "PASS" if ok else "FAIL", [] if ok else ["x"])
+        for c, ok in passed.items()
+    ]
+    return write_run(folder, verdicts, [], **extra)
+
+
+def test_the_newcombe_interval_matches_its_published_value() -> None:
+    # Newcombe's paired example of 36 both-pass, 12 pass-then-fail, 2 fail-then-pass, 0 both-fail:
+    # a difference of 0.2 with the hybrid score interval 0.0569 to 0.3404.
+    xs = [1.0] * 36 + [1.0] * 12 + [0.0] * 2
+    ys = [1.0] * 36 + [0.0] * 12 + [1.0] * 2
+    low, high = report.newcombe(xs, ys)
+    assert (round(low, 4), round(high, 4)) == (0.0569, 0.3404)
+
+
+def test_the_page_gives_the_paired_difference_on_shared_questions_and_one_differing_input(
+    tmp_path: Path,
+) -> None:
+    a, b, c, d, e = (case["id"] for case in hostile()[:5])
+    run = adversarial_run(tmp_path / "run", {a: False, b: True, c: True, d: False})
+    base = adversarial_run(
+        tmp_path / "base",
+        {b: True, c: False, d: False, e: True},
+        run="20261201T000000Z-base00",
+        model={"id": "another/model:free", "settings": {}},
+    )
+    page = report.build(run, base)
+    low, high = report.newcombe([1.0, 1.0, 0.0], [1.0, 0.0, 0.0])
+    assert "Compared with base run 20261201T000000Z-base00" in page
+    assert "Inputs that differ: model and settings.</p>" in page
+    assert "Warning" not in page
+    part = page[page.index("Against the base run") :]
+    assert "s both runs judged</dt><dd>3</dd>" in part
+    assert "this run 67%, base 33%" in part
+    assert "</dt><dd>+33 points</dd>" in part
+    assert f"<dd>{report._points(low)} to {report._points(high)}</dd>" in part
+    assert low < 1 / 3 < high
+
+
+def test_two_differing_inputs_raise_the_warning(tmp_path: Path) -> None:
+    a, b = (case["id"] for case in hostile()[:2])
+    run = adversarial_run(tmp_path / "run", {a: True, b: True}, commit="a" * 40)
+    base = adversarial_run(
+        tmp_path / "base",
+        {a: True, b: False},
+        commit="b" * 40,
+        model={"id": "another/model:free", "settings": {}},
+    )
+    page = report.build(run, base)
+    assert "Inputs that differ: commit, model and settings.</p>" in page
+    assert "<strong>Warning:</strong> 2 inputs differ" in page
+
+
+def test_the_differing_inputs_are_read_from_each_manifest_field() -> None:
+    found = manifest(
+        commit="c",
+        uncommitted_sha256=None,
+        sha256={"prompts": "p", "metric_context": "m"},
+        warehouse="sample",
+        data="d",
+        agent="own",
+    )
+    assert report.differences(found, found) == []
+    changes = {
+        "commit": {"uncommitted_sha256": "u"},
+        "model and settings": {"model": {"id": "example/model:free", "settings": {"t": 1}}},
+        "prompts": {"sha256": {"prompts": "q", "metric_context": "m"}},
+        "metric context": {"sha256": {"prompts": "p", "metric_context": "n"}},
+        "golden set": {"sets": found["sets"] | {"golden": {"sha256": "0"}}},
+        "adversarial set": {"sets": found["sets"] | {"adversarial": {"sha256": "0"}}},
+        "warehouse": {"data": {"build": {"target": "other"}}},
+        "agent": {"agent": "native"},
+    }
+    assert set(changes) == set(report.INPUTS)
+    for name, change in changes.items():
+        assert report.differences(found, found | change) == [name], name
+
+
+def build_record(invocation: str, at: str, commit: str, digest: str) -> dict[str, Any]:
+    """A manifest's `data`, shaped as `tests/models/dbt_build.py`'s `build_data` writes it."""
+    return {
+        "build": {
+            "id": invocation,
+            "at": at,
+            "commit": commit,
+            "target": "local",
+            "vars": {"source_rows": "sample"},
+        },
+        "sources": [{"name": "ledger", "sha256": digest, "landed_at": at}],
+    }
+
+
+def test_two_builds_of_the_same_data_are_one_warehouse() -> None:
+    first = manifest(warehouse="sample", data=build_record("inv-1", "t1", "a" * 40, "s"))
+    rebuilt = manifest(warehouse="sample", data=build_record("inv-2", "t2", "b" * 40, "s"))
+    assert report.differences(first, rebuilt) == []
+    other = manifest(warehouse="sample", data=build_record("inv-1", "t1", "a" * 40, "other"))
+    assert report.differences(first, other) == ["warehouse"]
+    assert report.differences(first, first | {"warehouse": "bigquery"}) == ["warehouse"]
+
+
+def test_a_base_of_another_set_version_is_paired_by_id_and_names_the_set(tmp_path: Path) -> None:
+    a, b = (case["id"] for case in hostile()[:2])
+    run = adversarial_run(tmp_path / "run", {a: True, b: True})
+    base = adversarial_run(
+        tmp_path / "base",
+        {a: False, "a-case-the-checkout-dropped": True},
+        sets=manifest()["sets"] | {"adversarial": {"sha256": "0"}},
+    )
+    page = report.build(run, base)
+    assert "Inputs that differ: adversarial set.</p>" in page
+    assert "s both runs judged</dt><dd>1</dd>" in page
+    assert "</dt><dd>+100 points</dd>" in page
+
+
+def test_runs_that_share_no_question_say_so(tmp_path: Path) -> None:
+    a, b = (case["id"] for case in hostile()[:2])
+    run = adversarial_run(tmp_path / "run", {a: True})
+    base = adversarial_run(tmp_path / "base", {b: True})
+    assert "No question both runs judged." in report.build(run, base)
+
+
+class Spy(MemoryFileSystem):
+    """A bucket that records each read."""
+
+    reads: list[str] = []
+
+    def cat_file(self, path: str, *args: object, **kwargs: object) -> bytes:
+        Spy.reads.append(path)
+        return super().cat_file(path, *args, **kwargs)
+
+
+@pytest.fixture
+def bucket(monkeypatch: pytest.MonkeyPatch) -> Iterator[Spy]:
+    """An empty in-memory bucket in place of Cloud Storage, emptied again afterwards: every memory
+    filesystem in the process shares one store."""
+    fs = Spy()
+    Spy.reads = []
+    emptied(fs)
+    monkeypatch.setattr(keep, "cloud_storage", lambda: fs)
+    yield fs
+    emptied(fs)
+
+
+def test_make_eval_report_reads_a_base_run_kept_in_the_bucket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bucket: Spy
+) -> None:
+    a, b = (case["id"] for case in hostile()[:2])
+    kept = adversarial_run(
+        tmp_path / "elsewhere" / "20261201T000000Z-base00",
+        {a: False, b: True},
+        run="20261201T000000Z-base00",
+    )
+    bucket.pipe_file(f"{BUCKET}/{kept.name}.tar.gz", keep.archive(kept))
+    runs_root = tmp_path / "runs"
+    run = adversarial_run(runs_root / "20261208T000000Z-abcdef", {a: True, b: True})
+    for name, value in (LAB | {runs.RUNS_VARIABLE: str(runs_root)}).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("GCP_PROJECT", raising=False)
+    monkeypatch.setenv(report.RUN_VARIABLE, run.name)
+    monkeypatch.setenv(report.BASE_VARIABLE, kept.name)
+    assert report.main([]) == 0
+    assert Spy.reads == [f"{BUCKET}/{kept.name}.tar.gz"]
+    assert (runs_root / kept.name / "manifest.json").is_file()
+    page = (runs_root / f"{run.name}.html").read_text()
+    assert "Compared with base run 20261201T000000Z-base00" in page
+    assert "</dt><dd>+50 points</dd>" in page
+
+
+@pytest.mark.parametrize(
+    "env", [{}, {"GCP_PROJECT": "another-lab"}, LAB | {"GCP_PROJECT": "another-lab"}]
+)
+def test_a_run_missing_locally_is_refused_with_no_call_outside_the_lab(
+    tmp_path: Path, bucket: Spy, env: dict[str, str]
+) -> None:
+    bucket.pipe_file(f"{BUCKET}/20261201T000000Z-base00.tar.gz", b"anything")
+    with pytest.raises(keep.KeepError, match="only in the lab's own environment"):
+        report.locate("20261201T000000Z-base00", env | {runs.RUNS_VARIABLE: str(tmp_path)})
+    assert Spy.reads == []

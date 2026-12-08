@@ -269,11 +269,17 @@ reconcile-accept: sync
 fresh-clone: sync
 	@uv run python platform/fresh_clone.py
 
-# One HTML page reporting the eval run RUN names (its id under LEDGER_LAB_EVAL_RUNS, or its folder),
-# written beside the run folder as <run id>.html (agent/evals/report.py), which reads RUN from the
-# environment, as make's command line puts it there; it makes no call.
+# One HTML page reporting the eval run RUN names (its folder, else its id under LEDGER_LAB_EVAL_RUNS,
+# else, in the lab's own environment, the run kept in the eval runs bucket), compared with the run
+# BASE names when given, written beside the run folder as <run id>.html (agent/evals/report.py),
+# which reads RUN and BASE from the environment, as make's command line puts them there; in the
+# lab's own environment the cost is read before and after, as the bucket may be read.
 eval-report: sync
-	uv run python -m agent.evals.report
+	case "$$(uv run --no-sync python -E platform/gcp_project.py)" in \
+	own) uv run --no-sync python -E platform/cost_check.py || exit 1; done=0; uv run python -m agent.evals.report || done=$$?; uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$done ;; \
+	elsewhere) uv run python -m agent.evals.report ;; \
+	*) echo "eval-report: platform/gcp_project.py answered neither own nor elsewhere" >&2; exit 1 ;; \
+	esac
 
 # Both eval suites on the model LEDGER_LAB_AGENT_MODEL names (scripted when unset), one run folder
 # under LEDGER_LAB_EVAL_RUNS (default eval-runs/) per run (agent/evals/runs.py); a spent free quota
