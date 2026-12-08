@@ -21,7 +21,7 @@ vars:
     reporting_currency: EUR
     constant_rates_on: "2023-12-29"
 
-# `+schema` routes a folder to its dataset only where semantics/versions.py allows it.
+# `+schema` routes a folder to its own BigQuery dataset (macros/generate_schema_name.sql).
 models:
   ledger_lab:
     +materialized: view

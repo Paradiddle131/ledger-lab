@@ -59,7 +59,7 @@ def parsed_metrics(repo: Path) -> list[Block]:
         tree.mkdir()
         try:
             versions.export_working(repo, tree)
-            manifest = versions.parse(tree, Path(scratch), "working").manifest
+            manifest, _ = versions.parse(tree, Path(scratch), "working")
         except versions.Unreadable as e:
             raise ExportError(f"the metrics cannot be read: {e}") from e
     return manifest.get("metrics") or []

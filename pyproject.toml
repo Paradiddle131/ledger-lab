@@ -11,7 +11,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Installed only where the lab project exists; `make sync` caches it for the metric versions gate.
+# Installed only where the lab project exists.
 bigquery = [
   "dbt-bigquery==1.12.3",
 ]

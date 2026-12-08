@@ -6,17 +6,13 @@ run it whole.
 """
 
 import copy
-import json
 import os
-import signal
 import subprocess
 import sys
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import jinja2
 import pytest
 import yaml
 
@@ -26,16 +22,7 @@ from tests.semantics.metric_cli import manifest
 
 FOLDER = "semantics/metricflow"
 PROJECT_FILE = "models/dbt_project.yml"
-# Read from the clone, so the BigQuery parse builds the locked environment the gate uses.
-GATE_FILES = [
-    "semantics/versions.py",
-    "semantics/offline/refusal.py",
-    "semantics/offline/sitecustomize.py",
-    "platform/group_env.py",
-    "pyproject.toml",
-    "uv.lock",
-    ".python-version",
-]
+GATE_FILES = ["semantics/versions.py"]
 
 
 def tracked(*paths: str) -> dict[str, str]:
@@ -389,120 +376,9 @@ def test_a_metric_on_a_model_entry_is_compared_too(tmp_path: Path) -> None:
 
 
 PROBE = "invented-probe-value"
-PROBE_SQL = f"select '{PROBE}' as a {{{{ \n"
-ALIAS_MACRO = (
-    "{% macro generate_alias_name(custom_alias_name=none, node=none) -%}\n"
-    "{{ env_var('ANY', '') ~ (custom_alias_name or node.name) }}\n{%- endmacro %}\n"
-)
-
-
-SEED_READER = """
-semantic_models:
-  - name: period_statuses
-    model: ref('period_status')
-    defaults: {agg_time_dimension: year_start}
-    entities:
-      - {name: period_status_row, type: primary, expr: "entity_id || fiscal_year || fiscal_period"}
-    dimensions:
-      - name: year_start
-        type: time
-        expr: make_date(fiscal_year, 1, 1)
-        type_params: {time_granularity: day}
-    measures:
-      - {name: closed_periods, agg: sum, expr: "case when status = 'closed' then 1 else 0 end"}
-"""
-
-
-def read_from_a_seed(files: dict[str, str]) -> None:
-    files[f"{FOLDER}/seeds.yml"] = SEED_READER
-    replaced(
-        CALENDARS,
-        "  - name: period_status\n",
-        "  - name: period_status\n    config: {alias: \"{{ env_var('ANY', 'period_status') }}\"}\n",
-    )(files)
-
-
-SNAPSHOT = """
-snapshots:
-  - name: period_status_history
-    relation: ref('period_status')
-    config:
-      unique_key: entity_id || fiscal_year || fiscal_period
-      strategy: check
-      check_cols: all
-      alias: "{{ env_var('ANY', 'period_status_history') }}"
-"""
-
-
-def read_from_a_snapshot(files: dict[str, str]) -> None:
-    files["models/snapshots/history.yml"] = SNAPSHOT
-    files[f"{FOLDER}/snapshots.yml"] = (
-        SEED_READER.replace("period_statuses", "period_history")
-        .replace("ref('period_status')", "ref('period_status_history')")
-        .replace("period_status_row", "period_history_row")
-        .replace("closed_periods", "closed_history")
-    )
 
 
 REFUSED: dict[str, tuple[Edit, list[str]]] = {
-    "dbt Jinja in a definition": (
-        both(
-            replaced(
-                CONTRACTS,
-                "  - name: chicago_contracts\n",
-                "  - name: chicago_contracts\n"
-                "    config: {meta: {filter: \"{{ env_var('ANY', '') }}\"}}\n",
-            ),
-            replaced(
-                CONTRACTS,
-                FIXED_AWARD_EXPR,
-                "expr: \"case when award_held_to > {{ var('award_floor', 0) }} then"
-                ' award_held_to end"',
-            ),
-            metric(
-                "remaining_commitment",
-                setting("label", "Remaining commitment {{ env_var('ANY', '') }}"),
-            ),
-            metric(
-                "chicago_payment_rows",
-                setting("description", "Paid by {{ run_started_at.year }}."),
-                PAYMENTS,
-            ),
-            replaced(
-                CALENDARS,
-                "      standard_granularity_column: date_day\n",
-                "      standard_granularity_column: \"{{ 'date_day' }}\"\n",
-            ),
-            replaced(
-                "models/models/marts/payments/_payments__models.yml",
-                "  - name: payments\n",
-                "  - name: payments\n    config: {meta: {read: \"{{ env_var('ANY', '') }}\"}}\n",
-            ),
-            read_from_a_seed,
-            read_from_a_snapshot,
-            lambda files: files.update({"models/macros/generate_alias_name.sql": ALIAS_MACRO}),
-        ),
-        [
-            "semantics/metricflow/contracts.yml: semantic_models chicago_contracts holds dbt Jinja"
-            " at measures.0.expr",
-            "semantics/metricflow/contracts.yml: metrics remaining_commitment holds dbt Jinja at"
-            " label",
-            "semantics/metricflow/payments.yml: metrics chicago_payment_rows holds dbt Jinja at"
-            " description",
-            "models/calendars/calendars.yml: models metric_time_spine holds dbt Jinja at"
-            " time_spine.standard_granularity_column",
-            "models/models/marts/payments/_payments__models.yml: models payments holds dbt Jinja"
-            " at config.meta.read",
-            "semantics/metricflow/contracts.yml: semantic_models chicago_contracts holds dbt Jinja"
-            " at config.meta.filter",
-            "models/models/calendars/calendars.yml: seeds period_status holds dbt Jinja at"
-            " config.alias",
-            "models/snapshots/history.yml: snapshots period_status_history holds dbt Jinja at"
-            " config.alias",
-            "models/macros/generate_alias_name.sql: macro generate_alias_name decides relation"
-            " names, which the gate does not compare",
-        ],
-    ),
     "metrics turned off by the project's configuration": (
         lambda files: files.update(
             {PROJECT_FILE: files[PROJECT_FILE] + "\nmetrics:\n  ledger_lab:\n    +enabled: false\n"}
@@ -510,14 +386,8 @@ REFUSED: dict[str, tuple[Edit, list[str]]] = {
         [f"metric {m} (origin/main defines it) is gone or renamed" for m in ALL_METRICS],
     ),
     "a file dbt cannot parse": (
-        lambda files: files.update({"models/models/probe.sql": PROBE_SQL}),
+        lambda files: files.update({"models/models/probe.sql": f"select '{PROBE}' as a {{{{ \n"}),
         ["the working tree's metrics cannot be read: dbt could not parse the working tree ("],
-    ),
-    "a path setting outside the tree": (
-        replaced(
-            PROJECT_FILE, '"../semantics/metricflow"]', '"../semantics/metricflow", "../../x"]'
-        ),
-        [f"{PROJECT_FILE}'s model-paths names a path outside the tree"],
     ),
 }
 
@@ -534,216 +404,6 @@ def test_a_definition_dbt_reads_otherwise_or_cannot_read_fails_the_gate(
     assert PROBE not in report
 
 
-SCHEMA_MACRO_FILE = "models/macros/generate_schema_name.sql"
-ROUTED = "      group_totals:\n        +schema: group_totals\n"
-
-
-def schema_macro(old: str, new: str) -> Edit:
-    return replaced(SCHEMA_MACRO_FILE, old, new)
-
-
-def node_config(path: str, name: str, config: str) -> Edit:
-    return replaced(path, f"  - name: {name}\n", f"  - name: {name}\n    config: {config}\n")
-
-
-LEFT_OUT = "models/models/marts/group_totals/group_totals_left_out.sql: model group_totals_left_out"
-PAYMENTS_NODE = "models/models/marts/payments/payments.sql: model payments"
-PAYMENTS_DOCS = "models/models/marts/payments/_payments__models.yml"
-CHICAGO_DOCS = "models/models/intermediate/chicago/_chicago__models.yml"
-CHICAGO_PAYMENTS = "models/models/intermediate/chicago/int_chicago__payments.sql: model"
-CHICAGO_PAYMENTS += " int_chicago__payments"
-NEW_IN_FOLDER = "models/models/marts/group_totals/payment_rows.sql"
-SNAPSHOT_FILE = "models/snapshots/history.yml"
-SNAPSHOT_NODE = f"{SNAPSHOT_FILE}: snapshot period_status_history"
-
-
-def snapshot_with(setting: str) -> str:
-    return (
-        "snapshots:\n  - name: period_status_history\n    relation: ref('period_status')\n"
-        "    config:\n      unique_key: entity_id || fiscal_year || fiscal_period\n"
-        f"      strategy: check\n      check_cols: all\n      {setting}\n"
-    )
-
-
-NOT_THE_GATES = (
-    f"{SCHEMA_MACRO_FILE}: macro generate_schema_name decides relation names, which the gate does"
-    " not compare, other than generate_schema_name with the gate's own text"
-    " (semantics/versions.py)"
-)
-ON_BIGQUERY = "on BigQuery, "
-
-
-PAYMENTS_SQL = "models/models/marts/payments/payments.sql"
-
-
-def payments_on(condition: str) -> Edit:
-    """Moves the mart to its own dataset only when a command other than parse runs, which no
-    local target meets."""
-    call = f"{{% if {condition} %}}{{{{ config(schema='payments') }}}}{{% endif %}}\n"
-    return lambda files: files.update({PAYMENTS_SQL: call + files[PAYMENTS_SQL]})
-
-
-def routed(path: str, route: str) -> str:
-    return (
-        f"{path}: its Jinja reaches what dbt holds by {route}, which the gate cannot follow to the"
-        " invocation and refuses"
-    )
-
-
-def reads_invocation(path: str, name: str) -> str:
-    return (
-        f"{path}: its Jinja reads {name}, which differs between the gate's parse and a real build,"
-        " which the gate refuses"
-    )
-
-
-ROUTING_REFUSED: dict[str, tuple[Edit, list[str]]] = {
-    "a config() call only a command other than parse reaches": (
-        payments_on("flags.WHICH != 'parse'"),
-        [reads_invocation(PAYMENTS_SQL, "flags")],
-    ),
-    "a generic test's schema that renders by the command": (
-        replaced(
-            CHICAGO_DOCS,
-            "          - not_null\n      - name: revision_number",
-            "          - not_null:\n              config:\n                schema: \"{{ 'payments'"
-            " if flags.WHICH == 'build' else none }}\"\n"
-            "      - name: revision_number",
-        ),
-        [reads_invocation(CHICAGO_DOCS, "flags")],
-    ),
-    "the schema macro reading the environment": (
-        schema_macro(
-            "{{ custom_schema_name | trim }}",
-            "{{ env_var('ANY', '') ~ custom_schema_name | trim }}",
-        ),
-        [NOT_THE_GATES],
-    ),
-    "a model's schema naming a dataset outside the routing": (
-        node_config(PAYMENTS_DOCS, "payments", "{schema: scratch}"),
-        [
-            f"{PAYMENTS_NODE} sets schema 'scratch', where the gate's routing"
-            " (semantics/versions.py ROUTES) builds it in the profile's dataset"
-        ],
-    ),
-    "a snapshot's target schema": (
-        lambda files: files.update({SNAPSHOT_FILE: snapshot_with("target_schema: scratch")}),
-        [
-            f"{SNAPSHOT_NODE} sets target_schema, which places it outside the gate's routing",
-        ],
-    ),
-    "a model added to a product's folder": (
-        lambda files: files.update({NEW_IN_FOLDER: "select * from {{ ref('payments') }}\n"}),
-        [
-            f"{NEW_IN_FOLDER}: builds payment_rows in models/marts/group_totals, which the gate's"
-            " routing (semantics/versions.py ROUTES) holds to group_totals, group_totals_left_out"
-        ],
-    ),
-}
-
-
-@pytest.mark.parametrize("name", list(ROUTING_REFUSED))
-def test_a_routing_the_gate_does_not_hold_fails_the_gate(tmp_path: Path, name: str) -> None:
-    edit, expected = ROUTING_REFUSED[name]
-    ok, report = versions.check(working(tmp_path, edit))
-    assert not ok, report
-    for each in expected:
-        assert said(report, each), report
-
-
-def said(report: str, line: str) -> bool:
-    starts = [i for i in range(len(report)) if report.startswith(line, i)]
-    return any(line.startswith(ON_BIGQUERY) or not report[:i].endswith(ON_BIGQUERY) for i in starts)
-
-
-def test_a_metric_models_dataset_moved_is_a_changed_definition(tmp_path: Path) -> None:
-    main = changed_from(REAL, replaced(PROJECT_FILE, ROUTED, ""))
-    routed = REAL[PROJECT_FILE]
-    ok, report = versions.check(working(tmp_path, lambda f: f.update({PROJECT_FILE: routed}), main))
-    assert not ok, report
-    assert lines(report) == still(*GROUP_TOTALS_METRICS, at=2), report
-
-
-def test_a_time_spines_dataset_moved_is_a_changed_definition(tmp_path: Path) -> None:
-    spine = node_config(CALENDARS, "metric_time_spine", "{schema: group_totals}")
-    main = changed_from(REAL, spine)
-    ok, report = versions.check(
-        working(tmp_path, lambda f: f.update({CALENDARS: REAL[CALENDARS]}), main)
-    )
-    assert not ok, report
-    assert lines(report) == all_still(), report
-
-
-NOT_PLACEMENT = {"job_retries", "job_execution_timeout_seconds", "compute_region"}
-ALIASES = (
-    "import json; from dbt.adapters.bigquery.credentials import BigQueryCredentials as C;"
-    " print(json.dumps(C._ALIASES))"
-)
-
-
-def test_the_refused_bigquery_names_are_the_locked_adapters_placement_aliases() -> None:
-    """Reads the lock's bigquery group from uv's cache; without it the test fails as the gate
-    does."""
-    found = versions.offline_run("python", "-c", ALIASES)
-    assert found.returncode == 0, versions.group_failure(found.stderr) or found.stderr[-500:]
-    aliases = json.loads(found.stdout)
-    placement = {"schema", *versions.UNROUTED}
-    assert {k: v for k, v in aliases.items() if v in placement} == versions.BIGQUERY_ALIASES
-    assert {v for v in aliases.values() if v not in placement} <= NOT_PLACEMENT
-
-
-def test_an_alias_on_a_metric_model_is_a_changed_definition(tmp_path: Path) -> None:
-    edit = node_config(
-        "models/models/reconciliations/_reconciliations__models.yml",
-        "chicago_contract_reconciliation",
-        "{alias: reconciliation_copy}",
-    )
-    ok, report = versions.check(working(tmp_path, edit))
-    assert not ok, report
-    assert lines(report) == still(*CONTRACT_METRICS), report
-
-
-def test_the_routing_names_declared_product_datasets_and_the_project_file_implements_it() -> None:
-    personas = yaml.safe_load((versions.REPO / "access" / "personas.yaml").read_text())
-    products = {p["id"].replace("-", "_"): p for p in personas["data_products"]}
-    for route in versions.ROUTES.values():
-        assert route.dataset in products
-        assert sorted(route.tables) == sorted(products[route.dataset]["tables"])
-        # Entity-scoped products are routed only once their row access policies exist.
-        assert products[route.dataset]["scope"] != "entity", route
-    macros = (versions.REPO / SCHEMA_MACRO_FILE).read_text()
-    assert macros.count(versions.SCHEMA_MACRO) == 1
-    project = yaml.safe_load((versions.REPO / PROJECT_FILE).read_text())
-
-    def schemas(block: Block, at: str) -> Iterator[tuple[str, str]]:
-        for key, value in block.items():
-            if key == "+schema":
-                yield at, value
-            elif isinstance(value, dict) and not key.startswith("+"):
-                yield from schemas(value, f"{at}/{key}")
-
-    found = dict(schemas(project["models"]["ledger_lab"], "models"))
-    assert found == {folder: route.dataset for folder, route in versions.ROUTES.items()}
-    assert not any(key in project for key in ("seeds", "snapshots"))
-
-
-@pytest.mark.parametrize(
-    ("adapter", "custom", "built_in"),
-    [
-        ("bigquery", " group_totals ", "group_totals"),
-        ("bigquery", None, "intermediate"),
-        ("duckdb", None, "main"),
-    ],
-)
-def test_the_allowed_macro_routes_only_on_bigquery(
-    adapter: str, custom: str | None, built_in: str
-) -> None:
-    target = {"type": adapter, "schema": {"bigquery": "intermediate", "duckdb": "main"}[adapter]}
-    template = versions.SCHEMA_MACRO + "{{ generate_schema_name(custom, none) }}"
-    rendered = jinja2.Environment(autoescape=False).from_string(template)  # noqa: S701
-    assert rendered.render(target=target, custom=custom).strip() == built_in
-
-
 def test_a_metric_reading_a_dbt_var_fails_even_when_only_the_var_changes(tmp_path: Path) -> None:
     main = changed_from(
         REAL,
@@ -758,37 +418,9 @@ def test_a_metric_reading_a_dbt_var_fails_even_when_only_the_var_changes(tmp_pat
         ),
     )
     edit = replaced(PROJECT_FILE, "  award_floor: 0\n", "  award_floor: 1000000\n")
-    with pytest.raises(versions.GateError, match="holds dbt Jinja at measures.0.expr"):
-        versions.check(working(tmp_path, edit, main))
-
-
-def test_a_link_or_a_path_outside_the_tree_fails_the_gate_and_is_not_echoed(
-    tmp_path: Path,
-) -> None:
-    linked = working(tmp_path / "link", lambda files: None)
-    outside = tmp_path / "outside.yml"
-    outside.write_text(f"# {PROBE}\nmetrics: []\n")
-    (linked / FOLDER / "linked.yml").symlink_to(outside)
-    ok, report = versions.check(linked)
+    ok, report = versions.check(working(tmp_path, edit, main))
     assert not ok, report
-    assert f"{FOLDER}/linked.yml is a link or a submodule, which the gate does not follow" in report
-    assert PROBE not in report
-
-    folder = tmp_path / "elsewhere"
-    folder.mkdir()
-    (folder / "leak.sql").write_text(PROBE_SQL)
-    paths = '"../semantics/metricflow"]'
-    path = replaced(PROJECT_FILE, paths, paths.replace("]", f', "{folder}"]'))
-    ok, report = versions.check(working(tmp_path / "path", path))
-    assert not ok, report
-    assert f"{PROJECT_FILE}'s model-paths names a path that is not relative" in report
-    assert PROBE not in report
-    assert str(folder) not in report
-
-
-def gitlink(repo: Path, path: str) -> None:
-    sha = run(repo, "rev-parse", "HEAD").strip()
-    run(repo, "update-index", "--add", "--cacheinfo", f"160000,{sha},{path}")
+    assert still("fixed_award", "spend_against_award")[0] in lines(report), report
 
 
 def test_only_what_dbt_reads_is_exported_and_judged(tmp_path: Path) -> None:
@@ -811,73 +443,6 @@ def test_only_what_dbt_reads_is_exported_and_judged(tmp_path: Path) -> None:
         assert not (into / ".envrc").exists()
 
 
-def test_a_link_or_submodule_dbt_would_read_fails_on_either_tree(tmp_path: Path) -> None:
-    main = git_repo(tmp_path / "base-link", REAL)
-    (main / FOLDER / "linked.yml").symlink_to("contracts.yml")
-    commit(main, "a link dbt reads")
-    run(main, "update-ref", "refs/remotes/origin/main", "HEAD")
-    with pytest.raises(versions.GateError, match="linked.yml is a link or a submodule"):
-        versions.check(main)
-
-    sub = git_repo(tmp_path / "base-submodule", REAL)
-    gitlink(sub, "models/vendored")
-    run(sub, "commit", "--quiet", "-m", "a submodule dbt reads")
-    run(sub, "update-ref", "refs/remotes/origin/main", "HEAD")
-    with pytest.raises(versions.GateError, match="models/vendored is a link or a submodule"):
-        versions.check(sub)
-
-    staged = git_repo(tmp_path / "working-submodule", REAL)
-    gitlink(staged, "models/vendored")
-    into = tmp_path / "into"
-    into.mkdir()
-    with pytest.raises(versions.Unreadable, match="models/vendored is a link or a submodule"):
-        versions.export_working(staged, into)
-
-
-def test_the_macros_and_dispatch_entries_that_decide_relation_names_are_told_apart() -> None:
-    for name in ("generate_alias_name", "default__generate_alias_name"):
-        assert versions.names_relations(name)
-    for name in ("duckdb__generate_schema_name", "bigquery__generate_database_name"):
-        assert versions.names_relations(name)
-    for name in ("fiscal_spine", "generate_schema_name_for_env", "my_generate_alias_name"):
-        assert not versions.names_relations(name)
-    other = {"macro_namespace": "dbt_utils", "search_order": ["ledger_lab", "dbt_utils"]}
-    assert not versions.routes_dbt_macros(None)
-    assert not versions.routes_dbt_macros([other])
-    for dispatch in ([{"macro_namespace": "dbt", "search_order": ["dbt"]}], [other, "dbt"], {}):
-        assert versions.routes_dbt_macros(dispatch)
-
-
-def test_dbt_jinja_is_refused_where_dbt_renders_it() -> None:
-    from dbt.parser.schema_renderer import SchemaYamlRenderer
-
-    jinja = "{{ env_var('ANY', '') }}"
-
-    def at(key: str, entry: Block) -> list[str]:
-        renders = SchemaYamlRenderer({}, key).should_render_keypath
-        return sorted(versions.jinja_at(key, entry, renders))
-
-    model = {
-        "name": "payments",
-        "description": jinja,
-        "columns": [{"name": "a", "description": jinja}],
-        "metrics": [{"name": "m", "description": jinja, "filter": jinja, "label": jinja}],
-        "config": {"meta": {"filter": jinja}},
-    }
-    assert at("models", model) == [
-        "config.meta.filter",
-        "metrics.0.description",
-        "metrics.0.label",
-    ]
-    assert at("metrics", {"name": "m", "description": jinja, "filter": jinja, "label": jinja}) == [
-        "description",
-        "label",
-    ]
-    assert at("semantic_models", {"name": "s", "config": {"meta": {"filter": jinja}}}) == [
-        "config.meta.filter"
-    ]
-
-
 def meta_of(manifest_metrics: list[Block], name: str) -> Block:
     (found,) = [m for m in manifest_metrics if m["name"] == name]
     return found["config"]["meta"]
@@ -890,7 +455,7 @@ def committed_once(tmp_path_factory: pytest.TempPathFactory) -> Block:
     tree = work / "tree"
     tree.mkdir()
     versions.export_working(repo, tree)
-    return versions.parse(tree, work, "working").manifest
+    return versions.parse(tree, work, "working")[0]
 
 
 @pytest.fixture
@@ -1063,31 +628,16 @@ def test_the_first_versions_pass_against_a_main_without_versions(committed: Bloc
     assert ok, report
 
 
-PASSES: dict[str, Edit] = {
-    "comments, another key order and folding, and a file moved to another folder dbt reads": both(
-        replaced(CONTRACTS, "\nmetrics:", "\n# A comment.\nmetrics:"),
-        metric("remaining_commitment", lambda b: None),
-        moved(CONTRACTS, "models/macros/contracts.yml"),
-    ),
-    "an invocation name as part of another name, in a comment, a raw block or plain SQL": replaced(
-        PAYMENTS_SQL,
-        "\nselect",
-        "\n-- flags.WHICH\n{# flags.WHICH #}{% raw %}{{ flags.WHICH }}{% endraw %}"
-        "{% set my_flags_col = 'an_invocation_identifier' %}{#flags#}\nselect",
-    ),
-}
+KEEPS = both(
+    replaced(CONTRACTS, "\nmetrics:", "\n# A comment.\nmetrics:"),
+    metric("remaining_commitment", lambda b: None),
+    moved(CONTRACTS, "models/macros/contracts.yml"),
+)
 
 
-def test_jinja_the_lexer_cannot_read_is_refused() -> None:
-    assert versions.invocation_reads("models/seeds/odd.csv", "a,b\n{{ x },1\n") == [
-        "models/seeds/odd.csv: its Jinja does not lex (line 2), so the gate cannot read what it"
-        " runs, which the gate refuses"
-    ]
-
-
-@pytest.mark.parametrize("name", list(PASSES))
-def test_a_change_that_keeps_every_version_passes_the_gate(tmp_path: Path, name: str) -> None:
-    ok, report = versions.check(working(tmp_path, PASSES[name]))
+def test_a_change_that_keeps_every_version_passes_the_gate(tmp_path: Path) -> None:
+    """Comments, another key order and folding, and a file moved to another folder dbt reads."""
+    ok, report = versions.check(working(tmp_path, KEEPS))
     assert ok, report
 
 
@@ -1176,55 +726,6 @@ def test_a_main_whose_project_cannot_be_parsed_fails_the_gate(tmp_path: Path) ->
         versions.check(working(tmp_path, lambda files: None, main))
 
 
-def test_a_main_git_cannot_read_fails_the_gate(tmp_path: Path) -> None:
-    source = git_repo(tmp_path / "source", REAL)
-    run(source, "config", "uploadpack.allowFilter", "true")
-    apply(source, replaced(CONTRACTS, "\nmetrics:", "\n# A comment.\nmetrics:"), REAL)
-    commit(source, "main moves")
-    run(source, "branch", "-f", "published", "HEAD")
-    apply(source, replaced(CONTRACTS, FIXED_AWARD_EXPR, NEW_EXPR), dict(REAL))
-    commit(source, "a change")
-    run(source, "branch", "feature", "HEAD")
-    run(source, "checkout", "--quiet", "published")
-    run(source, "branch", "-f", "main", "published")
-    clone = tmp_path / "clone"
-    url = f"file://{source}"
-    run(tmp_path, "clone", "--quiet", "--filter=blob:none", "--no-checkout", url, str(clone))
-    run(clone, "checkout", "--quiet", "-b", "feature", "origin/feature")
-    run(clone, "remote", "set-url", "origin", f"file://{tmp_path / 'gone'}")
-    with pytest.raises(versions.GateError, match="origin/main's metrics cannot be read"):
-        versions.check(clone)
-    run(clone, "remote", "set-url", "origin", url)
-    ok, report = versions.check(clone)
-    assert lines(report) == still("fixed_award", "spend_against_award"), report
-
-
-def test_a_main_whose_tree_git_cannot_list_fails_the_gate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(versions, "_PUBLISHED", {})
-    repo = working(tmp_path, replaced(CONTRACTS, FIXED_AWARD_EXPR, NEW_EXPR))
-    sha = run(repo, "rev-parse", "origin/main:models").strip()
-    (repo / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
-    with pytest.raises(versions.GateError, match="nothing is compared: git ls-tree of "):
-        versions.check(repo)
-
-
-def test_a_main_declaring_packages_fails_the_gate(tmp_path: Path) -> None:
-    main = changed_from(
-        REAL, lambda files: files.update({"models/packages.yml": "packages:\n  - local: ../pkg\n"})
-    )
-
-    def edit(files: dict[str, str]) -> None:
-        del files["models/packages.yml"]
-
-    with pytest.raises(
-        versions.GateError,
-        match="cannot be read, so nothing is compared: models/packages.yml declares dbt packages",
-    ):
-        versions.check(working(tmp_path, edit, main))
-
-
 def test_two_branches_publishing_one_version_cannot_both_pass(tmp_path: Path) -> None:
     repo = git_repo(tmp_path, REAL)
     start = run(repo, "rev-parse", "HEAD").strip()
@@ -1279,28 +780,8 @@ def test_the_command_exits_non_zero_on_a_break_and_zero_without(
     def cannot() -> tuple[bool, str]:
         raise versions.GateError("cannot")
 
-    assert versions.main([], run=cannot) == 1
+    assert versions.main(run=cannot) == 1
     assert capsys.readouterr().err == "metric-versions: cannot\n"
-
-
-def test_a_terminated_run_leaves_no_copy_behind(tmp_path: Path) -> None:
-    repo = working(tmp_path / "clone", lambda files: None)
-    scratch = tmp_path / "tmp"
-    scratch.mkdir()
-    gate = subprocess.Popen(  # noqa: S603
-        command(repo),
-        cwd=repo,
-        env={**GATE_ENV, "TMPDIR": str(scratch)},
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    deadline = time.monotonic() + 60
-    while not list(scratch.glob("metric-versions-*/base/tree/models")):
-        assert gate.poll() is None and time.monotonic() < deadline, "the gate never started"
-        time.sleep(0.05)
-    gate.send_signal(signal.SIGTERM)
-    assert gate.wait(timeout=60) == 128 + signal.SIGTERM
-    assert list(scratch.glob("metric-versions-*")) == []
 
 
 def test_every_metric_carries_a_version(build: Build) -> None:

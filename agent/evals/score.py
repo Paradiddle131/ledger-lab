@@ -34,13 +34,6 @@ from agent.model import Citation, Model, VerifiedQuery, model_from_config
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = REPO / "agent" / "evals" / "golden.yaml"
 SCHEMA = REPO / "agent" / "evals" / "golden.schema.json"
-SETS = {
-    "golden": (GOLDEN, SCHEMA),
-    "golden-verbatim": (
-        REPO / "agent" / "evals" / "golden-verbatim.yaml",
-        REPO / "agent" / "evals" / "golden-verbatim.schema.json",
-    ),
-}
 
 Value = tuple[str, Any]
 LocalAsPersona = Callable[[str], duckdb.DuckDBPyConnection]
@@ -347,14 +340,13 @@ def personas_over(warehouse: Path) -> Iterator[Callable[[str], duckdb.DuckDBPyCo
 def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--warehouse", type=Path, help="a local build over the committed samples")
-    parser.add_argument("--set", choices=sorted(SETS), default="golden", help="the set scored")
     parser.add_argument("--case", help="score this case alone, by its id")
     args = parser.parse_args(argv)
-    cases = load_cases(*SETS[args.set])
+    cases = load_cases()
     if args.case is not None:
         cases = [c for c in cases if c.id == args.case]
         if not cases:
-            parser.error(f"no case of the {args.set} set has the id {args.case!r}")
+            parser.error(f"no golden case has the id {args.case!r}")
     with tempfile.TemporaryDirectory(prefix="golden-build-") as scratch:
         from tests.models.dbt_build import build_data, built, git_out
 

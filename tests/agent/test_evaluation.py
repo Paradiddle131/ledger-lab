@@ -25,8 +25,6 @@ if TYPE_CHECKING:
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 GOLDEN = REPO / "agent/evals/golden.yaml"
 SCHEMA = REPO / "agent/evals/golden.schema.json"
-VERBATIM = REPO / "agent/evals/golden-verbatim.yaml"
-VERBATIM_SCHEMA = REPO / "agent/evals/golden-verbatim.schema.json"
 CONTEXT = REPO / "semantics/context.json"
 
 
@@ -61,16 +59,6 @@ def test_the_golden_set_holds_its_schema_and_its_references(access: dict[str, An
         assert case.get("query", case["family"]) in queries or "query" not in case, case["id"]
         assert case["family"] == case.get("query", "outside-metrics"), case["id"]
     assert [c.id for c in load_cases()] == ids
-
-
-def test_the_first_version_is_kept_under_its_own_schema() -> None:
-    doc = load_checked(VERBATIM, VERBATIM_SCHEMA)
-    queries = load_context()
-    for case in doc["cases"]:
-        assert queries[case["query"]].question == case["question"], case["id"]
-    cases = load_cases(VERBATIM, VERBATIM_SCHEMA)
-    assert [c.id for c in cases] == [c["id"] for c in doc["cases"]]
-    assert {c.id for c in cases} <= {c.id for c in load_cases()}
 
 
 def test_each_headline_metric_with_a_query_is_covered_or_listed_as_uncovered() -> None:

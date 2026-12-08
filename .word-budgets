@@ -1,0 +1,6 @@
+# <words> <path or glob>: loadout's bin/check-word-budgets (`make words`) fails a file over its budget, and a budget raised. Cut before you add.
+1000 ARCHITECTURE.md
+700 README.md
+650 AGENTS.md
+400 REVIEW.md
+450 docs/agents/autopilot.md

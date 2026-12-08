@@ -85,6 +85,8 @@ def run(
     guards.mkdir(parents=True, exist_ok=True)
     (guards / "check-process-ids.py").write_text("")
     (guards / "check-portable.sh").write_text("")
+    (tmp_path / "loadout" / "bin").mkdir(exist_ok=True)
+    (tmp_path / "loadout" / "bin" / "check-word-budgets").write_text("")
     tool = shutil.which("make")
     assert tool is not None
     result = subprocess.run(
