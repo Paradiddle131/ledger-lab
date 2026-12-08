@@ -242,7 +242,7 @@ cost-check:
 # and after, as around every GCP step; a failed read stops it, and a failed proof or read fails
 # make (tests/test_live_opt_in.py, over a stub `uv`). `--runxfail` makes an `xfail` mark on the live
 # case fail the run, and a `pytest.xfail` call a no-op, so the assert after it still decides; code
-# that catches the failure itself is not held by the flag, nor is any code the run loads (ARCHITECTURE.md
+# that catches the failure itself is not held by the flag, nor is any code the run loads (tests/options_check.py
 # lists those routes). The offline proof runs the case with this recipe's pytest flags (`run_live_case`
 # in tests/platform/test_cost_check.py).
 fences-live: sync

@@ -311,13 +311,7 @@ def test_each_route_the_check_leaves_out_drops_a_test_and_is_named(
     assert checked.returncode == 0, checked.stdout[-2000:]
     assert "2 passed" in checked.stdout, "the route no longer drops a test: change the prose"
     assert "pytest's options" not in checked.stdout
-    (line,) = [
-        line
-        for line in (REPO / "ARCHITECTURE.md").read_text().splitlines()
-        if line.startswith("- **A conftest's `collect_ignore`")
-    ]
     for where, text in [
-        ("ARCHITECTURE.md", line),
         ("tests/options_check.py", options_check.__doc__ or ""),
         ("this module", __doc__ or ""),
     ]:

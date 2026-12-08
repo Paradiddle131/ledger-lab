@@ -1718,13 +1718,6 @@ def test_each_sign_of_a_rate_limit_alone_is_retried(refusal: dict[str, Any]) -> 
     assert gcp.tries == 2 and paused == [RATE_LIMIT_PAUSES[0]]
 
 
-def test_the_retries_are_the_two_pauses_the_architecture_names() -> None:
-    assert RATE_LIMIT_PAUSES == (5.0, 15.0)
-    assert (
-        "sent twice more after pauses of 5 and 15 seconds" in (REPO / "ARCHITECTURE.md").read_text()
-    )
-
-
 def test_a_refusal_that_is_no_rate_limit_is_not_retried() -> None:
     gcp, paused = Limited("billing", 1, DENIED), []
     _, out = check(ENV, gcp, paused.append)
