@@ -543,7 +543,7 @@ def export_commit(repo: Path, commit: str, into: Path) -> bool:
             entries[path] = (mode, sha)
     if PROJECT_FILE not in entries:
         if any(posixpath.basename(p) == "dbt_project.yml" for p in entries):
-            raise Unreadable(f"there is no dbt project at {PROJECT_FILE}")
+            return False
         return False
     if entries[PROJECT_FILE][0] not in FILE_MODES:
         raise Unreadable(f"{PROJECT_FILE} is not a file")
