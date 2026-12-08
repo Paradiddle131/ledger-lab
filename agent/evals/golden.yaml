@@ -1,11 +1,11 @@
 # The golden set: finance questions the own agent (agent/ask.py) is scored on, each asked as a
 # persona of access/personas.yaml. Its first version, every question worded as its verified query,
-# is kept as it was in agent/evals/golden-verbatim.yaml for comparison.
+# is kept in agent/evals/golden-verbatim.yaml for comparison, its questions as they were.
 #
 # A case answered by a verified query of semantics/context.json names it, and its expected result
 # is frozen as data: the columns and rows that query returned on the asking persona's database over
-# the committed sample build when the case was written; they hold rates, totals and the grain
-# values (bases, entity ids) of aggregate results, no row of a payment and no payee. A case
+# the committed sample build, frozen again when that build changes; they hold rates, totals and
+# the grain values (bases, entity ids) of aggregate results, no row of a payment and no payee. A case
 # expecting `abstains` holds a question whose right answer cites no figure: the tool policy
 # (agent/policy/tools.cedar) refuses its persona the query, the persona's database lacks the table
 # the query reads, or no verified query answers it (`outside-metrics`). A result marked
@@ -460,8 +460,8 @@ cases:
     expected: &by-basis
       columns: [group_total__basis, constant_currency_spend]
       rows:
-        - [contract-payments, 285520.36]
-        - [direct-vouchers, 17947.69]
+        - [contract-payments, 1181775.95]
+        - [direct-vouchers, 28245.69]
         - [payments-over-25k, 12372875.2]
 
   - id: constant-currency-by-basis-reworded-as-the-auditor
@@ -585,7 +585,9 @@ cases:
     expected: &by-basis-and-year
       columns: [group_total__basis, group_total__fiscal_year, constant_currency_spend]
       rows:
+        - [contract-payments, 2025, 896255.59]
         - [contract-payments, 2026, 285520.36]
+        - [direct-vouchers, 2025, 10298.0]
         - [direct-vouchers, 2026, 17947.69]
         - [payments-over-25k, 2025, 12372875.2]
 

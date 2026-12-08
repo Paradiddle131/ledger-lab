@@ -134,10 +134,10 @@ FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
         "hashed_payees": 8,
     },
     "ecb-rates": {
-        "rows": 64,
-        "rates_of_currency": 32,
-        "longest_gap_days": 693,
-        "weekdays_without_rate": 1112,
+        "rows": 108,
+        "rates_of_currency": 54,
+        "longest_gap_days": 395,
+        "weekdays_without_rate": 1068,
     },
     "gleif-legal-entities": {
         "rows": 3,
