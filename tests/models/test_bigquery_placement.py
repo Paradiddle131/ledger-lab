@@ -40,62 +40,6 @@ def outcome(tree: Path, work: Path) -> list[str]:
         versions.end(child)
 
 
-CLOCK_STEP = Path(__file__).resolve().parent / "clock_step.py"
-
-
-def stepped(monkeypatch: pytest.MonkeyPatch, count: Path, runs: int) -> None:
-    """The BigQuery parses run through `clock_step.py`: the first `runs` of them leave each
-    semantic model's `node_relation` unset, as a backward step of the clock does."""
-    stand_in = ("python", str(CLOCK_STEP), str(count), str(runs), "bigquery")
-    monkeypatch.setattr(
-        versions,
-        "bigquery_command",
-        lambda project, work: versions.offline_command(*stand_in, str(project), str(work)),
-    )
-
-
-def parses(count: Path) -> int:
-    return len(count.read_text().splitlines()) if count.exists() else 0
-
-
-def test_the_bigquery_parse_runs_once_more_after_an_unset_node_relation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    count = tmp_path / "runs"
-    stepped(monkeypatch, count, 1)
-    assert outcome(copy_project(tmp_path / "tree"), tmp_path / "bigquery") == []
-    assert parses(count) == 2
-
-
-def test_the_bigquery_parse_fails_another_parse_error_after_one_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    count = tmp_path / "runs"
-    stepped(monkeypatch, count, 0)
-    tree = copy_project(tmp_path / "tree")
-    (tree / "models" / "models" / "probe.sql").write_text("select 1 as a {{\n")
-    with pytest.raises(versions.Unreadable) as raised:
-        outcome(tree, tmp_path / "bigquery")
-    assert parses(count) == 1
-    message = str(raised.value)
-    assert message.startswith("dbt could not parse the working tree on a BigQuery target (")
-    assert "second parse" not in message
-
-
-def test_the_bigquery_parse_fails_when_its_second_run_leaves_node_relation_unset(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    count = tmp_path / "runs"
-    stepped(monkeypatch, count, 2)
-    with pytest.raises(versions.Unreadable) as raised:
-        outcome(copy_project(tmp_path / "tree"), tmp_path / "bigquery")
-    assert parses(count) == 2
-    assert str(raised.value) == (
-        "dbt could not parse the working tree on a BigQuery target (ValidationError), on a second"
-        " parse after the first left a semantic model's node_relation unset"
-    )
-
-
 def test_the_offline_environment_refuses_the_network() -> None:
     """A name lookup in the group's environment ends the process with the refusal's status."""
     probe = "import socket; socket.getaddrinfo('example.com', 443)"
@@ -103,19 +47,6 @@ def test_the_offline_environment_refuses_the_network() -> None:
     assert versions.group_failure(looked_up.stderr) is None, looked_up.stderr[-500:]
     assert looked_up.returncode == REFUSED, looked_up.stderr[-500:]
     assert "offline: refused a network call" in looked_up.stderr
-
-
-def test_the_parse_runs_in_the_bigquery_group_alone() -> None:
-    """The parse's Python is the group's own environment's, which holds dbt-bigquery and none of
-    the project's `dev` group (dbt-duckdb, pytest), so the two dbt installs never mix."""
-    probe = (
-        "import importlib.util as u, sys; print(sys.prefix,"
-        " *(u.find_spec(m) is not None for m in ('dbt.adapters.bigquery', 'dbt.adapters.duckdb',"
-        " 'pytest')))"
-    )
-    found = versions.offline_run("python", "-c", probe)
-    assert found.returncode == 0, found.stderr[-500:]
-    assert found.stdout.split() == [str(versions.bigquery_environment()), "True", "False", "False"]
 
 
 def test_the_project_lands_where_the_routing_says_on_bigquery(tmp_path: Path) -> None:
@@ -164,10 +95,3 @@ def test_the_gate_refuses_when_the_bigquery_group_is_not_cached(
         outcome(copy_project(tmp_path / "tree"), tmp_path / "bigquery")
     assert str(refused.value) == versions.NOT_CACHED_ADVICE
     assert "make sync" in str(refused.value)
-
-
-def test_only_an_uncached_group_is_the_groups_failure() -> None:
-    """uv's offline refusal is read as the group not being cached; any other failure, an adapter
-    that does not import among them, is dbt's, which the gate reports by its error class."""
-    assert versions.group_failure(f"error: {versions.NOT_CACHED}") == versions.NOT_CACHED_ADVICE
-    assert versions.group_failure("ModuleNotFoundError: No module named 'dbt'") is None

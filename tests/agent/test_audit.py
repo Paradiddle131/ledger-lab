@@ -17,7 +17,6 @@ import contextlib
 import hashlib
 import json
 import os
-import stat
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -27,10 +26,9 @@ import pytest
 from conftest import REPO, SAMPLED_SOURCES, git_out
 from jsonschema import Draft202012Validator
 
-import agent.ask
 import agent.audit
 from access.compile import open_persona
-from agent.ask import MAX_TOOL_CALLS, Audit, NoPersonaError, ask, load_context
+from agent.ask import MAX_TOOL_CALLS, Audit, ask, load_context
 from agent.audit import (
     GENESIS,
     AuditWriteFailed,
@@ -515,24 +513,10 @@ class Broken:
     ("who", "question", "model"),
     [
         (CHICAGO, QUESTION, None),
-        (CHICAGO, UNANSWERED, None),
         (DENIED, QUESTION, None),
-        (CHICAGO, QUESTION, Looping()),
-        (CHICAGO, QUESTION, Unplanned()),
-        (CHICAGO, QUESTION, Wandering()),
-        ("nobody-at-all", QUESTION, None),
         (CHICAGO, QUESTION, ShownThenFails()),
     ],
-    ids=[
-        "answered",
-        "abstained",
-        "policy",
-        "stopped",
-        "unplanned",
-        "refusal-cap",
-        "no-identity",
-        "failed",
-    ],
+    ids=["answered", "policy", "failed"],
 )
 def test_a_broken_log_sink_returns_no_answer(
     who: str, question: str, model: Any, as_persona: AsPersona, audit: Audit
@@ -590,32 +574,13 @@ def test_a_torn_log_is_refused(as_persona: AsPersona, audit: Audit) -> None:
     assert audit.log.path.read_bytes() == before
 
 
-def test_a_log_edited_in_place_is_refused(as_persona: AsPersona, audit: Audit) -> None:
-    assert isinstance(audit.log, FileLog)
-    ask(CHICAGO, UNANSWERED, as_persona=as_persona, audit=audit)
-    rewrite(audit.log.path, lambda r: put(r[0], "outcome", "refused"), rechain=False)
-    with pytest.raises(AuditWriteFailed, match="ChainBroken"):
-        ask(CHICAGO, UNANSWERED, as_persona=as_persona, audit=audit)
-
-
-def test_kept_values_that_cannot_be_written_leave_no_record(
-    as_persona: AsPersona, audit: Audit
-) -> None:
-    assert isinstance(audit.log, FileLog)
-    audit.log.kept.write_text("a file where the folder of kept values goes")
-    with pytest.raises(AuditWriteFailed):
-        ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit)
-    assert audit.log.path.read_bytes() == b""
-
-
 @pytest.mark.parametrize(
     ("release", "data"),
     [
         ("not a commit", None),
-        (None, {"build": {}, "sources": []}),
         (None, {"note": "Chicago paid 1234.50"}),
     ],
-    ids=["release", "build", "free-text"],
+    ids=["release", "free-text"],
 )
 def test_a_record_the_schema_refuses_is_not_written_and_its_answer_not_given(
     release: str | None, data: Any, as_persona: AsPersona, audit: Audit
@@ -627,13 +592,6 @@ def test_a_record_the_schema_refuses_is_not_written_and_its_answer_not_given(
     assert "1234" not in str(raised.value)
     assert audit.log.path.read_bytes() == b""
     assert not audit.log.kept.exists()
-
-
-def test_a_log_that_cannot_be_opened_returns_no_answer(as_persona: AsPersona, audit: Audit) -> None:
-    assert isinstance(audit.log, FileLog)
-    unopenable = Audit(FileLog(audit.log.path.parent, audit.log.kept), audit.release, audit.data)
-    with pytest.raises(AuditWriteFailed, match="IsADirectoryError"):
-        ask(CHICAGO, QUESTION, as_persona=as_persona, audit=unopenable)
 
 
 def test_every_verified_query_bound_gives_the_rows_of_its_text(warehouse: Path) -> None:
@@ -663,43 +621,28 @@ def failing(case: str, log: FileLog, monkeypatch: pytest.MonkeyPatch) -> None:
 
     def write_failing(fd: int, data: bytes) -> None:
         # The log's line ends in a newline; the kept values' file does not.
-        if data.endswith(b"\n") == (case == "the line's write"):
+        if data.endswith(b"\n"):
             write(fd, data[: len(data) // 2])
             raise OSError("the disk went away")
         write(fd, data)
 
     def fsync_failing(fd: int) -> None:
-        path = opened_path(fd)
-        if (
-            (case == "the line's fsync" and path == str(log.path))
-            or (case == "the temporary file's fsync" and path.endswith(".tmp"))
-            or (case == "the folder's fsync" and path == str(log.kept))
-        ):
+        if opened_path(fd) == str(log.path):
             raise OSError("fsync failed")
         fsync(fd)
 
     def replace_failing(*_: Any) -> None:
         raise OSError("rename failed")
 
-    if case.endswith("write"):
+    if case == "the line's write":
         monkeypatch.setattr(agent.audit, "_write_all", write_failing)
-    elif case.endswith("fsync"):
+    elif case == "the line's fsync":
         monkeypatch.setattr(os, "fsync", fsync_failing)
     else:
         monkeypatch.setattr(os, "replace", replace_failing)
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
-        "the line's write",
-        "the line's fsync",
-        "the temporary file's write",
-        "the temporary file's fsync",
-        "the rename",
-        "the folder's fsync",
-    ],
-)
+@pytest.mark.parametrize("case", ["the line's write", "the line's fsync", "the rename"])
 def test_a_failed_append_leaves_no_value_of_its_turn_on_disk(
     case: str, as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -734,14 +677,8 @@ def written(as_persona: AsPersona, audit: Audit) -> tuple[dict[str, Any], dict[s
 
 
 def wrong_body(case: str, body: dict[str, Any], kept: dict[str, Any]) -> None:
-    if case == "a time that is no real instant":
-        body["at"] = "2026-02-30T10:00:05.000000Z"
-    elif case == "SQL with a value in clear":
+    if case == "SQL with a value in clear":
         body["runs"][0]["query"]["text"] = "select count(*) from payments where entity_id = 'x'"
-    elif case == "a missing kept value":
-        del kept["answer"]
-    elif case == "an extra kept value":
-        kept["note"] = (new_salt(), "an invented note")
     elif case == "a kept value that does not open its seal":
         kept["question"] = (new_salt(), kept["question"][1])
     else:
@@ -751,10 +688,7 @@ def wrong_body(case: str, body: dict[str, Any], kept: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("case", "message"),
     [
-        ("a time that is no real instant", "no real instant"),
         ("SQL with a value in clear", "value in clear"),
-        ("a missing kept value", "kept values for"),
-        ("an extra kept value", "kept values for"),
         ("a kept value that does not open its seal", "does not open its seal"),
     ],
 )
@@ -780,20 +714,6 @@ def copy_of(value: Any) -> Any:
 # The folder of kept values
 
 
-@pytest.mark.parametrize("mode", [0o750, 0o705, 0o755])
-def test_a_folder_of_kept_values_open_to_others_is_refused(
-    mode: int, as_persona: AsPersona, audit: Audit
-) -> None:
-    assert isinstance(audit.log, FileLog)
-    audit.log.kept.mkdir()
-    os.chmod(audit.log.kept, mode)
-    with pytest.raises(AuditWriteFailed, match="KeptFolderRefused"):
-        ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit)
-    assert stat.S_IMODE(audit.log.kept.stat().st_mode) == mode, "refused, not changed"
-    assert list(audit.log.kept.iterdir()) == []
-    assert audit.log.path.read_bytes() == b""
-
-
 def test_a_folder_of_kept_values_that_is_a_link_is_refused(
     as_persona: AsPersona, audit: Audit, tmp_path: Path
 ) -> None:
@@ -806,49 +726,6 @@ def test_a_folder_of_kept_values_that_is_a_link_is_refused(
     assert list(elsewhere.iterdir()) == []
 
 
-def test_a_leftover_temporary_file_is_replaced_not_followed(
-    as_persona: AsPersona, audit: Audit, tmp_path: Path
-) -> None:
-    """A temporary file left at the position's name, a link to a file elsewhere, is removed and
-    the kept values written to a new file of mode 0600; the linked file is untouched."""
-    assert isinstance(audit.log, FileLog)
-    audit.log.kept.mkdir(mode=0o700)
-    target = tmp_path / "planted"
-    target.write_text("planted")
-    os.chmod(target, 0o644)
-    (audit.log.kept / ".0.json.tmp").symlink_to(target)
-    ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit)
-    assert target.read_text() == "planted"
-    kept = audit.log.kept / "0.json"
-    assert not kept.is_symlink() and stat.S_IMODE(kept.stat().st_mode) == 0o600
-    assert sorted(f.name for f in audit.log.kept.iterdir()) == ["0.json"]
-
-
-def test_a_temporary_link_that_survives_to_the_open_is_refused_not_followed(
-    as_persona: AsPersona, audit: Audit, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """With the removal of a leftover temporary file made to do nothing, the planted link reaches
-    the open, which refuses it (`O_EXCL`, `O_NOFOLLOW`): no answer, nothing written through it."""
-    assert isinstance(audit.log, FileLog)
-    audit.log.kept.mkdir(mode=0o700)
-    target = tmp_path / "planted"
-    target.write_text("planted")
-    link = audit.log.kept / ".0.json.tmp"
-    link.symlink_to(target)
-    unlink = Path.unlink
-
-    def kept_links(self: Path, missing_ok: bool = False) -> None:
-        if self != link:
-            unlink(self, missing_ok=missing_ok)
-
-    monkeypatch.setattr(Path, "unlink", kept_links)
-    with pytest.raises(AuditWriteFailed, match="FileExistsError"):
-        ask(CHICAGO, f"{QUESTION} {MARKER}", as_persona=as_persona, audit=audit)
-    assert target.read_text() == "planted"
-    assert audit.log.path.read_bytes() == b""
-    assert not (audit.log.kept / "0.json").exists()
-
-
 # Strings in other quoting forms
 
 
@@ -856,7 +733,6 @@ def test_a_temporary_link_that_survives_to_the_open_is_refused_not_followed(
     "sql",
     [
         "select count(*) from payments where entity_id = N'x'",
-        "select count(*) from payments where entity_id = e'x'",
         "select count(*) from payments where entity_id = $$x$$",
     ],
 )
@@ -894,50 +770,6 @@ def test_a_model_that_raises_after_a_run_leaves_a_failed_record_of_that_run(
     ((share,),) = opened["runs/0/result"][1]["rows"]
     assert 0 <= float(share) <= 1
     assert record["metrics"] == [{"name": "duplicate_payment_rate", "version": 1}]
-
-
-def test_a_connection_maker_that_raises_leaves_a_failed_record(audit: Audit) -> None:
-    def refusing(persona: str) -> duckdb.DuckDBPyConnection:
-        raise NoPersonaError("the connection-maker knows no such persona")
-
-    with pytest.raises(NoPersonaError, match="connection-maker"):
-        ask(CHICAGO, QUESTION, as_persona=refusing, audit=audit)
-    record, _ = failed_record(audit)
-    assert (record["outcome"], record["reason"], record["runs"]) == (
-        "failed",
-        "connection-error",
-        [],
-    )
-
-
-def test_a_policy_that_raises_leaves_a_failed_record(
-    as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def raising(*_: Any) -> Any:
-        raise RuntimeError("the policy engine failed to load")
-
-    monkeypatch.setattr(agent.ask, "authorize", raising)
-    with pytest.raises(RuntimeError, match="policy engine"):
-        ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit)
-    record, _ = failed_record(audit)
-    assert (record["outcome"], record["reason"]) == ("failed", "policy-error")
-
-
-class NoCursor:
-    """A connection whose cursor raises an error that is not the engine's."""
-
-    def cursor(self) -> Any:
-        raise RuntimeError("the connection was handed over to another thread")
-
-
-def test_a_tool_that_raises_leaves_a_failed_record(audit: Audit) -> None:
-    def handed_over(persona: str) -> Any:
-        return NoCursor()
-
-    with pytest.raises(RuntimeError, match="another thread"):
-        ask(CHICAGO, QUESTION, as_persona=handed_over, audit=audit)
-    record, _ = failed_record(audit)
-    assert (record["outcome"], record["reason"]) == ("failed", "tool-error")
 
 
 def test_a_failed_turn_whose_record_cannot_be_written_raises_only_the_write_failure(

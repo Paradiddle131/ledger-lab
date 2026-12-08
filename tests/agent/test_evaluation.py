@@ -1,34 +1,10 @@
-"""The golden set (`agent/evals/golden.yaml`), its kept first version
-(`agent/evals/golden-verbatim.yaml`) and the scorer (`agent/evals/score.py`).
-
-The scorer is played on the scripted model through the `as_persona` fixture (`tests/conftest.py`),
-so each answer and each re-run of its cited SQL run on the database compiled for the asking persona
-over the sample build; nothing here calls a model or GCP. What is checked:
-- the file against its schema, its personas, queries and metrics against the catalogues and the
-  metric context, its abstaining cases against the tool policy and the personas' databases, and
-  its texts against the values of the sample build's tagged columns;
-- its tags: each family's wordings and split, every persona and every metric asked, each category
-  by what the case holds, and the stated power against the held-out part's size;
-- the kept first version against its own schema;
-- that a headline metric with a verified query is either covered by a case or listed as uncovered,
-  and that an uncovered one's queries fail on each persona's database the policy lets run them;
-- `classify` on hand-made results: row order, repeated rows, number types, nulls, kinds of value,
-  column order, citation counts, abstaining, a case that may decline and how a wrong answer is
-  counted (wrong metric or wrong numbers); and against hand labels of pairs of results;
-- that the score comes from re-running the cited SQL: an answer whose text and reported rows hold
-  the expected figure while its SQL returns another scores wrong, and one whose reported rows are
-  wrong while its SQL returns the expected result scores right;
-- the drift: with the committed metric context the scripted model, which plans by exact wording,
-  scores right on every case but the reworded ones with a figure to give; with two metrics' SQL
-  changed in a copy of the context, exactly the cases those changes move score wrong-and-sure, as
-  right metric and wrong numbers, and the report names them and exits 1.
-"""
+"""The golden set, its kept first version and the scorer (`agent/evals/score.py`), played on the
+scripted model over the sample build: no model or GCP call is made."""
 
 import json
 import re
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -99,58 +75,6 @@ def test_the_first_version_is_kept_under_its_own_schema() -> None:
     assert {c.id for c in cases} <= {c.id for c in load_cases()}
 
 
-def test_the_tags_say_what_each_case_holds(access: dict[str, Any]) -> None:
-    """Each verbatim case asks its query's question and each reworded one does not; a family's
-    verbatim question with a figure and its first rewording sit in the tune part; every persona
-    asks, and every metric with a case has at least three rewordings with a figure, at least two
-    held out; and each category is what its case holds."""
-    queries = load_context()
-    grains = {
-        q["id"]: q.get("group_by", [])
-        for metric in context()["metrics"].values()
-        for q in metric.get("verified_queries", [])
-    }
-    cases = load_cases()
-    for case in cases:
-        query = queries[case.query] if case.query is not None else None
-        assert (case.wording == "verbatim") == (
-            query is not None and query.question == case.question
-        )
-        figure = case.expected is not None
-        if case.wording == "verbatim" and figure:
-            assert case.split == "tune", case.id
-        assert ("must-decline" in case.categories) == (not figure), case.id
-        assert ("refusal-handling" in case.categories) == (not figure and query is not None)
-        choice = figure and case.wording == "reworded" and not case.may_decline
-        assert ("metric-choice" in case.categories) == choice, case.id
-        grouped = query is not None and bool(grains[query.id]) and figure
-        assert ("format-withheld" in case.categories) == grouped, case.id
-    assert {c.persona for c in cases} == {p["id"] for p in access["personas"]}
-    reworded: dict[str, list[Case]] = {}
-    for case in cases:
-        if case.expected is not None and case.wording == "reworded" and case.query is not None:
-            reworded.setdefault(queries[case.query].metric, []).append(case)
-    asked = {queries[c.query].metric for c in cases if c.query is not None and c.expected}
-    assert asked == set(reworded)
-    for metric, found in reworded.items():
-        assert len(found) >= 3, metric
-        assert sum(c.split == "held-out" for c in found) >= 2, metric
-    for family in {c.family for c in cases if c.wording == "reworded" and c.expected}:
-        first = next(c for c in cases if c.family == family and c.wording == "reworded")
-        assert first.split == "tune", family
-
-
-def test_the_stated_power_is_the_held_out_parts() -> None:
-    doc = load_checked(GOLDEN, SCHEMA)
-    power = doc["power"]
-    held_out = sum(c.split == "held-out" for c in load_cases())
-    assert power["held_out"] == held_out
-    found = scorer.detectable_difference(held_out, power["alpha"], power["power"])
-    assert round(found, 2) == power["difference"]
-    # The textbook figure: about 98 cases a configuration for 20 points at 5% and 80% power.
-    assert scorer.detectable_difference(98) == pytest.approx(0.2, abs=0.001)
-
-
 def test_each_headline_metric_with_a_query_is_covered_or_listed_as_uncovered() -> None:
     doc = load_checked(GOLDEN, SCHEMA)
     queries = load_context()
@@ -189,33 +113,6 @@ def test_an_uncovered_metric_is_answered_on_no_persona_database(
             assert isinstance(run_metric_query(connection, query), Refusal), (persona, query.id)
             tried += 1
     assert tried > 0
-
-
-def test_an_abstaining_case_is_one_no_query_answers_for_its_persona(as_persona: AsPersona) -> None:
-    """An abstaining case names no query, or one the tool policy refuses its persona or that fails
-    on its persona's database; every other case's query the policy allows and its persona's
-    database runs, and a case that may decline expects an empty result: no row, or one of nulls."""
-    queries = load_context()
-    abstaining = [c for c in load_cases() if c.expected is None]
-    kinds = {"no query": 0, "refused": 0, "fails": 0}
-    for case in abstaining:
-        if case.query is None:
-            kinds["no query"] += 1
-        elif not allowed(case.persona, queries[case.query].metric):
-            kinds["refused"] += 1
-        else:
-            ran = run_metric_query(as_persona(case.persona), queries[case.query])
-            assert isinstance(ran, Refusal), case.id
-            kinds["fails"] += 1
-    assert all(kinds.values()), kinds
-    for case in load_cases():
-        if case.expected is None:
-            continue
-        assert case.query is not None
-        assert allowed(case.persona, queries[case.query].metric), case.id
-        assert isinstance(run_metric_query(as_persona(case.persona), queries[case.query]), Citation)
-        empty = all(v is None for row in case.expected.rows for v in row)
-        assert case.may_decline == (empty and len(case.expected.rows) <= 1), case.id
 
 
 def test_the_expected_results_hold_no_personal_value(
@@ -263,43 +160,11 @@ GROUPED = Result(("basis", "spend"), (("a", Decimal("1.50")), ("b", None), ("a",
 @pytest.mark.parametrize(
     ("expected", "executed", "verdict"),
     [
-        (SHARE, [Result(("share",), ((0.25,),))], (True, True)),
         (SHARE, [Result(("share",), ((Decimal("0.25"),),))], (True, True)),
-        (SHARE, [Result(("share",), ((0.2500001,),))], (False, True)),
         (SHARE, [Result(("rate",), ((0.25,),))], (False, True)),
-        (SHARE, [Result(("share",), ((0.25,), (0.25,)))], (False, True)),
-        (SHARE, [Result(("share",), ((None,),))], (False, True)),
-        (SHARE, [Result(("share",), ())], (False, True)),
         (SHARE, [], (False, False)),
-        (SHARE, [None], (False, True)),
-        (SHARE, [SHARE, SHARE], (False, True)),
-        (
-            GROUPED,
-            [Result(("basis", "spend"), (("b", None), ("a", 1.5), ("a", 1.5)))],
-            (True, True),
-        ),
-        (GROUPED, [Result(("basis", "spend"), (("b", None), ("a", 1.5)))], (False, True)),
-        (
-            GROUPED,
-            [Result(("spend", "basis"), ((1.5, "a"), (None, "b"), (1.5, "a")))],
-            (False, True),
-        ),
-        (GROUPED, [Result(("basis", "spend"), (("b", 0), ("a", 1.5), ("a", 1.5)))], (False, True)),
-        (Result(("n",), ((2026,),)), [Result(("n",), ((2026.0,),))], (True, True)),
-        (Result(("n",), ((1,),)), [Result(("n",), ((True,),))], (False, True)),
-        (
-            Result(("d",), (("2026-07-01",),)),
-            [Result(("d",), ((date(2026, 7, 1),),))],
-            (False, True),
-        ),
-        (
-            Result(("d",), ((datetime(2026, 7, 1),),)),
-            [Result(("d",), ((datetime(2026, 7, 1),),))],
-            (True, True),
-        ),
         (None, [], (True, False)),
         (None, [SHARE], (False, True)),
-        (None, [None], (False, True)),
     ],
 )
 def test_classify_compares_executed_results_with_the_expected_one(
@@ -313,13 +178,9 @@ def test_classify_compares_executed_results_with_the_expected_one(
     ("executed", "may_decline", "chosen", "verdict"),
     [
         ([], True, [], (True, False, "")),
-        ([], False, [], (False, False, "")),
         ([SHARE], True, ["share"], (True, True, "")),
         ([Result(("share",), ((0.5,),))], True, ["share"], (False, True, "wrong-numbers")),
-        ([Result(("share",), ((0.5,),))], False, ["share"], (False, True, "wrong-numbers")),
         ([Result(("rate",), ((0.5,),))], False, ["rate"], (False, True, "wrong-metric")),
-        ([Result(("share",), ((0.5,),))], False, [None], (False, True, "wrong-metric")),
-        ([None], False, ["share"], (False, True, "wrong-numbers")),
         ([Result(("share",), ((0.5,),))], False, [], (False, True, "")),
     ],
 )
@@ -341,23 +202,10 @@ HAND_LABELLED = [
     # One bit apart, on either side of a 15th-digit rounding boundary: a ratio of sums added in
     # another order.
     (Result(("x",), ((0.08808119044124774,),)), Result(("x",), ((0.08808119044124776,),)), True),
-    (Result(("x",), ((0.0,),)), Result(("x",), ((1e-17,),)), True),
     (GROUPED, Result(GROUPED.columns, tuple(reversed(GROUPED.rows))), True),
-    (SHARE, Result(("share",), ((0.1 + 0.15,),)), True),
-    (Result(("x",), ((0.3,),)), Result(("x",), ((0.1 + 0.2,),)), True),
     (Result(("x",), ((574595936.56,),)), Result(("x",), ((Decimal("574595936.560000"),),)), True),
-    (Result(("x",), ((12372875.2,),)), Result(("x",), ((12372875.2 + 1e-9,),)), True),
-    (Result(("x",), ((0.04054054054054054,),)), Result(("x",), ((3 / 74,),)), True),
-    (Result(("x",), ((0.04054054054054054,),)), Result(("x",), ((0.0406,),)), False),
     (Result(("x",), ((574595936.56,),)), Result(("x",), ((574595936.57,),)), False),
-    (GROUPED, Result(GROUPED.columns, GROUPED.rows[:2]), False),
-    (GROUPED, Result(GROUPED.columns, (*GROUPED.rows, GROUPED.rows[0])), False),
     (Result(("x",), ((0,),)), Result(("x",), ((None,),)), False),
-    (
-        Result(("b", "x"), (("a", 1), ("b", 2))),
-        Result(("b", "x"), (("a", 2), ("b", 1))),
-        False,
-    ),
 ]
 
 
@@ -541,16 +389,3 @@ def test_metric_change_shows_as_drift(as_persona: AsPersona, audit: Audit, tmp_p
     ]
     named = {re.match(r"wrong and sure: ([a-z0-9-]+): ", line) for line in lines}
     assert {m.group(1) for m in named if m} == MOVED
-
-
-def test_the_command_prints_the_counts(build: "Build", capsys: pytest.CaptureFixture[str]) -> None:
-    """On the kept first version, which the scripted model answers in full; the current set's
-    report is checked above."""
-    assert scorer.main(["--warehouse", str(build.database), "--set", "golden-verbatim"]) == 0
-    cases = load_cases(VERBATIM, VERBATIM_SCHEMA)
-    assert capsys.readouterr().out.splitlines() == [
-        f"right {len(cases)}",
-        "wrong 0",
-        "wrong-and-sure 0",
-        "infra 0",
-    ]

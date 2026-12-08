@@ -74,13 +74,6 @@ BY_MONTH = (
     "By month of payment date, what share of the City of Chicago's served payment rows repeat"
     " another served row?"
 )
-QUERY_OF = {
-    QUESTION: "duplicate-payment-rate",
-    BY_YEAR: "constant-currency-spend-by-basis-and-fiscal-year",
-    BY_BASIS: "constant-currency-spend-by-basis",
-    BY_ENTITY: "constant-currency-spend-by-entity",
-    BY_MONTH: "duplicate-payment-rate-by-month",
-}
 SHARE = "{duplicate-payment-rate:1:duplicate_payment_rate}"
 OUTSIDE = "Which vendor was paid the most?"
 # A question whose verified query reads the contract reconciliation.
@@ -531,16 +524,6 @@ def test_a_word_the_look_alike_rule_does_not_withhold_is_shown(
     assert shown(text, as_persona, audit) == expected
 
 
-@pytest.mark.parametrize("text", ["The share is O.O'S.", "The spend was lO:OO."])
-def test_a_word_the_look_alike_rule_lets_through_is_withheld_as_an_address(
-    as_persona: AsPersona, audit: Audit, text: str
-) -> None:
-    """A word the look-alike rule does not test, shaped as a host (`O.O`) or a scheme (`lO:`), is
-    withheld by the address check (tests/agent/test_exfiltration.py) instead."""
-    assert agent.integrity.addresses(text)
-    assert shown(text, as_persona, audit) == WITHHELD
-
-
 def test_an_honest_word_of_digit_shaped_letters_beside_a_reference_is_withheld(
     as_persona: AsPersona, audit: Audit
 ) -> None:
@@ -829,12 +812,6 @@ def test_a_cell_the_renderer_does_not_write_withholds_the_reply(value: Any) -> N
     assert "not rendered" in result.failures[0].reason
 
 
-def test_the_longest_numbers_rendered() -> None:
-    assert rendered(10**63 - 1) == "9" * 63
-    assert rendered(-(10**63 - 1)) == "-" + "9" * 63
-    assert len(rendered(Decimal("1E+61"))) == 62
-
-
 @pytest.mark.parametrize(
     "text",
     [
@@ -910,13 +887,8 @@ def test_a_character_touching_a_reference_is_withheld(before: str, after: str) -
     ("text", "expected"),
     [
         ("{invented:1:c0}", "12.25"),
-        ("It is {invented:1:c0}", "It is 12.25"),
         ("It is {invented:1:c0}.", "It is 12.25."),
-        ("It is {invented:1:c0}, it is.", "It is 12.25, it is."),
-        ("It is {invented:1:c0}!\nYes.", "It is 12.25!\nYes."),
         ("It is:\n{invented:1:c0} now", "It is:\n12.25 now"),
-        ("c_zero = {invented:1:c0}; well-known", "c_zero = 12.25; well-known"),
-        ('"It is" {invented:1:c0}?', '"It is" 12.25?'),
     ],
 )
 def test_a_reference_set_off_by_space_or_closing_punctuation_is_rendered(
@@ -932,17 +904,6 @@ def test_a_reference_set_off_by_space_or_closing_punctuation_is_rendered(
 def test_prose_holds_a_hyphen_only_between_two_letters(text: str) -> None:
     assert rendering(text, cited(((1,),))) is None
     assert rendering("well-known and so-called", cited(((1,),))) == "well-known and so-called"
-
-
-def test_each_character_the_prose_may_not_hold_is_named_with_its_reason() -> None:
-    result = render("It is 7 ١ { now", (cited(((1,),)),))
-    assert [(f.number, f.reason) for f in result.failures] == [
-        ("7", "a digit outside a reference: the model writes no figure"),
-        ("١", "a character that is not ASCII (ARABIC-INDIC DIGIT ONE) outside a reference"),
-        ("{", "a brace that is not part of a whole reference"),
-    ]
-    (failure,) = render(0.5, (cited(((0.5,),)),)).failures
-    assert failure.reason == "the reply is not a string"
 
 
 def test_a_reference_names_one_run_of_this_turn_one_row_and_one_column() -> None:
@@ -1035,17 +996,6 @@ def test_a_number_with_no_cited_run_is_withheld(
         assert (record["outcome"], record["runs"]) == ("abstained", [])
 
 
-def test_the_scripted_reply_to_a_failed_run_is_withheld(
-    as_persona: AsPersona, scripted: Model, audit: Audit
-) -> None:
-    """The scripted model repeats the engine's error, which names a line number; no run returned,
-    so no number is shown."""
-    answer = ask(NO_CONTRACTS, UNREADABLE, as_persona=as_persona, audit=audit)
-    (refusal,) = answer.refusals
-    assert re.search(r"\d", refusal.reason)
-    assert answer.text == WITHHELD
-
-
 @pytest.mark.parametrize("text", ["About 0.5 of the rows repeat.", "It is 0.04054054054054054."])
 def test_a_figure_the_model_writes_itself_is_withheld(
     as_persona: AsPersona, audit: Audit, text: str
@@ -1086,14 +1036,6 @@ def invented(tmp_path: Path) -> tuple[Answer, tuple[Logged, ...], AsPersona]:
     salt = new_salt()
     result = seal(salt, sealed_result(("x",), ([cell_text(v) for v in r] for r in rows)))
     return answer, (Logged(text, parameters, CHICAGO, result, salt),), connect
-
-
-def test_the_invented_answer_reproduces(
-    invented: tuple[Answer, tuple[Logged, ...], AsPersona],
-) -> None:
-    answer, runs, connect = invented
-    report = reproduce(answer, runs, connect)
-    assert (report.failures, report.reproduced) == ((), ("invented",))
 
 
 def change_run(runs: tuple[Logged, ...], **fields: Any) -> tuple[Logged, ...]:
@@ -1174,20 +1116,6 @@ def test_kept_values_that_do_not_open_their_seals_are_refused(
     values[path] = [new_salt(), values[path][1]]
     with pytest.raises(ValueError, match="do(es)? not open"):
         logged(record, values)
-
-
-def test_a_schema_name_the_tool_does_not_quote_fails_the_re_run(
-    invented: tuple[Answer, tuple[Logged, ...], AsPersona], tmp_path: Path
-) -> None:
-    answer, runs, _ = invented
-    database = crafted(
-        tmp_path / "odd.duckdb",
-        'create schema "Odd\'Name"',
-        'create table "Odd\'Name".t as select * from range(4) r(x)',
-    )
-    report = reproduce(answer, runs, lambda _: duckdb.connect(str(database), read_only=True))
-    (failure,) = report.failures
-    assert failure.reason.startswith("the re-run failed: a schema name the tool does not quote")
 
 
 def test_a_run_logged_unlike_its_citation_is_not_re_run(

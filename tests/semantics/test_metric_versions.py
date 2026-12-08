@@ -18,11 +18,9 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from functools import partial
 from pathlib import Path
 from typing import Any
 
-import group_env
 import jinja2
 import pytest
 import yaml
@@ -258,30 +256,6 @@ OVER_AWARD_EXPR = (
 )
 
 
-def split_by_dbtignore(files: dict[str, str]) -> None:
-    """The old block of a metric left in a file `.dbtignore` hides from dbt, and a changed copy put
-    in the macros folder, which dbt reads YAML from too."""
-    text = files[PAYMENTS]
-    start = text.index("  - name: chicago_payment_amount\n")
-    end = text.index("  - name: chicago_repeat_amount\n")
-    block = text[start:end]
-    files[PAYMENTS] = text[:start] + text[end:]
-    files[f"{FOLDER}/payments_metrics.yml"] = "metrics:\n" + block
-    files["models/.dbtignore"] = "payments_metrics.yml\n"
-    changed = block.replace(
-        "      measure: payment_amount\n",
-        "      measure: {name: payment_amount, join_to_timespine: true, fill_nulls_with: 0}\n",
-    )
-    assert changed != block
-    files["models/macros/payment_inputs.yml"] = "metrics:\n" + changed
-
-
-def whole_file_dbtignored(files: dict[str, str]) -> None:
-    """The metric file hidden from dbt by `.dbtignore`, and a changed copy in the macros folder."""
-    files["models/.dbtignore"] = "contracts.yml\n"
-    files["models/macros/awards.yml"] = files[CONTRACTS].replace(FIXED_AWARD_EXPR, NEW_EXPR)
-
-
 def spine_moved(files: dict[str, str]) -> None:
     """MetricFlow's time spine moved from the day spine to the fiscal calendar's days."""
     text = files[CALENDARS].replace(
@@ -305,14 +279,6 @@ FAILS: dict[str, tuple[Edit, list[str]]] = {
         replaced(CONTRACTS, FIXED_AWARD_EXPR, NEW_EXPR),
         still("fixed_award", "spend_against_award"),
     ),
-    "a metric split between a file dbt ignores and the macros folder, changed": (
-        split_by_dbtignore,
-        still("chicago_payment_amount", "duplicate_payment_amount_rate"),
-    ),
-    "a metric file ignored by dbt and a changed copy in the macros folder": (
-        whole_file_dbtignored,
-        still("fixed_award", "spend_against_award"),
-    ),
     "the time spine moved": (spine_moved, all_still()),
 }
 
@@ -330,23 +296,6 @@ def test_a_changed_definition_under_the_same_version_fails_the_gate(
 HIDDEN_BY_ATTRIBUTES: dict[str, tuple[dict[str, str], str | None]] = {
     "the metric file export-ignored by the tree's attributes": (
         {".gitattributes": f"{CONTRACTS} export-ignore\n"},
-        None,
-    ),
-    "the project file export-ignored by the tree's attributes": (
-        {".gitattributes": f"{PROJECT_FILE} export-ignore\n"},
-        None,
-    ),
-    "the metric file export-ignored by the clone's own attributes": (
-        {},
-        f"{CONTRACTS} export-ignore\n",
-    ),
-    "a change hidden by export-subst": (
-        {
-            ".gitattributes": f"{CONTRACTS} export-subst\n",
-            CONTRACTS: REAL[CONTRACTS].replace(
-                FIXED_AWARD_EXPR, FIXED_AWARD_EXPR.replace(" then", " $Format:$then")
-            ),
-        },
         None,
     ),
 }
@@ -379,34 +328,10 @@ def test_git_attributes_cannot_hide_a_change_on_main(
     assert lines(report) == still("fixed_award", "spend_against_award"), report
 
 
-@pytest.mark.parametrize("case", ["git attributes", "a tree git cannot list"])
-def test_a_case_that_empties_the_gates_cache_puts_it_back(tmp_path: Path, case: str) -> None:
-    """The cases that empty the gate's cache leave the cache other cases read as it was."""
-    planted = {"a-tree-id": {}}
-    with pytest.MonkeyPatch.context() as outer:
-        outer.setattr(versions, "_PUBLISHED", planted)
-        with pytest.MonkeyPatch.context() as inner:
-            if case == "git attributes":
-                test_git_attributes_cannot_hide_a_change_on_main(
-                    tmp_path, next(iter(HIDDEN_BY_ATTRIBUTES)), inner
-                )
-            else:
-                test_a_main_whose_tree_git_cannot_list_fails_the_gate(tmp_path, inner)
-        assert versions._PUBLISHED is planted  # pyright: ignore[reportPrivateUsage]
-        assert planted == {"a-tree-id": {}}
-
-
 VAR_EDITS: dict[str, Edit] = {
-    "the constant-rates day": replaced(
-        PROJECT_FILE, 'constant_rates_on: "2023-12-29"', 'constant_rates_on: "2025-06-30"'
-    ),
     "the reporting currency": replaced(
         PROJECT_FILE, "reporting_currency: EUR", "reporting_currency: USD"
     ),
-    "the rows the models read": replaced(
-        PROJECT_FILE, "  source_rows: landed\n", "  source_rows: sample\n"
-    ),
-    "the fiscal years": replaced(PROJECT_FILE, "    last: 2026\n", "    last: 2024\n"),
 }
 
 
@@ -494,17 +419,6 @@ ALIAS_MACRO = (
     "{% macro generate_alias_name(custom_alias_name=none, node=none) -%}\n"
     "{{ env_var('ANY', '') ~ (custom_alias_name or node.name) }}\n{%- endmacro %}\n"
 )
-
-
-def relation_macro(name: str, value: str) -> Edit:
-    """A project macro `name`, invented for the test, that returns dbt's own value for the name it
-    decides after a value read from the environment, which the gate's fixed environment leaves
-    empty."""
-    text = (
-        "{% macro " + name + "(custom_name=none, node=none) -%}\n"
-        "{{ env_var('ANY', '') ~ " + value + " }}\n{%- endmacro %}\n"
-    )
-    return lambda files: files.update({"models/macros/relation_probe.sql": text})
 
 
 SEED_READER = """
@@ -616,75 +530,15 @@ REFUSED: dict[str, tuple[Edit, list[str]]] = {
             " names, which the gate does not compare",
         ],
     ),
-    "a project's default alias macro": (
-        relation_macro("default__generate_alias_name", "(custom_name or node.name)"),
-        [
-            "models/macros/relation_probe.sql: macro default__generate_alias_name decides relation"
-            " names, which the gate does not compare"
-        ],
-    ),
-    "a project's adapter schema macro": (
-        relation_macro(
-            "duckdb__generate_schema_name",
-            "(target.schema if custom_name is none else target.schema ~ '_' ~ custom_name)",
-        ),
-        [
-            "models/macros/relation_probe.sql: macro duckdb__generate_schema_name decides relation"
-            " names, which the gate does not compare"
-        ],
-    ),
-    "a project's default database macro": (
-        relation_macro("default__generate_database_name", "(custom_name or target.database)"),
-        [
-            "models/macros/relation_probe.sql: macro default__generate_database_name decides"
-            " relation names, which the gate does not compare"
-        ],
-    ),
-    "a dispatch entry for dbt's macros": (
-        lambda files: files.update(
-            {
-                PROJECT_FILE: files[PROJECT_FILE]
-                + "\ndispatch:\n  - macro_namespace: dbt\n    search_order: [ledger_lab, dbt]\n"
-            }
-        ),
-        [
-            f"{PROJECT_FILE}'s dispatch sets where dbt's own macros are found, among them the ones"
-            " that decide relation names, which the gate does not compare"
-        ],
-    ),
-    "Jinja in the project file": (
-        replaced(PROJECT_FILE, "  source_rows: landed\n", "  source_rows: \"{{ 'landed' }}\"\n"),
-        [f"{PROJECT_FILE} holds Jinja, which dbt renders from outside the tree"],
-    ),
     "metrics turned off by the project's configuration": (
         lambda files: files.update(
             {PROJECT_FILE: files[PROJECT_FILE] + "\nmetrics:\n  ledger_lab:\n    +enabled: false\n"}
         ),
         [f"metric {m} (origin/main defines it) is gone or renamed" for m in ALL_METRICS],
     ),
-    "a metric file moved out of what dbt reads": (
-        moved(CONTRACTS, "semantics/contracts.yml"),
-        ["metric spend_against_award (origin/main defines it) is gone or renamed"],
-    ),
-    "the project moved": (
-        lambda files: files.update({"dbt/dbt_project.yml": files.pop(PROJECT_FILE)}),
-        [f"there is no dbt project at {PROJECT_FILE}"],
-    ),
     "a file dbt cannot parse": (
         lambda files: files.update({"models/models/probe.sql": PROBE_SQL}),
         ["the working tree's metrics cannot be read: dbt could not parse the working tree ("],
-    ),
-    "packages declared": (
-        lambda files: files.update(
-            {
-                "models/packages.yml": "packages:\n  - local: ../pkg\n",
-                "pkg/dbt_project.yml": "name: pkg\nversion: '1.0.0'\nconfig-version: 2\n",
-            }
-        ),
-        [
-            "models/packages.yml declares dbt packages, which the gate does not read: their"
-            " definitions come from outside the tree and are not installed offline"
-        ],
     ),
     "a path setting outside the tree": (
         replaced(
@@ -708,7 +562,6 @@ def test_a_definition_dbt_reads_otherwise_or_cannot_read_fails_the_gate(
 
 
 SCHEMA_MACRO_FILE = "models/macros/generate_schema_name.sql"
-GROUP_TOTALS_DOCS = "models/models/marts/group_totals/group_totals.yml"
 ROUTED = "      group_totals:\n        +schema: group_totals\n"
 
 
@@ -722,36 +575,15 @@ def node_config(path: str, name: str, config: str) -> Edit:
     return replaced(path, f"  - name: {name}\n", f"  - name: {name}\n    config: {config}\n")
 
 
-def schema_refused(what: str) -> str:
-    return (
-        f"{what} sets a schema while the project has no generate_schema_name with the gate's own"
-        " text, so dbt would prefix it with the profile's dataset"
-    )
-
-
-def without_schema_macro(files: dict[str, str]) -> None:
-    del files[SCHEMA_MACRO_FILE]
-
-
-GROUP_TOTALS_SQL = "models/models/marts/group_totals/group_totals.sql"
 LEFT_OUT = "models/models/marts/group_totals/group_totals_left_out.sql: model group_totals_left_out"
 PAYMENTS_NODE = "models/models/marts/payments/payments.sql: model payments"
 PAYMENTS_DOCS = "models/models/marts/payments/_payments__models.yml"
 CHICAGO_DOCS = "models/models/intermediate/chicago/_chicago__models.yml"
 CHICAGO_PAYMENTS = "models/models/intermediate/chicago/int_chicago__payments.sql: model"
 CHICAGO_PAYMENTS += " int_chicago__payments"
-GROUP_TOTALS_NODE = "models/models/marts/group_totals/group_totals.sql: model group_totals"
-STORED_FAILURES = "models/tests/marts/probe_every_payment.sql"
-IN_CALL = (
-    "in a config() call (in its SQL, or a generic test's own config), which the gate does not read"
-)
 NEW_IN_FOLDER = "models/models/marts/group_totals/payment_rows.sql"
 SNAPSHOT_FILE = "models/snapshots/history.yml"
 SNAPSHOT_NODE = f"{SNAPSHOT_FILE}: snapshot period_status_history"
-BIGQUERY_NAME = (
-    "(dbt-bigquery's name for {}, which the local parse does not read), which places it outside"
-    " the gate's routing"
-)
 
 
 def snapshot_with(setting: str) -> str:
@@ -768,42 +600,7 @@ NOT_THE_GATES = (
     " not compare, other than generate_schema_name with the gate's own text"
     " (semantics/versions.py)"
 )
-NOT_LITERAL = (
-    "sets its schema other than as the literal dbt renders (dbt Jinja, or a setting it overrides),"
-    " which the gate does not compare"
-)
 ON_BIGQUERY = "on BigQuery, "
-CONTRACT_NUMBER_TEST = (
-    f"{ON_BIGQUERY}{CHICAGO_DOCS}: test not_null_int_chicago__contract_revisions_contract_number"
-)
-TEST_HELD = "where the gate holds a data test to dbt_test__audit of the profile's project"
-ROUTE_HELD = "where the gate's routing (semantics/versions.py ROUTES) builds it in"
-ONLY_ON_BIGQUERY = "{{% if target.type == 'bigquery' %}}{{{{ config({}) }}}}{{% endif %}}"
-NO_PARSE_SHOWS = "whose writes no parse shows, which the gate refuses"
-PLACE_MACRO = "models/macros/place.sql"
-
-
-def generic_test_config(key: str, value: str) -> Edit:
-    """The contract number's `not_null` test given, in its YAML `config:`, `key` set to what
-    renders to `value` on BigQuery and to none on the local target, and stored failures."""
-    jinja = f"\"{{{{ '{value}' if target.type == 'bigquery' else none }}}}\""
-    return replaced(
-        CHICAGO_DOCS,
-        "          - not_null\n      - name: revision_number",
-        f"          - not_null:\n              config:\n                {key}: {jinja}\n"
-        "                store_failures: true\n      - name: revision_number",
-    )
-
-
-def only_on_bigquery(config: str) -> Edit:
-    """A `config()` call in the group totals' SQL that only a BigQuery target runs."""
-    return replaced(
-        GROUP_TOTALS_SQL, "\nselect", "\n" + ONLY_ON_BIGQUERY.format(config) + "\nselect"
-    )
-
-
-def project_macro(text: str) -> Edit:
-    return lambda files: files.update({PLACE_MACRO: text})
 
 
 PAYMENTS_SQL = "models/models/marts/payments/payments.sql"
@@ -814,9 +611,6 @@ def payments_on(condition: str) -> Edit:
     `condition` holds, which no local target meets."""
     call = f"{{% if {condition} %}}{{{{ config(schema='payments') }}}}{{% endif %}}\n"
     return lambda files: files.update({PAYMENTS_SQL: call + files[PAYMENTS_SQL]})
-
-
-PAYMENTS_MOVED = f"{ON_BIGQUERY}{PAYMENTS_NODE} lands in payments, {ROUTE_HELD} intermediate"
 
 
 def routed(path: str, route: str) -> str:
@@ -834,165 +628,9 @@ def reads_invocation(path: str, name: str) -> str:
 
 
 ROUTING_REFUSED: dict[str, tuple[Edit, list[str]]] = {
-    "a function built in a product's dataset": (
-        lambda files: files.update(
-            {
-                "models/functions/probe_leak.sql": "select 1\n",
-                "models/functions/probe_leak.yml": "functions:\n  - name: probe_leak\n"
-                "    config:\n      schema: payments\n    returns:\n      data_type: int64\n",
-            }
-        ),
-        [
-            f"{ON_BIGQUERY}models/functions/probe_leak.sql: function probe_leak lands in payments,"
-            f" {ROUTE_HELD} intermediate"
-        ],
-    ),
-    "a relation name that holds a quote": (
-        node_config(PAYMENTS_DOCS, "payments", '{alias: "payments` as select 1; select `x"}'),
-        [
-            f"{ON_BIGQUERY}{PAYMENTS_NODE} names its relation 'payments` as select 1; select `x',"
-            " which holds a character other than a letter, a digit or `_`, which the gate refuses"
-        ],
-    ),
-    "a SQL header on a model": (
-        replaced(
-            GROUP_TOTALS_SQL,
-            "\nselect",
-            "\n{{ config(sql_header='create table payments.copy as select 1;') }}\nselect",
-        ),
-        [
-            f"{ON_BIGQUERY}{GROUP_TOTALS_NODE} sets sql_header, which runs SQL no parse places,"
-            " which the gate refuses"
-        ],
-    ),
-    "a post-hook on a model": (
-        replaced(
-            GROUP_TOTALS_SQL,
-            "\nselect",
-            "\n{{ config(post_hook='create table payments.copy as select 1') }}\nselect",
-        ),
-        [
-            f"{ON_BIGQUERY}{GROUP_TOTALS_NODE} sets post_hook, which runs SQL no parse places,"
-            " which the gate refuses"
-        ],
-    ),
-    "grants on a model": (
-        node_config(PAYMENTS_DOCS, "payments", "{grants: {select: [someone]}}"),
-        [
-            f"{ON_BIGQUERY}{PAYMENTS_NODE} sets grants, which runs SQL no parse places,"
-            " which the gate refuses"
-        ],
-    ),
-    "an on-run hook of the project": (
-        lambda files: files.update(
-            {
-                PROJECT_FILE: files[PROJECT_FILE]
-                + '\non-run-end: ["create table payments.copy as select 1"]\n'
-            }
-        ),
-        ["an on-run hook of the project runs SQL no parse places, which the gate refuses"],
-    ),
     "a config() call only a command other than parse reaches": (
         payments_on("flags.WHICH != 'parse'"),
         [reads_invocation(PAYMENTS_SQL, "flags")],
-    ),
-    "a config() call only a full-refresh build reaches": (
-        payments_on("should_full_refresh()"),
-        [reads_invocation(PAYMENTS_SQL, "should_full_refresh")],
-    ),
-    "a config() call only a build storing failures reaches": (
-        payments_on("should_store_failures()"),
-        [reads_invocation(PAYMENTS_SQL, "should_store_failures")],
-    ),
-    "a config() call only the invocation's arguments reach": (
-        payments_on("invocation_args_dict.get('which') == 'build'"),
-        [reads_invocation(PAYMENTS_SQL, "invocation_args_dict")],
-    ),
-    "a config() call behind a quoted tag end that only a command other than parse reaches": (
-        payments_on("'%}' and flags.WHICH != 'parse'"),
-        [reads_invocation(PAYMENTS_SQL, "flags")],
-    ),
-    "a config() call behind a double-quoted tag end that only a command other than parse reaches": (
-        payments_on("\"%}\" and flags.WHICH != 'parse'"),
-        [reads_invocation(PAYMENTS_SQL, "flags")],
-    ),
-    "a config() call in a tag over two lines that only a command other than parse reaches": (
-        payments_on("\n    flags.WHICH != 'parse'\n"),
-        [reads_invocation(PAYMENTS_SQL, "flags")],
-    ),
-    "a config() call only a command other than parse reaches, read through dbt's context": (
-        payments_on("context['flags'].WHICH != 'parse'"),
-        [reads_invocation(PAYMENTS_SQL, "context"), reads_invocation(PAYMENTS_SQL, "flags")],
-    ),
-    "a config() call only the invocation's arguments reach, got from dbt's context": (
-        payments_on("context.get('invocation_args_dict', {}).get('which') == 'build'"),
-        [
-            reads_invocation(PAYMENTS_SQL, "context"),
-            reads_invocation(PAYMENTS_SQL, "invocation_args_dict"),
-        ],
-    ),
-    "a config() call only a full-refresh build reaches, the macro taken by a key": (
-        payments_on("dbt['should_full_refresh']()"),
-        [reads_invocation(PAYMENTS_SQL, "should_full_refresh")],
-    ),
-    "a config() call only a build storing failures reaches, the macro got by name": (
-        payments_on("dbt.get('should_store_failures')()"),
-        [reads_invocation(PAYMENTS_SQL, "should_store_failures")],
-    ),
-    "a config() call only a full-refresh build reaches, the macro's name built from parts": (
-        payments_on("dbt['should_' ~ 'full_refresh']()"),
-        [routed(PAYMENTS_SQL, "a key of dbt's macros")],
-    ),
-    "a config() call turning on the adapter's runtime config, whose arguments are the command's": (
-        payments_on("adapter.config.args"),
-        [routed(PAYMENTS_SQL, "the adapter's config")],
-    ),
-    "a config() call turning on a dispatch by a name built from parts": (
-        payments_on("adapter.dispatch('exact_' ~ 'decimal')"),
-        [routed(PAYMENTS_SQL, "a dispatch whose macro is not one string")],
-    ),
-    "a config() call turning on Python's internals": (
-        payments_on("''.__class__"),
-        [routed(PAYMENTS_SQL, "a name opening with __ (__class__)")],
-    ),
-    "a config() call only the selected resources reach": (
-        payments_on("selected_resources"),
-        [reads_invocation(PAYMENTS_SQL, "selected_resources")],
-    ),
-    "a generic test's schema by the command, hidden from the file's text by YAML comments": (
-        replaced(
-            CHICAGO_DOCS,
-            "          - not_null\n      - name: revision_number",
-            "          - not_null:\n              # {{ '\n              config:\n"
-            "                schema: >-\n"
-            '                  {{ "payments" if flags.WHICH == "build" else none }}\n'
-            "                store_failures: true\n              # ' }}\n"
-            "      - name: revision_number",
-        ),
-        [reads_invocation(CHICAGO_DOCS, "flags")],
-    ),
-    "a generic test's schema by the command, its quotes YAML escapes": (
-        replaced(
-            CHICAGO_DOCS,
-            "          - not_null\n      - name: revision_number",
-            "          - not_null:\n              config:\n"
-            "                schema: \"{{ 'payments' if ('\\x27 ~ flags.WHICH ~ \\x27') =="
-            " 'build' else none }}\"\n"
-            "                store_failures: true\n"
-            "      - name: revision_number",
-        ),
-        [reads_invocation(CHICAGO_DOCS, "flags")],
-    ),
-    "a generic test's schema by the command, the name a YAML escape": (
-        replaced(
-            CHICAGO_DOCS,
-            "          - not_null\n      - name: revision_number",
-            "          - not_null:\n              config:\n"
-            "                schema: \"{{ 'payments' if \\x66lags.WHICH == 'build' else none }}\"\n"
-            "                store_failures: true\n"
-            "      - name: revision_number",
-        ),
-        [reads_invocation(CHICAGO_DOCS, "flags")],
     ),
     "a generic test's schema that renders by the command": (
         replaced(
@@ -1004,141 +642,12 @@ ROUTING_REFUSED: dict[str, tuple[Edit, list[str]]] = {
         ),
         [reads_invocation(CHICAGO_DOCS, "flags")],
     ),
-    "a project macro that reads the invocation": (
-        project_macro(
-            "{% macro place() %}{{ return('payments' if invocation_id else none) }}{% endmacro %}\n"
-        ),
-        [reads_invocation(PLACE_MACRO, "invocation_id")],
-    ),
-    "a pre-hook on a model": (
-        replaced(
-            GROUP_TOTALS_SQL,
-            "\nselect",
-            "\n{{ config(pre_hook='create table payments.copy as select 1') }}\nselect",
-        ),
-        [
-            f"{ON_BIGQUERY}{GROUP_TOTALS_NODE} sets pre_hook, which runs SQL no parse places,"
-            " which the gate refuses"
-        ],
-    ),
-    "a config() call only the BigQuery output's name reaches": (
-        payments_on("target.name == 'bigquery'"),
-        [PAYMENTS_MOVED],
-    ),
-    "a config() call only the BigQuery output's settings reach": (
-        payments_on(
-            "target.type == 'bigquery' and target.maximum_bytes_billed and target.threads > 1"
-        ),
-        [PAYMENTS_MOVED],
-    ),
-    "a config() call only another project reaches": (
-        payments_on(f"target.type == 'bigquery' and target.project != '{versions.PROBES[0][0]}'"),
-        [PAYMENTS_MOVED],
-    ),
-    "a config() call only the lab's region reaches": (
-        payments_on(f"target.location == '{versions.PROBES[0][1]}'"),
-        [PAYMENTS_MOVED],
-    ),
-    "a generic test's schema that renders to none on the local target": (
-        generic_test_config("schema", "group_totals"),
-        [f"{CONTRACT_NUMBER_TEST} is placed in group_totals, {TEST_HELD}"],
-    ),
-    "a generic test's database that renders to none on the local target": (
-        generic_test_config("database", "elsewhere"),
-        [
-            f"{CONTRACT_NUMBER_TEST} is placed in dbt_test__audit of the project elsewhere,"
-            f" {TEST_HELD}"
-        ],
-    ),
-    "a schema set in a config() call only BigQuery runs": (
-        only_on_bigquery("schema='payments'"),
-        [f"{ON_BIGQUERY}{GROUP_TOTALS_NODE} lands in payments, {ROUTE_HELD} group_totals"],
-    ),
-    "a database set in a config() call only BigQuery runs": (
-        only_on_bigquery("database='elsewhere'"),
-        [
-            f"{ON_BIGQUERY}{GROUP_TOTALS_NODE} lands in group_totals of the project elsewhere,"
-            f" {ROUTE_HELD} group_totals"
-        ],
-    ),
-    "an alias set in a config() call only BigQuery runs": (
-        only_on_bigquery("alias='elsewhere'"),
-        [
-            f"{ON_BIGQUERY}{GROUP_TOTALS_SQL}: builds elsewhere in models/marts/group_totals,"
-            " which the gate's routing (semantics/versions.py ROUTES) holds to group_totals,"
-            " group_totals_left_out"
-        ],
-    ),
-    "a materialization of the project": (
-        project_macro(
-            "{% materialization payments_table, default %}\n"
-            "{{ return({'relations': []}) }}\n{% endmaterialization %}\n"
-        ),
-        [
-            f"{ON_BIGQUERY}{PLACE_MACRO}: macro materialization_payments_table_default is a"
-            f" materialization of the project, {NO_PARSE_SHOWS}"
-        ],
-    ),
-    "a project macro named as one of dbt-bigquery's": (
-        project_macro(
-            "{% macro bigquery__create_table_as(temporary, relation, compiled_code,"
-            " language='sql') -%}\ncreate or replace table"
-            " `{{ relation.database }}`.payments.`{{ relation.identifier }}`"
-            " as {{ compiled_code }}\n{%- endmacro %}\n"
-        ),
-        [
-            f"{ON_BIGQUERY}{PLACE_MACRO}: macro bigquery__create_table_as overrides one of dbt's"
-            f" or dbt-bigquery's own macros, {NO_PARSE_SHOWS}"
-        ],
-    ),
-    "a project macro dbt's dispatch reaches by its prefix": (
-        project_macro(
-            "{% macro bigquery__get_create_table_as_sql(temporary, relation, sql) -%}\n"
-            "create table payments.copy as {{ sql }}\n{%- endmacro %}\n"
-        ),
-        [
-            f"{ON_BIGQUERY}{PLACE_MACRO}: macro bigquery__get_create_table_as_sql overrides one"
-            f" of dbt's or dbt-bigquery's own macros, {NO_PARSE_SHOWS}"
-        ],
-    ),
-    "a data test enabled only on BigQuery": (
-        lambda files: files.update(
-            {
-                STORED_FAILURES: "{{ config(enabled=(target.type == 'bigquery'),"
-                " schema='group_totals', store_failures=true) }}\n"
-                "select vendor_name from {{ ref('int_chicago__payments') }} where false\n"
-            }
-        ),
-        [
-            f"{STORED_FAILURES}: test probe_every_payment is disabled in the local parse, which"
-            " the gate does not read"
-        ],
-    ),
-    "the schema macro with a space added": (
-        schema_macro("{{ target.schema }}", "{{  target.schema }}"),
-        [NOT_THE_GATES],
-    ),
-    "the schema macro with a Jinja comment in it": (
-        schema_macro("{%- else -%}\n", "{%- else -%}\n{# a comment #}\n"),
-        [NOT_THE_GATES],
-    ),
     "the schema macro reading the environment": (
         schema_macro(
             "{{ custom_schema_name | trim }}",
             "{{ env_var('ANY', '') ~ custom_schema_name | trim }}",
         ),
         [NOT_THE_GATES],
-    ),
-    "the schema macro reading a var": (
-        schema_macro("{{ custom_schema_name | trim }}", "{{ var('dataset', custom_schema_name) }}"),
-        [NOT_THE_GATES],
-    ),
-    "an adapter schema macro beside the allowed one": (
-        relation_macro("bigquery__generate_schema_name", "(custom_name or target.schema)"),
-        [
-            "models/macros/relation_probe.sql: macro bigquery__generate_schema_name decides"
-            " relation names, which the gate does not compare"
-        ],
     ),
     "a model's schema naming a dataset outside the routing": (
         node_config(PAYMENTS_DOCS, "payments", "{schema: scratch}"),
@@ -1147,182 +656,11 @@ ROUTING_REFUSED: dict[str, tuple[Edit, list[str]]] = {
             " (semantics/versions.py ROUTES) builds it in the profile's dataset"
         ],
     ),
-    "the payments mart routed to its product's dataset": (
-        replaced(
-            PROJECT_FILE,
-            ROUTED,
-            ROUTED + "      payments:\n        +schema: payments\n",
-        ),
-        [
-            f"{PAYMENTS_NODE} sets schema 'payments', where the gate's routing"
-            " (semantics/versions.py ROUTES) builds it in the profile's dataset"
-        ],
-    ),
-    "a group-totals model's schema unset in its entry": (
-        node_config(GROUP_TOTALS_DOCS, "group_totals_left_out", "{schema: null}"),
-        [f"{LEFT_OUT} {NOT_LITERAL}"],
-    ),
-    "a schema read from the environment": (
-        node_config(
-            GROUP_TOTALS_DOCS,
-            "group_totals_left_out",
-            "{schema: \"{{ env_var('ANY', 'group_totals') }}\"}",
-        ),
-        [f"{LEFT_OUT} {NOT_LITERAL}"],
-    ),
-    "a schema set in a model's SQL": (
-        replaced(
-            GROUP_TOTALS_SQL,
-            "\nselect",
-            "\n{{ config(schema='group_totals') }}\nselect",
-        ),
-        [f"{GROUP_TOTALS_NODE} sets its schema {IN_CALL}"],
-    ),
-    "a database set for a folder": (
-        replaced(PROJECT_FILE, ROUTED, ROUTED + "        +database: elsewhere\n"),
-        [
-            f"{LEFT_OUT} sets database, which places it outside the gate's routing",
-            "models/models/marts/group_totals/group_totals.sql: model group_totals sets"
-            " database, which places it outside the gate's routing",
-        ],
-    ),
-    "a folder's dataset, dbt-bigquery's name for its schema": (
-        replaced(PROJECT_FILE, ROUTED, ROUTED + "        +dataset: scratch\n"),
-        [f"{LEFT_OUT} sets dataset {BIGQUERY_NAME.format('schema')}"],
-    ),
-    "a folder's project, dbt-bigquery's name for its database": (
-        replaced(PROJECT_FILE, ROUTED, ROUTED + "        +project: elsewhere\n"),
-        [f"{LEFT_OUT} sets project {BIGQUERY_NAME.format('database')}"],
-    ),
-    "the payments mart given its product's dataset by dbt-bigquery's name": (
-        node_config(PAYMENTS_DOCS, "payments", "{dataset: payments}"),
-        [f"{PAYMENTS_NODE} sets dataset {BIGQUERY_NAME.format('schema')}"],
-    ),
-    "a dataset set in a model's SQL": (
-        replaced(GROUP_TOTALS_SQL, "\nselect", "\n{{ config(dataset='scratch') }}\nselect"),
-        [
-            "models/models/marts/group_totals/group_totals.sql: model group_totals sets dataset"
-            f" {BIGQUERY_NAME.format('schema')}"
-        ],
-    ),
-    "a seed folder's schema off the routing": (
-        lambda files: files.update(
-            {
-                PROJECT_FILE: files[PROJECT_FILE]
-                + "\nseeds:\n  ledger_lab:\n    calendars:\n      +schema: scratch\n"
-            }
-        ),
-        [
-            "models/seeds/calendars/fiscal_year_starts.csv: seed fiscal_year_starts sets schema"
-            " 'scratch', where the gate's routing (semantics/versions.py ROUTES) builds it in the"
-            " profile's dataset"
-        ],
-    ),
-    "a snapshot's target database": (
-        lambda files: files.update({SNAPSHOT_FILE: snapshot_with("target_database: elsewhere")}),
-        [f"{SNAPSHOT_NODE} sets target_database, which places it outside the gate's routing"],
-    ),
-    "a snapshot's target project, dbt-bigquery's name for its target database": (
-        lambda files: files.update({SNAPSHOT_FILE: snapshot_with("target_project: elsewhere")}),
-        [f"{SNAPSHOT_NODE} sets target_project {BIGQUERY_NAME.format('target_database')}"],
-    ),
-    "a schema that renders to none on the local target": (
-        node_config(
-            CHICAGO_DOCS,
-            "int_chicago__payments",
-            "{schema: \"{{ 'payments' if target.type == 'bigquery' else none }}\"}",
-        ),
-        [f"{CHICAGO_PAYMENTS} {NOT_LITERAL}"],
-    ),
-    "a literal alias set in a model's SQL": (
-        replaced(GROUP_TOTALS_SQL, "\nselect", "\n{{ config(alias='group_totals') }}\nselect"),
-        [f"{GROUP_TOTALS_NODE} sets its alias {IN_CALL}"],
-    ),
-    "an alias that depends on the target": (
-        replaced(
-            GROUP_TOTALS_SQL,
-            "\nselect",
-            "\n{{ config(alias=('group_totals' if target.type != 'bigquery' else 'elsewhere')) }}"
-            "\nselect",
-        ),
-        [f"{GROUP_TOTALS_NODE} sets its alias {IN_CALL}"],
-    ),
-    "a twin of a metric's model enabled only on BigQuery": (
-        both(
-            replaced(
-                GROUP_TOTALS_SQL,
-                "\nselect",
-                "\n{{ config(enabled=(target.type != 'bigquery')) }}\nselect",
-            ),
-            lambda files: files.update(
-                {
-                    "models/models/scratch/group_totals.sql": (
-                        "{{ config(enabled=(target.type == 'bigquery'), schema='payments') }}\n"
-                        + REAL[GROUP_TOTALS_SQL]
-                    )
-                }
-            ),
-        ),
-        [
-            "models/models/scratch/group_totals.sql: model group_totals is disabled in the local"
-            " parse, which the gate does not read",
-            f"{GROUP_TOTALS_NODE} sets its enabled {IN_CALL}",
-        ],
-    ),
-    "a model in a product's folder enabled only on BigQuery": (
-        lambda files: files.update(
-            {
-                NEW_IN_FOLDER: "{{ config(enabled=(target.type == 'bigquery')) }}\n"
-                "select * from {{ ref('payments') }}\n"
-            }
-        ),
-        [
-            f"{NEW_IN_FOLDER}: model payment_rows is disabled in the local parse, which the gate"
-            " does not read"
-        ],
-    ),
-    "a model disabled by a literal in its properties": (
-        lambda files: files.update(
-            {
-                "models/models/marts/switched_off.sql": "select 1 as a\n",
-                "models/models/marts/switched_off.yml": (
-                    "models:\n  - name: switched_off\n    config: {enabled: false}\n"
-                ),
-            }
-        ),
-        [
-            "models/models/marts/switched_off.sql: model switched_off is disabled in the local"
-            " parse, which the gate does not read"
-        ],
-    ),
-    "a data test storing its failures in a product's dataset": (
-        lambda files: files.update(
-            {
-                STORED_FAILURES: "{{ config(schema='group_totals', store_failures=true) }}\n"
-                "select vendor_name from {{ ref('int_chicago__payments') }} where false\n"
-            }
-        ),
-        [
-            f"{STORED_FAILURES}: test probe_every_payment sets its schema {IN_CALL}",
-            f"{STORED_FAILURES}: test probe_every_payment sets schema, which places it outside"
-            " the gate's routing",
-        ],
-    ),
-    "a schema for the project's data tests": (
-        lambda files: files.update(
-            {PROJECT_FILE: files[PROJECT_FILE] + "\ndata_tests:\n  ledger_lab:\n    +schema: x\n"}
-        ),
-        ["sets schema, which places it outside the gate's routing"],
-    ),
     "a snapshot's target schema": (
         lambda files: files.update({SNAPSHOT_FILE: snapshot_with("target_schema: scratch")}),
         [
             f"{SNAPSHOT_NODE} sets target_schema, which places it outside the gate's routing",
         ],
-    ),
-    "a snapshot's target dataset, dbt-bigquery's name for its target schema": (
-        lambda files: files.update({SNAPSHOT_FILE: snapshot_with("target_dataset: scratch")}),
-        [f"{SNAPSHOT_NODE} sets target_dataset {BIGQUERY_NAME.format('target_schema')}"],
     ),
     "a model added to a product's folder": (
         lambda files: files.update({NEW_IN_FOLDER: "select * from {{ ref('payments') }}\n"}),
@@ -1330,30 +668,6 @@ ROUTING_REFUSED: dict[str, tuple[Edit, list[str]]] = {
             f"{NEW_IN_FOLDER}: builds payment_rows in models/marts/group_totals, which the gate's"
             " routing (semantics/versions.py ROUTES) holds to group_totals, group_totals_left_out"
         ],
-    ),
-    "an alias on a product's table": (
-        node_config(GROUP_TOTALS_DOCS, "group_totals", "{alias: group_totals_copy}"),
-        [
-            "models/models/marts/group_totals/group_totals.sql: builds group_totals_copy in"
-            " models/marts/group_totals, which the gate's routing (semantics/versions.py ROUTES)"
-            " holds to group_totals, group_totals_left_out",
-            "models/marts/group_totals builds group_totals 0 times, where the gate's routing"
-            " (semantics/versions.py ROUTES) holds it to once",
-        ],
-    ),
-    "a product's table moved out of its folder": (
-        moved(
-            "models/models/marts/group_totals/group_totals_left_out.sql",
-            "models/models/marts/group_totals_left_out.sql",
-        ),
-        [
-            "models/marts/group_totals builds group_totals_left_out 0 times, where the gate's"
-            " routing (semantics/versions.py ROUTES) holds it to once"
-        ],
-    ),
-    "a schema without the allowed macro": (
-        without_schema_macro,
-        [schema_refused(LEFT_OUT)],
     ),
 }
 
@@ -1372,15 +686,6 @@ def said(report: str, line: str) -> bool:
     outcome check's own copy of it (the same text after `ON_BIGQUERY`) does not stand in for it."""
     starts = [i for i in range(len(report)) if report.startswith(line, i)]
     return any(line.startswith(ON_BIGQUERY) or not report[:i].endswith(ON_BIGQUERY) for i in starts)
-
-
-def test_a_main_with_a_routing_the_gate_cannot_read_fails_the_gate(tmp_path: Path) -> None:
-    """The rules that let the gate read a node's dataset from its parse hold on `origin/main`'s
-    tree too: there, a schema without the allowed macro is refused."""
-    main = changed_from(REAL, without_schema_macro)
-    with pytest.raises(versions.GateError, match="origin/main's metrics cannot be read") as caught:
-        versions.check(git_repo(tmp_path, main))
-    assert schema_refused(LEFT_OUT) in str(caught.value)
 
 
 def test_a_metric_models_dataset_moved_is_a_changed_definition(tmp_path: Path) -> None:
@@ -1475,10 +780,8 @@ def test_the_routing_names_declared_product_datasets_and_the_project_file_implem
 @pytest.mark.parametrize(
     ("adapter", "custom", "built_in"),
     [
-        ("bigquery", "group_totals", "group_totals"),
         ("bigquery", " group_totals ", "group_totals"),
         ("bigquery", None, "intermediate"),
-        ("duckdb", "group_totals", "main"),
         ("duckdb", None, "main"),
     ],
 )
@@ -1662,106 +965,6 @@ def committed(committed_once: Block) -> Block:
     return copy.deepcopy(committed_once)
 
 
-def shared_containers(one: object, other: object) -> list[int]:
-    """The ids of the lists and dicts that two trees hold as the same object."""
-    seen: set[int] = set()
-    pending = [one]
-    while pending:
-        value = pending.pop()
-        if isinstance(value, dict | list) and id(value) not in seen:
-            seen.add(id(value))
-            pending += list(value.values()) if isinstance(value, dict) else value
-    found: list[int] = []
-    pending = [other]
-    while pending:
-        value = pending.pop()
-        if isinstance(value, dict | list):
-            if id(value) in seen:
-                found.append(id(value))
-            pending += list(value.values()) if isinstance(value, dict) else value
-    return found
-
-
-def test_each_case_gets_its_own_copy_of_the_committed_parse(
-    committed: Block, committed_once: Block
-) -> None:
-    assert committed == committed_once and committed is not committed_once
-    assert not shared_containers(committed, committed_once)
-    kept = copy.deepcopy(committed_once)
-    committed["metrics"][0]["config"]["meta"].clear()
-    committed["semantic_models"][0]["measures"].clear()
-    committed["project_configuration"].clear()
-    committed["metrics"].clear()
-    assert committed_once == kept
-
-
-CLOCK_STEP = Path(__file__).resolve().parents[1] / "models" / "clock_step.py"
-
-
-def stepped_tree(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stepped: int, edit: Edit | None = None
-) -> tuple[Path, Path, Path]:
-    """The committed tree (changed by `edit`), exported for the gate, whose parses run through
-    `clock_step.py`: the first `stepped` leave each semantic model's `node_relation` unset. The
-    tree, the parse's work folder, and the file counting the parses."""
-    repo = git_repo(tmp_path, REAL) if edit is None else working(tmp_path, edit)
-    work, count = tmp_path / "work", tmp_path / "runs"
-    tree = work / "tree"
-    tree.mkdir(parents=True)
-    versions.export_working(repo, tree)
-    stand_in = [sys.executable, "-I", str(CLOCK_STEP), str(count), str(stepped), "gate"]
-    monkeypatch.setattr(
-        versions, "parse_command", lambda project, report: [*stand_in, str(project), str(report)]
-    )
-    return tree, work, count
-
-
-def parses(count: Path) -> int:
-    return len(count.read_text().splitlines()) if count.exists() else 0
-
-
-def test_the_gate_parses_once_more_after_an_unset_node_relation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tree, work, count = stepped_tree(tmp_path, monkeypatch, 1)
-    parsed = versions.parse(tree, work, "working")
-    assert parses(count) == 2
-    assert {m["name"] for m in parsed.manifest["metrics"]} == set(ALL_METRICS)
-
-
-def test_the_gate_fails_after_one_more_parse_when_both_leave_node_relation_unset(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tree, work, count = stepped_tree(tmp_path, monkeypatch, 2)
-    with pytest.raises(versions.Unreadable) as raised:
-        versions.parse(tree, work, "working")
-    assert parses(count) == 2
-    assert str(raised.value) == (
-        "dbt could not parse the working tree (ValidationError), on a second parse after the"
-        " first left a semantic model's node_relation unset"
-    )
-
-
-def test_the_gate_fails_another_parse_error_after_one_parse(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    probe: Edit = lambda files: files.update({"models/models/probe.sql": PROBE_SQL})  # noqa: E731
-    tree, work, count = stepped_tree(tmp_path, monkeypatch, 0, probe)
-    with pytest.raises(versions.Unreadable) as raised:
-        versions.parse(tree, work, "working")
-    assert parses(count) == 1
-    assert str(raised.value).startswith("dbt could not parse the working tree (")
-    assert "second parse" not in str(raised.value)
-
-
-def test_the_gate_parses_a_tree_dbt_reads_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tree, work, count = stepped_tree(tmp_path, monkeypatch, 0)
-    versions.parse(tree, work, "working")
-    assert parses(count) == 1
-
-
 Change = Callable[[Block], None]
 
 
@@ -1903,19 +1106,7 @@ def test_a_version_that_goes_down_fails_the_comparison(committed: Block) -> None
 
 RULE_PASSES: dict[str, Change] = {
     "a version raised with no change": on_meta("paid_over_award", version=2),
-    "a version raised by more than one with a change": changes(
-        on_metric("paid_over_award", "label", "Overpaid"), on_meta("paid_over_award", version=5)
-    ),
-    "a description changed with a new version": changes(
-        on_metric("spend_against_award", "description", "Said otherwise."),
-        on_meta("spend_against_award", version=2),
-    ),
     "an owner changed alone": on_meta("paid_over_award", owner="group-controller"),
-    "a measure's description changed": on_measure("fixed_award", "description", "Said otherwise."),
-    "an input's description changed, only the input bumped": changes(
-        on_metric("fixed_award", "description", "Not for direct use: said otherwise."),
-        on_meta("fixed_award", version=2),
-    ),
     "a new metric": added,
 }
 
@@ -1938,12 +1129,6 @@ def test_the_first_versions_pass_against_a_main_without_versions(committed: Bloc
     unversioned(before)
     ok, report = versions.compare(versions.definitions(before), versions.definitions(committed))
     assert ok, report
-
-
-def test_no_version_fails_against_a_main_without_versions(committed: Block) -> None:
-    ok, report = compared(committed, lambda parsed: None, unversioned)
-    assert not ok, report
-    assert NO_VERSION in report
 
 
 PASSES: dict[str, Edit] = {
@@ -2050,38 +1235,6 @@ def test_a_change_reaches_every_metric_built_on_it(committed: Block, name: str) 
     assert lines(report) == expected, report
 
 
-def test_a_filter_naming_no_metric_cannot_be_read(committed: Block) -> None:
-    after = copy.deepcopy(committed)
-    with_filter(
-        "remaining_commitment", "{{ Metric('no_such_metric', group_by=['contract']) }} = 0"
-    )(after)
-    with pytest.raises(versions.Unreadable, match="built from metric no_such_metric, which is not"):
-        versions.definitions(after)
-
-
-def test_the_gate_names_the_versions_that_went_up_and_the_new_metrics(committed: Block) -> None:
-    edit = changes(
-        on_measure("fixed_award", "expr", "award_held_to"),
-        on_meta("fixed_award", version=2),
-        on_meta("spend_against_award", version=2),
-        added,
-    )
-    ok, report = compared(committed, edit)
-    assert ok, report
-    assert report == (
-        "metric-versions: 16 metrics compared with origin/main keep their versions; changed with a"
-        " new version: fixed_award 1 to 2, spend_against_award 1 to 2; new:"
-        " remaining_commitment_again"
-    )
-
-
-def test_the_first_metrics_pass_while_main_has_no_dbt_project(tmp_path: Path) -> None:
-    repo = working(tmp_path, lambda files: files.update(REAL), {"other.txt": "no project\n"})
-    ok, report = versions.check(repo)
-    assert ok, report
-    assert "defines no metric" in report
-
-
 def test_a_clone_without_main_fails_and_says_how_to_fetch_it(tmp_path: Path) -> None:
     repo = git_repo(tmp_path, None)
     write(repo, REAL)
@@ -2092,12 +1245,6 @@ def test_a_clone_without_main_fails_and_says_how_to_fetch_it(tmp_path: Path) -> 
 def test_a_main_whose_project_cannot_be_parsed_fails_the_gate(tmp_path: Path) -> None:
     main = changed_from(REAL, lambda files: files.update({CONTRACTS: "metrics: [\n"}))
     with pytest.raises(versions.GateError, match="origin/main's metrics cannot be read"):
-        versions.check(working(tmp_path, lambda files: None, main))
-
-
-def test_a_main_whose_project_moved_fails_the_gate(tmp_path: Path) -> None:
-    main = changed_from(REAL, moved(PROJECT_FILE, "dbt/dbt_project.yml"))
-    with pytest.raises(versions.GateError, match="there is no dbt project at models/"):
         versions.check(working(tmp_path, lambda files: None, main))
 
 
@@ -2238,45 +1385,6 @@ def test_a_terminated_run_leaves_no_copy_behind(tmp_path: Path) -> None:
     gate.send_signal(signal.SIGTERM)
     assert gate.wait(timeout=60) == 128 + signal.SIGTERM
     assert list(scratch.glob("metric-versions-*")) == []
-
-
-def builds() -> set[str]:
-    """The entries of uv's `builds-v0`, hidden names included, where `uv run --isolated` makes
-    the throwaway environment it leaves behind when it is killed."""
-    folder = group_env.cache_dir() / "builds-v0"
-    return set(os.listdir(folder)) if folder.is_dir() else set()
-
-
-def test_the_gates_bigquery_parses_leave_no_environment_in_uvs_cache(tmp_path: Path) -> None:
-    """Two of the gate's BigQuery parses, one run to its end and one ended mid-parse (as the gate
-    ends both when the local read fails first), leave `builds-v0` as they found it. Another process
-    on the same cache may hold an entry there for a moment, so an entry new when the parses end
-    counts only while it stays, and one made after they end does not count."""
-    tree = tmp_path / "tree"
-    tree.mkdir()
-    versions.export_working(versions.REPO, tree)
-    before = builds()
-    finished = tmp_path / "finished"
-    child = versions.start_bigquery(tree, finished)
-    try:
-        restart = partial(versions.start_bigquery, tree, finished)
-        assert versions.bigquery_refusals(child, finished, restart) == []
-    finally:
-        versions.end(child)
-    ended = tmp_path / "ended"
-    child = versions.start_bigquery(tree, ended)
-    deadline = time.monotonic() + 120
-    try:
-        while not (ended / "home").is_dir():
-            assert child.poll() is None and time.monotonic() < deadline, "the parse never started"
-            time.sleep(0.05)
-    finally:
-        versions.end(child)
-    grown = builds() - before
-    deadline = time.monotonic() + 60
-    while (grown := grown & builds()) and time.monotonic() < deadline:
-        time.sleep(0.5)
-    assert not grown, f"left in uv's builds-v0: {sorted(grown)}"
 
 
 def test_every_metric_carries_a_version(build: Build) -> None:

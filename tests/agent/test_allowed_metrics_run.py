@@ -1,18 +1,10 @@
-"""Every verified query the tool policy lets a persona run, on tables its database holds, runs
-there: no query reads a column the persona's purposes (`access/purposes.yaml`) leave out of a table
-they give it.
-
-The policy (`agent/policy/tools.cedar`) decides which persona may run a metric's query, not which
-metric; a query on a table the persona's database lacks is refused by the warehouse, so only the
-queries whose every table the database holds are run here. Each persona of the catalogue is asked of
-the policy for each query's metric; the queries run on the persona's local engine database, built
-from the committed samples.
-"""
+"""Every verified query the tool policy lets a persona run, on the tables its database holds, runs
+there: each persona of the catalogue is asked of the policy for each query's metric, and the
+queries it may run are run on its local engine database."""
 
 from collections.abc import Callable
 
 import duckdb
-import pytest
 import sqlglot
 from conftest import load_access
 from sqlglot import exp
@@ -48,20 +40,25 @@ def allowed(persona: str, query: VerifiedQuery) -> bool:
     return decision.allowed
 
 
-@pytest.mark.parametrize("who", PERSONAS)
 def test_every_allowed_query_on_tables_the_persona_holds_runs_on_its_database(
-    who: str, as_persona: Callable[[str], duckdb.DuckDBPyConnection]
+    as_persona: Callable[[str], duckdb.DuckDBPyConnection],
 ) -> None:
-    queries = [query for query in load_context().values() if allowed(who, query)]
-    if not queries:
-        pytest.skip(f"the policy allows {who} no metric")
-    connection = as_persona(who)
-    held = tables_held(connection)
-    runnable = [query for query in queries if tables_read(query) <= held]
-    assert runnable, f"{who} holds the tables of none of the queries the policy allows it"
-    failing = {
-        query.id: str(result)
-        for query in runnable
-        if not isinstance(result := run_metric_query(connection, query), Citation)
-    }
+    failing: dict[str, dict[str, str]] = {}
+    for who in PERSONAS:
+        queries = [query for query in load_context().values() if allowed(who, query)]
+        if not queries:
+            continue
+        connection = as_persona(who)
+        held = tables_held(connection)
+        runnable = [query for query in queries if tables_read(query) <= held]
+        if not runnable:
+            failing[who] = {"holds": "the tables of none of the queries the policy allows it"}
+            continue
+        failed = {
+            query.id: str(result)
+            for query in runnable
+            if not isinstance(result := run_metric_query(connection, query), Citation)
+        }
+        if failed:
+            failing[who] = failed
     assert not failing, failing

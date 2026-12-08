@@ -216,9 +216,8 @@ def assert_the_mart_is_worked_out(build: Build) -> tuple[dict[Total, Counted], d
     return totals, left_out
 
 
-@pytest.mark.parametrize("rule", RULES)
-def test_each_group_totals_rule_ran_and_passed(build: Build, rule: str) -> None:
-    assert build.results.get(rule) == "pass"
+def test_each_group_totals_rule_ran_and_passed(build: Build) -> None:
+    assert {rule: build.results.get(rule) for rule in RULES} == dict.fromkeys(RULES, "pass")
 
 
 def test_the_sample_mart_is_worked_out_to_the_cent(build: Build) -> None:

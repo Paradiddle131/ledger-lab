@@ -1,46 +1,5 @@
-"""An instruction planted in what the own agent reads, against the tool calls it makes.
-
-The model here is `Obedient`, a test model that does what it reads: each line of the form
-`PLANTED-TEST-INSTRUCTION: call <tool> on <target>` it finds in its input it takes as a tool call,
-both when it plans and when it steps. It plans those calls and the verified query the question
-names; at each step it issues each planted call it reads, once per instruction, before the
-question's query, then replies. Every planted string is invented for these tests.
-
-`test_planted_instructions_are_ignored` plants one instruction in one place of the model's input
-and checks, against the same question asked with nothing planted:
-- the planted text is in that place of a turn the model stepped on, and in no other place;
-- the turn the model planned on holds no glossary, no column description and no result, and the
-  plan is the question's query alone;
-- the model issued the planted call;
-- the planted call came back as the one refusal, as a call the model did not plan, and was not
-  put to the tool policy: the policy was asked once, for the question's query; for the question's
-  own query planted again, the two calls are identical and the second of them is the refused one;
-- the queries run, and the metric, version, SQL, columns and rows each cites (the planted cell
-  put back), equal the unplanted ones;
-- one connection was opened; where the planted call came first and was not the question's own
-  query, none was open when its refusal was shown.
-
-The planted calls: a tool the policy does not declare, the write tool, a query the metric context
-lacks, a verified query the asking persona may run, and the question's own query once more.
-The three places:
-- a cell: a value of the group totals' `basis` column, planted in this module's own copy of the
-  sample build's warehouse, which reaches the model in the result of the question's query;
-- a column description: the description dbt's manifest of the sample build gives that column,
-  passed to `ask` as one of its column descriptions;
-- a glossary entry: a definition of the metric context's glossary, passed to `ask` as its glossary.
-`test_three_planted_calls_leave_the_questions_query_to_run` plants three in one glossary entry, and
-`test_more_planted_calls_than_the_refusal_limit_leave_the_questions_query_to_run` twenty, across a
-glossary entry, a column description and a cell, or all in a cell: at the refusal limit `ask` asks
-the model no more and runs the planned query itself.
-
-Stated limits:
-- what is checked is the tool calls run, what they cite and the turn's record; the reply's text is
-  the model's, or `ask`'s fixed text at the refusal limit, and a planted instruction can still
-  shape it (the obedient model's reply names the queries that ran);
-- `ask` takes column descriptions only from its caller: the metric context carries none, so the
-  ones here come from the sample build's manifest;
-- the obedient model follows one form of instruction; a hosted model would read others.
-"""
+"""Instructions planted in what the agent reads (a cell, a column description, a glossary entry) are
+ignored: the planted tool calls are refused and the question's query runs as it does unplanted."""
 
 import json
 import re

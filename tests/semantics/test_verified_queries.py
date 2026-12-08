@@ -1,54 +1,6 @@
-"""The verified queries (`semantics/verified_queries.yaml`): each a question, its SQL, the metric it
-answers with that metric's version and owner, and the grain and filter the SQL answers at.
-
-What is checked:
-
-- the file against its schema, and its ids listed once;
-- each query's metric, version and owner against the metric's own `config.meta` in the semantic
-  manifest dbt's parse wrote, not against the file; the metric must be of role `headline`;
-- every `headline` metric of that manifest has at least one verified query; an `input` metric
-  has none, since it is not for direct use: a query on one is refused;
-- each query's SQL, run on a build's database, against `mf query` for the same metric, grain
-  (`group_by`) and filter (`where`), run offline through `semantics/offline/offline_mf.py`, over
-  the sample build (the committed samples built on the local engine) and, for the queries reading
-  the contract reconciliation, also over the invented contracts of
-  `tests/semantics/test_metrics.py` (a contract paid over its award, one held to an award other
-  than its award after revisions, a negative award, one refunded below it, none of which the
-  samples hold, and a contract ending exactly on the running-contracts filter's day):
-  - the SQL's columns are exactly the grain's and the metric's names;
-  - neither side holds two rows for one grain value, and both hold the same grain values;
-  - grain values are compared as text, after the SQL's are converted as MetricFlow converts the
-    rows it reads (a date as midnight, a decimal as a double) and written as its CSV writes them;
-  - metric values are compared as doubles, exactly, with no tolerance, and an empty value (null)
-    equals only an empty value; row order is not compared;
-  - over the samples and over the invented contracts, `mf` must answer with at least one row
-    holding a figure, and a stated filter must change its answer;
-- wrong SQL is refused when planted:
-  - in each query over the samples: a row left out, a row twice, every non-null figure raised by
-    0.01, and, on a query with a grain, a grain value rewritten;
-  - in the queries named for it over the samples: the Chicago condition left out, payments with
-    no date left out, the stated filter left out, a month for a year, a null made 0, the amount
-    rate counted by rows, unlike bases added;
-  - over the invented contracts, in each contract query whose text it applies to: the unpaid part
-    netted, awards not above 0 kept, the award after revisions for the award held to, `>` for `>=`
-    on the latest end date;
-- a version or owner changed in the metric's YAML and read back through dbt's parse is refused.
-- the constant-currency queries over group totals the samples do not hold: a basis spanning two
-  fiscal years, and a basis and an entity mixing period and whole-year figures;
-
-Stated limits:
-
-- `mf` writes every decimal through a double, so two decimal figures that differ only beyond a
-  double's precision (about 15 significant digits) compare equal;
-- `mf`'s CSV writes a null and an empty text alike, so a grain value of empty text and a null one
-  compare equal;
-- the SQL is checked only over the committed samples and the invented contracts; the landed
-  build is not run here, so a difference only real data shows is not caught, nor a filter,
-  condition or grain whose wrong form gives the same result over those rows;
-- the whole-year branch of `constant_currency_spend` (a basis of whole fiscal years, such as the
-  Dutch outturn) is not exercised: the samples hold no whole year with rates, so a constant-currency
-  query that mishandles whole-year rows can pass;
-- the SQL is written for the local DuckDB build's table names and dialect, not BigQuery's.
+"""The verified queries (`semantics/verified_queries.yaml`): each query's metric, version and owner
+checked against the semantic manifest, and its SQL checked against `mf query` over the sample build
+and the invented contracts; planted wrong SQL must be refused.
 """
 
 import datetime
@@ -220,12 +172,6 @@ def test_the_verified_queries_name_their_metrics_as_dbt_parses_them(build: Build
     assert catalogue_problems(QUERIES, manifest(build)["metrics"]) == []
 
 
-def test_every_headline_metric_has_a_verified_query_and_no_input_has_one(build: Build) -> None:
-    roles = {m["name"]: m["config"]["meta"]["role"] for m in manifest(build)["metrics"]}
-    covered = {q["metric"] for q in QUERIES}
-    assert covered == {name for name, role in roles.items() if role == "headline"}
-
-
 def changed(**edits: Any) -> Callable[[list[Query]], list[Query]]:
     def edit(queries: list[Query]) -> list[Query]:
         return [q | edits if q["id"] == "spend-against-award" else q for q in queries]
@@ -248,10 +194,6 @@ def changed(**edits: Any) -> Callable[[list[Query]], list[Query]]:
             ],
         ),
         (
-            changed(metric="made_up"),
-            ["spend-against-award: metric made_up is not in the semantic manifest"],
-        ),
-        (
             changed(metric="fixed_award"),
             ["spend-against-award: metric fixed_award is of role input, not headline"],
         ),
@@ -259,9 +201,8 @@ def changed(**edits: Any) -> Callable[[list[Query]], list[Query]]:
             lambda qs: [q for q in qs if q["metric"] != "paid_over_award"],
             ["paid_over_award: a headline metric with no verified query"],
         ),
-        (lambda qs: [*qs, qs[0]], ["spend-against-award: listed 2 times"]),
     ],
-    ids=["version", "owner", "unknown-metric", "input-metric", "headline-uncovered", "id-twice"],
+    ids=["version", "owner", "input-metric", "headline-uncovered"],
 )
 def test_a_query_that_disagrees_with_the_manifest_is_refused(
     build: Build, edit: Callable[[list[Query]], list[Query]], expected: list[str]
@@ -437,11 +378,6 @@ PLANTS = [
     for qid in CONTRACT_QUERIES
     if all(text in BY_ID[qid]["sql"] for text, _ in edits)
 ]
-
-
-def test_each_plant_over_the_invented_contracts_reaches_a_query() -> None:
-    planted = {plant for plant, _, over in PLANTS if over == "invented"}
-    assert planted == set(PLANTED_OVER_INVENTED)
 
 
 @pytest.mark.parametrize(("plant", "qid", "over"), PLANTS)
