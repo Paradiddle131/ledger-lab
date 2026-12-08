@@ -5,8 +5,9 @@ The rules (a figure counted once or left out once, the group total of a span equ
 of its entity totals translated again from the entity marts, each entity's own-currency total
 unchanged, only the rates moving the actual figures, a span beyond the rates left out whole)
 are dbt data and unit tests in `models/`; the sample build checks each ran and passed. The
-committed ECB sample holds the whole of March 2026, so over the samples the UK's and Chicago's
-March payments count and every other figure of a covered year is left out for want of rates.
+committed ECB sample holds the whole of January 2025 and of March 2026, so over the samples
+Chicago's January 2025 payments and the UK's and Chicago's March 2026 payments count, and every
+other figure of a covered year is left out for want of rates.
 Both builds are worked out again here with exact decimal arithmetic from the entity marts and
 must equal the mart to the cent; the landed test also pins the totals and what is left out.
 """
@@ -220,11 +221,14 @@ def test_each_group_totals_rule_ran_and_passed(build: Build) -> None:
 
 
 def test_the_sample_mart_is_worked_out_to_the_cent(build: Build) -> None:
-    """Over the samples only March 2026 has rates for the whole span: its UK payments and
-    Chicago's direct vouchers and contract payments count, to the cent of the arithmetic here,
-    and every other figure of a covered year is left out."""
+    """Over the samples only January 2025 and March 2026 have rates for the whole span:
+    Chicago's direct vouchers and contract payments of both months and the UK's payments of March
+    2026 count, to the cent of the arithmetic here, and every other figure of a covered year is
+    left out."""
     totals, left_out = assert_the_mart_is_worked_out(build)
     assert sorted(totals) == [
+        ("chicago", 2025, 1, "contract-payments"),
+        ("chicago", 2025, 1, "direct-vouchers"),
         ("chicago", 2026, 3, "contract-payments"),
         ("chicago", 2026, 3, "direct-vouchers"),
         ("uk-transport", 2025, 12, "payments-over-25k"),

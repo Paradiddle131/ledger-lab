@@ -484,11 +484,11 @@ def test_an_all_entity_table_shows_one_translated_amount(
 # The kept groups over the samples at the minimum of ten, per aggregate reader and table: a change
 # to the minimum, the entities apart, a grain or a units count moves them. Each entity's group
 # totals are kept by the payees of its own rows alone, so every reader of them keeps the same
-# groups: of the samples' 3 group-totals rows, none covers ten payees and 1 covers two; of the
-# left-out figures by entity, basis, currency, year and rule, 2 groups reach ten and 12 reach two.
+# groups: of the samples' 5 group-totals rows, none covers ten payees and 1 covers two; of the
+# left-out figures by entity, basis, currency, year and rule, 2 groups reach ten and 11 reach two.
 GROUP = ("group_totals", "group_totals_left_out")
 SAMPLE_GROUP_KEPT = dict(zip(GROUP, (0, 2), strict=True))
-SAMPLE_GROUP_KEPT_AT_TWO = dict(zip(GROUP, (1, 12), strict=True))
+SAMPLE_GROUP_KEPT_AT_TWO = dict(zip(GROUP, (1, 11), strict=True))
 SAMPLE_KEPT = {
     "accountant-chicago": SAMPLE_GROUP_KEPT,
     "accountant-nl-government": SAMPLE_GROUP_KEPT,

@@ -430,8 +430,8 @@ def assert_constant_currency_spend_is_worked_out(build: Build) -> dict[str, set[
 
 
 def test_constant_currency_spend_over_the_samples(build: Build) -> None:
-    # Over the samples Chicago has two bases in March 2026 and the UK one, so the entity query
-    # holds a figure and a refusal; no whole year has rates.
+    # Over the samples Chicago has two bases in January 2025 and March 2026 and the UK one, so the
+    # entity query holds a figure and a refusal; no whole year has rates.
     bases = assert_constant_currency_spend_is_worked_out(build)
     assert {e: len(b) for e, b in bases.items()} == {"chicago": 2, "uk-transport": 1}
 

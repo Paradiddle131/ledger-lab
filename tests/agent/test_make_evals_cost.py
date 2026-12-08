@@ -1,6 +1,7 @@
-"""`make evals` reads the lab's cost before and after the run in the lab's own environment, and
-runs it alone elsewhere: make runs over a stub `uv`, first on PATH, that logs each call and answers
-with a chosen exit code; only `platform/gcp_project.py`, which calls nothing, runs for real."""
+"""`make evals` and `make eval-report` read the lab's cost before and after their run in the lab's
+own environment, and run it alone elsewhere: make runs over a stub `uv`, first on PATH, that logs
+each call and answers with a chosen exit code; only `platform/gcp_project.py`, which calls nothing,
+runs for real."""
 
 import os
 import shutil
@@ -26,13 +27,23 @@ if line == "run --no-sync python -E platform/cost_check.py":
     codes = os.environ.get("FAKE_COST_CODES", "").split()
     done = open(os.environ["FAKE_LOG"]).read().count("cost") - 1
     sys.exit(int(codes[done]) if done < len(codes) else 0)
-if line == "run python -m agent.evals.runs":
+if line in ("run python -m agent.evals.runs", "run python -m agent.evals.report"):
     log("evals")
     sys.exit(int(os.environ.get("FAKE_EVALS_CODE", "0")))
 """
 
 
-def make_evals(tmp_path: Path, env: dict[str, str], **fake: str) -> tuple[int, list[str]]:
+TARGETS = ("evals", "eval-report")
+
+
+@pytest.fixture(params=TARGETS)
+def target(request: pytest.FixtureRequest) -> str:
+    return request.param
+
+
+def make_evals(
+    tmp_path: Path, env: dict[str, str], target: str = "evals", **fake: str
+) -> tuple[int, list[str]]:
     stub = tmp_path / "bin"
     stub.mkdir()
     (stub / "uv").write_text(FAKE_UV)
@@ -47,7 +58,7 @@ def make_evals(tmp_path: Path, env: dict[str, str], **fake: str) -> tuple[int, l
     tool = shutil.which("make")
     assert tool is not None
     done = subprocess.run(
-        [tool, "--no-print-directory", "evals"],
+        [tool, "--no-print-directory", target],
         cwd=REPO,
         env=base | env | fake | {"PATH": f"{stub}:{base['PATH']}", "FAKE_LOG": str(log)},
         capture_output=True,
@@ -57,26 +68,34 @@ def make_evals(tmp_path: Path, env: dict[str, str], **fake: str) -> tuple[int, l
     return done.returncode, log.read_text().split()
 
 
-def test_in_the_own_environment_the_cost_is_read_before_and_after(tmp_path: Path) -> None:
-    assert make_evals(tmp_path, OWN) == (0, ["cost", "evals", "cost"])
+def test_in_the_own_environment_the_cost_is_read_before_and_after(
+    tmp_path: Path, target: str
+) -> None:
+    assert make_evals(tmp_path, OWN, target) == (0, ["cost", "evals", "cost"])
 
 
-def test_a_failed_run_is_still_read_after_and_fails_make(tmp_path: Path) -> None:
-    assert make_evals(tmp_path, OWN, FAKE_EVALS_CODE="3") == (2, ["cost", "evals", "cost"])
+def test_a_failed_run_is_still_read_after_and_fails_make(tmp_path: Path, target: str) -> None:
+    assert make_evals(tmp_path, OWN, target, FAKE_EVALS_CODE="3") == (
+        2,
+        ["cost", "evals", "cost"],
+    )
 
 
 def test_a_failed_read_before_stops_the_run_and_a_failed_read_after_fails_make(
-    tmp_path: Path,
+    tmp_path: Path, target: str
 ) -> None:
     before, after = tmp_path / "before", tmp_path / "after"
     before.mkdir()
     after.mkdir()
-    assert make_evals(before, OWN, FAKE_COST_CODES="1") == (2, ["cost"])
-    assert make_evals(after, OWN, FAKE_COST_CODES="0 1") == (2, ["cost", "evals", "cost"])
+    assert make_evals(before, OWN, target, FAKE_COST_CODES="1") == (2, ["cost"])
+    assert make_evals(after, OWN, target, FAKE_COST_CODES="0 1") == (
+        2,
+        ["cost", "evals", "cost"],
+    )
 
 
 @pytest.mark.parametrize(
     "env", [{}, {"GCP_PROJECT": "another-lab"}, OWN | {"GCP_PROJECT": "another-lab"}]
 )
-def test_elsewhere_the_run_goes_alone(tmp_path: Path, env: dict[str, str]) -> None:
-    assert make_evals(tmp_path, env) == (0, ["evals"])
+def test_elsewhere_the_run_goes_alone(tmp_path: Path, env: dict[str, str], target: str) -> None:
+    assert make_evals(tmp_path, env, target) == (0, ["evals"])

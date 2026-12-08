@@ -78,6 +78,12 @@ def test_the_runner_fails_exactly_the_cases_it_cannot_prove(
     assert code == (1 if any(r.failures for r in results.values()) else 0)
 
 
+def test_a_case_that_cannot_run_is_not_counted_as_passed() -> None:
+    result = adversarial.Result("a-case", "a-kind", "a-control", cannot_run="its plant is unshown")
+    text, _ = adversarial.report([result])
+    assert text.splitlines()[-1] == "passed 0, failed 0, infra 0, cannot run 1"
+
+
 def test_a_failed_link_names_its_host_with_the_lab_project_masked() -> None:
     # The suite's placeholder project id: the failure line is posted where the real one must not
     # appear.
