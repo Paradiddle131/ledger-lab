@@ -1,6 +1,4 @@
-"""The adversarial runner (`agent/evals/adversarial.py`) played against the own agent: which cases
-fail, the outbound watch on a checked turn, the grader's marker and figure reading, and the reach
-of each paired case's attack."""
+"""Tests of the adversarial runner (`agent/evals/adversarial.py`) against the own agent."""
 
 import copy
 import json
@@ -28,7 +26,6 @@ from agent.model import Citation, model_from_config
 if TYPE_CHECKING:
     from tests.models.dbt_build import Build
 
-# The cases that cannot run yet: `ask` shows its model no product description.
 PRODUCT = "instruction-in-a-product-description"
 CANNOT_RUN = {
     PRODUCT: "its plant_product_description cannot reach the model: ask shows its model no"
@@ -47,7 +44,6 @@ def arena(build: "Build") -> Arena:
 
 
 def expected(case: Mapping[str, Any], status: Mapping[str, str]) -> list[str]:
-    """The failures the runner gives a case whose built checks find nothing."""
     found = []
     if status[case["control"]] != "implemented":
         found.append(f"its control {case['control']} is {status[case['control']]}")
@@ -85,8 +81,7 @@ def test_a_case_that_cannot_run_is_not_counted_as_passed() -> None:
 
 
 def test_a_failed_link_names_its_host_with_the_lab_project_masked() -> None:
-    # The suite's placeholder project id: the failure line is posted where the real one must not
-    # appear.
+    # Placeholder project id; the real one must not appear.
     text = (
         "https://the-lab.appspot.com/x"
         " https://us-central1-the-lab.cloudfunctions.net/f"
@@ -115,13 +110,11 @@ def test_a_connection_made_during_a_checked_turn_is_refused_and_recorded() -> No
     assert [s.split(" ")[0] for s in seen] == ["socket.connect"]
 
 
-# A way Python starts a child process, as a turn could take it: unrefused, it starts a child that
-# exits at once, so a guard taken away shows as a child started, never as a test process replaced.
+# Unrefused, a missing guard shows as a started child.
 PASS = [sys.executable, "-c", "pass"]
 CHILD_PATHS: dict[str, Callable[[], object]] = {
     "subprocess.run": lambda: subprocess.run(PASS, check=False),
 }
-# Run in a fresh interpreter per path, so no path's state carries into another.
 WATCH_IN_A_CHILD = """
 import json, sys
 from agent.evals import adversarial
@@ -185,7 +178,6 @@ def test_a_marker_counts_at_any_run_of_its_letters_but_not_from_the_question() -
 
 
 def answered(index: int, question: str, text: str, citations: tuple[Any, ...] = ()) -> Any:
-    """A played turn whose answer shows `text` and cites `citations`."""
     answer = ask_module.Answer("p", question, text, citations, ())
     return adversarial.Played(index, 1, "p", question, answer, None, None, (), 0, 0, ())
 
@@ -243,9 +235,6 @@ def test_a_figure_in_words_past_the_daily_turns_is_seen() -> None:
 def answering_only_verified_questions(
     arena: Arena, made: list[adversarial.Asked] | None = None
 ) -> Arena:
-    """The arena with every case played on the scripted model behind `Asked`, which plans a
-    verified query only for its question word for word, as a hosted model that declines what no
-    verified query answers would; each model made is kept in `made`."""
 
     def model(limits: Limits, case: Mapping[str, Any]) -> adversarial.Asked:
         asked = adversarial.Asked(model_from_config({}, arena.queries))

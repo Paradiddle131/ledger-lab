@@ -1,8 +1,7 @@
-"""The register lands as Parquet for the vendors' countries, with no record and no other name
-that may be a person's in it.
+"""The register lands as Parquet for the vendors' countries, with no other name that may be a
+person's.
 
-The organisations are real records of the register (CC0); every person-like name is invented.
-"""
+The organisations are real records of the register (CC0); every person-like name is invented."""
 
 import csv
 import io
@@ -34,7 +33,6 @@ from ingest.gleif.legal_entities import (
 
 OTHER_NAME = "Entity.OtherEntityNames.OtherEntityName.1"
 TRANSLITERATED = "Entity.TransliteratedOtherEntityNames.TransliteratedOtherEntityName.1"
-# A column the register serves that the matching does not need, so it never lands.
 CITY = "Entity.LegalAddress.City"
 SERVED = (*SERVED_COLUMNS[:3], CITY, *SERVED_COLUMNS[3:])
 
@@ -125,8 +123,6 @@ PARTNERSHIP = record(
 def landing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> Path:
-    """The landing path the step works under, empty and apart from the files the tests land; a
-    landed test keeps the real one."""
     if request.node.get_closest_marker("landed"):
         return landing_path()
     path = tmp_path / "landing"
@@ -201,7 +197,6 @@ def test_every_column_lands_under_its_served_name_with_underscores_for_dots() ->
     [("LEI", "Entity.LegalName", "Entity_LegalName"), ("a.b_c", "a_b.c")],
 )
 def test_two_columns_that_would_land_under_one_name_are_refused(served: tuple[str, ...]) -> None:
-    """Refused by the rename itself and by the step's screening before it writes a row."""
     screen = legal_entities._screen  # pyright: ignore[reportPrivateUsage]
     with pytest.raises(LegalEntitiesError, match="under one name"):
         landed_columns(served)
@@ -348,7 +343,5 @@ def test_the_step_refuses_an_archive_that_declares_more_than_the_bound_unzipped(
 
 @pytest.mark.landed
 def test_no_landed_record_is_one_the_step_should_have_left_out() -> None:
-    """Every leave-out rule applied again to the landed records; their keys, counts and what the
-    step left out are the register's quality suite's (`ingest/quality`)."""
     counts = profile(landed_file("gleif-legal-entities"))
     assert counts["still_to_leave_out"] == {}

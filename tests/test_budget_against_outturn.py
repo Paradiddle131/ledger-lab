@@ -1,8 +1,4 @@
-"""The Dutch budget against outturn builds, and its dbt rules pass, on the local engine.
-
-The rules are dbt tests in `models/`; these run them over the committed sample and check
-the figures the sample serves. The landed tests run them over the whole landed file.
-"""
+"""Budget against outturn builds and its dbt rules pass on the local engine."""
 
 import json
 from dataclasses import dataclass
@@ -17,9 +13,7 @@ from test_fx_translation import environment
 
 from tests.models.dbt_build import dbt
 
-# Only the tests whose every parent is selected: a test of another model that also reads the
-# calendar (`dates_in_fiscal_calendar`) would fail on a model this build leaves out, and so would
-# a model downstream that also reads other products (the group totals).
+# Only tests whose every parent is selected.
 SELECTION = [
     "--select",
     "+budget_against_outturn",
@@ -63,7 +57,6 @@ class Build:
 
 
 def build_budget(tmp_path: Path, rows: str) -> Build:
-    """Build the budget models over the `rows` set and run every rule; each result by name."""
     env = environment(tmp_path)
     variables = json.dumps({"source_rows": rows})
     result = dbt(env, tmp_path, "build", *SELECTION, "--vars", variables)
@@ -92,7 +85,6 @@ def test_every_budget_rule_ran_and_passed(sample: Build) -> None:
 
 
 def test_only_the_years_the_calendar_covers_appear(sample: Build) -> None:
-    """The sample holds 2022 and 2027 rows too; the calendar covers 2023 to 2026."""
     years = query(sample, "select distinct fiscal_year from budget_against_outturn order by 1")
     assert [y for (y,) in years] == [2023, 2024, 2025, 2026]
 
@@ -136,8 +128,6 @@ def test_a_moment_not_served_is_null_and_a_served_zero_is_zero(sample: Build) ->
 
 
 def test_a_zero_between_figures_is_flagged_doubtful(sample: Build) -> None:
-    """Curaçao's 2024 first supplementary figure is served as zero between non-zero draft and
-    September figures; the King's allowance has none."""
     flags = dict(
         query(
             sample,
@@ -166,26 +156,21 @@ def test_every_amount_is_a_decimal_in_euros(sample: Build) -> None:
 
 
 def test_a_build_without_the_landed_file_fails_on_it(tmp_path: Path) -> None:
-    """The default rows are the landed file: with none landed, the build stops, never falling back
-    to the test sample."""
+    """With no landed file the build stops; it never uses the sample."""
     env = environment(tmp_path) | {"LEDGER_LAB_LANDING": str(tmp_path / "empty")}
     result = dbt(env, tmp_path, "build", "--select", "stg_nl_government__budget_moments")
     assert result.returncode != 0
     assert str(tmp_path / "empty" / "nl-government-budget") in result.stdout + result.stderr
 
 
-# Today's counts over the landed file, each a kind of figure the file serves that a reader
-# comparing budget with outturn must know of; a re-pin that changes one fails here for a look.
+# Today's counts over the landed file; a re-pin that changes one fails here for a look.
 ANOMALIES = {
-    # A budget moment served as zero between non-zero figures, or a zero draft before non-zero
-    # figures (the publisher prints figures for some of these; the column flags them).
+    # A zero between non-zero figures, or a zero draft before them.
     "lines with a doubtful zero, per year": (
         "select fiscal_year, count(*) from budget_against_outturn where has_doubtful_zero"
         " group by 1 order by 1",
         [(2023, 29), (2024, 78), (2025, 23), (2026, 21)],
     ),
-    # A first supplementary figure about three times both the draft and the September figure
-    # (the King's 2025 allowance: served 37,266 thousand, published 12,422).
     "lines with a first supplementary figure about three times too high, per year": (
         "select fiscal_year, count(*) from budget_against_outturn"
         " where draft_budget_eur <> 0 and september_supplementary_eur <> 0"
@@ -196,8 +181,6 @@ ANOMALIES = {
         " group by 1 order by 1",
         [(2024, 2), (2025, 225)],
     ),
-    # A first supplementary figure over a hundred times both its neighbours (2024 chapter XV
-    # commitments, articles 3, 8 and 9).
     "lines with a first supplementary figure over a hundred times its neighbours": (
         "select budget_line_key from budget_against_outturn"
         " where draft_budget_eur <> 0 and september_supplementary_eur <> 0"
@@ -210,8 +193,7 @@ ANOMALIES = {
             ("nl-government-2024-V-XV-9-1",),
         ],
     ),
-    # One article served under two chapter codes in one year, so a sum over chapters counts it
-    # twice (2026 Algemene Zaken under IIB, with the Raad van State's September figure, and III).
+    # One article under two chapter codes in a year: a sum over chapters double-counts it.
     "articles served under two chapter codes": (
         "select fiscal_year, kind, chapter_name, article_number from budget_against_outturn"
         " group by fiscal_year, kind, chapter_name, article_number, article_name"
@@ -234,9 +216,6 @@ def landed(tmp_path_factory: pytest.TempPathFactory) -> Build:
 
 @pytest.mark.landed
 def test_every_rule_holds_over_the_whole_landed_file(landed: Build) -> None:
-    """Over the whole landed file: every rule passes, the figures the publisher prints in its
-    annual reports among them, and only 2026's first and second supplementary budget and outturn
-    are moments the file does not serve."""
     assert {r: landed.results.get(r) for r in RULES} == dict.fromkeys(RULES, "pass")
     counts = ", ".join(f"count({c})" for c in COLUMNS.values())
     not_served = {
@@ -266,7 +245,6 @@ def test_each_kind_of_doubtful_figure_is_counted(landed: Build, anomaly: str) ->
 
 @pytest.mark.landed
 def test_a_plain_sum_of_the_served_rows_would_count_repeats_twice(landed: Build) -> None:
-    """The 2024 cash outturn the served rows add up to, against the model's."""
     path = landed_file("nl-government-budget")
     with duckdb.connect() as db:
         served = db.execute(

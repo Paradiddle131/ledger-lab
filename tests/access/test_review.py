@@ -1,11 +1,4 @@
-"""The access review (`python -m access.review`): every identity in the report with its kind,
-owner, catalogue grants, the roles the configuration gives it, its tag reads and whom it can act
-as; the duty check that refuses a persona holding both sides of a conflicting pair; and the
-refusal to write a report from a configuration holding a grant the review cannot attribute.
-
-What the report must say is stated here from the catalogues and from the grants the access rules
-tests derive in `platform/gcp`, apart from the code under test. Nothing here calls GCP.
-"""
+"""The access review (`python -m access.review`) and its checks, with no GCP call."""
 
 import copy
 import json
@@ -53,32 +46,22 @@ from tests.platform.test_access_rules import (
 
 Doc = dict[str, Any]
 Config = dict[str, list[Any]]
-# The pairs the catalogues can state today, pinned here, so making another one checkable (or
-# dropping this one) is a reviewed change to the data and to this line together.
+# Pinned: a new pair is a reviewed change to the data and this line.
 CHECKABLE = {"enter-and-approve-entry"}
-# The roles the owner granted the agent account by hand, as recorded on the tracker after the
-# owner narrowed them; adding one is a reviewed change to the data and to these lines together.
-# No predefined role on the project or on a table: narrow custom roles replaced service usage
-# consumer and the cost view's data viewer role (below).
+# Hand grants: adding one is a reviewed change to the data and these lines.
+# No predefined role: the custom roles below are narrower.
 HAND_GRANTED: list[str] = []
 HAND_GRANTED_BILLING = ["roles/billing.viewer"]
 HAND_GRANTED_CUSTOM = ["labQueryRunner", "labFenceReader"]
 HAND_GRANTED_TABLES: list[tuple[str, str]] = []
 HAND_GRANTED_CUSTOM_TABLES = [("labViewReader", "the billing export's cost view")]
-# What a custom role on the cost view may hold: reading the view and its rows.
 VIEW_READ = {"bigquery.tables.get", "bigquery.tables.getData"}
-# The project permissions the cost check's REST reads need, from its own table of every read.
 CHECK_READS = {p for _, p, scope in READS if scope == "project" and p is not None}
-# Billing a read to the project, which the check's billed reads need beside its READS.
 BILLED = {BILLED_READ_PERMISSION}
-# The only BigQuery permissions a project-wide hand grant may hold: running jobs, for the cost
-# query, and reading BigQuery's settings.
 QUERY_PERMISSIONS = {"bigquery.jobs.create", "bigquery.config.get"}
-# Permissions no hand-granted role may hold: the cost check's fence-moving ones (minting a token
-# and acting as an account among them) and setting anyone's access to anything.
+# Never hand-granted: minting a token, acting as an account, or setting anyone's access.
 REFUSED = {*PROJECT_PERMISSIONS, *BILLING_PERMISSIONS, *KILL_SWITCH_ACCOUNT_PERMISSIONS}
 QUERY_ROLE = ("Runs BigQuery queries (custom role)", "the lab project")
-# The native data agent's stateless chat, beside every query role a persona holds.
 NATIVE_AGENT_ROLE = ("Asks the native data agent (custom role)", "the lab project")
 VIEWER = "roles/bigquery.dataViewer"
 CLEAR = "roles/datacatalog.categoryFineGrainedReader"
@@ -119,7 +102,7 @@ def sections(report: str) -> dict[str, str]:
 
 
 def table(section: str, header: str) -> list[list[str]]:
-    """The rows of the table in the section whose header starts with `header`."""
+    """The rows of the section's table whose header starts with `header`."""
     lines = section.splitlines()
     if f"| {header}" not in [line[: len(header) + 2] for line in lines]:
         return []
@@ -137,7 +120,7 @@ def roles(section: str) -> dict[tuple[str, str], str]:
 
 
 def expected_roles(persona: str) -> set[tuple[str, str]]:
-    """What the configuration gives a persona, as the access rules tests derive it."""
+    """What the configuration gives a persona, from the access rules."""
     grants = {
         (r, f"warehouse dataset {d}") for p, d, r in expected_dataset_grants() if p == persona
     }
@@ -148,8 +131,7 @@ def expected_roles(persona: str) -> set[tuple[str, str]]:
         (VIEWER, f"warehouse dataset {d}") for p, d in expected_purpose_grants() if p == persona
     }
     query: set[tuple[str, str]] = {QUERY_ROLE} if grants else set()
-    # The native agent's chat goes only to a persona shown a table: one with a purpose's views or
-    # an aggregate view.
+    # The native agent's chat reaches only a persona shown a table.
     shown = {p for p, _ in expected_aggregate_grants()} | {p for p, _ in expected_purpose_grants()}
     if persona in shown:
         query.add(NATIVE_AGENT_ROLE)
@@ -239,8 +221,6 @@ def test_the_agent_account_shows_its_roles_its_reach_and_the_conflict_it_holds(
 def test_a_purpose_persona_reaches_its_purposes_views_and_no_product_dataset_with_tables(
     written: str, docs: dict[str, Doc]
 ) -> None:
-    """Each persona's section names the purpose datasets it reads, and none of the datasets of a
-    product with tables, which its purposes' views read for it."""
     found = sections(written)
     tabled = {
         f"warehouse dataset {p['id'].replace('-', '_')}"
@@ -382,7 +362,7 @@ def test_the_cost_views_custom_role_only_reads_the_view(docs: dict[str, Doc]) ->
 
 
 def declared_custom_roles(config: Config) -> dict[str, Doc]:
-    """Each custom role platform/gcp declares, by its role id, with its title and permissions."""
+    """Each custom role `platform/gcp` declares, by role id."""
     return {
         unquote(body["role_id"]): {
             "title": unquote(body["title"]),
@@ -396,8 +376,6 @@ def declared_custom_roles(config: Config) -> dict[str, Doc]:
 def test_a_declared_custom_role_granted_by_hand_is_recorded_as_declared(
     docs: dict[str, Doc], config: Config
 ) -> None:
-    """A hand grant of a role platform/gcp declares carries its declared title and permissions;
-    a role created by hand is one platform/gcp does not declare."""
     declared = declared_custom_roles(config)
     agent = agent_entry(docs)
     for role in [
@@ -415,9 +393,6 @@ def test_a_declared_custom_role_granted_by_hand_is_recorded_as_declared(
 def test_the_fence_reader_holds_what_the_cost_checks_reads_need_and_nothing_else(
     docs: dict[str, Doc],
 ) -> None:
-    """The fence reader holds the project permissions of the cost check's listed reads and billing
-    a read to the project; the cost check refuses a read its table does not list
-    (tests/platform/test_cost_check.py)."""
     (reader,) = [
         r for r in agent_entry(docs)["custom_roles_granted_by_hand"] if r["id"] == "labFenceReader"
     ]
@@ -425,8 +400,8 @@ def test_the_fence_reader_holds_what_the_cost_checks_reads_need_and_nothing_else
 
 
 def hand_granted_permissions(docs: dict[str, Doc]) -> dict[str, set[str]]:
-    """Each role the agent holds by hand with the permissions it holds; an unrecorded predefined
-    role holds a marker the pin and the token and access checks refuse."""
+    """Each hand-granted role's permissions; an unrecorded predefined role holds a refused
+    marker."""
     agent = agent_entry(docs)
     held = {r["id"]: set(r["permissions"]) for r in agent["custom_roles_granted_by_hand"]}
     held |= {r["id"]: set(r["permissions"]) for r in agent["custom_table_roles_granted_by_hand"]}
@@ -439,9 +414,7 @@ def hand_granted_permissions(docs: dict[str, Doc]) -> dict[str, set[str]]:
     return held
 
 
-# Permissions ending in one of these verbs on a BigQuery or Cloud Storage resource other than jobs
-# (what a job may write is granted on the datasets); a backstop beside the allowlist of what a
-# project-wide hand role may hold, not a list of every write.
+# A backstop: writes on BigQuery or Storage other than jobs.
 DATA_WRITES = re.compile(
     r"^(bigquery|storage)\.(?!jobs\.)[A-Za-z]+\.(create|delete|update|updateData|updateTag|setCategory|"
     r"overrideTimeTravelRestrictions|restore|undelete)$"
@@ -451,8 +424,6 @@ DATA_WRITES = re.compile(
 def test_no_project_wide_hand_role_holds_a_bigquery_or_storage_permission_but_running_queries(
     docs: dict[str, Doc],
 ) -> None:
-    """A project-wide hand grant holds no BigQuery permission but running jobs and reading
-    BigQuery's settings, and no Cloud Storage permission."""
     held = hand_granted_permissions(docs)
     data = {
         p
@@ -511,9 +482,6 @@ def test_a_hand_role_writing_data_is_refused(docs: dict[str, Doc], extra: str) -
 def test_a_hand_made_custom_role_holds_only_the_checks_reads_and_running_queries(
     docs: dict[str, Doc],
 ) -> None:
-    """An allowlist: a custom role granted by hand on the project holds only permissions the cost
-    check's listed reads need or the two that run queries, so a token, access or data permission
-    cannot be added to one without a row in the cost check's READS."""
     allowed = CHECK_READS | QUERY_PERMISSIONS | BILLED
     for role in agent_entry(docs)["custom_roles_granted_by_hand"]:
         assert set(role["permissions"]) <= allowed, role["id"]
@@ -660,8 +628,7 @@ def test_a_malformed_hand_grant_is_refused_by_the_schema(break_it: Callable[[Doc
 
 
 def refused_permissions(role: str) -> set[str]:
-    """What a role holds that no hand-granted role may: a fence-moving permission, minting a
-    token or acting as an account, or setting anyone's access; an unrecorded role is refused."""
+    """What no hand-granted role may hold: fence-moving permissions and setting anyone's access."""
     if role not in RECORDED:
         return {"<no recorded permission list>"}
     held = set(RECORDED[role])
@@ -709,7 +676,7 @@ def test_a_service_account_the_review_does_not_list_is_refused(
 
 
 def planted(config: Config, hcl: str) -> Config:
-    """The configuration with the blocks of `hcl` added, as a `.tf` file beside the others."""
+    """The configuration with the blocks of `hcl` added, as a `.tf` file."""
     added = hcl2.loads(hcl)
     merged = copy.deepcopy(config)
     for kind, value in added.items():
@@ -720,7 +687,7 @@ def planted(config: Config, hcl: str) -> Config:
 
 AGENT = "serviceAccount:${data.google_service_account.agent.email}"
 APPROVER = 'serviceAccount:${google_service_account.persona["approver"].email}'
-# Grants the review cannot attribute or read, each of which must stop the report.
+# Grants the review cannot attribute or read; each stops the report.
 REFUSED_PLANTS = {
     "anyone on the internet on the bucket": """
 resource "google_storage_bucket_iam_member" "public" {
@@ -1062,7 +1029,6 @@ def test_a_grant_the_review_cannot_attribute_or_read_stops_the_report(
         review(docs, planted(config, REFUSED_PLANTS[plant]))
 
 
-# Grants the review attributes, each with a line the report then holds in that identity's section.
 SHOWN_PLANTS = {
     "the project owner role for the approver": (
         f"""
@@ -1247,8 +1213,6 @@ resource "google_bigquery_datapolicy_data_policy_iam_member" "agent_masked" {{
 def test_a_basic_role_is_reported_as_the_value_the_entry_sends(
     docs: dict[str, Doc], config: Config
 ) -> None:
-    """`local.basic_roles` maps a predefined role to the basic form an entry sends; the review
-    reports what is sent, so a map that sends OWNER for data viewer shows data owner."""
     changed = copy.deepcopy(config)
     for entry in changed["locals"]:
         if "basic_roles" in entry:
@@ -1262,8 +1226,6 @@ def test_a_basic_role_is_reported_as_the_value_the_entry_sends(
 def test_a_basic_role_whose_value_is_no_basic_role_stops_the_report(
     docs: dict[str, Doc], config: Config
 ) -> None:
-    """A `local.basic_roles` value BigQuery would not read as a basic role is refused, never
-    reported as the map's key."""
     changed = copy.deepcopy(config)
     for entry in changed["locals"]:
         if "basic_roles" in entry:
@@ -1302,8 +1264,7 @@ def checkable(docs: dict[str, Doc]) -> list[str]:
 
 
 def plant(docs: dict[str, Doc], rule_id: str, entities: tuple[str, str]) -> tuple[Doc, str]:
-    """A copy of the catalogue whose first persona holding neither side gains both, the first on
-    `entities[0]` and the second on `entities[1]` where the product is entity-scoped."""
+    """A copy of the catalogue whose first persona holding neither side gains both."""
     access = copy.deepcopy(docs["access"])
     (rule,) = [r for r in docs["review"]["conflicts"] if r["id"] == rule_id]
     scope = {p["id"]: p["scope"] for p in access["data_products"]}

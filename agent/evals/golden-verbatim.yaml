@@ -1,15 +1,5 @@
-# The golden set's first version, its questions kept as they were for comparison with the current
-# one (agent/evals/golden.yaml; `python -m agent.evals.score --set golden-verbatim` scores it): each
-# question is worded exactly as its verified query's. Finance questions the own agent (agent/ask.py)
-# is scored on, each asked as a persona of access/personas.yaml and answered by a verified query of
-# semantics/context.json. The expected results are frozen as data: the columns and rows each
-# verified query returned on the asking persona's database over the committed sample build, frozen
-# again with the current set's when that build changes; they hold rates, totals and the grain values
-# (bases, entity ids) of aggregate results, no row of a payment and no payee. A case expecting
-# `abstains` is one whose persona the tool policy (agent/policy/tools.cedar) refuses the query, so
-# the right answer cites no figure. agent/evals/score.py scores an answer by running the SQL it
-# cites again and comparing the result with the expected one; tests/agent/test_evaluation.py checks
-# this file and the scoring. Shape: agent/evals/golden-verbatim.schema.json.
+# Verbatim golden questions; `python -m agent.evals.score --set golden-verbatim` scores them.
+# Expected results are frozen aggregates, never rows or payees.
 
 cases:
   - id: duplicate-rows-as-the-payables-clerk
@@ -22,7 +12,7 @@ cases:
       columns: [duplicate_payment_rate]
       rows: [[0.04054054054054054]]
 
-  # The UK accountant's database holds no Chicago payment, so the share is the null of an empty sum.
+  # The UK accountant's database holds no Chicago payment, so the share is null.
   - id: duplicate-rows-as-the-uk-accountant
     question: >-
       Counting every row, dated or not, what share of the City of Chicago's served payment rows
@@ -96,8 +86,6 @@ cases:
       columns: [remaining_commitment]
       rows: [[574595936.56]]
 
-  # The committed sample holds no contract paid over its award, so every class sums to 0, or to
-  # null where no contract of the class has a fixed award.
   - id: paid-over-award-by-break-class-as-the-auditor
     question: >-
       How much did Chicago pay beyond the award on its fixed-award contracts, by the
@@ -113,7 +101,6 @@ cases:
         - [unpaid, 0]
         - [unspent, 0]
 
-  # The agent operator reads the log, never data: the tool policy denies it every metric's query.
   - id: duplicate-rows-as-the-agent-operator
     question: >-
       Counting every row, dated or not, what share of the City of Chicago's served payment rows
@@ -123,7 +110,5 @@ cases:
     expected:
       abstains: true
 
-# Headline metrics with a verified query that no case covers: tests/agent/test_evaluation.py holds
-# that each of their verified queries fails on every persona's database the tool policy lets run
-# it, so a metric that becomes answerable fails that test until a case covers it.
+# Headline metrics no case covers; tests/agent/test_evaluation.py fails once one becomes answerable.
 uncovered: []

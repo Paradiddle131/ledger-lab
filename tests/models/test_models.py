@@ -17,8 +17,6 @@ with (PROJECT / "seeds" / "calendars" / "fiscal_year_starts.csv").open() as star
 
 
 def compile_inline(tmp_path: Path, sql: str) -> subprocess.CompletedProcess[str]:
-    """`dbt compile --inline` on the local target: `dbt` passes `--target local`, which is what
-    keeps the compile off BigQuery; the environment is this process's with the four below added."""
     env = dict(os.environ) | {
         "LEDGER_LAB_DUCKDB_PATH": str(tmp_path / "ledger_lab.duckdb"),
         "DBT_TARGET_PATH": str(tmp_path / "target"),
@@ -32,8 +30,6 @@ def compile_inline(tmp_path: Path, sql: str) -> subprocess.CompletedProcess[str]
 def test_exact_decimal_takes_only_a_decimals_digits(
     tmp_path: Path, text: str, compiled: str | None
 ) -> None:
-    """On the local engine the macro writes a decimal's digits as given, and stops the compile
-    with its own message for text that is not one, such as an exponent."""
     result = compile_inline(tmp_path, f"select {{{{ exact_decimal('{text}') }}}} as d")
     out = result.stdout + result.stderr
     if compiled is None:
@@ -49,8 +45,6 @@ def test_exact_decimal_takes_only_a_decimals_digits(
 def test_the_models_refuse_to_read_a_bucket_landing(
     tmp_path: Path, landing: str, refused: bool
 ) -> None:
-    """A model over a landed file compiles against a local landing, and stops at compile time
-    when `LEDGER_LAB_LANDING` names the bucket, which the models never read."""
     env = {k: v for k, v in os.environ.items() if k != "LEDGER_LAB_GCP_PROJECT"} | {
         "LEDGER_LAB_LANDING": landing,
         "LEDGER_LAB_DUCKDB_PATH": str(tmp_path / "ledger_lab.duckdb"),
@@ -100,7 +94,6 @@ def test_the_calendars_cover_the_fiscal_years_the_project_names(build: Build) ->
 
 
 def test_a_date_outside_the_calendar_fails_the_date_test(build: Build) -> None:
-    """The reusable test reports each date its entity's calendar lacks, and only those."""
     probe = (
         "(select 'chicago' as entity_id, cast('2019-06-30' as date) as posted_on"
         " union all select 'chicago', cast('2024-06-30' as date)"

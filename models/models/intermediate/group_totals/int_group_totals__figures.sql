@@ -1,25 +1,6 @@
--- One row per figure an entity brings to the group totals: every payment of the payments mart and
--- every cash-expenditure line of the Dutch budget against outturn, each with the span it counts
--- in (its fiscal period, or its fiscal year when it has no day), its basis, the rule that leaves
--- it out of the totals (null when it counts) and, when it counts, its amount in the reporting
--- currency at actual and at constant rates. A payment carries its payee as the payments mart
--- publishes it (an organisation's name or a person's keyed hash), so the marts can count the
--- payees a row sums; a budget line has none.
---
--- The rules, first match deciding: a payment the source serves again (`repeat`); a figure of a
--- year the fiscal calendars do not cover (`outside-calendars`); a Dutch line of a year the file
--- serves no outturn for (`no-outturn`), since a budget never stands in for spend; a figure of an
--- entity's span the ECB rates do not cover (`no-rate`): their first publication in it more than
--- four days after its start or their last more than four days before its end (the run of closed
--- days the rates carry over), or one of the entity's dated figures in it before the first
--- publication or after the last, so a span is left out whole, never in part.
---
--- At actual rates a payment with a day takes that day's rates (`translate_currency`), and a
--- payment inside a covered span on a day with no rate (a gap of more than four days between
--- publications) stops the query; a figure with a year and no day takes, for each currency, the
--- mean of the rates the ECB published on the span's days, rounded to six decimal places, which
--- equals the ECB's own yearly average to six places. At constant rates every figure takes the
--- rates of one named day. The reporting currency and that day are the `group_totals` var's.
+-- One row per figure in the group totals: every payment and every Dutch cash-outturn line, with
+-- its span, basis, the rule that leaves it out (`left_out_by`, null when it counts) and its
+-- amount in the reporting currency. Spans the ECB rates do not cover are left out whole.
 {%- set reporting = "'" ~ var('group_totals').reporting_currency ~ "'" %}
 {%- set constant_rates_on = var('group_totals').constant_rates_on %}
 

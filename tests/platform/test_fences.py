@@ -1,9 +1,4 @@
-"""The lab project's definitions, read offline: the spend fences sit inside the free tier, and the
-persona identities, their token grants and the landing bucket give the agent nothing that moves one.
-
-Nothing here plans, applies or calls GCP; `make fences-validate` checks the same files with
-OpenTofu.
-"""
+"""Offline checks of the lab project: fences inside the free tier, and no grant that moves one."""
 
 import ast
 import re
@@ -18,7 +13,7 @@ from access.row_policies import PUBLISHER
 REPO = GCP.parents[1]
 QUOTA = "google_service_usage_consumer_quota_override"
 FREE_REGIONS = {"us-west1", "us-central1", "us-east1"}
-FREE_MONTHLY_QUERY_MIB = 1024 * 1024  # 1 TiB
+FREE_MONTHLY_QUERY_MIB = 1024 * 1024
 # Every resource type the definitions may declare; none of them bills inside the free tier.
 ALLOWED = {
     "google_billing_budget",
@@ -41,11 +36,9 @@ ALLOWED = {
     "google_data_catalog_taxonomy_iam_member",
     "google_bigquery_datapolicy_data_policy",
     "google_bigquery_datapolicy_data_policy_iam_member",
-    # Turning on an API bills nothing by itself; the native agent's two (native_agent.tf) bill
-    # per token after the free window, which `agent/native.py` stops calling before.
+    # The native agent's APIs bill per token after the free window; `agent/native.py` stops first.
     "google_project_service",
 }
-# A service account id: 6 to 30 characters, lowercase letters, digits and hyphens, from a letter.
 ACCOUNT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 AGENT_MEMBER = "serviceAccount:${data.google_service_account.agent.email}"
 
@@ -57,7 +50,6 @@ def test_only_allowlisted_resources_are_declared() -> None:
 
 
 def test_no_module_is_used() -> None:
-    # A module's resources are invisible to these checks, so none may hide a grant or a resource.
     assert "module" not in CONFIG
 
 
@@ -198,8 +190,6 @@ def test_every_persona_id_is_a_valid_service_account_id() -> None:
     assert [i for i in persona_ids() if not ACCOUNT_ID.fullmatch(i)] == []
 
 
-# The persona accounts' ids come from the persona file itself, keyed by id, so the list is never
-# written twice.
 PERSONAS_FROM_FILE = re.compile(
     r"\$\{\{for (\w+) in "
     r'yamldecode\(file\("\$\{path\.module\}/\.\./\.\./access/personas\.yaml"\)\)\.personas'
@@ -218,11 +208,9 @@ def test_one_service_account_per_persona_the_publisher_and_no_more() -> None:
     assert persona["for_each"] == "${local.personas}"
     assert persona["account_id"] == "${each.key}"
     assert PERSONAS_FROM_FILE.fullmatch(local("personas"))
-    # The live check names the kill switch's account, never a persona's.
     kill_switch = unquote(accounts["kill_switch"]["account_id"])
     assert declared().kill_switch_account == kill_switch
     assert kill_switch not in persona_ids()
-    # The publisher is the account the governed copies' publish writes as.
     publisher = unquote(accounts["publisher"]["account_id"])
     assert publisher == PUBLISHER
     assert publisher not in persona_ids()
@@ -267,8 +255,6 @@ def test_only_the_agent_mints_tokens_and_only_for_persona_accounts_and_the_publi
 
 
 def test_no_project_level_role_reaches_anyone_but_the_kill_switch_and_the_query_roles() -> None:
-    # The personas' and the publisher's project roles, to run a query and ask the native agent,
-    # are checked in test_access_rules.py.
     members = [
         unquote(body["member"])
         for (rtype, name), body in blocks("resource").items()
@@ -280,7 +266,6 @@ def test_no_project_level_role_reaches_anyone_but_the_kill_switch_and_the_query_
     assert set(members) == {"serviceAccount:${google_service_account.kill_switch.email}"}
 
 
-# Each bucket the definitions declare, by name, with its one grant: the agent's object rights.
 BUCKETS = {"landing": "agent_lands_objects", "eval_runs": "agent_keeps_eval_runs"}
 
 
@@ -293,8 +278,7 @@ def test_the_buckets_are_the_landing_and_eval_runs_ones() -> None:
 def test_each_bucket_is_free_tier_standard_private_and_named_from_the_project(name: str) -> None:
     bucket = blocks("resource")[("google_storage_bucket", name)]
     assert not {"count", "for_each"} & set(bucket)
-    # Exactly these settings: autoclass, a lifecycle rule, a customer key, logging, a retention
-    # lock or versioning could each move the bucket off the free allowance or out of reach.
+    # Exactly these bucket settings; any other would move it off the free allowance or out of reach.
     assert attributes(bucket) == {
         "name",
         "location",
@@ -310,13 +294,11 @@ def test_each_bucket_is_free_tier_standard_private_and_named_from_the_project(na
     assert bucket["uniform_bucket_level_access"] is True
     assert unquote(bucket["public_access_prevention"]) == "enforced"
     assert unquote(bucket["name"]) == "${var.project}-" + name.replace("_", "-")
-    # Soft-deleted bytes bill as storage: keeping none leaves only live objects on the allowance.
+    # Soft-deleted bytes bill as storage, so none may be kept.
     assert soft_delete["retention_duration_seconds"] == 0
 
 
 def test_the_only_grant_declared_on_each_bucket_is_the_agents_object_rights() -> None:
-    # Cloud Storage's default bindings still give the project's viewers, editors and owners their
-    # legacy bucket roles; this configuration adds only the agent's, one per bucket.
     grants = {
         n: b for (t, n), b in blocks("resource").items() if t == "google_storage_bucket_iam_member"
     }

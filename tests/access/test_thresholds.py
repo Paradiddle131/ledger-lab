@@ -1,19 +1,5 @@
-"""BigQuery's aggregate views (`access/thresholds.py`), generated from `access/aggregates.yaml` and
-the persona mapping.
-
-Offline: one view per aggregate table with readers, in its product's aggregates dataset, reading
-an entity-scoped product's mart (never its governed copy) or a group product's own table; each
-table grouped at its grain with the minimum in a HAVING over its units (`count_distinct` or
-`max`) bound to the source's column, and no analysis rule; the payments view, run on DuckDB over
-invented rows, holding only its kept group and no row-level column, so no two of a reader's
-answers subtract to a group under the minimum; the readers' entities as the filter, and readers
-who differ refused; the command refusing a session with no lab project.
-Live, on the owner's machine (`bigquery_persona`, `make bigquery-thresholds`): each aggregate
-reader's answer holds exactly the groups of at least the minimum, checked against the source as
-an identity that reads it; a column finer than the payments view's grain (the payee, a payment's
-day) is refused as one the view lacks; and a persona with no aggregate grant on the product reads
-none of its views.
-"""
+"""BigQuery's aggregate views (`access/thresholds.py`): each reader sees only groups at or above
+the minimum."""
 
 import copy
 import json
@@ -65,7 +51,6 @@ def test_each_aggregate_table_with_readers_is_one_view_in_its_products_dataset(
     }
     assert {(v.dataset, v.name, v.source) for v in found} == expected
     assert len(found) == len(expected)
-    # The datasets platform/gcp declares and grants are the module's.
     assert {v.dataset for v in found} <= set(expected_aggregate_datasets().values())
 
 
@@ -96,9 +81,7 @@ def test_a_count_distinct_table_is_grouped_at_its_grain_with_the_minimum_in_a_ha
     )
 
 
-# Invented payments as the payments mart holds them, for the reader's differencing attacks: one
-# entity's group of twelve payees, beside two small groups the minimum drops (another entity's
-# two payees, the first entity's next period of three).
+# Invented payments, sized so the minimum drops two small groups.
 DIFFERENCING_COLUMNS = (
     "currency text, fiscal_year int, fiscal_period int, is_repeat bool, entity_id text,"
     " amount double, vendor_name text, payment_date date"
@@ -109,15 +92,12 @@ DIFFERENCING_ROWS = [
     ("GBP", 2025, 1, False, "uk-transport", 7777.0, "payee-u00", "2025-01-20"),
     ("GBP", 2025, 1, False, "uk-transport", 1234.0, "payee-u01", "2025-01-21"),
 ]
-# What the minimum withholds: each small group's total, and each of its payments.
 WITHHELD = {150.0, 50.0, 9011.0, 7777.0, 1234.0}
 
 
 def emulated(sql: str) -> tuple[Any, Callable[[str], float]]:
-    """The view's statement run on DuckDB over the invented payments, and a reader's answer to
-    `select sum(amount) from <view> where <filter>`; a view under an aggregation threshold policy
-    answers only when the answer's one group holds the threshold's distinct privacy units, as
-    BigQuery's `SELECT WITH AGGREGATION_THRESHOLD` checks each query's groups."""
+    """Runs the view on DuckDB over invented payments; a threshold policy answers only groups of at
+    least the minimum."""
     import duckdb
 
     statement = re.sub(rf"`{PROJECT}\.([a-z_]+)\.([a-z_]+)`", r"\1.\2", sql)
@@ -148,10 +128,7 @@ def emulated(sql: str) -> tuple[Any, Callable[[str], float]]:
 def test_no_two_answers_of_the_payments_view_subtract_to_a_group_under_the_minimum(
     access: dict[str, Any], aggregates: dict[str, Any]
 ) -> None:
-    """A reader's filters on the view's own columns, each answer passing any check BigQuery
-    makes, and the differences of each pair: none is a withheld group's total or payment, and the
-    view's rows are the one kept group, with no row-level column to filter or read."""
-    assert aggregates["minimum_group"] == 10  # the invented groups are sized against it
+    assert aggregates["minimum_group"] == 10
     view = by_name(views(access, aggregates))["payments_by_period"]
     db, answer = emulated(view.sql(PROJECT))
     filters = [
@@ -203,7 +180,6 @@ def test_the_view_holds_its_readers_entities_and_no_other(
     assert view.entities == frozenset(granted)
     listed = re.search(r"entity_id in \(([^)]*)\)", view.sql(PROJECT))[1]  # type: ignore[index]
     assert {e.strip("'") for e in listed.split(", ")} == granted
-    # A group product's views carry no entity filter.
     assert " where " not in by_name(views(access, aggregates))["group_totals"].sql(PROJECT)
 
 
@@ -292,14 +268,12 @@ def test_the_command_refuses_a_session_without_the_lab_project(
     assert main(["nothing"], {}) == 2
 
 
-# Live, as each persona, on the owner's machine.
-
 PAYMENTS_KEYS = ["entity_id", "currency", "fiscal_year", "fiscal_period", "is_repeat"]
 REFERENCE: dict[tuple[str, str], list[tuple[Any, ...]]] = {}
 
 
 def as_publisher(project: str, sql: str) -> list[tuple[Any, ...]]:
-    """The publisher reads the marts in `intermediate`: the source the payments views read."""
+    """The publisher reads the marts the payments views read."""
     if (project, sql) not in REFERENCE:
         accounts = chain(service_account(PUBLISHER, project), project, os.environ)
         with httpx.Client(timeout=60) as client:
@@ -310,8 +284,7 @@ def as_publisher(project: str, sql: str) -> list[tuple[Any, ...]]:
 
 
 def payments_groups(project: str, keys: list[str], minimum: int) -> set[tuple[Any, ...]]:
-    """The groups of the metric owner's entities' payments at `keys` of at least the minimum
-    distinct payees."""
+    """The metric owner's payment groups at `keys` of at least the minimum payees."""
     entities = ", ".join(f"'{e}'" for e in ("chicago", "nl-government", "uk-transport"))
     grouped = (
         f"SELECT {', '.join(keys)}, COUNT(DISTINCT vendor_name) AS payees FROM"  # noqa: S608
@@ -331,8 +304,6 @@ def test_the_payments_view_returns_exactly_the_groups_of_at_least_the_minimum(
     access: dict[str, Any],
     aggregates: dict[str, Any],
 ) -> None:
-    """Its rows, read whole, are the source's groups at the grain of at least the minimum, each
-    with its distinct payees: every answer a reader writes over the view is one of these rows'."""
     from gcp_project import lab_project
 
     project = lab_project()
@@ -355,8 +326,6 @@ def test_the_payments_view_returns_exactly_the_groups_of_at_least_the_minimum(
 def test_a_column_finer_than_the_payments_views_grain_is_refused(
     as_persona_on_bigquery: Callable[[str], PersonaSession], access: dict[str, Any], column: str
 ) -> None:
-    """The payee and a payment's day are the source's, not the view's: a read of either, or a
-    grouping finer than the grain by it, names a column the view does not have."""
     from gcp_project import lab_project
 
     view = f"`{lab_project()}.payments_aggregates.payments_by_period`"
@@ -381,9 +350,6 @@ def test_each_group_totals_view_returns_exactly_the_rows_of_at_least_the_minimum
     aggregates: dict[str, Any],
     name: str,
 ) -> None:
-    """Checked against the table as the auditor reads it, through its audit purpose's view of it
-    (`access/purpose_views.py`), which lists every column of both tables and holds exactly the
-    table's rows (`make bigquery-purposes`); the session's typed rows on both sides."""
     from gcp_project import lab_project
 
     project = lab_project()
@@ -399,8 +365,7 @@ def test_each_group_totals_view_returns_exactly_the_rows_of_at_least_the_minimum
         .rows
     )
     kept = {row[:-1] for row in source if int(row[-1]) >= minimum}
-    # The left-out table holds no row under the minimum in today's build, so only the group totals
-    # show the filter at work; both views are still held to exactly the kept rows.
+    # Only group totals show the filter today.
     if name == "group_totals" and len(kept) == len(source):
         pytest.fail("no group totals row is under the minimum: the view's filter proves nothing")
     for reader in sorted(aggregate_readers(access, "group-totals")):

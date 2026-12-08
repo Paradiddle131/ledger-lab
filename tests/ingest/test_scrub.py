@@ -1,7 +1,6 @@
 """The shared scrub finds a hashed name inside free text three ways, and writes Parquet in memory.
 
-Every name here is invented.
-"""
+Every name here is invented."""
 
 from pathlib import Path
 
@@ -31,7 +30,6 @@ def test_sharing_a_word_or_a_run_of_figures_finds_nothing() -> None:
 
 
 def test_parquet_is_written_from_memory_and_leaves_nothing_there(tmp_path: Path) -> None:
-    # The memory filesystem is shared by the process, so another test may have left its own files.
     before = scrub.MEMORY.ls("/")
     path = tmp_path / "rows.parquet"
     path.write_bytes(parquet_from_csv("a,b\n1,x\n", dtype={"a": "BIGINT", "b": "VARCHAR"}))

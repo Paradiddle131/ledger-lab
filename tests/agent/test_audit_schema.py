@@ -1,4 +1,4 @@
-"""A broken audit record (its chain, links or bound SQL) is refused, on invented examples."""
+"""Refusal of broken audit records: their chain, links and bound SQL."""
 
 import copy
 import json
@@ -68,7 +68,6 @@ def put(record: dict[str, Any], path: str, value: Any) -> None:
 
 
 def personas_of(record: dict[str, Any]) -> dict[str, str]:
-    """Each persona a record names, by the kind of persona its place takes."""
     named: dict[str, str] = {}
     if record["kind"] == "answer":
         if "persona" in record["asker"]:
@@ -84,7 +83,6 @@ def personas_of(record: dict[str, Any]) -> dict[str, str]:
 
 
 def unknown_personas(record: dict[str, Any], access: dict[str, Any]) -> list[str]:
-    """The personas a record names that the catalogue lacks or holds as another kind."""
     kinds = {p["id"]: p["kind"] for p in access["personas"]}
     return sorted(
         persona
@@ -203,7 +201,6 @@ def test_a_time_that_is_no_real_instant_is_refused(validator: Draft202012Validat
 
 
 def test_the_canonical_form_is_rfc_8785s() -> None:
-    """Two of the standard's own examples (RFC 8785, sections 3.2.2 and 3.2.3)."""
     values = {
         "numbers": [333333333.33333329, 1e30, 4.50, 2e-3, 0.000000000000000000000000001],
         "string": '€$\u000f\nA\'B"\\\\"/',
@@ -310,8 +307,6 @@ def test_sql_with_every_value_bound_passes(sql: str, engine: str) -> None:
     check_bound(sql, engine)
 
 
-# SQL sqlglot cannot read, each raising something other than its `ParseError`: a select nested
-# deeper than Python's recursion limit (a `RecursionError`) and a string left open (a `TokenError`).
 UNREADABLE = {
     "deep": "select * from " + "(" * 1000 + "select 1" + ")" * 1000,
     "open-string": "select count(*) from payments where entity_id = 'chicago",

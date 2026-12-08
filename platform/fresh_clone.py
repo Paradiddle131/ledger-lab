@@ -1,37 +1,6 @@
-"""`make fresh-clone`: clone the committed `HEAD` and prove it holds no secret, identifier or data.
+"""`make fresh-clone`: check the committed `HEAD` for any secret, identifier or data.
 
-A clone sees only what is committed, so this checks what a stranger would get: every check reads
-each tracked file's committed blob, never its checked-out copy, which a tracked `.gitattributes`
-(`working-tree-encoding=`, an `eol` or filter setting) can make differ from what is public; the
-ignore rules alone are read in both forms, as committed and as the clone checked them out, since
-the stranger's git reads the checkout. It writes nothing in the clone, and writes blobs only into
-fresh temporary folders, never along a path that leaves them or through a symbolic link. It fails
-on:
-- a tracked file with a data extension (`DATA_EXTENSIONS`, matched in any letter case) other than
-  the dbt seeds listed in `SEEDS`, whatever `.gitignore` says, so narrowing or deleting an ignore
-  rule lets no data in;
-- a tracked file that the `.gitignore` files exclude (data, credentials and tool state can only get
-  in by `git add -f`) in either form: as committed (git reading a fresh folder that holds only the
-  committed `.gitignore` blobs) or as checked out (git reading the clone); only the tree's own
-  rules count, not the machine's `core.excludesFile` or `info/exclude`;
-- a `.gitignore` exception (a `!` line, read as git reads it: after a UTF-8 byte-order mark, up to
-  a NUL byte) other than one naming a listed seed in the root file, in either form;
-- a tracked `.gitignore` that is not a regular file (a symbolic link, whose target git reads or
-  not depending on its version);
-- an email address, other than on the reserved example domains;
-- a GCP project id written as a value (a `project` setting, a `projects/<id>` path, a service
-  account's domain), other than the documented placeholders;
-- a service-account key or any private key;
-- a tracked file that is not valid UTF-8 or holds a NUL byte, since the email, project id and key
-  checks read UTF-8 text only (and the secret scan skips a file that is not UTF-8 silently); the
-  patterns are ASCII, and an ASCII character in UTF-16 or UTF-32 holds a NUL byte with or without
-  a byte-order mark, so text in those encodings that could match is refused; a file in another
-  encoding that decodes as UTF-8 with no NUL byte is read as UTF-8, and each UTF-7 shift sequence
-  in it (`+` and a base64 run, as iconv writes `@` as `+AEA-`) is also decoded and the line checked
-  again, since UTF-7 text is plain ASCII that would otherwise hide the characters the patterns
-  need;
-- anything the secret scan (detect-secrets, pinned in the lock) reports, and a scan that fails
-  without reporting a finding.
+Every check reads committed blobs, never the checkout.
 """
 
 import os
@@ -53,7 +22,6 @@ PROJECT_VALUES = [
     re.compile(r"""\bproject(?:_id)?['"]?\s*[:=]\s*['"]""" + _ID + r"""['"]"""),
     re.compile(r"""@""" + _ID + r"""\.iam\.gserviceaccount\.com"""),
 ]
-# Values the docs and tests use in place of a real project.
 PLACEHOLDER_PROJECTS = {"the-lab", "another-lab", "example-project", "my-project"}
 
 KEY_MARKERS = [
@@ -61,7 +29,6 @@ KEY_MARKERS = [
     re.compile(r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"),
 ]
 
-# The extensions `.gitignore` names as data; a tracked file ending in one is refused.
 DATA_EXTENSIONS = (
     ".csv",
     ".tsv",
@@ -74,9 +41,7 @@ DATA_EXTENSIONS = (
     ".sqlite",
     ".duckdb",
 )
-# The only data files the tree holds: dbt seeds, reference tables authored here or a licence-allowed
-# sample of real data the tests need.
-# Each is named exactly, here and in `.gitignore`, so a new seed is a reviewed change to both.
+# Named exactly here and in `.gitignore`, so a new seed is a reviewed change to both.
 SEEDS = {
     "models/seeds/calendars/fiscal_year_starts.csv",
     "models/seeds/calendars/period_status.csv",
@@ -92,10 +57,8 @@ SEEDS = {
     "models/seeds/staging/uk_transport/uk_transport_spend_sample.csv",
 }
 ALLOWED_EXCEPTIONS = {f"!/{seed}" for seed in SEEDS}
-# The modes of a regular file in a tree; a `.gitignore` of any other mode is refused.
 REGULAR_MODES = {b"100644", b"100755"}
 
-# A UTF-7 shift sequence: `+`, a run of base64 holding UTF-16 code units, and an optional `-`.
 UTF7_SHIFT = re.compile(r"\+([A-Za-z0-9+/]+)-?")
 _BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
@@ -116,7 +79,6 @@ def tracked(repo: Path) -> list[str]:
 
 
 def blob_entries(repo: Path) -> list[tuple[str, bytes, bytes]]:
-    """Each blob of `HEAD` (a file or a symbolic link) as its path, mode and object id."""
     listing = subprocess.run(  # noqa: S603
         ["git", "-C", str(repo), "ls-tree", "-r", "-z", "--full-tree", "HEAD"],  # noqa: S607
         capture_output=True,
@@ -132,8 +94,7 @@ def blob_entries(repo: Path) -> list[tuple[str, bytes, bytes]]:
 
 
 def committed_blobs(repo: Path, entries: list[tuple[str, bytes, bytes]]) -> dict[str, bytes]:
-    """Each blob's content as committed in `HEAD`, by path, read by object id so a path's own
-    characters never reach `git cat-file`'s line-based input."""
+    """Read blobs by object id, so no path's characters reach `git cat-file`'s line input."""
     out = subprocess.run(  # noqa: S603
         ["git", "-C", str(repo), "cat-file", "--batch"],  # noqa: S607
         input=b"".join(oid + b"\n" for _, _, oid in entries),
@@ -158,8 +119,7 @@ def is_gitignore(name: str) -> bool:
 
 
 def ignore_files(entries: list[tuple[str, bytes, bytes]]) -> tuple[list[str], list[str]]:
-    """The tracked `.gitignore` files that are regular files, and those that are not: git reads
-    rules through a symbolic link or not depending on its version, so such a file is refused."""
+    """Regular tracked `.gitignore` files, and links, which git reads inconsistently."""
     regular, other = [], []
     for name, mode, _ in entries:
         if is_gitignore(name):
@@ -168,8 +128,7 @@ def ignore_files(entries: list[tuple[str, bytes, bytes]]) -> tuple[list[str], li
 
 
 def ignored(repo: Path, work_tree: Path) -> set[str]:
-    """The tracked files of `repo` that the `.gitignore` files in `work_tree` exclude; only the
-    tree's own rules count, not the machine's `core.excludesFile` or `info/exclude`."""
+    """Tracked files the `.gitignore` files in `work_tree` exclude, ignoring machine-wide rules."""
     out = git(
         repo,
         f"--work-tree={work_tree}",
@@ -183,8 +142,7 @@ def ignored(repo: Path, work_tree: Path) -> set[str]:
 
 
 def write_inside(root: Path, name: str, data: bytes) -> None:
-    """Write `data` at `name` under the fresh folder `root`, making each parent a real folder and
-    refusing a path that leaves `root`, an existing file and any symbolic link on the way."""
+    """Write `data` under the fresh folder `root`, never through a symbolic link or outside it."""
     parts = PurePosixPath(name).parts
     if not parts or name.startswith("/") or any(part in {".", "..", ".git"} for part in parts):
         raise RuntimeError(f"{name!r}: a tree path that does not stay inside the clone")
@@ -200,8 +158,7 @@ def write_inside(root: Path, name: str, data: bytes) -> None:
 
 
 def ignored_as_committed(repo: Path, blobs: dict[str, bytes], names: list[str]) -> set[str]:
-    """The tracked files the committed `.gitignore` blobs exclude, read by git from a fresh folder
-    holding only those blobs, so the clone itself is never written."""
+    """Tracked files the committed `.gitignore` blobs exclude, read from a fresh folder."""
     with tempfile.TemporaryDirectory(prefix="fresh-clone-rules-") as tmp:
         for name in names:
             write_inside(Path(tmp), name, blobs[name])
@@ -209,8 +166,7 @@ def ignored_as_committed(repo: Path, blobs: dict[str, bytes], names: list[str]) 
 
 
 def checked_out(repo: Path, name: str) -> bytes | None:
-    """The bytes of `name` as the clone `repo` checked it out, or `None` where git would read
-    nothing there: no file, or a symbolic link on the way, which is never followed."""
+    """The checked-out bytes of `name`, or `None`; a symbolic link on the way is never followed."""
     path = repo
     for part in PurePosixPath(name).parts:
         path = path / part
@@ -220,9 +176,7 @@ def checked_out(repo: Path, name: str) -> bytes | None:
 
 
 def exceptions(name: str, data: bytes) -> Iterable[tuple[int, str]]:
-    """The `!` lines of one `.gitignore` but a listed seed's in the root one, read as git reads
-    them: a leading UTF-8 byte-order mark skipped, lines split at each line feed and each cut at its
-    first NUL byte."""
+    """The `!` lines of a `.gitignore`, read as git reads them: BOM skipped, lines cut at NUL."""
     allowed = ALLOWED_EXCEPTIONS if name == ".gitignore" else set()
     data = data.removeprefix(b"\xef\xbb\xbf")
     for number, raw in enumerate(data.split(b"\n"), 1):
@@ -232,7 +186,6 @@ def exceptions(name: str, data: bytes) -> Iterable[tuple[int, str]]:
 
 
 def either_form(problem: str, committed: bool, checked: bool) -> str:
-    """The problem, saying which form of the ignore rules shows it when only one does."""
     if committed and checked:
         return problem
     return f"{problem} (as {'committed' if committed else 'checked out'})"
@@ -241,9 +194,6 @@ def either_form(problem: str, committed: bool, checked: bool) -> str:
 def ignore_rule_problems(
     repo: Path, entries: list[tuple[str, bytes, bytes]], blobs: dict[str, bytes]
 ) -> Iterable[str]:
-    """What the `.gitignore` files of the throwaway clone `repo` allow, in either form: as
-    committed (the blob) and as a stranger's git reads them after `git clone` (the checkout,
-    which the tree's own `.gitattributes` can re-encode until the two differ)."""
     names, links = ignore_files(entries)
     for name in links:
         yield f"{name}: a .gitignore that is not a regular file"
@@ -269,16 +219,12 @@ def data_files(files: list[str]) -> Iterable[str]:
 
 
 class NulByteError(ValueError):
-    """A file holds a NUL byte: UTF-16 or UTF-32 text without a byte-order mark decodes as UTF-8."""
-
     def __init__(self, start: int) -> None:
         super().__init__(f"NUL byte at {start}")
         self.start = start
 
 
 def text_of(data: bytes) -> str:
-    """The file's text; raises `UnicodeDecodeError` when it is not valid UTF-8 and `NulByteError`
-    when it holds a NUL byte."""
     text = data.decode("utf-8")
     if b"\0" in data:
         raise NulByteError(data.index(b"\0"))
@@ -286,7 +232,6 @@ def text_of(data: bytes) -> str:
 
 
 def text_problems(name: str, data: bytes | None) -> Iterable[str]:
-    """The line checks over one tracked file's committed content, or why they cannot read it."""
     if data is None:
         yield f"{name}: tracked but not a file in HEAD, which the line checks cannot read"
         return
@@ -302,8 +247,6 @@ def text_problems(name: str, data: bytes | None) -> Iterable[str]:
 
 
 def utf7_decoded(line: str) -> str:
-    """The line with each UTF-7 shift sequence that holds a whole code unit decoded."""
-
     def decode(match: re.Match[str]) -> str:
         bits = "".join(f"{_BASE64.index(char):06b}" for char in match.group(1))
         units = [bits[at : at + 16] for at in range(0, len(bits) - 15, 16)]
@@ -343,7 +286,6 @@ def line_problems(name: str, text: str) -> Iterable[str]:
 
 
 def secret_scan(blobs: dict[str, bytes]) -> list[str]:
-    """detect-secrets over the committed content, written out to a folder of its own."""
     if not blobs:
         return []
     with tempfile.TemporaryDirectory(prefix="fresh-clone-blobs-") as tmp:
@@ -364,8 +306,6 @@ def secret_scan(blobs: dict[str, bytes]) -> list[str]:
 
 
 def problems(repo: Path) -> list[str]:
-    """Everything in the tracked files of `repo`, a throwaway clone it never writes, that a public
-    clone must not hold."""
     files = tracked(repo)
     entries = blob_entries(repo)
     blobs = committed_blobs(repo, entries)
@@ -378,7 +318,6 @@ def problems(repo: Path) -> list[str]:
 
 
 def check_clone(source: Path) -> list[str]:
-    """Clone the source's committed HEAD into a temporary folder and check the clone."""
     with tempfile.TemporaryDirectory(prefix="fresh-clone-") as tmp:
         clone = Path(tmp) / "clone"
         subprocess.run(  # noqa: S603

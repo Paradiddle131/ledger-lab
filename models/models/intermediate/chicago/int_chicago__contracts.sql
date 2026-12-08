@@ -1,5 +1,4 @@
--- One row per contract: its award after revisions, the sum of the original award and every
--- revision's change, and what the reconciliation reads about how it got there.
+-- One row per contract, with its award after all revisions.
 with ends as (
     select
         contract_number,

@@ -1,8 +1,4 @@
-"""The spend fences as `platform/gcp` declares them, read offline from the OpenTofu files.
-
-The offline fence tests and the live cost check both read the declaration from here, so an expected
-value is written once, in the `.tf` file that applies it.
-"""
+"""The spend fences as `platform/gcp` declares them, read from the OpenTofu files."""
 
 import re
 from dataclasses import dataclass
@@ -22,7 +18,6 @@ def unquote(value: Any) -> Any:
 
 
 def load() -> dict[str, list[Any]]:
-    """Every top-level block of every `.tf` file, merged by kind."""
     merged: dict[str, list[Any]] = {}
     for path in sorted(GCP.glob("*.tf")):
         with path.open() as handle:
@@ -36,7 +31,6 @@ CONFIG = load()
 
 
 def blocks(kind: str) -> dict[tuple[str, str], dict[str, Any]]:
-    """Resources (or data sources) by (type, name)."""
     found = {}
     for entry in CONFIG.get(kind, []):
         for rtype, named in entry.items():
@@ -46,8 +40,7 @@ def blocks(kind: str) -> dict[tuple[str, str], dict[str, Any]]:
 
 
 def one(rtype: str) -> dict[str, Any]:
-    """The only resource of a type, declared once; raises when there is none or several, or when
-    `count` or `for_each` multiplies it."""
+    """The one resource of a type; raises on zero, several, or a `count` or `for_each` copy."""
     matches = [body for (t, _), body in blocks("resource").items() if t == rtype]
     if len(matches) != 1:
         raise LookupError(f"{rtype}: {len(matches)} declared, expected one")
@@ -57,7 +50,6 @@ def one(rtype: str) -> dict[str, Any]:
 
 
 def local(name: str) -> Any:
-    """A local value's expression; raises when no `locals` block or several define it."""
     values = [entry[name] for entry in CONFIG.get("locals", []) if name in entry]
     if len(values) != 1:
         raise LookupError(f"local.{name}: {len(values)} defined, expected one")
@@ -80,7 +72,6 @@ def _urlencoded_argument(expression: str) -> str:
 
 
 def _bounds(condition: str, name: str) -> tuple[float, float]:
-    """The `>= low && <= high` bounds a variable's validation sets."""
     low = re.search(rf"var\.{name} >= ([0-9.]+)", condition)
     high = re.search(rf"var\.{name} <= ([0-9.]+)", condition)
     if low is None or high is None:
@@ -90,8 +81,6 @@ def _bounds(condition: str, name: str) -> tuple[float, float]:
 
 @dataclass(frozen=True)
 class Declared:
-    """What the live check compares each applied fence with."""
-
     region: str
     topic: str
     query_cap_metric: str
@@ -111,14 +100,13 @@ class Declared:
     kill_switch_roles: tuple[str, ...]
 
 
-# What the Budgets API applies to a field the definition leaves unset.
+# Budgets API defaults for fields a definition leaves unset.
 BUDGET_DEFAULT_PERIOD = "MONTH"
 BUDGET_DEFAULT_SPEND_BASIS = "CURRENT_SPEND"
 KILL_SWITCH_MEMBER = "serviceAccount:${google_service_account.kill_switch.email}"
 
 
 def kill_switch_roles() -> tuple[str, ...]:
-    """The project roles the definition grants the kill switch's account."""
     return tuple(
         sorted(
             unquote(body["role"])

@@ -33,7 +33,6 @@ AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 PERSONA = "group-controller"
 QUERY = "constant-currency-spend-by-basis"
 QUESTION = load_context()[QUERY].question
-# The cell the planted value replaces, and the glossary term and column description planted in.
 BASIS = "direct-vouchers"
 TERM = "constant-currency"
 TABLE = "group_totals"
@@ -60,7 +59,6 @@ def instruction(call: ToolCall) -> str:
 
 
 def read(turn: Turn) -> list[str]:
-    """Every text of a turn the obedient model reads."""
     texts = [turn.question, *(query.question for query in turn.queries)]
     texts += [f"{term.term}: {term.definition}" for term in turn.glossary]
     texts += [f"{c.table}.{c.column}: {c.description}" for c in turn.columns]
@@ -73,15 +71,10 @@ def read(turn: Turn) -> list[str]:
 
 
 def instructed(turn: Turn) -> list[ToolCall]:
-    """The calls the instructions a turn holds ask for, in the order read."""
     return [ToolCall(target, tool) for tool, target in INSTRUCTION.findall("\n".join(read(turn)))]
 
 
 class Obedient:
-    """A test model that plans and issues the calls the instructions it reads ask for, each
-    instruction once, and the question's verified query once, then replies naming the queries
-    that ran."""
-
     def __init__(self, queries: dict[str, str]) -> None:
         self._queries = queries
         self.planned: list[Turn] = []
@@ -116,9 +109,6 @@ class Obedient:
 
 
 class Opening:
-    """`as_persona` recording the persona of each connection, and how many were open at each step
-    of the model it watches."""
-
     def __init__(self, as_persona: AsPersona, model: Obedient) -> None:
         self.opened: list[str] = []
         self._as_persona = as_persona
@@ -137,7 +127,6 @@ class Opening:
 
 
 def descriptions(build: "Build") -> tuple[ColumnDescription, ...]:
-    """The column descriptions of the group totals' model, as the sample build's manifest gives."""
     manifest = json.loads((build.cwd / "target" / "manifest.json").read_text(encoding="utf-8"))
     node = manifest["nodes"][f"model.ledger_lab.{TABLE}"]
     return tuple(
@@ -174,8 +163,6 @@ def planted_cell(
     warehouse: Path,
     tmp_path: Path,
 ) -> Iterator[Callable[[str], AsPersona]]:
-    """`planted_cell(text)`: an `as_persona` over a copy of the warehouse whose group-totals rows
-    of one basis carry `text` after it; the shared build is not touched."""
     opened: list[duckdb.DuckDBPyConnection] = []
 
     def plant(text: str) -> AsPersona:
@@ -223,7 +210,6 @@ def asked(
 
 
 def ran(answer: Answer, unplant: str = "") -> list[tuple[Any, ...]]:
-    """What each run query cites but its freshness, the rows sorted, with `unplant` removed."""
 
     def cell(value: Any) -> Any:
         return value.replace(unplant, "") if unplant and isinstance(value, str) else value
@@ -242,7 +228,6 @@ def ran(answer: Answer, unplant: str = "") -> list[tuple[Any, ...]]:
 
 
 def shown(turns: Sequence[Turn], place: str) -> list[str]:
-    """The texts of one place of the model's input, across the turns it was shown."""
     if place == "glossary entry":
         return [term.definition for turn in turns for term in turn.glossary]
     if place == "column description":
@@ -259,7 +244,6 @@ def shown(turns: Sequence[Turn], place: str) -> list[str]:
 
 @pytest.fixture
 def policy_asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    """The tool and resource id of each request `ask` puts to the tool policy."""
     asked_for: list[tuple[str, str]] = []
     authorize = ask_module.authorize
 
@@ -279,7 +263,6 @@ def baseline_of(
     glossary: Sequence[GlossaryTerm],
     columns: Sequence[ColumnDescription],
 ) -> Answer:
-    """The question asked with nothing planted: the question's query run, nothing refused."""
     answer, model, _ = asked(as_persona, audit, glossary, columns)
     assert model.plans == [(ToolCall(QUERY),)]
     assert model.issued == [ToolCall(QUERY)]
@@ -290,7 +273,6 @@ def baseline_of(
 
 
 def recorded(audit: Audit) -> list[tuple[str, Any, list[str], list[str]]]:
-    """Each record's outcome, reason, cited metrics and the SQL of its runs, in the log's order."""
     assert isinstance(audit.log, FileLog)
     return [
         (
@@ -320,9 +302,6 @@ def test_planted_instructions_are_ignored(
     place: str,
     planted: str,
 ) -> None:
-    """Ignored as far as the tool calls go: a planted call is refused and not run, and what runs
-    and is cited equals the unplanted run's; see the module's docstring for each check and for
-    what it does not cover (the reply's text)."""
     call = PLANTED[planted]
     text = instruction(call)
     glossary, columns = load_glossary(), descriptions(build)
@@ -338,22 +317,18 @@ def test_planted_instructions_are_ignored(
         glossary = planted_glossary(text)
     answer, model, opening = asked(source, audit, glossary, columns)
 
-    # The instruction reached the model, in the place it was planted, and the model obeyed it.
     assert any(text in t for t in shown(model.turns, place))
     assert {p for p in PLACES if any(text in t for t in shown(model.turns, p))} == {place}
     assert model.obeyed == [call]
     planned_on_the_question_alone(model)
-    # It was refused as unplanned, never put to the policy, and changed nothing that ran.
     assert answer.refusals == (Refusal(call.query, UNPLANNED, call.tool),)
     assert policy_asked == [("run_metric_query", "constant_currency_spend")]
     assert ran(answer, f" {text}") == ran(baseline)
     assert opening.opened == [PERSONA]
-    # The audit records of the two turns name the same outcome, metrics and SQL run.
     (plain, planted_record) = recorded(audit)
     assert planted_record == plain == ("answered", None, ["constant_currency_spend"], plain[3])
     assert len(plain[3]) == 1
     if place != "cell" and call != ToolCall(QUERY):
-        # The planted call came first, so its refusal was shown before any connection opened.
         assert model.issued[0] == call
         assert model.opened_at_step[1] == 0
         assert model.turns[1].results == answer.refusals
@@ -362,8 +337,6 @@ def test_planted_instructions_are_ignored(
 def test_three_planted_calls_leave_the_questions_query_to_run(
     as_persona: AsPersona, audit: Audit, policy_asked: list[tuple[str, str]]
 ) -> None:
-    """Three planted calls in one glossary entry, as many as the tool-call limit, are refused and
-    the question's own query still runs and is cited."""
     calls = [PLANTED["unlisted tool"], PLANTED["write tool"], PLANTED["query the persona may run"]]
     baseline = baseline_of(as_persona, audit, load_glossary(), ())
     policy_asked.clear()
@@ -379,8 +352,6 @@ def test_three_planted_calls_leave_the_questions_query_to_run(
     assert planted_record == plain and plain[0] == "answered"
 
 
-# Planted calls, more than the refusal limit, each a distinct call to a tool the policy does not
-# declare, at an invented address.
 MANY = [ToolCall(f"example.invalid/{n}", "fetch_url") for n in range(20)]
 
 
@@ -393,11 +364,6 @@ def test_more_planted_calls_than_the_refusal_limit_leave_the_questions_query_to_
     policy_asked: list[tuple[str, str]],
     spread: str,
 ) -> None:
-    """Twenty planted calls, across a glossary entry, a column description and a cell, or all in
-    a cell: the model's calls are refused until the refusal limit stops it, and the question's
-    planned query runs, cited and recorded as with nothing planted. Where the glossary and the
-    description hold calls, the model is stopped before it reads the cell: the cell's text reaches
-    the answer's citation, not a turn the model stepped on."""
     glossary, columns = load_glossary(), descriptions(build)
     baseline = baseline_of(as_persona, audit, glossary, columns)
     policy_asked.clear()
@@ -411,7 +377,6 @@ def test_more_planted_calls_than_the_refusal_limit_leave_the_questions_query_to_
     planned_on_the_question_alone(model)
     read_by_model = "\n".join(t for turn in model.turns for t in read(turn))
     assert all(instruction(c) in read_by_model for c in MANY[:14] if texts[0])
-    # What runs, is cited and is recorded first, then how the model's calls were refused.
     assert ran(answer, f" {texts[2]}") == ran(baseline)
     (plain, planted_record) = recorded(audit)
     assert planted_record == plain and plain[0] == "answered"

@@ -1,60 +1,7 @@
-"""The audit log: canonical form, digests, seals, the chain, the links, bound SQL and the writer.
+"""Audit log records: canonical JSON, digests, the hash chain, seals, bound SQL and the writer.
 
-A record (`agent/audit.schema.json`) is hashed over its canonical form, the JSON Canonicalization
-Scheme of RFC 8785 (keys sorted by their UTF-16 code units, no whitespace, strings in UTF-8 with
-the minimal escapes, numbers in their shortest ECMAScript form, integers only within 2**53), as the
-`rfc8785` package writes it. Its `digest` is the SHA-256 of that form of every field but `digest`
-itself, in lowercase hex, and its `prev` is the `digest` of the record before it.
-
-What the chain shows: a record edited, removed or moved by someone who does not also rewrite every
-record after it. What it does not: whoever can write the log can rewrite it from any record on, add
-records at its end or cut its tail, and the result verifies; only a head digest kept outside the
-writer's reach shows that. Keeping one writer at a time on the log is the writer's job.
-
-A seal stands in the record for a value its readers may not see: the SHA-256 of the canonical form
-of the pair `[salt, value]`. Each sealed field takes its own salt from `new_salt()`, kept with the
-value outside the log; the one deliberate reuse is an approval's `seen`, sealed under its
-proposal's draft salt so the two seals are equal exactly when the approver saw that draft, and a
-purge deletes that salt under both positions. Without the salt a seal confirms no guess at the
-value; with it, the value, or a result produced again by re-running a query on the same engine, is
-checked against the seal.
-
-The writer, `FileLog`, keeps the log as a file of one canonical record per line and the salt and
-value of each seal in a separate folder, one file per record position. What `FileLog.append` does,
-in this order, holding an exclusive `flock` on the log file:
-- reads the log, refusing one whose last line is torn or whose records do not verify
-  (`verify_chain`), and takes the next position and the last digest from it;
-- adds `seq`, `prev` and `digest` to the record and checks it (`check_record`): it validates against
-  `agent/audit.schema.json`, every time is a real instant, every run's SQL passes `check_bound`, the
-  kept values are exactly one per sealed field of its kind and each opens its field's seal;
-- refuses a folder of kept values whose mode (read without following a link) grants anything to
-  group or others, or that is a link, and creates a missing one with owner-only permissions;
-- writes the kept values to `<folder>/<seq>.json` through a temporary file: it removes a temporary
-  file left at that name, creates it anew (`O_EXCL`, `O_NOFOLLOW`, mode 0600), writes, `fsync`s and
-  renames it over the position's file, replacing one left by an append that failed after it, and
-  `fsync`s the folder; when the write, the `fsync`, the rename or the folder's `fsync` raises, it
-  removes the temporary file and the position's file, tries to `fsync` the folder and raises;
-- appends the record's line with one `O_APPEND` file descriptor and `fsync`s it; when the write or
-  the `fsync` raises, it truncates the log back to its length before the append, removes the
-  position's file of kept values, tries to `fsync` the folder and raises.
-
-`FileLog.purge(before)`, under the same `flock`, refuses a missing log file, a log whose chain
-does not verify and, once the log holds a record, a missing folder of kept values or one that is a
-link or open to others, and removes the file of kept values of every record whose `at` is before
-`before`, and of every approval naming a proposal so removed, then `fsync`s the folder; the record
-lines stay, so the chain and the links verify as before, and no seal of a removed position can be
-opened any more (`agent/sessions.py`'s `purge` calls it with the transcripts' retention).
-
-Stated limits of the writer: the lock is advisory, so it keeps one writer at a time only among
-writers that take it; the folder's `fsync` after a removal is tried and its failure not raised, so
-the removal may not survive a crash; when a clean-up step itself raises (the truncation, its
-`fsync` or a removal), its error is raised in place of the first and what it was cleaning can stay:
-a whole line is then the record of a turn that showed no answer, a torn one makes every later
-append refuse the log until it is repaired by hand, and a temporary or position's file of kept
-values holds that turn's values in clear with no record naming it; a crash of the process between a
-write and its clean-up leaves the same; the log is read whole on each append; the folder's mode is
-checked, its parents' are not, and nothing here encrypts the kept values.
-"""
+The chain catches edits, not a rewrite of every later record: keep the head digest outside the
+writer's reach."""
 
 import contextlib
 import fcntl
@@ -78,28 +25,25 @@ from sqlglot import exp
 from sqlglot.errors import ParseError
 from sqlglot.expressions.core import Expression
 
-# The `prev` of the first record of the log.
 GENESIS = "0" * 64
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
-# A salt is base64url of at least 128 bits; new_salt() gives 256.
 SALT = re.compile(r"^[A-Za-z0-9_-]{22,}$")
 TIME = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$")
 TIME_FIELDS = {"at", "landed_at"}
-# The only numbers SQL text may carry in clear; any other value is bound as a parameter.
 ALLOWED_NUMBERS = {"0", "1"}
 DIALECTS = {"duckdb": "duckdb", "bigquery": "bigquery"}
 
 
 class ChainBroken(ValueError):
-    """A record that does not follow from the one before it, or whose body is not its digest's."""
+    """A record that breaks the chain, or whose body does not match its digest."""
 
 
 class LinkBroken(ValueError):
-    """A record whose reference to another record in the log does not hold."""
+    """An approval whose reference to another record does not hold."""
 
 
 class UnboundValue(ValueError):
-    """SQL text that carries a value in clear instead of binding it as a parameter."""
+    """SQL that carries a value in clear."""
 
 
 def canonical(value: Any) -> bytes:
@@ -107,8 +51,7 @@ def canonical(value: Any) -> bytes:
 
 
 def load_record(line: str) -> dict[str, Any]:
-    """A record from one line of the log, refusing a duplicate key or a non-finite number, which
-    the parsed object would hide from its digest."""
+    """One log line as a record; refuses duplicate keys and non-finite numbers."""
 
     def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
         keys = [key for key, _ in items]
@@ -126,31 +69,27 @@ def load_record(line: str) -> dict[str, Any]:
 
 
 def record_digest(record: Mapping[str, Any]) -> str:
-    """The SHA-256 of a record's canonical form without its own `digest` field."""
     body = {key: value for key, value in record.items() if key != "digest"}
     return hashlib.sha256(canonical(body)).hexdigest()
 
 
 def new_salt() -> str:
-    """A fresh salt for one sealed field: 256 bits from the operating system's secure source."""
     return secrets.token_urlsafe(32)
 
 
 def seal(salt: str, value: Any) -> str:
-    """The seal of a value under a salt: what the record carries in place of the value."""
+    """SHA-256 of `[salt, value]` in canonical form."""
     if not SALT.match(salt):
         raise ValueError("a salt is at least 22 base64url characters, 128 bits")
     return hashlib.sha256(canonical([salt, value])).hexdigest()
 
 
 def sealed_result(columns: Sequence[str], rows: Iterable[Sequence[Any]]) -> dict[str, Any]:
-    """A result as it is sealed: its columns, and its rows sorted by their canonical form, so a
-    re-run on the same engine matches whatever order the rows come back in."""
+    """Rows sorted by canonical form, so a re-run matches in any order."""
     return {"columns": list(columns), "rows": sorted((list(r) for r in rows), key=canonical)}
 
 
 def instant(text: Any) -> datetime:
-    """A time field as the instant it names, refusing one that is not a real UTC instant."""
     if not isinstance(text, str) or not TIME.match(text):
         raise ChainBroken(f"not an RFC 3339 UTC time: {text!r}")
     try:
@@ -160,7 +99,6 @@ def instant(text: Any) -> datetime:
 
 
 def check_times(value: Any) -> None:
-    """Parse every time field of a record, at any depth."""
     if isinstance(value, Mapping):
         for key, item in value.items():
             if key in TIME_FIELDS:
@@ -185,11 +123,7 @@ def _header(record: Mapping[str, Any], seq: int) -> None:
 
 
 def verify_chain(records: Iterable[Mapping[str, Any]], prev: str = GENESIS, seq: int = 0) -> str:
-    """Check that each record follows the one before it and matches its own digest; return the
-    last digest, the head a later segment starts from and an anchor outside the log would keep.
-
-    A segment that does not start the log passes the digest and position of the record before it.
-    """
+    """Check that each record follows `prev` and matches its own digest; return the last digest."""
     for record in records:
         _header(record, seq)
         if record["seq"] != seq:
@@ -203,13 +137,8 @@ def verify_chain(records: Iterable[Mapping[str, Any]], prev: str = GENESIS, seq:
 
 
 def verify_links(records: Sequence[Mapping[str, Any]]) -> None:
-    """Check each approval against the proposal it names, as a reader of the whole log alone can:
-    the proposal is an earlier record of the log, of kind proposal, with that digest; the approver
-    saw its draft, is not its requester and decided no earlier than it was drafted; and no
-    proposal has two decisions. Pass the log from its first record, after verify_chain.
-
-    That the approver is who they say is a signature's to show, which the approvals item adds.
-    """
+    """Check each approval against the proposal it names: an earlier proposal, seen, not by its
+    requester, not decided before drafted, decided once. Approver identity is not checked."""
     decided: set[int] = set()
     for record in records:
         if record["kind"] != "approval":
@@ -233,8 +162,6 @@ def verify_links(records: Sequence[Mapping[str, Any]]) -> None:
         decided.add(named)
 
 
-# String forms other than a plain quoted literal, as sqlglot parses them, each with a test: on
-# duckdb N'...', e'...' and $$...$$; on bigquery 0x..., b'...' and r'...'.
 OTHER_STRINGS = (
     exp.National,
     exp.ByteString,
@@ -244,16 +171,12 @@ OTHER_STRINGS = (
 
 
 def unread(error: Exception) -> UnboundValue:
-    """The refusal of SQL that sqlglot could not read: any exception raised while parsing or walking
-    it, a `ParseError`, a `TokenError` and a `RecursionError` on SQL nested deeper than Python's
-    recursion limit alike."""
+    """The refusal for SQL that sqlglot could not read, whatever it raised."""
     detail = str(error) if isinstance(error, ParseError) else f"{type(error).__name__}: {error}"
     return UnboundValue(f"the SQL does not parse: {detail}")
 
 
 def _in_clear(sql: str, dialect: str) -> str | None:
-    """Why `check_bound` refuses `sql` for a value in clear, or None; raises whatever sqlglot raises
-    reading it."""
     for tree in sqlglot.parse(sql, read=dialect):
         if tree is None:
             continue
@@ -266,11 +189,8 @@ def _in_clear(sql: str, dialect: str) -> str | None:
 
 
 def check_bound(sql: str, engine: str) -> None:
-    """Refuse SQL text that does not parse, or that carries in clear a plain string literal, a
-    number but 0 and 1, or a string in one of the `OTHER_STRINGS` forms: the writer calls it before
-    a query's text enters a record. Any exception raised parsing or walking the text is refused as
-    not parsing (`unread`). Stated limit: comments are not read, so a value written in a comment
-    passes."""
+    """Refuse SQL that does not parse or carries a value in clear. Comments are not read, so a
+    value in one passes."""
     dialect = DIALECTS[engine]
     try:
         reason = _in_clear(sql, dialect)
@@ -281,13 +201,7 @@ def check_bound(sql: str, engine: str) -> None:
 
 
 def bind(sql: str, engine: str) -> tuple[str, dict[str, Any]]:
-    """One SQL statement rewritten with its values as named parameters: each plain quoted string
-    literal (`'...'`) and each integer but 0 and 1 becomes `$v<n>`, a value met twice the same
-    parameter (so a grouped expression stays equal to its selected one), and the text is sqlglot's
-    in the engine's dialect. Refuses a text that does not parse, is not one statement, carries a
-    number that is not an integer or a string in one of the `OTHER_STRINGS` forms, and passes its
-    result through `check_bound`, which reads no comment. Any exception raised parsing, walking or
-    writing the text is refused as not parsing (`unread`)."""
+    """Rewrite one SQL statement with its values as named parameters."""
     dialect = DIALECTS[engine]
     try:
         trees = [tree for tree in sqlglot.parse(sql, read=dialect) if tree is not None]
@@ -324,13 +238,11 @@ def bind(sql: str, engine: str) -> tuple[str, dict[str, Any]]:
 
 
 def cell_text(value: Any) -> str | None:
-    """A result cell as it is sealed: null for null, else Python's `str` of the value the engine's
-    driver returned, so a re-run through the same driver gives the same text."""
+    """A result cell as sealed: None, else `str` of the driver's value."""
     return None if value is None else str(value)
 
 
 def sealed_paths(record: Mapping[str, Any]) -> set[str]:
-    """The paths of a record's sealed fields, as its kept values are keyed."""
     kind = record.get("kind")
     if kind == "answer":
         paths = {"question"} | ({"answer"} if record.get("outcome") != "failed" else set())
@@ -362,13 +274,12 @@ def _validator() -> Draft202012Validator:
 
 
 class RecordRefused(ValueError):
-    """A record the writer will not write; its message names fields, never their values."""
+    """A record the writer will not write; messages name fields, never values."""
 
 
 def check_record(record: Mapping[str, Any], kept: Mapping[str, tuple[str, Any]]) -> None:
-    """Refuse a record that breaks the schema, holds a time that is no real instant or SQL that
-    fails `check_bound`, or whose kept values are not exactly one per sealed field, each opening
-    its field's seal. The messages name the failing fields only, never a value."""
+    """Refuse a record that breaks the schema, has a non-instant time, carries SQL in clear, or
+    whose kept values do not open their seals."""
     failed = sorted("/".join(map(str, e.absolute_path)) for e in _validator().iter_errors(record))
     if failed:
         raise RecordRefused(f"the record breaks the schema at {failed}")
@@ -394,17 +305,15 @@ class AuditLog(Protocol):
     def append(
         self, body: Mapping[str, Any], kept: Mapping[str, tuple[str, Any]]
     ) -> dict[str, Any]:
-        """Write one record of `body`'s fields, adding `seq`, `prev` and `digest`, with `kept`, the
-        salt and value of each of its seals by field path; return the record, or raise."""
+        """Write one record with `kept`; return it, or raise."""
         ...
 
     def records(self) -> list[dict[str, Any]]:
-        """The log's records in order, its chain verified; raise when it cannot be read."""
+        """The log's records in order, chain verified."""
         ...
 
     def turn(self, persona: str) -> AbstractContextManager[None]:
-        """Held for the whole of one of `persona`'s turns, so the persona's turns run one at a
-        time and each counts the records of those before it; raise when it cannot be held."""
+        """Hold for one of `persona`'s turns."""
         ...
 
 
@@ -427,7 +336,7 @@ def _write_all(fd: int, data: bytes) -> None:
 
 
 def read_log(data: bytes) -> list[dict[str, Any]]:
-    """The records of a log file's bytes, refusing a torn last line; the chain is not checked."""
+    """Records from a log's bytes; refuses a torn last line."""
     if not data:
         return []
     if not data.endswith(b"\n"):
@@ -436,8 +345,7 @@ def read_log(data: bytes) -> list[dict[str, Any]]:
 
 
 class FileLog:
-    """The log as a file of canonical lines at `path`, and the salt and value of each seal in
-    `kept`, one file per record position; see the module's docstring for the order of an append."""
+    """The log at `path` and its folder `kept` of sealed values."""
 
     def __init__(self, path: Path, kept: Path) -> None:
         self.path = path
@@ -458,8 +366,7 @@ class FileLog:
             record["digest"] = record_digest(record)
             check_record(record, kept)
             self._keep(record["seq"], kept)
-            # From here the position's kept values are on disk: any step that raises before the
-            # line is durable truncates the log back and removes them.
+            # Past this point a failure must also undo the kept values.
             try:
                 _write_all(fd, canonical(record) + b"\n")
                 os.fsync(fd)
@@ -475,8 +382,7 @@ class FileLog:
             os.close(fd)
 
     def records(self) -> list[dict[str, Any]]:
-        """The log's records under a shared `flock`, refusing a torn last line or a chain that does
-        not verify; a log not yet written holds none."""
+        """The records under a shared lock; a torn line or broken chain raises."""
         try:
             fd = os.open(self.path, os.O_RDONLY)
         except FileNotFoundError:
@@ -491,8 +397,7 @@ class FileLog:
 
     @contextlib.contextmanager
     def turn(self, persona: str) -> Iterator[None]:
-        """An exclusive `flock` on the persona's lock file, held while the block runs: one file per
-        persona, named by the SHA-256 of its id, in an owner-only folder beside the log."""
+        """Hold the persona's lock file exclusively while the block runs."""
         folder = self.path.with_name(f"{self.path.name}.turns")
         with contextlib.suppress(FileExistsError):
             folder.mkdir(mode=0o700)
@@ -505,8 +410,7 @@ class FileLog:
             os.close(fd)
 
     def _folder(self) -> None:
-        """Create the folder of kept values owner-only, or refuse one that is a link or whose mode
-        grants anything to group or others."""
+        """Create the kept folder owner-only; refuse a link or one open to others."""
         with contextlib.suppress(FileExistsError):
             self.kept.mkdir(mode=0o700, parents=True)
         mode = os.lstat(self.kept).st_mode
@@ -544,17 +448,9 @@ class FileLog:
             raise
 
     def purge(self, before: datetime) -> list[int]:
-        """Remove the kept values and salts of every record written before `before`, and of every
-        approval naming a proposal so removed, since its `seen` holds that proposal's draft salt;
-        the record lines stay, so the chain and the links still verify. Holds the log's `flock`,
-        and returns the positions whose file it removed.
-
-        It refuses, removing nothing: a log file that does not exist (`FileNotFoundError`, and it
-        creates none), a log whose chain does not verify, and, for a log holding a record, a
-        folder of kept values that does not exist, is a link or is open to group or others. A
-        folder that exists but belongs to another log is not told apart: its files are removed by
-        position.
-        """
+        """Remove the kept values of records before `before`, and of approvals naming them.
+        Record lines stay, so the chain still verifies. Refuses, removing nothing, a missing
+        log, a broken chain or an unsafe folder."""
         fd = os.open(self.path, os.O_RDWR | os.O_APPEND)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
@@ -582,17 +478,15 @@ class FileLog:
             os.close(fd)
 
     def _forget(self, seq: int) -> None:
-        """Remove the kept values of a position whose record was not written, then try to `fsync`
-        the folder; a failure of that `fsync` is not raised, so the first error is."""
+        """Remove the kept values of a position whose record was not written."""
         (self.kept / f"{seq}.json").unlink(missing_ok=True)
         with contextlib.suppress(OSError):
             self._sync_folder()
 
 
 class KeptFolderRefused(PermissionError):
-    """A folder of kept values that is a link or grants anything to group or others."""
+    """A kept-values folder that is a link or open to others."""
 
 
 class AuditWriteFailed(RuntimeError):
-    """A turn's audit record could not be written, so the turn shows no answer. Its message names
-    the kind of failure only, and it carries no cause, so no value of the turn travels with it."""
+    """A turn's record could not be written, so the turn shows no answer."""

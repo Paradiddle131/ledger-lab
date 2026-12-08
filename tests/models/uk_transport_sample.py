@@ -1,8 +1,6 @@
-"""The UK Department for Transport's spend sample: the committed real rows
-(`uk_transport_sample.yaml`) served again as the Department serves its monthly files and landed
-through the landing step with a test key and the vendor seeds' register, so every hashed cell is
-the step's own work with that key and no hash made with a real key enters the tree. The UK sample
-seed holds exactly what this lands (`python -m tests.models.uk_transport_sample` rewrites it).
+"""The UK Department for Transport's spend sample, landed as the Department publishes it.
+
+`python -m tests.models.uk_transport_sample` rewrites the seed.
 
 Contains public sector information licensed under the Open Government Licence v3.0.
 """
@@ -24,18 +22,15 @@ SAMPLE = Path(__file__).with_name("uk_transport_sample.yaml")
 MODELS = Path(__file__).resolve().parents[2] / "models"
 SEED = MODELS / "seeds" / "staging" / "uk_transport" / "uk_transport_spend_sample.csv"
 REGISTER = MODELS / "seeds" / "intermediate" / "vendors" / "vendor_legal_entities_sample.csv"
-# The key the sample is landed with: a test key, so no committed row depends on the real one.
 TEST_KEY = {KEY_VARIABLE: "test-key-" + "k" * 32}
 
 
 def sample_rows() -> list[tuple[str, ...]]:
-    """The committed rows: file, paying body, date, supplier, transaction number, amount."""
     return [tuple(r) for r in yaml.safe_load(SAMPLE.read_text())["rows"]]
 
 
 def served_files(rows: list[tuple[str, ...]]) -> dict[str, bytes]:
-    """Each pinned month's file, by its pinned URL, holding these rows as the Department serves a
-    month: its header, Windows-1252, CRLF line ends."""
+    """A month's file as the Department serves it: Windows-1252, CRLF line ends."""
     urls = {
         entry["url"].rsplit("/", 1)[1]: entry["url"]
         for name, entry in fetch.load_sources(fetch.SOURCES).items()
@@ -52,7 +47,6 @@ def served_files(rows: list[tuple[str, ...]]) -> dict[str, bytes]:
 
 
 def landed() -> list[tuple[str | None, ...]]:
-    """The sample's rows as the step lands them, in `COLUMNS`, every cell as text or null."""
     with REGISTER.open() as f:
         register = Register(
             Record(
@@ -72,7 +66,6 @@ def landed() -> list[tuple[str | None, ...]]:
 
 
 def seed_rows() -> list[tuple[str | None, ...]]:
-    """The committed seed's rows, an empty cell read as null as dbt reads it."""
     with SEED.open(newline="") as f:
         rows = list(csv.reader(f))
     assert tuple(rows[0]) == COLUMNS

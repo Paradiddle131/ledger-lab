@@ -1,6 +1,4 @@
--- The landed euro reference rates, every column as landed, then what the suite's rules read: the
--- rate as a number, the day as a yyyymmdd number, how many rows its currency has, and the days
--- and the weekdays without a rate since the same currency's previous rate.
+-- Derived columns the quality rules read from the landed euro reference rates.
 with typed as (
     select
         *,

@@ -1,21 +1,7 @@
-"""Keep a run folder in the lab's eval runs bucket, so a run outlives the session that made it.
+"""Keep a run folder in the lab's eval runs bucket, so it outlives its session.
 
-In the lab's own environment (`platform/gcp_project.py` names its project) a run folder is copied
-to `gs://<lab project>-eval-runs` as one object at the bucket's root, `<run id>.tar.gz`, holding
-the folder as `<run id>/...`, less each audit log's `kept/` files (the sealed values and their
-salts, which `agent/sessions.py` purges after 30 days, so they never reach the bucket, which keeps
-objects until deleted; the logs' chains still verify without them): one upload, which Cloud Storage
-makes visible only once it is complete, so the bucket holds the whole folder or none of it, and no
-object name holds a slash, which this network's proxy decodes in Cloud Storage's JSON API paths. A
-resumed run copies its whole folder again over the same name. Elsewhere, another lab's session
-included, it makes no call. The client is the landing's (`ingest/bucket.py`): gcsfs's plain one,
-sending no credential of its own behind a cloud session's proxy and the machine's application
-default credentials elsewhere.
-
-`python -m agent.evals.keep <run id> [<folder>]` reads a kept run back into `<folder>` (default
-`LEDGER_LAB_EVAL_RUNS`, else `eval-runs/`), whole or not at all: it unpacks into a temporary folder
-beside the target and renames it into place, owner-only, as a run folder is made.
-"""
+Only in the lab's own environment; the `kept/` files stay out, as they are purged after 30 days.
+Reads back with `python -m agent.evals.keep`."""
 
 import argparse
 import importlib.util
@@ -35,12 +21,10 @@ PROJECT_SEAM = Path(__file__).resolve().parents[2] / "platform" / "gcp_project.p
 
 
 class KeepError(Exception):
-    """The eval runs bucket refused a write or a read; the message names the object, never the
-    bucket, the project or an API's words."""
+    """The message names the object, never the bucket, project or an API's words."""
 
 
 def bucket(env: Mapping[str, str]) -> str | None:
-    """The eval runs bucket of the lab's own project, or None in any other environment."""
     spec = importlib.util.spec_from_file_location("gcp_project", PROJECT_SEAM)
     if spec is None or spec.loader is None:
         raise KeepError(f"cannot load {PROJECT_SEAM.name}")
@@ -51,8 +35,6 @@ def bucket(env: Mapping[str, str]) -> str | None:
 
 
 def archive(folder: Path) -> bytes:
-    """The folder as a gzipped tar of `<folder name>/...`, its files in sorted order, less every
-    file under a `kept` folder."""
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as tar:
         for path in sorted(folder.rglob("*")):
@@ -63,14 +45,10 @@ def archive(folder: Path) -> bytes:
 
 
 def cause(error: Exception) -> str:
-    """What a failed call names: a `BucketError`'s own words, which name no bucket or account,
-    such as a client that cannot be made for want of credentials; else only the error's type."""
     return str(error) if isinstance(error, BucketError) else type(error).__name__
 
 
 def keep(folder: Path, env: Mapping[str, str], fs: Any = None) -> str | None:
-    """Copy the run folder to the eval runs bucket as one object and return its name; None, with
-    no call made, outside the lab's own environment."""
     root = bucket(env)
     if root is None:
         return None
@@ -84,8 +62,7 @@ def keep(folder: Path, env: Mapping[str, str], fs: Any = None) -> str | None:
 
 
 def fetch(run_id: str, into: Path, env: Mapping[str, str], fs: Any = None) -> Path:
-    """Read a kept run back into `into/<run id>`, whole or not at all; refuses outside the lab's
-    own environment and when that folder exists."""
+    """Read a kept run back, whole or not at all."""
     root = bucket(env)
     if root is None:
         raise KeepError("a kept run is read only in the lab's own environment")

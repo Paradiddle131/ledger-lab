@@ -1,18 +1,6 @@
--- One row per payment of the City, in the payments mart's column shape and order, then the City's
--- own detail. A payment joins its contract by the served contract number, against one row per
--- contract, so no payment is ever repeated; `DV` (a direct voucher, paid on no contract) becomes
--- no contract number, and a number the contracts table lacks stays, with no award.
--- A dated payment takes the fiscal year and period of its day; a rolled-up row takes the fiscal
--- year that is exactly its calendar year (the City's year runs January to December) and no
--- period, and the 2002 row, which holds 1996 to 2002, takes neither. A year the calendars do not
--- cover has neither.
--- Every served row stays, and a row that repeats another is flagged, in this order: a copy after
--- the first of rows identical in every column (`exact`); a row without a department beside one
--- that has a department and is otherwise the same (`without_department`); a row without a
--- department beside one that has a department and is the same but for the vendor name, the City
--- serving one payment under two names of its vendor (`without_department_other_name`); a
--- rolled-up row whose amount equals to the cent the unflagged dated payments of its vendor,
--- contract and year (`rolled_up_itemised`). The first row of each group is the one left unflagged.
+-- One row per City payment. `DV` (direct voucher) becomes no contract number. Repeats are flagged,
+-- not dropped: `repeat_kind` is `exact`, `without_department`, `without_department_other_name` or
+-- `rolled_up_itemised`; the first row of each group stays unflagged.
 with payments as (
     select
         *,

@@ -1,8 +1,5 @@
--- Fails on every entity whose figures the group totals and the rules leaving figures out do not
--- account for exactly once: the rows and the own-currency amount of the payments mart and of the
--- Dutch cash-expenditure lines must equal those the group totals count plus those a rule leaves
--- out (`group_totals_left_out`), so a figure dropped or counted twice on the way, by a join or a
--- rule, fails here.
+-- Fails on any entity where a figure is dropped or counted twice between the served rows and the
+-- group totals plus `group_totals_left_out`.
 with served as (
     select entity_id, count(*) as figures, sum(amount) as amount
     from {{ ref('payments') }}

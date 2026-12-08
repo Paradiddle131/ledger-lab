@@ -1,16 +1,4 @@
-"""`make cost-check` calls no GCP tool without a lab project or in another lab's session; with a lab
-project in its own environment it reads the month's cost
-and every applied fence, and fails on a cost above zero, a loose fence or a permission too many.
-
-No real GCP tool runs here but in the `live` case of the control's proving test, which a plain run
-leaves out (its `fences` marker) and `make fences-live` runs in the lab's own environment; its
-verdict (`live_verdict`) and its bound (`run_bounded`) are tested here offline, and the case itself
-in a child pytest over stub tools that answer as the fake GCP does, and in this process over each
-run the verdict accepts or refuses, its one run of the check answered without a process. Through
-`make`, stub `gcloud`, `bq`, `gsutil` and `curl` go first on
-`PATH` and record their arguments; everything else drives `check` with a fake GCP that answers
-each read the way the live APIs do, healthy unless a test changes one answer.
-"""
+"""Tests of `make cost-check`: the $0.00 spend and its fences, and no GCP call outside the lab."""
 
 import copy
 import json
@@ -46,13 +34,12 @@ REPO = Path(__file__).resolve().parents[2]
 TOOLS = ("gcloud", "bq", "gsutil", "curl")
 PROJECT = "the-lab"
 ACCOUNT = "billingAccounts/the-account"
-# The lab's own cloud environment: gcloud is handed its token, and the proxy authenticates curl.
+# Lab environment: the proxy hands gcloud its token and authenticates curl.
 ENV = {
     "LEDGER_LAB_GCP_PROJECT": PROJECT,
     "LEDGER_LAB_BILLING_EXPORT": "billing.export_v1",
     "CLOUDSDK_AUTH_ACCESS_TOKEN": "proxy-injected",
 }
-# A machine off the proxy: gcloud's own login holds the credential.
 OFF_PROXY = {k: v for k, v in ENV.items() if k != "CLOUDSDK_AUTH_ACCESS_TOKEN"}
 LOGIN_CREDENTIAL = "the-logins-fake-credential"
 D = declared()
@@ -83,7 +70,7 @@ NOT_FOUND = {"error": {"code": 404, "message": "gone", "status": "NOT_FOUND"}}
 
 
 def healthy() -> dict[str, Any]:
-    """Each read's answer when every fence stands as declared; the budget is not readable."""
+    """Every read's answer when each fence stands as declared; the budget is unreadable."""
     limit = D.query_cap_limit.replace("/", "%2F")
     return {
         "billing": {"billingAccountName": ACCOUNT, "billingEnabled": True},
@@ -190,7 +177,7 @@ def route(command: Sequence[str]) -> str:
 
 
 class FakeGCP:
-    """Answers the check's reads like the live APIs; records every command."""
+    """Answers reads like the live APIs and records each command."""
 
     def __init__(
         self,
@@ -232,18 +219,13 @@ def changed(key: str, edit: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
 
 
 def line_for(out: str, fence: str) -> str:
-    """The one line judging a fence."""
     fence = fence.rstrip(":")
     pattern = re.compile(rf"^cost-check: (ok|FAIL|NOT CHECKED) {re.escape(fence)}: ")
     (line,) = [line for line in out.splitlines() if pattern.match(line)]
     return line
 
 
-# Through make: no lab project means no GCP tool at all.
-
-
 def stubs(directory: Path) -> Path:
-    """Write the stub tools; return the call log they append to."""
     log = directory / "calls.log"
     for tool in TOOLS:
         stub = directory / tool
@@ -252,15 +234,12 @@ def stubs(directory: Path) -> Path:
     return log
 
 
-# What a parent make hands its recipes and a child make reads: MAKEFLAGS carries the variables
-# given on the parent's command line, GNUMAKEFLAGS folds into it, MAKEFILES names makefiles to read
-# first, and the rest change how the child runs.
+# What a parent make passes down, which the helper make must not inherit.
 PARENT_MAKE = ("MAKEFLAGS", "GNUMAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "MAKEFILES")
 
 
 def cost_check(tmp_path: Path, **env: str) -> tuple[int, str, str]:
-    """`make -s cost-check` over the stub tools, with none of the lab's variables, the foreign
-    ones, the injected token or a parent make's, plus `env`."""
+    """Run `make -s cost-check` over the stubs, plus `env`."""
     log = stubs(tmp_path)
     base = {
         k: v
@@ -297,8 +276,7 @@ def test_without_a_lab_project_it_reports_zero_and_calls_no_gcp_tool(tmp_path: P
 def test_in_another_labs_session_it_fails_unchecked_and_calls_no_gcp_tool(
     tmp_path: Path, lab: dict[str, str]
 ) -> None:
-    """The session's credential may be the other lab's, so nothing is read, and nothing read
-    shows the lab's cost is $0.00."""
+    """The session's credential may be another lab's, so nothing is read."""
     code, out, calls = cost_check(tmp_path, GCP_PROJECT="another-lab", **lab)
     assert code != 0, out
     assert out.startswith("cost-check: NOT CHECKED GCP_PROJECT is set"), out
@@ -329,8 +307,6 @@ PARENT_ROUTES = {
 def test_a_lab_variable_from_a_parent_make_does_not_reach_the_helpers_make(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variable: str, value: str
 ) -> None:
-    """`make check LEDGER_LAB_...=x` hands the assignment to its recipes in MAKEFLAGS, and the
-    helper's make would read it from there: the helper's make sees no lab project."""
     if value == "@FILE@":
         parent = tmp_path / "parent.mk"
         parent.write_text("export LEDGER_LAB_GCP_PROJECT = x\n")
@@ -342,11 +318,6 @@ def test_a_lab_variable_from_a_parent_make_does_not_reach_the_helpers_make(
     assert calls == ""
 
 
-# The proving test of the lab-spend-fenced control: `fake` holds the check's logic against a GCP
-# that answers as the applied fences do, the session's account unable to read the budget; `live`
-# runs the check itself in the lab's own environment (`make fences-live`) and judges its exit code
-# and output by `live_verdict` alone, which needs every fence ok, the budget included, so a fence
-# the live read leaves not checked fails it.
 APPLIED_FENCES = (
     "billing link",
     "daily query cap",
@@ -364,19 +335,12 @@ PASSED = re.compile(
     r"cost-check: passed: 0\.00 ([A-Z]{3}) month-to-date for the lab project only .*; "
     r"(\d+) fences ok, 0 not checked"
 )
-# The live run's bound, and how long a run ended at it has to remove its header file after SIGTERM
-# before it is killed.
 LIVE_TIMEOUT = 600.0
 TERMINATE_GRACE = 30.0
 
 
 def live_verdict(code: int, out: str) -> list[str]:
-    """Why a run of the check, by its exit code and output, does not prove the control; empty when
-    it does. It proves it only with exit code 0; a first line that reads the cost as ok at exactly
-    0.00 in one currency; then one line for each fence, each ok, every fence of LIVE_FENCES among
-    them, and no other line; and last the passed line, in the same currency, counting every ok fence
-    and none not checked. So a fence the run left not checked or failed, the budget or any other,
-    refuses it, as does a missing fence, a failure, a truncated or empty output."""
+    """Reasons a run does not prove the control; empty when it does."""
     problems = [] if code == 0 else [f"exit code {code}, not 0"]
     lines = out.splitlines()
     if not lines:
@@ -416,12 +380,10 @@ def run_bounded(
     grace: float = TERMINATE_GRACE,
     env: dict[str, str] | None = None,
 ) -> tuple[int, str]:
-    """Run `command` in the repository and return its exit code and output (stdout and stderr).
+    """Run `command` in the repository; past `timeout`, SIGTERM, then SIGKILL after `grace`.
 
-    Past `timeout` (and on any interruption of this process) the run is ended by SIGTERM, which the
-    check turns into an exit that removes its header file, and killed only if it is still running
-    `grace` seconds later; a timeout adds a last line saying so. The output goes to a file, not a
-    pipe, so a tool the run started that outlives it cannot hold this call open."""
+    Output goes to a file, so a child that outlives the run cannot hold the call open.
+    """
 
     def end(child: subprocess.Popen[str]) -> str:
         child.terminate()
@@ -471,13 +433,11 @@ def test_the_applied_fences_match_their_definitions(source: str) -> None:
 
 
 def budget_alone_unchecked(problems: list[str]) -> bool:
-    """Whether the live verdict refuses a run for the budget not checked, and for no other fence."""
     named = {p.split(":")[0] for p in problems if p.split(":")[0] in LIVE_FENCES}
     return "budget: NOT CHECKED, not ok" in problems and named == {"budget"}
 
 
 def all_ok() -> str:
-    """The check's output where every fence is ok, the budget included."""
     code, out = check(ENV, FakeGCP(changes={"budgets": readable_budget()}))
     assert code == 0, out
     return out
@@ -494,8 +454,6 @@ def test_the_live_verdict_refuses_the_fakes_healthy_run_whose_budget_is_not_chec
 
 
 def tenth_fence_not_checked(out: str, tally: bool) -> str:
-    """`out` with a tenth fence's line not checked before the passed line, and that line's tally
-    saying so when `tally`."""
     lines = out.splitlines()
     tenth = "cost-check: NOT CHECKED a tenth fence: not readable by this account: " + UNKNOWN
     if tally:
@@ -516,7 +474,6 @@ def test_the_live_verdict_refuses_a_tally_with_a_fence_not_checked() -> None:
 
 
 def test_the_live_fences_are_every_fence_the_check_judges() -> None:
-    """So the verdict needs a line for each fence the check reads, and no fence drops out of it."""
     judged = [FENCE_LINE.match(line) for line in all_ok().splitlines()[1:-1]]
     assert sorted(fence[2] for fence in judged if fence) == sorted(LIVE_FENCES)
 
@@ -525,8 +482,6 @@ FENCE_CHANGES = ("missing", "failed", "not-checked")
 
 
 def fence_changed(fence: str, change: str) -> str:
-    """The check's output with every fence ok but `fence`, whose line is missing, failed or not
-    checked."""
     lines = all_ok().splitlines()
     (i,) = [i for i, line in enumerate(lines) if line.startswith(f"cost-check: ok {fence}: ")]
     if change == "missing":
@@ -564,9 +519,7 @@ def test_the_live_verdict_refuses_a_cost_above_zero_or_a_truncated_run() -> None
     assert live_verdict(0, all_ok() + "\nTraceback (most recent call last):") != []
 
 
-# The live case run in a child pytest over stub tools that answer as FakeGCP does: it judges the
-# output of the real check's own run (the stubs log its reads) by live_verdict, so it fails with the
-# budget unread and passes with it read; no real GCP tool is on the child's PATH.
+# A child pytest over stubs that answer as FakeGCP; no real GCP tool is on its PATH.
 STUB_GCP = f"""#!{sys.executable}
 import json, os, sys
 from pathlib import Path
@@ -581,9 +534,6 @@ sys.stdout.write(FakeGCP(changes=changes)(command))
 
 
 def live_recipe_flags(node: str) -> list[str]:
-    """The pytest flags `make fences-live` gives the live case, read from the Makefile's recipe, so
-    the offline proof runs the case as make does (`--runxfail` included) and a flag dropped from or
-    added to the recipe reaches these tests."""
     recipe = (REPO / "Makefile").read_text().split("\nfences-live:", 1)[1].split("\n\n", 1)[0]
     (command,) = [part for part in recipe.split(";") if "pytest " in part and node in part]
     flags = shlex.split(command.split("pytest ", 1)[1].split(node, 1)[0])
@@ -592,8 +542,6 @@ def live_recipe_flags(node: str) -> list[str]:
 
 
 def test_the_offline_proof_runs_the_live_case_with_the_recipes_flags() -> None:
-    """`run_live_case` gives the child pytest the flags `make fences-live` gives the live case,
-    `--runxfail` among them, read here by a pattern of its own, apart from `live_recipe_flags`."""
     node = "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"
     match = re.search(r"uv run pytest (.*?) " + re.escape(node), (REPO / "Makefile").read_text())
     assert match is not None
@@ -602,8 +550,6 @@ def test_the_offline_proof_runs_the_live_case_with_the_recipes_flags() -> None:
 
 
 def run_live_case(tmp_path: Path, changes: dict[str, Any]) -> tuple[int, str, list[str]]:
-    """The child pytest's exit code and report for the live case over the stubs, and the tools the
-    check's run called."""
     stubs = tmp_path / "bin"
     stubs.mkdir()
     for tool in TOOLS:
@@ -656,22 +602,16 @@ def test_the_live_case_passes_on_a_real_run_with_every_fence_ok(tmp_path: Path) 
     assert {"bq", "curl"} <= set(calls), calls
 
 
-# The live case run in this process, its one run of the check answered with a chosen exit code and
-# output: it must call run_bounded once, with the check's command and its default bound, start no
-# process itself, pass where live_verdict finds nothing, and fail where it finds anything, its
-# failure naming every problem the verdict names, so no problem is filtered out or left unread.
 LIVE_COMMAND = [sys.executable, "-E", "platform/cost_check.py"]
 
 
 class StartedAProcessError(Exception):
-    """The live case started a process other than through run_bounded."""
+    """Raised when the live case starts a process other than through run_bounded."""
 
 
 def live_case_on(
     monkeypatch: pytest.MonkeyPatch, code: int, out: str
 ) -> tuple[BaseException | None, list[tuple[Any, ...]]]:
-    """What the live case raised (None when it passed) with run_bounded answering `code` and `out`,
-    and the calls run_bounded got; any process it starts otherwise is refused."""
     calls: list[tuple[Any, ...]] = []
 
     def answer(*args: Any, **kwargs: Any) -> tuple[int, str]:
@@ -688,7 +628,7 @@ def live_case_on(
         case("live")
     except KeyboardInterrupt:
         raise
-    except BaseException as raised:  # a skip or an exit is an outcome too, never a pass
+    except BaseException as raised:
         return raised, calls
     return None, calls
 
@@ -745,8 +685,7 @@ def test_the_live_case_fails_naming_every_problem_of_any_other_refused_run(
     assert_the_live_case_fails_naming_every_problem(monkeypatch, *REFUSED_RUNS[run]())
 
 
-# The live run ended at its bound off the proxy, where the check has written gcloud's login token to
-# a header file: a curl that never answers holds it there until the bound.
+# Off the proxy, a curl that never answers holds the token's header file until the bound.
 def test_a_live_run_past_its_bound_is_ended_so_it_removes_its_header_file(tmp_path: Path) -> None:
     stubs, temporary = tmp_path / "bin", tmp_path / "tmp"
     stubs.mkdir()
@@ -778,8 +717,6 @@ def test_a_live_run_past_its_bound_is_ended_so_it_removes_its_header_file(tmp_pa
 
 
 def test_every_read_is_a_listed_row_and_every_row_is_read() -> None:
-    """Each URL a healthy run reads matches one row of READS, and each row is read by a healthy
-    run or by a run whose budget is readable, so READS lists what the check reads and no more."""
     used: set[str] = set()
     for gcp in (FakeGCP(), FakeGCP(changes={"budgets": readable_budget()})):
         code, out = check(ENV, gcp)
@@ -814,8 +751,6 @@ def test_a_read_no_row_lists_is_refused_before_it_is_sent() -> None:
 
 
 def test_a_project_id_no_row_matches_fails_every_fence_instead_of_crashing() -> None:
-    """Every read is refused before it is sent: each fence fails, saying so, and the budget, whose
-    account comes from the unread billing link, is not checked; nothing is sent."""
     gcp = FakeGCP()
     code, out = check(ENV | {"LEDGER_LAB_GCP_PROJECT": "example.com:the-lab"}, gcp)
     assert code == 1, out
@@ -856,9 +791,7 @@ def test_every_call_is_a_read_on_the_lab_project_only() -> None:
         url = command[-1]
         billed = [v for f, v in zip(command, command[1:], strict=False) if f == "-H"]
         billed = [v for v in billed if v.lower().startswith("x-goog-user-project:")]
-        # A project's resource names the lab project as its whole path segment, and is billed to
-        # the lab's project or to none; any other read is on the lab's billing account and is
-        # billed to the lab's project alone.
+        # Project resources bill to the lab or to none; other reads to the lab's billing account.
         on_project = re.search(r"/projects/([^/:]+)(?:[/:]|$)", url)
         if on_project:
             assert on_project.group(1) == PROJECT, command
@@ -866,8 +799,6 @@ def test_every_call_is_a_read_on_the_lab_project_only() -> None:
         else:
             assert re.search(rf"/{re.escape(ACCOUNT)}(?:[/:]|$)", url), command
             assert billed == [f"x-goog-user-project: {PROJECT}"], command
-        # The billing APIs, read with gcloud's login and no quota project, may spend the quota of
-        # gcloud's shared project: each billing read names the lab's.
         if re.match(r"https://(cloudbilling|billingbudgets)\.googleapis\.com/", url):
             assert billed == [f"x-goog-user-project: {PROJECT}"], command
     for command in gcp.calls:
@@ -945,9 +876,6 @@ def test_an_export_with_no_rows_for_the_project_cannot_show_zero() -> None:
     assert "0.00" not in line
 
 
-# The unit is the export's own: the currency its rows for the lab project carry.
-
-
 @pytest.mark.parametrize("currency", ["EUR", "USD", "JPY"])
 def test_the_cost_lines_show_the_currency_the_exports_rows_carry(currency: str) -> None:
     row = HEALTHY_ROW | {"currency": currency}
@@ -965,7 +893,6 @@ def test_the_cost_lines_show_the_currency_the_exports_rows_carry(currency: str) 
 
 
 def test_the_currency_is_read_from_the_export_not_from_a_setting() -> None:
-    """No variable names the unit: one that looks like it changes nothing."""
     env = ENV | {"LEDGER_LAB_BILLING_CURRENCY": "USD", "CURRENCY": "USD"}
     code, out = check(env, FakeGCP())
     assert code == 0, out
@@ -1041,8 +968,6 @@ def test_a_negative_currency_count_fails(negative: str) -> None:
 
 
 def test_the_currency_is_judged_on_every_row_of_the_project_and_dry_run_with_the_cost() -> None:
-    """The currency columns are not limited to this month, so a currency carried by last month's
-    rows alone cannot stand for this month's; the dry run checks the very query that runs."""
     sql = month_to_date_sql(PROJECT, "billing.export_v1")
     for column in (
         " COUNT(DISTINCT currency) AS currencies,",
@@ -1056,9 +981,6 @@ def test_the_currency_is_judged_on_every_row_of_the_project_and_dry_run_with_the
     dry, run = [c for c in gcp.calls if c[0] == "bq"]
     assert dry[-1] == run[-1] == sql
     assert [a for a in dry if a != "--dry_run"] == run
-
-
-# The passed line says what the query covers: the lab project's rows, not the billing account.
 
 
 def test_the_passed_line_states_it_covers_the_lab_project_only() -> None:
@@ -1218,7 +1140,6 @@ def test_a_permission_held_on_two_resources_is_named_once_under_each() -> None:
     assert both in PROJECT_PERMISSIONS and both in KILL_SWITCH_ACCOUNT_PERMISSIONS
     gcp = FakeGCP(
         changes={
-            # Unsorted and repeated, as an answer could come.
             "project permissions": {"permissions": ["serviceusage.services.enable", both, both]},
             "account permissions": {"permissions": [both, "iam.serviceAccounts.actAs"]},
             "billing permissions": {"permissions": ["billing.budgets.update"]},
@@ -1466,9 +1387,6 @@ def test_the_query_is_capped_and_scoped_to_the_project() -> None:
     assert f"`{PROJECT}.billing.export_v1`" in command[-1]
 
 
-# Off the proxy: curl sends the token of gcloud's own login.
-
-
 def test_behind_the_proxy_curl_sends_no_credential_and_gcloud_is_not_asked() -> None:
     gcp = FakeGCP()
     code, out = check(ENV, gcp)
@@ -1559,8 +1477,7 @@ def test_off_the_proxy_a_read_the_login_is_refused_is_not_checked(read: str) -> 
 
 @pytest.mark.parametrize("read", sorted(set(FENCE_OF) - {"iam policy"}))
 def test_behind_the_proxy_a_refused_read_still_fails(read: str) -> None:
-    """The agent account is granted every read but the roles' and the budget's (their tests
-    above), so a refusal behind the proxy means a grant has gone."""
+    """Behind the proxy, a refused read means a lost grant."""
     code, out = check(ENV, FakeGCP(changes={read: DENIED}))
     assert code != 0, out
     assert line_for(out, FENCE_OF[read]).startswith("cost-check: FAIL "), out
@@ -1632,8 +1549,6 @@ def test_a_terminated_run_removes_the_header_file_and_restores_the_handlers(sign
     assert signal.getsignal(signum) == before
 
 
-# A read the API refuses for a rate limit is sent again after a pause, a bounded number of times.
-
 RATE_LIMITED = {
     "error": {
         "code": 429,
@@ -1651,7 +1566,7 @@ RATE_LIMITED = {
 
 
 class Limited(FakeGCP):
-    """The live answers, but each read of `key` refused for a rate limit `times` times first."""
+    """Live answers, with each read of `key` first refused `times` times for a rate limit."""
 
     def __init__(self, key: str, times: int, refusal: dict[str, Any] = RATE_LIMITED) -> None:
         super().__init__()
@@ -1678,7 +1593,6 @@ def test_a_rate_limited_billing_read_passes_on_the_next_attempt() -> None:
 
 
 def test_a_billing_read_rate_limited_on_every_attempt_fails_the_check() -> None:
-    """An unread billing link leaves the budget unchecked, so the retries end in a failure."""
     gcp, paused = Limited("billing", len(RATE_LIMIT_PAUSES) + 1), []
     code, out = check(ENV, gcp, paused.append)
     assert code == 1, out

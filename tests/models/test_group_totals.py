@@ -1,15 +1,6 @@
-"""The group totals sum each entity's spend by span and basis, translated into the reporting
-currency at actual and at constant rates, with every figure left out counted by its rule.
+"""Tests the group totals: each entity's spend by span and basis, at actual and constant rates.
 
-The rules (a figure counted once or left out once, the group total of a span equal to the sum
-of its entity totals translated again from the entity marts, each entity's own-currency total
-unchanged, only the rates moving the actual figures, a span beyond the rates left out whole)
-are dbt data and unit tests in `models/`; the sample build checks each ran and passed. The
-committed ECB sample holds the whole of January 2025 and of March 2026, so over the samples
-Chicago's January 2025 payments and the UK's and Chicago's March 2026 payments count, and every
-other figure of a covered year is left out for want of rates.
-Both builds are worked out again here with exact decimal arithmetic from the entity marts and
-must equal the mart to the cent; the landed test also pins the totals and what is left out.
+The model is recomputed here in exact decimals and must match to the cent.
 """
 
 import bisect
@@ -41,7 +32,6 @@ RULES = [
 ]
 CENT = Decimal("0.01")
 SIX_PLACES = Decimal("0.000001")
-# How many days a closed run carries a rate over, as the rates models carry it.
 CARRIED = 4
 
 Total = tuple[str, int, int | None, str]  # entity, fiscal year, period (None: a year), basis
@@ -64,8 +54,6 @@ class LeftOut:
 
 @dataclass
 class Rates:
-    """The published rates of each currency, in date order."""
-
     days: dict[str, list[date]] = field(default_factory=lambda: defaultdict(list))
     units: dict[str, list[Decimal]] = field(default_factory=lambda: defaultdict(list))
 
@@ -78,8 +66,9 @@ class Rates:
         return self.units[currency][at]
 
     def over(self, currency: str, start: date, end: date) -> Decimal | None:
-        """The mean of the span's publications to six places, when they reach within `CARRIED`
-        days of both its ends."""
+        """The mean of a span's publications to six places, if they reach within `CARRIED` days of
+        both ends.
+        """
         days = self.days[currency]
         low, high = bisect.bisect_left(days, start), bisect.bisect_right(days, end)
         reach = timedelta(days=CARRIED)
@@ -98,8 +87,6 @@ def translate(amount: Decimal, from_units: Decimal, to_units: Decimal) -> Decima
 
 
 def worked_out(build: Build) -> tuple[dict[Total, Counted], dict[Gap, LeftOut]]:
-    """Every figure of the entity marts, its span, basis and rule, and every counted one
-    translated here, summed by the mart's grain and by the left-out model's."""
     ((reporting, constant_day),) = query(
         build,
         "select distinct reporting_currency, constant_rates_on from int_group_totals__figures",
@@ -221,10 +208,6 @@ def test_each_group_totals_rule_ran_and_passed(build: Build) -> None:
 
 
 def test_the_sample_mart_is_worked_out_to_the_cent(build: Build) -> None:
-    """Over the samples only January 2025 and March 2026 have rates for the whole span:
-    Chicago's direct vouchers and contract payments of both months and the UK's payments of March
-    2026 count, to the cent of the arithmetic here, and every other figure of a covered year is
-    left out."""
     totals, left_out = assert_the_mart_is_worked_out(build)
     assert sorted(totals) == [
         ("chicago", 2025, 1, "contract-payments"),
@@ -242,8 +225,6 @@ def test_the_sample_mart_is_worked_out_to_the_cent(build: Build) -> None:
 
 @pytest.mark.landed
 def test_the_real_landing_builds_the_group_totals(tmp_path: Path) -> None:
-    """Over the real landing: every group-totals rule passes, every counted figure translated
-    again here to the cent gives the mart's totals exactly, and today's totals and gaps."""
     landing = landing_path().resolve()
     for name in (
         "chicago-contracts",
@@ -278,7 +259,7 @@ def test_the_real_landing_builds_the_group_totals(tmp_path: Path) -> None:
     assert gaps == LEFT_OUT
 
 
-# The ECB's own yearly averages of its daily reference rates, from its data API.
+# The ECB's yearly averages of its daily reference rates, from its data API.
 ECB_ANNUAL = (
     "https://data-api.ecb.europa.eu/service/data/EXR/A.USD+GBP.EUR.SP00.A"
     "?startPeriod=2023&endPeriod=2025&format=csvdata"
@@ -288,9 +269,6 @@ ECB_ANNUAL = (
 @pytest.mark.landed
 @pytest.mark.pages
 def test_a_years_mean_rate_is_the_ecbs_own_yearly_average_to_six_places() -> None:
-    """The rate a figure with a year and no day takes, the mean of the year's published rates to
-    six places, is the ECB's own unrounded yearly average rounded to six places, for every full
-    landed year."""
     rates = landed_file("ecb-rates")
     means = {
         (currency, int(year)): Decimal(total) / count
@@ -318,8 +296,6 @@ def test_a_years_mean_rate_is_the_ecbs_own_yearly_average_to_six_places() -> Non
         ), key
 
 
-# Today's totals over the landed files by entity, fiscal year and basis: figures, own currency,
-# then euros at actual and at constant rates.
 TOTALS: dict[tuple[str, int, str], tuple[int, str, str, str]] = {
     ("chicago", 2026, "direct-vouchers"): (
         37067,
@@ -396,8 +372,6 @@ TOTALS: dict[tuple[str, int, str], tuple[int, str, str, str]] = {
         "386527257000.00",
     ),
 }
-# Today's figures each rule leaves out, by entity, fiscal year, basis and rule: count and
-# own-currency amount.
 LEFT_OUT: dict[Gap, tuple[int, str]] = {
     ("chicago", None, "direct-vouchers", "outside-calendars"): (51624, "3338248535.74"),
     ("chicago", 2024, "direct-vouchers", "repeat"): (348, "505485344.53"),

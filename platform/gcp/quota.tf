@@ -1,6 +1,4 @@
-# BigQuery's query bytes, capped per day inside the free 1 TiB a month: 30 GiB a day (the value is
-# in MiB) is at most 930 GiB in a 31-day month. This only lowers the default, which is unlimited;
-# `force` is what the API asks for when a quota drops by more than 10%.
+# Caps query bytes at 30 GiB a day, inside the free 1 TiB a month (the value is in MiB).
 resource "google_service_usage_consumer_quota_override" "query_bytes_per_day" {
   provider       = google-beta
   project        = var.project

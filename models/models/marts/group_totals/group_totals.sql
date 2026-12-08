@@ -1,10 +1,5 @@
--- The group-totals data product: one row per entity, span and basis, the span being one of the
--- entity's fiscal periods, or its whole fiscal year for figures the source gives only by year,
--- summing the figures that count (`int_group_totals__figures` with no rule leaving them out) in the
--- entity's own currency and in the reporting currency at actual and at constant rates. A group
--- total for a span is the sum of its rows across entities, read with each row's basis. `payees`
--- counts the distinct payees the row sums, a figure with no payee (a Dutch budget line) counting
--- as its own, so the access rules can hold a minimum group of payees, not of payments.
+-- Sums of the counted figures per entity, span and basis, in the entity's currency and the
+-- reporting currency. `payees` counts distinct payees, so access rules can set a minimum group.
 select
     {{ dbt.concat([
         'entity_id', "'-'",

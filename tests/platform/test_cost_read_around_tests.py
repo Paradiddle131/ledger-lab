@@ -1,33 +1,4 @@
-"""`make test`, and so `make check`, reads the lab's cost before and after pytest in the lab's own
-environment, and runs pytest alone elsewhere.
-
-Each test runs make over a stub `uv`, first on PATH, that logs each call and answers with a chosen
-exit code. At its pytest call the stub asks `platform/gcp_project.py`, in pytest's own environment,
-whether it sees the lab's project, and logs the answer. What is checked:
-- under each of `make test`, `make -j8 check` and `make -j8 -k check`: `sync` runs before the
-  decider; in the own environment the cost read, pytest and the cost read again run in that order;
-  elsewhere pytest runs alone; a failed read before stops pytest; a failed pytest is still read
-  after; a failed read after fails make; each of five decider answers other than exactly `own` or
-  `elsewhere` stops make before pytest; a failed pytest elsewhere fails make;
-- with each lab variable given on make's command line, in both directions, the cost is read exactly
-  when the pytest the stub saw has the lab's project;
-- in the own environment, each route in BYPASSES (a `COST_CHECK` or `PYTEST` assignment on make's
-  command line, in MAKEFLAGS or under `make -e`, a target-specific override by `--eval` or by a
-  file in `MAKEFILES`, and an extra `-f` makefile overriding both variables) still leaves both
-  reads around pytest; a `LOADOUT` holding a quote, given on make's command line, reaches pytest
-  as given, and with none given pytest gets the Makefile's default; a `SHELL` or `.SHELLFLAGS` set
-  for the `test` target, by `--eval` or a `MAKEFILES` file, fails make before any read or pytest;
-  under `.POSIX` a failed pytest is still read after; the `test` recipe's command lines hold no
-  make variable, and run each Python script with `-E`;
-- a lab variable a parent make hands down (in MAKEFLAGS or GNUMAKEFLAGS, or exported by a file in
-  MAKEFILES) does not reach the make under test: elsewhere, pytest still runs alone; and none of
-  the variables in PARENT_MAKE reaches it;
-- the invented project id is not in make's output, in each of these runs.
-
-No GCP call and no real test suite runs: the stub stands in for every `uv` command, and only
-`platform/gcp_project.py`, which reads the environment and calls nothing, runs for real behind it.
-`ids` and `portable` run empty guards from a stub rules clone.
-"""
+"""Checks that `make test` and `make check` read the lab's cost around pytest, and only there."""
 
 import os
 import shutil
@@ -54,10 +25,7 @@ INVOCATIONS = [["test"], ["-j8", "check"], ["-j8", "-k", "check"]]
 INVOCATION_IDS = ["test", "j8-check", "j8-k-check"]
 BRACKETED = ["cost", "pytest:own", "cost"]
 
-# The stub `uv`. It logs `sync` for `uv sync`, `decider`, `cost` and `pytest:<own|elsewhere>` (what
-# pytest's environment holds), and nothing for any other call; it keeps pytest's command line. The
-# decider is the real script unless FAKE_DECIDER gives its output; the cost read exits with the
-# next code of FAKE_COST_CODES (0 once they run out), pytest with FAKE_PYTEST_CODE.
+# The stub `uv` logs its calls; the FAKE_* variables steer its answers.
 FAKE_UV = f"""#!{sys.executable}
 import os, subprocess, sys
 args = sys.argv[1:]
@@ -94,8 +62,6 @@ sys.exit(0)
 
 
 def environment(tmp_path: Path, lab: dict[str, str], **fake: str) -> dict[str, str]:
-    """This process's environment without the lab and foreign variables or make's own, plus `lab`
-    and a stub `uv` first on PATH."""
     stubs = tmp_path / "bin"
     stubs.mkdir(exist_ok=True)
     uv = stubs / "uv"
@@ -114,7 +80,6 @@ def environment(tmp_path: Path, lab: dict[str, str], **fake: str) -> dict[str, s
 def run(
     tmp_path: Path, lab: dict[str, str], *args: str, **fake: str
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    """make with `args` over the stub; its result and the stub's events, in order."""
     env = environment(tmp_path, lab, **fake)
     guards = tmp_path / "loadout" / "cloud" / "githooks"
     guards.mkdir(parents=True, exist_ok=True)
@@ -163,8 +128,6 @@ def test_elsewhere_pytest_runs_alone(
     assert events == ["pytest:elsewhere"]
 
 
-# Each way a parent make (or the shell running this suite) hands the make under test a lab
-# variable: (variable, value), `@FILE@` replaced by a makefile that exports it.
 PARENT_ROUTES = {
     "makeflags": ("MAKEFLAGS", f"LEDGER_LAB_GCP_PROJECT={PROJECT}"),
     "gnumakeflags": ("GNUMAKEFLAGS", f"LEDGER_LAB_GCP_PROJECT={PROJECT}"),
@@ -240,8 +203,6 @@ def test_a_decider_answering_neither_word_stops_make(
     assert events == []
 
 
-# Each lab variable given on make's command line, over an environment that says the opposite: the
-# decider must see what pytest sees.
 COMMAND_LINE = {
     "lab-set-from-none": ({}, f"LEDGER_LAB_GCP_PROJECT={PROJECT}", "own"),
     "foreign-emptied": (FOREIGN_OVER_OWN, "GCP_PROJECT=", "own"),
@@ -264,7 +225,6 @@ def test_a_variable_on_makes_command_line_reaches_the_decider_as_it_reaches_pyte
 
 EXTRA_MK = "override COST_CHECK = :\nPYTEST = exit\n"
 TARGET_MK = "test: override COST_CHECK = :\ntest: override PYTEST = exit\n"
-# Each route: (make arguments, environment), `@TMP@` replaced by the test's temporary folder.
 BYPASSES = {
     "cost-command-line": (["COST_CHECK=:"], {}),
     "cost-makeflags": ([], {"MAKEFLAGS": "COST_CHECK=:"}),

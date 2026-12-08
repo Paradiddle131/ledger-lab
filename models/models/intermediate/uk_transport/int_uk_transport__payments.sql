@@ -1,7 +1,5 @@
--- The Department for Transport's payments in the shape every entity's payments share: one row per
--- row of the latest file of each month, in pounds, on the UK's April to March periods of the
--- payment date. The calendar join is a left join, so a date the calendar lacks keeps its row and
--- fails the date test instead of dropping out.
+-- DfT payments in the shared payments shape, from each month's latest file, on UK fiscal periods.
+-- A left join keeps a date the calendar lacks, so its test fails instead.
 select
     'uk-transport:' || versions.source_file || ':'
     || cast(versions.source_row as {{ dbt.type_string() }}) as payment_key,

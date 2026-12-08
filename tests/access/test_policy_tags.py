@@ -1,11 +1,4 @@
-"""The policy tags on the clear payments copy (`access/policy_tags.py`), over a stand-in for
-`gcloud` and `bq`: each tagged column of access/columns.yaml gets its tag's resource name, every
-other column is left as it is, the masked copy is not touched, and a missing taxonomy, tag or
-column stops before any schema is written. Live, as each human persona (`bigquery_persona`): a
-persona without the clear reader role on a tag is refused that column of the clear copy, even where
-it may read the table's other columns, both through each view of its purposes over the copy
-(`access/purpose_views.py`), which is where a persona reads the copy, and on the copy itself.
-"""
+"""The policy tags on the clear payments copy, over stand-ins for `gcloud` and `bq`."""
 
 import json
 from collections.abc import Callable, Sequence
@@ -127,7 +120,6 @@ def test_a_persona_without_a_tags_clear_role_is_refused_its_column_of_the_clear_
     clear = {t["id"]: set(t["clear"]) for t in columns["tags"]}
     purposes = load_purposes()
     mine = {p["id"] for p in purposes["purposes"] if human in p["personas"]}
-    # The views of the persona's purposes over the clear copy: where it reads the copy's rows.
     over_clear = [
         v
         for v in views(access, columns, purposes, load_aggregates())

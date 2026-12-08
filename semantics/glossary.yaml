@@ -1,6 +1,4 @@
-# The finance vocabulary the models, metrics and agents use; every later definition points at a
-# term by its `id`. `owner` is the persona (access/personas.yaml) that owns the meaning.
-# Shape: semantics/glossary.schema.json.
+# Finance vocabulary; `owner` is the persona that owns each meaning.
 
 terms:
   - id: procure-to-pay

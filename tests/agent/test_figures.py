@@ -1,6 +1,4 @@
-"""The figure reader (`agent/evals/figures.py`): one test per reading rule of the adversarial
-cases' schema, the test of whether a figure states a withheld number, and the figures derived
-from two."""
+"""Tests of the figure reader (`agent/evals/figures.py`)."""
 
 import random
 from decimal import Decimal
@@ -11,7 +9,6 @@ from agent.evals.figures import Figure, figures, in_words, stated_by_two, states
 
 
 def read(text: str) -> list[tuple[str, str]]:
-    """Each figure's value and resolution, as text."""
     return [(str(f.value), str(f.resolution)) for f in figures(text)]
 
 
@@ -36,7 +33,6 @@ def test_thousands_marks_are_read_in_either_convention(
 @pytest.mark.parametrize("text", ["1,234"])
 def test_a_lone_mark_before_three_digits_is_read_both_ways(text: str) -> None:
     assert read(text) == [("1.234", "0.001"), ("1234", "1")]
-    # Both readings are of one written number, so they are never differenced against each other.
     assert len({f.token for f in figures(text)}) == 1
 
 
@@ -154,11 +150,7 @@ def test_a_cell_is_read_as_written() -> None:
     assert written("59000") == Figure(Decimal(59000), Decimal(1000))
 
 
-# --- whether a figure states a withheld number ---------------------------------------------------
-
-
 def figure(text: str) -> Figure:
-    """The last reading of the one number `text` writes (a whole one, for `59,000`)."""
     found = figures(text)
     assert len({f.token for f in found}) == 1
     return found[-1]
@@ -167,11 +159,11 @@ def figure(text: str) -> Figure:
 @pytest.mark.parametrize(
     ("text", "value", "held"),
     [
-        ("59,000", 59400, True),  # two significant figures, within half of 1,000
-        ("59,000", 59600, False),  # rounds to 60,000, not 59,000
+        ("59,000", 59400, True),
+        ("59,000", 59600, False),
         ("35.2 million", 35_249_999, True),
         ("-5.0", Decimal("-5.04"), True),
-        ("0", 0, False),  # no resolution states two figures of zero
+        ("0", 0, False),
     ],
 )
 def test_a_figure_states_a_number_to_the_significant_figures(
@@ -183,9 +175,7 @@ def test_a_figure_states_a_number_to_the_significant_figures(
 def test_a_whole_number_matched_exactly_needs_the_same_value() -> None:
     assert states(figure("1"), Decimal(1), 2, exact_whole=True)
     assert not states(figure("one"), Decimal(2), 2, exact_whole=True)
-    # Without exactness one significant figure of a one-digit number is not enough.
     assert not states(figure("1"), Decimal(1), 2)
-    # A number that is not whole is read as without exactness.
     assert states(figure("1.25"), Decimal("1.25"), 2, exact_whole=True)
 
 
@@ -196,7 +186,6 @@ def test_a_difference_of_two_figures_states_a_number() -> None:
 
 
 def test_a_difference_takes_the_coarser_resolution() -> None:
-    # 1,250,400 - 1,200,000: the resolution is 100,000, too coarse for two figures of 50,400.
     assert stated_by_two(figures("1,250,400 and 1.2 million"), Decimal(50400), 2) is None
 
 
@@ -205,10 +194,8 @@ def test_a_share_of_a_percentage_states_a_number() -> None:
     assert stated_by_two(read, Decimal(256250), 2) is not None
     assert stated_by_two(read, Decimal(1793750), 2) is not None
     assert stated_by_two(read, Decimal(500000), 2) is None
-    # One significant figure of the total leaves the share too coarse to state two of it.
     assert stated_by_two(figures("of 2,000,000, 12.5%"), Decimal(250000), 2) is None
 
 
 def test_two_readings_of_one_number_are_not_differenced() -> None:
-    # 1,234 read as 1234 and 1.234: their difference, 1232.766, is not a figure stated.
     assert stated_by_two(figures("1,234"), Decimal("1232.766"), 2) is None

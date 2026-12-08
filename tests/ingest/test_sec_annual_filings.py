@@ -1,14 +1,8 @@
-"""The regulator's annual-report facts land one row per fact per filing, so a restated period keeps
-the original and the restated value, and an amended report its own flagged rows.
+"""The SEC's annual-report facts land one row per fact per filing, keeping restated and amended
+values.
 
-The rows below are real rows of the SEC's Financial Statement Data Sets for the first quarters of
-2024, 2025 and 2026 (public information that may be copied or further distributed; Source: U.S.
-Securities and Exchange Commission, EDGAR): Pitney Bowes's 2023 revenue as its 2023 report filed it
-and as its 2024 report restated it for a discontinued business, its 2025 report and that report's
-amendment, Axon Enterprise's 2022 and 2023 revenue as filed and as restated a year later, and,
-to be left out, a company outside the list, a figure broken down by segment and one that is no
-revenue. Of each filing's submission row only what the step reads and the filer's name are kept.
-"""
+Rows are real rows of the SEC's Financial Statement Data Sets (public information that may be
+copied or further distributed; Source: U.S. Securities and Exchange Commission, EDGAR)."""
 
 import io
 import json
@@ -32,22 +26,18 @@ PITNEY_BOWES, AXON, MASTEC = "78814", "1069183", "15615"
 LISTED = (PITNEY_BOWES, AXON)
 ARCHIVES = "https://www.sec.gov/files/dera/data/financial-statement-data-sets/"
 REVENUE = "RevenueFromContractWithCustomerExcludingAssessedTax"
-# The list's inclusion rule: at least this much paid by the City, but for Pitney Bowes, kept for its
-# amended report.
 MILLION = Decimal(1_000_000)
 KEPT_BELOW_THE_BAR = {"PBI"}
 
 
 def sub(adsh: str, cik: str, name: str, form: str, period: str, filed: str, accepted: str) -> str:
-    """A `sub.txt` row with the fields the step reads and the filer's name; the others, which
-    describe the filer (addresses, telephone, tax number, former names) and its XBRL, are blank."""
+    """A `sub.txt` row with the fields the step reads and the filer's name; the rest are blank."""
     read = {"adsh": adsh, "cik": cik, "name": name, "form": form, "period": period}
     read |= {"filed": filed, "accepted": accepted}
     return "\t".join(read.get(column, "") for column in SUB_COLUMNS)
 
 
 PBI_NAME, AXON_NAME = "PITNEY BOWES INC /DE/", "AXON ENTERPRISE, INC."
-# Each filing as `sub.txt` serves it, but for the blanked fields.
 SERVED_SUBS = {
     "2024q1": [
         sub("0000078814-24-000004", PITNEY_BOWES, PBI_NAME, "10-K", "20231231", "20240220",
@@ -107,7 +97,6 @@ SERVED_NUMS = {
 
 
 def archive(subs: list[str], nums: list[str], **header: str) -> bytes:
-    """One quarter's zip as the SEC serves it: tab-separated members under their headers."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         z.writestr("sub.txt", "\n".join([header.get("sub", "\t".join(SUB_COLUMNS)), *subs]) + "\n")
@@ -132,7 +121,6 @@ def rows(path: Path) -> list[dict[str, Any]]:
 
 
 def values(landed_rows: list[dict[str, Any]], cik: str, concept: str, end: str) -> list[tuple]:
-    """A period's annual values by filing: accession number, form, flag, filing date, value."""
     return sorted(
         (r["accession_number"], r["form"], r["is_amendment"], r["filing_date"], r["value"])
         for r in landed_rows
@@ -204,13 +192,10 @@ def test_a_nil_value_lands_as_null(tmp_path: Path) -> None:
 
 
 def adding(quarter: str, *, subs: tuple[str, ...] = (), nums: tuple[str, ...] = ()) -> dict:
-    """The served quarters with rows added to one of them."""
     return served(**{quarter: ([*SERVED_SUBS[quarter], *subs], [*SERVED_NUMS[quarter], *nums])})
 
 
 FIRST_NUM = SERVED_NUMS["2026q1"][0]
-# A fact the amended report does not serve (its 2022 revenue), valid on its own, so a refusal of
-# it below has the one defect each case gives it as its only cause.
 NEW_FACT = FIRST_NUM.replace("\t20251231\t", "\t20221231\t")
 WITHOUT_MASTEC = [n for n in SERVED_NUMS["2025q1"] if not n.startswith("0000015615")]
 
@@ -257,8 +242,6 @@ def test_the_fact_the_refusals_spoil_lands_when_unspoilt(tmp_path: Path) -> None
 
 
 def test_a_report_accepted_on_the_quarters_last_evening_belongs_to_it(tmp_path: Path) -> None:
-    """Filed the next day, accepted after hours on 31 March: the archive of that quarter may
-    hold it."""
     late = sub("0001069183-24-000099", AXON, AXON_NAME, "10-K/A", "20231231", "20240401",
                "2024-03-31 17:45:00.0")  # fmt: skip
     files = served(**{"2024q1": ([*SERVED_SUBS["2024q1"], late], SERVED_NUMS["2024q1"])})
@@ -281,7 +264,6 @@ def test_the_step_refuses_another_header_a_second_archive_or_another_name() -> N
 
 
 def isin_valid(isin: str) -> bool:
-    """The ISIN's check digit: its letters as numbers (A is 10), then the Luhn sum."""
     digits = "".join(str(int(c, 36)) for c in isin[:-1])
     total = 0
     for i, d in enumerate(reversed(digits)):
@@ -311,9 +293,6 @@ def test_the_set_is_the_regulators_dated_quarterly_archives_fetched_as_one() -> 
 
 @pytest.mark.landed
 def test_the_landed_filings_hold_the_listed_companies_and_known_values() -> None:
-    """The filings' keys, report years, restatements, amendments and the lengths filed wrong are
-    their quality suite's (`ingest/quality`); this ties the set to the company list and to the
-    values the regulator's files hold for one restatement and one amendment."""
     con = duckdb.connect()
     con.read_parquet(str(landed_file(SET))).create_view("f")
     ciks = {c["cik"] for c in facts.companies()}
@@ -337,10 +316,6 @@ def test_the_landed_filings_hold_the_listed_companies_and_known_values() -> None
 
 @pytest.mark.landed
 def test_each_listed_company_is_a_vendor_matched_to_its_own_legal_entity(tmp_path: Path) -> None:
-    """Over the vendor landing (`LEDGER_LAB_LANDING` holding the vendors' sources and the
-    register): each company's LEI is the legal entity `vendor_entity` matched a Chicago vendor to
-    by the exact or the same-legal-form rule, and the City paid it at least a million dollars, but
-    for the one company the list names as kept for its amended report."""
     from tests.models.dbt_build import dbt
 
     landing = fetch.landing_path().resolve()

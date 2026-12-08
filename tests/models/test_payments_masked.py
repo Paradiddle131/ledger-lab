@@ -1,9 +1,6 @@
 """The masked copy of the payments product (`models/models/marts/payments/payments_masked.sql`).
 
-Its masking list is the column list and rules of `access/columns.yaml` for the payments table, it
-holds the mart's columns in the mart's order, and on the sample build each masked column is the
-persona databases' rendering of its rule (`access/compile.py`'s `masked`) and every other column
-the mart's own value, row for row.
+Each masked column holds its persona rendering from `access/columns.yaml`.
 """
 
 import re

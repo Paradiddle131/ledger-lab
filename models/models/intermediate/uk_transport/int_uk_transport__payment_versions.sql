@@ -1,7 +1,4 @@
--- Every landed row of every landed file, each with the month its file publishes and when GOV.UK
--- published the file. The Department revises a month by publishing a second file for it, so the
--- month is what a later file supersedes: a row is current when its file is the month's latest
--- published one. No row is dropped here; payments take only the current ones.
+-- Each landed row with its file's month; only a month's latest file's rows are current.
 with staged as (
     select
         staged.*,

@@ -1,6 +1,3 @@
--- Fails on every served row whose chapter or article name still holds a doubly encoded letter
--- (UTF-8 read as Latin-1, such as `Ã§` for `ç`) or an edge space once staging has repaired them,
--- so a newly served one fails the build instead of landing in a name.
 select
     source_row,
     chapter_name,

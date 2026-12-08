@@ -1,5 +1,3 @@
--- Fails on every covered year and kind whose lines are made of more or fewer served rows than the
--- file serves for it, so no served row is dropped or counted in two lines.
 with served as (
     select
         fiscal_year,

@@ -1,11 +1,5 @@
--- Fails on every entity, fiscal year and period (null for a figure with a year and no day) whose
--- own-currency total or currency in the mart differs from the total worked out here straight
--- from the entity marts, or that only one side has: the payments mart's payments that are not
--- repeats, by the fiscal period their day falls in or, without a day, by their fiscal year, and
--- the Dutch cash-expenditure outturn by year. An entity's span the ECB rates do not cover (its
--- currency's or the reporting currency's rates first published more than four days after its
--- start or last more than four days before its end, or one of its dated payments before the
--- first publication or after the last) is left out of both.
+-- Returns each entity period whose own-currency total differs from the same total rebuilt from the
+-- entity marts, or whose currency is mixed or missing on one side.
 {%- set reporting = "'" ~ var('group_totals').reporting_currency ~ "'" %}
 
 with periods as (
@@ -128,8 +122,7 @@ worked_out as (
     group by figures.entity_id, figures.fiscal_year, figures.fiscal_period
 ),
 
--- The having clause names the mart's column through its alias: BigQuery would read a bare
--- `currency` there as the select's `min(currency)`, an aggregate of an aggregate.
+-- The `totals.currency` alias keeps BigQuery from reading a bare `currency` in HAVING as min(currency).
 group_totals as (
     select
         totals.entity_id,

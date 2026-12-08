@@ -1,5 +1,4 @@
--- A hashed vendor never carries a legal entity: the register is public, so an LEI beside the hash
--- would name the person again.
+-- A hashed vendor never carries an LEI, which would name the person again.
 select entity_id, match_status
 from {{ ref('vendor_entity') }}
 where

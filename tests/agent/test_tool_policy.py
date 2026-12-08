@@ -1,12 +1,4 @@
-"""The tool policy, deny by default: a listed read-only tool allowed to listed personas only.
-
-The policy (`agent/policy/tools.cedar`) permits one tool, `run_metric_query`, to the personas
-the catalogue (`access/personas.yaml`) gives a read or aggregate grant on a data product holding
-figures.
-The tests check the policy file against the schema and the catalogue, and ask the seam for allowed
-and denied requests; the engine failures are planted by replacing the engine's call or the policy's
-files.
-"""
+"""Tests of the tool policy (`agent/policy/tools.cedar`): deny by default."""
 
 import json
 from collections.abc import Mapping
@@ -33,12 +25,11 @@ READ_ONLY_TOOL = "run_metric_query"
 METRIC = Entity("Metric", "spend_against_award")
 LEDGER = Entity("Ledger", "chicago")
 CONTEXT = {"session": "session-1"}
-# The data products that hold figures: a read grant on one lets a persona run a metric.
+# Data products that hold figures.
 FIGURES = {"payments", "ledger", "group-totals"}
 
 
 def metric_readers(catalogue: Mapping[str, Any]) -> set[str]:
-    """The personas holding a read or aggregate grant on a data product that holds figures."""
     return {
         grant["persona"]
         for grant in catalogue["grants"]
@@ -52,7 +43,6 @@ NOT_READERS = sorted({p["id"] for p in CATALOGUE["personas"]} - set(READERS))
 
 
 def permitted_personas(policy: Mapping[str, Any]) -> list[str]:
-    """The persona ids of a permit's `when { principal in [...] }` condition, in file order."""
     (condition,) = policy["conditions"]
     assert condition["kind"] == "when"
     membership = condition["body"]["in"]
@@ -64,7 +54,6 @@ def permitted_personas(policy: Mapping[str, Any]) -> list[str]:
 
 @pytest.fixture(autouse=True)
 def fresh_policy() -> Any:
-    """Each test loads the policy from its files, so a planted file does not outlive its test."""
     default_policy.cache_clear()
     yield
     default_policy.cache_clear()

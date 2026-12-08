@@ -1,39 +1,6 @@
-"""`make cost-check`: the lab's month-to-date GCP cost, which must be $0.00, and its spend fences.
+"""`make cost-check`: the lab's month-to-date GCP cost, which must be $0.00, and its fences.
 
-With no lab project the lab spends nothing by construction: the check says so and calls no GCP
-tool. In a session that carries another lab's `GCP_PROJECT` it calls no GCP tool either, since the
-credential may be that lab's, and fails, since it has read nothing that shows the lab's cost is
-$0.00. With `LEDGER_LAB_GCP_PROJECT` set and no `GCP_PROJECT` it
-- reads this month's cost, credits included, and the newest export time from the Cloud Billing
-  export through the view `LEDGER_LAB_BILLING_EXPORT` names (`dataset.table` in the lab project;
-  the agent account reads the export only through it) through `bq`:
-  a dry run first, then the query under a fixed byte cap; a cost above zero fails, and so does an
-  answer that is not the query's one row, or an export that holds no rows for the project;
-  the cost is shown in the currency the export's rows for the project carry (credits are in it
-  too), and rows that carry more than one currency, none, or one that is not a three-letter code
-  fail; the cost covers the lab project's rows only, not the whole billing account;
-- reads each applied fence through its REST API (`curl`) and compares it with its declaration in
-  `platform/gcp` (`fences.py`); a fence that is missing, differs or answers in an unexpected shape
-  fails. Where the environment hands gcloud its token (`CLOUDSDK_AUTH_ACCESS_TOKEN`, as a cloud
-  session does), curl sends no credential and the session's proxy supplies it; elsewhere curl sends
-  the token of gcloud's own login, never a key file, and a read that login lacks the IAM
-  permission on the resource for is not checked rather than failed, while any other refusal of a
-  fence read still fails, among them one by a login that may not spend the lab project's quota
-  (`USER_PROJECT_DENIED`); the budget and the kill switch's project roles are the exception below;
-- asks `testIamPermissions` whether this account itself could move a fence, and fails if it can,
-  naming each permission it holds under the resource it is held on, by role (the project, the kill
-  switch account, the billing account), each once and sorted; an answer that names a permission
-  not asked fails without printing it;
-  off the proxy this account is gcloud's login, not the agent account, so it is not asked;
-- reports a fence this account may not read (the budget, the kill switch's project roles) as not
-  checked, which neither passes nor fails.
-A REST read (`curl`) the API answers with a rate limit is sent again after each of
-`RATE_LIMIT_PAUSES`, and fails as any unread fence does once the last attempt is refused too. The
-billing reads name the lab project as the one whose quota they spend (`x-goog-user-project`): sent
-with gcloud's own login and no quota project, Google may charge a read to gcloud's shared project,
-which every gcloud user draws on (https://cloud.google.com/docs/quotas/quota-project).
-Every call reads; none creates, changes or deletes anything. The output names each fence by its
-role and never prints a project, billing account, service account or an API's error message.
+It only reads, through `bq` and `curl`, and calls no GCP tool outside the lab's own environment.
 """
 
 import contextlib
@@ -57,16 +24,12 @@ from fences import Declared, declared
 from gcp_project import FOREIGN, foreign_session, lab_project_or_none
 
 EXPORT_VARIABLE = "LEDGER_LAB_BILLING_EXPORT"
-# The cost query scans well under a megabyte; a fixed cap far above that and far inside the free
-# tier, with no setting that could raise it.
+# Fixed, so no setting can raise the cap.
 MAX_BYTES_BILLED = 1_000_000_000
 EXPORT_NAME = re.compile(r"^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$")
 PROJECT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 
-# Permissions that would let this account move a fence, tested where each is granted. On the
-# project: change IAM, disable or delete the kill switch's account, switch services on or off,
-# change a quota, edit or remove the workflow, the trigger, the topic or its subscription, or
-# link or unlink billing.
+# Permissions that would let this account move a fence, tested on the resource each is granted on.
 PROJECT_PERMISSIONS = (
     "resourcemanager.projects.setIamPolicy",
     "iam.serviceAccounts.setIamPolicy",
@@ -91,7 +54,6 @@ PROJECT_PERMISSIONS = (
     "resourcemanager.projects.createBillingAssignment",
     "resourcemanager.projects.deleteBillingAssignment",
 )
-# On the billing account: edit the budget, link or unlink a project, or change who may.
 BILLING_PERMISSIONS = (
     "billing.budgets.create",
     "billing.budgets.update",
@@ -100,8 +62,6 @@ BILLING_PERMISSIONS = (
     "billing.resourceAssociations.delete",
     "billing.accounts.setIamPolicy",
 )
-# On the kill switch's own account, which holds the billing role: act as it, or disable, delete or
-# re-grant it.
 KILL_SWITCH_ACCOUNT_PERMISSIONS = (
     "iam.serviceAccounts.getAccessToken",
     "iam.serviceAccounts.getOpenIdToken",
@@ -117,20 +77,13 @@ KILL_SWITCH_ACCOUNT_PERMISSIONS = (
 
 Runner = Callable[[Sequence[str]], str]
 
-# Set where the environment, not gcloud's own login, gives gcloud its token; behind the cloud
-# session's proxy it holds a placeholder and the proxy puts the credential on every request.
+# In a cloud session the proxy adds the credential; gcloud holds only a placeholder.
 INJECTED_VARIABLE = "CLOUDSDK_AUTH_ACCESS_TOKEN"
 LOGIN_TOKEN_COMMAND = ("gcloud", "auth", "print-access-token")
 
 
 def month_to_date_sql(project: str, export: str) -> str:
-    """One row: the month's cost net of credits, its rows, all rows, the newest export, and the
-    currencies of all the project's rows (distinct, how many lack one, and the least of them).
-
-    The currency is judged on every row of the project, not this month's alone: a month with no
-    rows yet still has a unit to show, and a subset of rows that all carry one currency carries
-    that one too. COUNT(DISTINCT) is exact in BigQuery and skips NULL, which the second count
-    counts."""
+    """The month's cost net of credits, and the project's row and currency counts."""
     if not EXPORT_NAME.match(export):
         raise ValueError(f"{EXPORT_VARIABLE} must be dataset.table, got {export!r}")
     if not PROJECT_ID.match(project):
@@ -192,7 +145,7 @@ class ReadError(Exception):
 
 
 class Shape(ValueError):
-    """An answer lacks a field the judgement needs, or holds it in the wrong type."""
+    """A field is missing or of the wrong type."""
 
 
 def error_reason(error: dict[str, Any]) -> str | None:
@@ -208,12 +161,7 @@ def error_reason(error: dict[str, Any]) -> str | None:
 
 
 class Credential:
-    """What curl sends to authenticate a read.
-
-    With the token injected by the environment, nothing: the proxy authenticates the request.
-    Otherwise the token of gcloud's own login, asked for once and written to a header file only this
-    user can read, which curl reads with `-H @file`, so the token is on no command line.
-    """
+    """The curl auth header: none when injected, else a login-token file only this user reads."""
 
     def __init__(self, env: Mapping[str, str], run: Runner) -> None:
         self.injected = bool(env.get(INJECTED_VARIABLE, "").strip())
@@ -251,14 +199,11 @@ class Credential:
             self.folder = self.header = None
 
 
-# The pauses before each further attempt at a read the API answers with a rate limit: three
-# attempts with twenty seconds of pauses between them, so a minute's quota has had time to refill
-# in part; each attempt itself is bounded by curl's `--max-time`.
+# Pauses before each retry of a rate-limited read; the quota refills in part meanwhile.
 RATE_LIMIT_PAUSES = (5.0, 15.0)
 
 
 def rate_limited(error: ReadError) -> bool:
-    """Whether the API refused the read for a quota, which a later attempt may pass."""
     return error.status in ("RESOURCE_EXHAUSTED", "429") or error.reason == "RATE_LIMIT_EXCEEDED"
 
 
@@ -271,9 +216,6 @@ def read(
     credential: Credential | None = None,
     pause: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    """GET a Google API resource, or POST a read-only method such as `testIamPermissions`; a
-    rate-limited read is sent again after each of RATE_LIMIT_PAUSES, and its last refusal raised,
-    saying how many attempts were made."""
     for waited in (*RATE_LIMIT_PAUSES, None):
         try:
             return read_once(run, url, body=body, bill_to=bill_to, credential=credential)
@@ -296,10 +238,9 @@ def read_once(
     bill_to: str | None = None,
     credential: Credential | None = None,
 ) -> dict[str, Any]:
-    """One attempt at a read."""
     command = ["curl", "-sS", "--max-time", "60"]
     if credential is not None and not credential.injected:
-        # `-q`, first: no curlrc, whose trace or header-dump options would write the token out.
+        # `-q` first: a curlrc's trace or header-dump options would write the token out.
         command = ["curl", "-q", *command[1:], *credential.curl_arguments()]
     if bill_to is not None:
         command += ["-H", f"x-goog-user-project: {bill_to}"]
@@ -323,7 +264,6 @@ def read_once(
 
 
 def field(answer: Any, *path: str, kind: type | tuple[type, ...] = str) -> Any:
-    """`answer[path...]`, which must exist and be of `kind`."""
     value = answer
     for key in path:
         if not isinstance(value, dict) or key not in value:
@@ -335,7 +275,6 @@ def field(answer: Any, *path: str, kind: type | tuple[type, ...] = str) -> Any:
 
 
 def optional(answer: dict[str, Any], key: str, kind: type, default: Any) -> Any:
-    """`answer[key]` if present, else `default`; present, it must be of `kind`."""
     value = answer.get(key, default)
     if not isinstance(value, kind):
         raise Shape(f"{key} is not a {kind.__name__}")
@@ -344,7 +283,7 @@ def optional(answer: dict[str, Any], key: str, kind: type, default: Any) -> Any:
 
 @dataclass(frozen=True)
 class Finding:
-    state: str  # "ok", "FAIL" or "NOT CHECKED"
+    state: str
     fence: str
     detail: str
 
@@ -362,7 +301,6 @@ UNKNOWN = "its state is unknown, and this neither passes nor fails the check"
 
 
 def not_readable(fence: str, error: ReadError) -> Finding | None:
-    """A refused read, worded so it cannot be mistaken for ok; None when it is not a refusal."""
     if error.status != "PERMISSION_DENIED":
         return None
     if error.reason in (None, "IAM_PERMISSION_DENIED"):
@@ -370,14 +308,7 @@ def not_readable(fence: str, error: ReadError) -> Finding | None:
     return Finding("NOT CHECKED", fence, f"the read was refused ({error}): {UNKNOWN}")
 
 
-# Every Google API read the fence checks make, by the URL's shape, with the permission it needs
-# and where that permission is held: `project` reads are what the agent account holds on the lab
-# project, `budget topic` and `kill switch account` reads are held on that one resource alone
-# (declared in platform/gcp), `billing account` reads are on the linked billing account, and
-# `none` methods (`testIamPermissions`) need no permission. A read whose URL matches no row is
-# refused before it is sent, so a new read cannot be made without a row here, where the tests of
-# the agent account's hand-granted roles and of the access rules read it. A read sent with
-# `bill_to` also needs `serviceusage.services.use` on the project it bills.
+# Every API read the check makes, by URL shape; an unlisted read is refused before it is sent.
 API = r"https://[a-z]+\.googleapis\.com/v1(beta1)?/"
 P = r"projects/[^/:]+"
 READS: tuple[tuple[str, str | None, str], ...] = (
@@ -403,11 +334,10 @@ BILLED_READ_PERMISSION = "serviceusage.services.use"
 
 
 class RefusedRead(ValueError):
-    """A read the cost check does not list in READS, refused before anything is sent."""
+    """A read not listed in READS."""
 
 
 def read_permission(url: str) -> tuple[str | None, str]:
-    """The permission a read of `url` needs and where it is held; refuses an unlisted read."""
     matches = [(p, scope) for shape, p, scope in READS if re.fullmatch(shape, url)]
     if len(matches) != 1:
         raise RefusedRead(
@@ -417,8 +347,6 @@ def read_permission(url: str) -> tuple[str | None, str]:
 
 
 class Fences:
-    """The live reads of one lab project, compared with the declaration."""
-
     def __init__(
         self,
         project: str,
@@ -444,8 +372,7 @@ class Fences:
         return read(self.run, url, credential=self.credential, pause=self.pause, **kwargs)
 
     def refused_to_login(self, fence: str, error: ReadError) -> Finding | None:
-        """Off the proxy, a read gcloud's login lacks the permission for: not checked; else None.
-        Any other refusal, such as an API that is off (`SERVICE_DISABLED`), still fails."""
+        """Off the proxy, a permission gcloud's login lacks is not checked; other refusals fail."""
         login = self.credential is not None and not self.credential.injected
         lacks_permission = error.status == "PERMISSION_DENIED" and error.reason in (
             None,
@@ -454,7 +381,6 @@ class Fences:
         return not_readable(fence, error) if login and lacks_permission else None
 
     def unread(self, fence: str, error: ReadError, failed: str = "loose: ") -> Finding:
-        """A read that failed: off the proxy, one the login is refused is not checked."""
         refused = self.refused_to_login(fence, error)
         return refused or Finding("FAIL", fence, f"{failed}could not be read ({error})")
 
@@ -683,8 +609,6 @@ class Fences:
         )
 
     def held(self, url: str, permissions: Sequence[str], **kwargs: Any) -> list[str]:
-        """The asked permissions the answer says this account holds, each once, sorted; an answer
-        naming anything not asked is refused, so no name from it but an asked one is printed."""
         answer = self.read(url, body={"permissions": list(permissions)}, **kwargs)
         held = optional(answer, "permissions", list, [])
         if not all(isinstance(p, str) for p in held):
@@ -695,14 +619,13 @@ class Fences:
 
     def agent_permissions(self, account: str | None) -> Finding:
         if self.credential is not None and not self.credential.injected:
-            # testIamPermissions answers for the caller, which off the proxy is gcloud's login.
+            # Off the proxy the caller is gcloud's login, not the agent account.
             return Finding(
                 "NOT CHECKED",
                 "agent permissions",
                 "off the proxy this account is the machine's gcloud login, not the agent account, "
                 f"so what it may do says nothing of the agent's: {UNKNOWN}",
             )
-        # Where each is held, by role: a permission tested on two resources is named under each.
         held = {
             "the project": self.held(
                 f"https://cloudresourcemanager.googleapis.com/v1/{self.p}:testIamPermissions",
@@ -772,8 +695,6 @@ class Fences:
 
 @dataclass(frozen=True)
 class CostRow:
-    """The cost query's one row."""
-
     cost: Decimal
     month_rows: int
     all_rows: int
@@ -787,7 +708,6 @@ CURRENCY_CODE = re.compile(r"[A-Z]{3}")
 
 
 def cost_row(answer: str) -> CostRow:
-    """The query's one row: cost, this month's rows, all rows, newest export time, currencies."""
     try:
         rows = json.loads(answer)
     except json.JSONDecodeError as failed:
@@ -823,7 +743,6 @@ def cost_row(answer: str) -> CostRow:
 
 
 def currency_problem(row: CostRow) -> str | None:
-    """Why the rows give the cost no one unit, or None when they all carry one currency code."""
     rows = "the lab project's rows in the billing export"
     if row.currencies > 1:
         return f"{rows} carry {row.currencies} currencies"
@@ -837,13 +756,10 @@ def currency_problem(row: CostRow) -> str | None:
 
 
 def unjudged(reason: str) -> tuple[bool, str, None]:
-    """A cost line that fails before any amount is judged."""
     return False, f"cost-check: FAIL cost: {reason}", None
 
 
 def month_to_date(project: str, export: str, run: Runner) -> tuple[bool, str, str | None]:
-    """Whether the cost is zero, the line saying so, and the currency it is in (None unless the
-    rows carry one currency code)."""
     try:
         dry = json.loads(run(bq_command(project, export, dry_run=True)))
         scanned = int(field(dry, "statistics", "totalBytesProcessed"))
@@ -885,8 +801,7 @@ def month_to_date(project: str, export: str, run: Runner) -> tuple[bool, str, st
 
 @contextlib.contextmanager
 def removed_on_termination(credential: Credential) -> Iterator[None]:
-    """A SIGTERM or SIGHUP (a `timeout`, a closed terminal) ends the run through Python's exit, so
-    the header file is removed; a SIGKILL cannot be caught, and leaves it, at mode 0600."""
+    """Remove the header file on SIGTERM or SIGHUP; SIGKILL cannot be caught and leaves it."""
     if credential.injected or threading.current_thread() is not threading.main_thread():
         yield
         return
@@ -905,7 +820,6 @@ def removed_on_termination(credential: Credential) -> Iterator[None]:
 def check(
     env: Mapping[str, str], run: Runner = run_tool, pause: Callable[[float], None] = time.sleep
 ) -> tuple[int, str]:
-    """The exit code and the lines to print."""
     if foreign_session(env):
         return 1, (
             f"cost-check: NOT CHECKED {FOREIGN} is set, so this session's GCP credential may be "

@@ -1,16 +1,4 @@
-"""The policy tags on sensitive columns, cross-checked against the persona catalogue, and the column
-list, cross-checked against the data contracts.
-
-Every persona that reads by rows a product carrying a tagged column reads every tag either in
-clear or masked, never both, so no query of that product it may run is refused on a tagged column;
-every other persona, an aggregate reader of such a product included, is neither; and only the
-people who need the value itself read it in clear.
-
-The tagged columns of a product are exactly the columns its contract classifies personal, so the
-contract stays the one place that says a column is personal; a product with no contract only
-awaits tags, and a tag that marks no column is awaited. The planted failures act on an invented
-contract and column list written here, so a change to the real ones moves none of them.
-"""
+"""The policy tags and column list, checked against the catalogues and contracts."""
 
 from collections import Counter
 from collections.abc import Callable
@@ -27,7 +15,7 @@ NULLIFY = "nullify"
 
 
 def tagged_products(columns: Doc) -> set[str]:
-    """The data products that carry a tagged column; one that only awaits tags carries none."""
+    """The data products that carry a tagged column."""
     return {p for p, entry in columns["products"].items() if "columns" in entry}
 
 
@@ -51,7 +39,7 @@ def required(contract: Doc) -> set[str]:
 
 
 def column_list_breaks(columns: Doc, access: Doc, by_id: dict[str, Doc]) -> list[str]:
-    """Every place the column list and the contracts disagree, each as one line."""
+    """Every place the column list and the contracts disagree."""
     found: list[str] = []
     products = {p["id"] for p in access["data_products"]}
     masking = {t["id"]: t["masking"] for t in columns["tags"]}
@@ -98,7 +86,7 @@ def column_list_breaks(columns: Doc, access: Doc, by_id: dict[str, Doc]) -> list
 
 
 def tagged_readers(access: Doc, columns: Doc) -> set[str]:
-    """The personas that read by rows a product carrying a tagged column: the tags' readers."""
+    """The personas that read a tagged product by rows."""
     tagged = tagged_products(columns)
     return {
         g["persona"] for g in access["grants"] if g["access"] in READS and g["product"] in tagged
@@ -137,9 +125,6 @@ def test_a_persona_reading_no_tagged_product_by_rows_reads_no_tag(
     columns: dict[str, Any], access: dict[str, Any]
 ) -> None:
     others = {p["id"] for p in access["personas"]} - tagged_readers(access, columns)
-    # Pinned apart from the grants: the metric owner reads payments only in aggregate and the
-    # agent operator reads only the metric definitions and the audit log, which carry no tagged
-    # column, and the proposer reads nothing.
     assert others == {"metric-owner", "agent-operator", "proposer"}
     for tag in columns["tags"]:
         assert others.isdisjoint(tag["clear"] + tag["masked"]), tag["id"]
@@ -154,7 +139,6 @@ def test_no_agent_persona_reads_a_tag_in_clear(
 
 
 def test_the_auditor_reads_every_tag_in_clear(columns: dict[str, Any]) -> None:
-    # The auditor "reads everything, changes nothing" in the persona catalogue.
     assert [t["id"] for t in columns["tags"] if "auditor" not in t["clear"]] == []
 
 
@@ -173,14 +157,11 @@ def test_the_tagged_columns_are_exactly_the_contracts_personal_columns(
 
 
 def test_the_bank_tags_await_the_erp_and_mark_no_column_yet(columns: Doc) -> None:
-    # The public files carry no bank details; once a contract lists the ERP's bank columns, the
-    # awaiting entry goes and this pin moves with it.
+    # Pinned: a contract listing the ERP's bank columns moves this too.
     awaited = {p: e["awaiting"] for p, e in columns["products"].items() if "awaiting" in e}
     assert awaited == {"ledger": ["bank-account-number", "bank-account-holder"]}
 
 
-# An invented contract, persona catalogue and column list, in the shapes of the real ones, that the
-# planted failures below change.
 FIXTURE_CONTRACT = """
 id: payments
 schema:
@@ -221,7 +202,6 @@ def test_the_invented_fixture_agrees_with_its_contract() -> None:
     assert column_list_breaks(*fixture()) == []
 
 
-# Changes the column list, the catalogue or the contracts in place; what it returns is ignored.
 Mutation = Callable[[Doc, Doc, dict[str, Doc]], object]
 PAYMENTS = "payments"
 PLANTED: dict[str, tuple[Mutation, list[str]]] = {

@@ -1,15 +1,6 @@
--- Fails on every span (a fiscal period, or a fiscal year for figures with a year and no day) whose
--- group total in the mart, the sum of its rows across entities at actual and at constant rates,
--- differs from the same sum worked out here straight from the entity marts, or whose count of
--- figures differs. This side translates each figure itself: a payment at the latest ECB rates
--- published on or up to four days before its day, a figure with a year and no day at the mean of
--- the rates published in its span to six places, and at constant rates at the latest rates on or
--- before the `group_totals` var's day, each rounded to the cent. The sums must be equal, except
--- by a cent for each figure whose unrounded translation lies within a millionth of a cent of a
--- half cent, where this side's floating-point division may round the other way. An entity's
--- span counts when the rates of its currency and the reporting currency were first published at
--- most four days after its start and last at most four days before its end, and none of the
--- entity's dated payments in it falls before the first publication or after the last.
+-- Returns each span whose mart group total differs from the same sum rebuilt here from the entity
+-- marts, translating every figure independently. A cent of difference is allowed only where a
+-- figure sits almost exactly on a half cent, since floating-point division may round it the other way.
 {%- set settings = var('group_totals') %}
 {%- set reporting = "'" ~ settings.reporting_currency ~ "'" %}
 {%- set constant_day = "cast('" ~ settings.constant_rates_on ~ "' as date)" %}

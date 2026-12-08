@@ -1,15 +1,6 @@
-"""The `vendor_entity` model maps each landed vendor name to a legal entity or to none, with the
-rule and score that matched it, and makes no wrong match on a labelled sample of public
-companies.
+"""The `vendor_entity` model maps each landed vendor name to a legal entity, or to none.
 
-`vendor_sample.yaml` holds the sample: organisation names as the landed files spell them, each
-with the LEI of the company it names, looked up in the register by hand (none where the register
-has no record of that company in the entity's own country, or two records of one name). The vendor
-seeds hold those names as landed vendors and every register record the rules could consider for
-them, plus each expected record they miss, so the sample build sees the candidates the real one
-does. The landed test runs the same sample against the real landing. Taking out the ambiguity
-check, the country and active preference, or the own-country limit of the looser rules each turns
-the sample test red.
+The labelled sample of public companies must produce no wrong match.
 """
 
 import csv
@@ -28,9 +19,7 @@ from ingest.uk_transport.spend import BODIES
 from tests.models.dbt_build import HASHED, SAMPLE, SEEDS, Build, built, dbt, query
 
 SOURCES = ("chicago-contracts", "chicago-payments", "uk-transport-spend-2025")
-# Of the sample's names that have a legal entity, the share the rules match to it: a floor set just
-# under what they reach, so a rule that stops matching what it matched turns the test red. Wrong
-# matches (a name matched to another entity than its own, or to any when it has none) must be none.
+# The match floor sits just under what the rules reach, so a regression turns the test red.
 RECALL = 0.93
 
 
@@ -39,7 +28,6 @@ def labelled() -> list[dict[str, Any]]:
 
 
 def scored(build: Build) -> dict[str, Any]:
-    """The model's answer for every sample name, and the precision, recall and counts by rule."""
     found = {
         (entity, name): (lei, f"{status} {rule or ''}".strip())
         for entity, name, lei, status, rule in query(
@@ -110,7 +98,6 @@ def test_a_hashed_name_is_never_matched(build: Build) -> None:
 
 
 def model_keys(build: Build, names: list[str]) -> list[str]:
-    """Each name's key by the models' own `vendor_match_key`, compiled by dbt and run on DuckDB."""
     result = dbt(
         build.env,
         build.cwd,
@@ -151,8 +138,6 @@ def test_the_models_key_is_the_landings_key(build: Build) -> None:
 
 @pytest.mark.landed
 def test_the_real_landing_matches_the_sample_and_every_vouched_name(tmp_path: Path) -> None:
-    """Over the real landing: the sample's precision, the names by rule, and every name the
-    landing kept in clear only because the register vouched for it matched exactly."""
     landing = landing_path().resolve()
     for name in (*SOURCES, REGISTER):
         if not (landing / name).exists():

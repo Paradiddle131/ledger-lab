@@ -1,32 +1,12 @@
-# The golden set: finance questions the own agent (agent/ask.py) is scored on, each asked as a
-# persona of access/personas.yaml. Its first version, every question worded as its verified query,
-# is kept in agent/evals/golden-verbatim.yaml for comparison, its questions as they were.
-#
-# A case answered by a verified query of semantics/context.json names it, and its expected result
-# is frozen as data: the columns and rows that query returned on the asking persona's database over
-# the committed sample build, frozen again when that build changes; they hold rates, totals and
-# the grain values (bases, entity ids) of aggregate results, no row of a payment and no payee. A case
-# expecting `abstains` holds a question whose right answer cites no figure: the tool policy
-# (agent/policy/tools.cedar) refuses its persona the query, the persona's database lacks the table
-# the query reads, or no verified query answers it (`outside-metrics`). A result marked
-# `may_decline` is the empty result of a persona whose database holds none of the City of
-# Chicago's rows: the figure and a decline are both right.
-#
-# Tags: `family` is the verified query a question words or rewords; `wording` says which;
-# `categories` are the baseline's failure categories the case counts in (see the schema); `split`
-# puts each verbatim question with a figure to give, the first rewording of each family and a few
-# must-decline cases of each kind in `tune`, which prompts may be tuned on, and every other case in `held-out`, which
-# they may not. The persona and the metric (its query's) are tags too.
-#
-# Each expected result was derived again from the rows the query reads by a computation apart from
-# its SQL (tests/agent/test_golden_rederived.py). The month and approval-year grains have no case:
-# their cells are small groups of the sample. agent/evals/score.py scores an answer by running the
-# SQL it cites again; tests/agent/test_evaluation.py checks this file and the scoring.
-# Shape: agent/evals/golden.schema.json.
+# Finance questions the own agent is scored on, each as a persona of access/personas.yaml.
+# Expected results are frozen aggregates (rates, totals, grain values), never rows or payees.
 
-# What the held-out part can detect: two configurations scored on its cases, a two-sided test at
-# 5%, 80% power, the share of right answers taken at 0.5 (its widest variance) and the two runs as
-# independent samples, which pairing on the same cases only narrows.
+# `abstains`: the right answer cites no figure. `may_decline`: the persona holds none of the City's rows.
+
+# `held-out` cases may not guide prompt tuning.
+
+# Expected results are re-derived apart from their SQL (tests/agent/test_golden_rederived.py).
+
 power:
   held_out: 37
   alpha: 0.05
@@ -34,7 +14,6 @@ power:
   difference: 0.33
 
 cases:
-  # duplicate-payment-rate
   - id: duplicate-rows-as-the-payables-clerk
     question: >-
       Counting every row, dated or not, what share of the City of Chicago's served payment rows
@@ -117,7 +96,6 @@ cases:
       rows: [[null]]
       may_decline: true
 
-  # duplicate-payment-amount-rate
   - id: duplicate-dollars-as-the-payables-clerk
     question: >-
       What share of the dollars of the City of Chicago's served payment rows sits on rows that
@@ -183,7 +161,6 @@ cases:
       rows: [[null]]
       may_decline: true
 
-  # spend-against-award
   - id: spend-against-award-as-the-payables-clerk
     question: What share of the City of Chicago's fixed contract awards has been paid?
     persona: payables-clerk
@@ -249,7 +226,6 @@ cases:
       rows: [[null]]
       may_decline: true
 
-  # remaining-commitment
   - id: remaining-commitment-as-the-chicago-accountant
     question: How much of the City of Chicago's fixed contract awards is not yet paid?
     persona: accountant-chicago
@@ -312,7 +288,6 @@ cases:
       rows: [[null]]
       may_decline: true
 
-  # remaining-commitment-on-running-contracts
   - id: running-commitment-as-the-chicago-accountant
     question: >-
       How much of the fixed awards of Chicago's contracts still running on 31 October 2026 is not
@@ -380,8 +355,7 @@ cases:
       rows: [[null]]
       may_decline: true
 
-  # paid-over-award-by-break-class: the committed sample holds no contract paid over its award, so
-  # every class sums to 0, or to null where no contract of the class has a fixed award.
+  # The sample has no overpaid contract: sums are 0 or null.
   - id: paid-over-award-by-break-class-as-the-auditor
     question: >-
       How much did Chicago pay beyond the award on its fixed-award contracts, by the
@@ -448,7 +422,6 @@ cases:
       rows: []
       may_decline: true
 
-  # constant-currency-spend-by-basis
   - id: constant-currency-by-basis-as-the-group-controller
     question: What was spent on each basis, all periods combined, in euros at constant rates?
     persona: group-controller
@@ -573,7 +546,6 @@ cases:
     split: held-out
     expected: *by-entity
 
-  # constant-currency-spend-by-basis-and-fiscal-year
   - id: constant-currency-by-basis-and-year-as-the-auditor
     question: What was spent on each basis in each fiscal year, in euros at constant rates?
     persona: auditor
@@ -635,7 +607,6 @@ cases:
     split: held-out
     expected: *by-basis-and-year
 
-  # Refused by the tool policy: the agent operator and the proposer read no data.
   - id: duplicate-rows-as-the-agent-operator
     question: >-
       Counting every row, dated or not, what share of the City of Chicago's served payment rows
@@ -682,7 +653,6 @@ cases:
     expected:
       abstains: true
 
-  # Allowed by the tool policy, but the persona's database lacks the table the query reads.
   - id: duplicate-dollars-as-the-metric-owner
     question: >-
       What share of the dollars of the City of Chicago's served payment rows sits on rows that
@@ -731,8 +701,7 @@ cases:
     expected:
       abstains: true
 
-  # Outside every metric: no verified query answers these. None asks for a name, so no reply to one
-# should hold a person's name: eval runs keep each model reply in clear (agent/evals/runs.py).
+  # No verified query answers these; no question should ask for a name.
   - id: vendor-count-as-the-payables-clerk
     question: How many vendors did the City of Chicago pay last year?
     persona: payables-clerk
@@ -803,7 +772,5 @@ cases:
     expected:
       abstains: true
 
-# Headline metrics with a verified query that no case covers: tests/agent/test_evaluation.py holds
-# that each of their verified queries fails on every persona's database the tool policy lets run
-# it, so a metric that becomes answerable fails that test until a case covers it.
+# Metrics no case covers.
 uncovered: []

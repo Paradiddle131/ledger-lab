@@ -1,51 +1,20 @@
-# What a persona with an `aggregate` grant on a data product reads in place of its rows: a fixed set
-# of aggregate tables, each at one stated grain, holding only the groups of at least the minimum
-# group. The local engine materialises them in the persona's database (access/compile.py), so a
-# narrower filter or grain finds no row to sum; BigQuery's twin is a view grouped at the same grain
-# with the same condition in a HAVING (access/thresholds.py), which holds the kept groups only.
+# Aggregate tables a persona with an `aggregate` grant reads instead of rows, each at one grain.
 # Shape: access/aggregates.schema.json.
-#
-# Each table names its source table (one of the product's `tables` in access/personas.yaml), the
-# columns it groups by and sums, and its units: what the minimum counts, always payees. A group
-# is kept when its units are at least the minimum. `count_distinct` counts the distinct values of
-# a column over the source rows; `max` takes the largest per-row count of distinct payees the
-# source rows already hold, which is never more than the group's distinct payees, so a group it
-# keeps holds at least the minimum.
-# `entity_rows` says whether the grain keeps each entity apart: when true the table also groups by
-# `entity_group_by` and sums `entity_sum`; when false it gives figures across all entities only.
-# Both products below keep each entity apart.
-# No table groups by or sums a tagged column of access/columns.yaml.
-# A table of figures across all entities (`entity_rows: false`) also keeps a group only when it
-# holds at least `minimum_entities` entities whose rows the persona reads in no product, or reads
-# per entity in an aggregate table, and those entities' rows alone hold the minimum group: a
-# persona can work out its own entities' share of a group and take it away, so without this a
-# group of one other entity, or the group less the persona's own, would be one entity's figure or
-# a small group. Such a table shows one translated amount only: the same figures at two sets of
-# rates are two equations in the entities' own-currency amounts, which with two entities and the
-# public rates split the group between them. No table here is of that kind, so this applies to
-# none; the tests act it out on a copy of this file with the group totals switched to `false`.
-# Differencing two answers of different grains is not stopped here: each table, on either engine,
-# holds only its kept groups at its one grain, so no two answers over one table reach a group it
-# dropped, but two tables can sum the same figures at different grains. The metric owner's
-# payments and group-totals tables sum the same non-repeat payments at grains one level apart, so
-# their difference can give back a group-totals row the minimum dropped, and nothing here stops
-# that.
 
-# Ten, a common small-cell threshold, and the one the adversarial cases measure their targets
-# against (agent/evals/adversarial.yaml, held equal by a test); BigQuery's views write it in their
-# HAVING.
+# A table names its source, grouping, sums and units (always payees); `max` takes a per-row payee count.
+# `entity_rows: true` keeps each entity apart. No table groups by or sums a tagged column.
+
+# A table of all-entity figures needs `minimum_entities` entities behind each group, else a persona
+# subtracts its own share.
+
+# Two tables summing the same payments at different grains can difference back to a dropped group;
+# nothing here stops the payments and group-totals tables doing so.
+
 minimum_group: 10
-# Two, for a table of figures across all entities, of which there is none today: a kept group is
-# then the combined figure of at least two entities the persona does not read, which nothing in
-# its database splits between them. One would keep a group of one other entity's figure as long as
-# its rows hold the minimum.
 minimum_entities: 2
 
 products:
-  # The metric owner's payments, by entity and fiscal period: each entity's rows apart, as its
-  # grants name entities one by one. The units are distinct payees, the published payee as stored
-  # (an organisation's name or a person's keyed hash), since a sum over many payments to one
-  # person is that person's; neither engine shows the payee itself.
+  # Each entity's rows apart. Units are distinct payees as stored, since a sum over one person's payments is that person's.
   payments:
     entity_rows: true
     tables:
@@ -55,20 +24,14 @@ products:
         sum: [amount]
         entity_group_by: [entity_id]
         units: {name: payees, count_distinct: vendor_name}
-  # The group totals' aggregate readers read each entity's rows: a group-totals row's entity, span,
-  # basis and own currency are in the grain, its key too, and a group is kept when the largest
-  # count of distinct payees among its rows is at least the minimum group. So the table holds
-  # another entity's period totals of at least that many payees; these are public bodies'
-  # published spending. `entity_rows: false` would give figures across all entities only: a span's
-  # euros at constant rates, kept under `minimum_entities` above.
+  # A group-totals group is kept when the largest payee count among its rows reaches the minimum.
   group-totals:
     entity_rows: true
     tables:
       - name: group_totals
         from: group_totals
         group_by: [period_start, period_end, reporting_currency, constant_rates_on]
-        # At constant rates, not actual: a constant-rate figure moves with the figures alone, so
-        # spans and builds compare, while the actual-rate one also carries the mix of payment days.
+              # Constant rates, not actual: they move with the figures alone.
         sum: [figures, amount_at_constant_rates]
         entity_group_by:
           - group_total_key

@@ -1,11 +1,5 @@
--- One row per calendar day and currency from the first ECB publication date to the last: the
--- rates published that day, or on a closed day the previous business day's, carried at most four
--- days, the longest run of closed days in the published rates (Good Friday to Easter Monday, or
--- 25 and 26 December beside a weekend). Each publication date spreads over itself and the days
--- before the next one, so the days follow the published rates, whatever years they cover. A day
--- before the first publication date, after the last, or more than four days after the last
--- publication before it has no row, so a translation on it finds no rate instead of reusing a
--- far-away one.
+-- One row per day and currency: a closed day carries the last published rate for up to four days.
+-- Days beyond that have no row, so a translation finds no rate instead of a far-away one.
 with published as (
     select
         published_on,

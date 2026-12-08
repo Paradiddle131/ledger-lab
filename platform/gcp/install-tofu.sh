@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Install the pinned OpenTofu into ~/.local/bin, refusing a download whose checksum differs from
-# the one recorded here. Linux x86-64 only; elsewhere, install this version by hand.
+# Installs the pinned OpenTofu, refusing a download whose checksum differs. Linux x86-64 only.
 set -euo pipefail
 VERSION=1.11.5
 SHA256=901121681e751574d739de5208cad059eddf9bd739b575745cf9e3c961b28a13

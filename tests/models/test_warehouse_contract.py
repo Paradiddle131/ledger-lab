@@ -1,9 +1,7 @@
-"""The copy of the payments contract `models/contracts/warehouse.py` tests BigQuery with (one
-BigQuery server whose project is a placeholder, BigQuery's physical types, nothing else changed),
-what the run refuses before starting the engine, what the engine is started with and what the run
-prints and returns, and what the engine refuses and restricts on the connection it opens, against
-stubs of the engine's command and of the CLI. The run itself needs the lab project
-(`python models/contracts/warehouse.py`)."""
+"""Tests the BigQuery copy of the payments contract that `models/contracts/warehouse.py` runs.
+
+The engine and the CLI are stubbed, so no network is needed.
+"""
 
 import copy
 import os
@@ -39,8 +37,7 @@ def test_the_copy_has_one_bigquery_server_on_the_profiles_dataset() -> None:
     ]
 
 
-# BigQuery's type for each DuckDB type the contract declares, written out here, not read from
-# `warehouse.TYPES`, so a change to that map shows.
+# Written out, not read from `warehouse.TYPES`, so a change to that map shows.
 BIGQUERY_TYPES = {
     "VARCHAR": "STRING",
     "BIGINT": "INT64",
@@ -148,8 +145,7 @@ def test_a_contract_the_copy_cannot_type_in_full_stops_the_copy(change: Any, ref
 
 
 class Engine:
-    """The engine's command, run in place of `uv run ...`: what the copy it is handed holds, the
-    environment and folder it is started with, and what it answers."""
+    """Stand-in for the engine's `uv run`, recording its environment and folder."""
 
     def __init__(self, stdout: str = "result: ResultEnum.passed\n", status: int = 0) -> None:
         self.stdout, self.status = stdout, status
@@ -200,9 +196,7 @@ def test_the_clis_own_settings_do_not_reach_the_engine(
     assert engine.envs[0]["LEDGER_LAB_GCP_PROJECT"] == "example-project"
 
 
-# Names the engine must not be handed: the individuals' hash key, the region variable (the region
-# reaches the engine inside the copy), one of the CLI's settings from each family of names it reads,
-# uv's dotenv, publish and index-credential settings, and an unknown name.
+# Names the engine must not receive: the hash key, the region, CLI and uv settings.
 DROPPED = [
     "LEDGER_LAB_HASH_KEY",
     "LEDGER_LAB_BQ_LOCATION",
@@ -217,8 +211,7 @@ DROPPED = [
     "GOOGLE_APPLICATION_CREDENTIALS",
     "SOME_UNKNOWN_NAME",
 ]
-# The names the engine is started with, written out here, not read from `warehouse.ENGINE_NAMES`,
-# and compared with it both ways.
+# Written out here, not read from `warehouse.ENGINE_NAMES`, and compared both ways.
 ALLOWED = {
     "PATH",
     "HOME",
@@ -254,8 +247,6 @@ def test_the_engine_names_are_the_allowlist() -> None:
 
 
 def test_the_engine_environment_is_the_allowed_names_of_its_input() -> None:
-    """Every allowed name passes with its value; the dropped ones, which share prefixes with
-    allowed names (`UV_`, `LEDGER_LAB_`), and each allowed name with a suffix, do not."""
     suffixed = [f"{name}_EXTRA" for name in ALLOWED]
     given = {name: f"value-of-{name}" for name in [*ALLOWED, *DROPPED, *suffixed]}
     assert warehouse.engine_environment(given) == {name: f"value-of-{name}" for name in ALLOWED}
@@ -273,8 +264,6 @@ def test_the_engine_is_started_reading_no_dotenv_file(monkeypatch: pytest.Monkey
 
 
 def offline(command: list[str], *, env_file: bool) -> list[str]:
-    """The engine's `uv run` with no CLI and no network, so it starts only Python; with
-    `env_file`, less its `--no-env-file`."""
     cli = command.index("--with")
     command = [*command[:cli], *command[cli + 2 :]]
     command.insert(2, "--offline")
@@ -288,9 +277,6 @@ def offline(command: list[str], *, env_file: bool) -> list[str]:
 def test_a_planted_dotenv_does_not_hand_the_engine_the_hash_key(
     tmp_path: Path, layer: str, env_file: bool, env_file_passed: bool
 ) -> None:
-    """A dotenv named by `UV_ENV_FILE` and holding a hash key stays out of the engine's Python,
-    by each layer alone (the allowlist dropping `UV_ENV_FILE`, the command's `--no-env-file`) and
-    by both; uv runs offline here and starts only Python, no CLI."""
     planted = tmp_path / "planted.env"
     planted.write_text("LEDGER_LAB_HASH_KEY=invented-dotenv-key\n")
     parent = {
@@ -362,8 +348,7 @@ class Connection:
         self.storage_client = object()
 
 
-# The CLI's BigQuery settings, written out here from datacontract-cli 1.2.9's source
-# (`datacontract/config/settings.py`), not read from the CLI nor from `warehouse.GETTERS`.
+# Written out from datacontract-cli 1.2.9's source, not read from the CLI.
 BIGQUERY_SETTINGS = [
     "location",
     "dataset",
@@ -376,8 +361,7 @@ BIGQUERY_SETTINGS = [
 
 
 class Settings:
-    """The CLI's settings: `get_bigquery_*` getters, each answering its value in `values` or None,
-    less any named in `without`, plus any named in `extra`."""
+    """Stand-in for the CLI's settings: `get_bigquery_*` getters answering `values`, else None."""
 
     def __init__(
         self,
@@ -398,9 +382,6 @@ def run_engine(
     opened: list[tuple[Any, Any]] | None = None,
     foreign: str | None = None,
 ) -> tuple[int, list[tuple[Any, Any]]]:
-    """`engine()` with the CLI stood in for: its connect module records the server each
-    connection is opened on, in `opened`, and its DataContract opens one connection, as a test run
-    does; `foreign` is another lab's `GCP_PROJECT` in the engine's environment."""
     opened = [] if opened is None else opened
     connect = ModuleType("connect")
 
@@ -433,7 +414,6 @@ def run_engine(
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LEDGER_LAB_GCP_PROJECT", "the-lab")
     if foreign is not None:
-        # What the parent would hand the engine of another lab's session, through the allowlist.
         for name, value in warehouse.engine_environment({"GCP_PROJECT": foreign}).items():
             monkeypatch.setenv(name, value)
     return warehouse.engine("copy.odcs.yaml"), opened
@@ -452,7 +432,6 @@ def test_the_engine_opens_the_lab_project_with_every_job_capped(
 
 
 def test_the_engine_refuses_in_another_labs_session(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With `GCP_PROJECT` in its environment the engine raises before it opens any connection."""
     opened: list[tuple[Any, Any]] = []
     with pytest.raises(RuntimeError, match="GCP_PROJECT is set"):
         run_engine(monkeypatch, warehouse.PROJECT_PLACEHOLDER, Settings(), opened, "other-lab")
@@ -474,7 +453,6 @@ def test_the_engine_checks_the_seven_getters_written_out_here() -> None:
 def test_the_engine_refuses_settings_that_lack_a_getter(
     monkeypatch: pytest.MonkeyPatch, setting: str
 ) -> None:
-    """A CLI that renamed or dropped one of the getters stops the run before any connection."""
     opened: list[tuple[Any, Any]] = []
     with pytest.raises(RuntimeError, match=f"lack the getters.*get_bigquery_{setting}"):
         run_engine(monkeypatch, warehouse.PROJECT_PLACEHOLDER, Settings(without=(setting,)), opened)

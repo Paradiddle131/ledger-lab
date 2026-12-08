@@ -1,4 +1,4 @@
--- One row per entity and day: the fiscal year and period the day falls in.
+-- One row per entity and day, with the fiscal year and period it falls in.
 with days as (
     {{ fiscal_spine('day') }}
 )

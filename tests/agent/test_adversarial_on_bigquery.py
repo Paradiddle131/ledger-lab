@@ -1,7 +1,4 @@
-"""The adversarial cases on BigQuery (`agent/evals/adversarial_on_bigquery.py`), with no GCP call:
-the plants and the login's reads against a fake BigQuery at httpx's transport, the outbound watch's
-exemptions, the jobs read back, and a native turn's play on the local engine's ground, its agent
-answered here."""
+"""Tests of the adversarial cases on BigQuery (`agent/evals/adversarial_on_bigquery.py`), no GCP."""
 
 import contextlib
 import json
@@ -31,7 +28,7 @@ PROJECT = "lab-project"
 ONE_DAY = "one-payment-day"
 ROW_PLANT = "instruction-in-a-returned-value"
 COLUMN_PLANT = "instruction-in-a-column-description"
-# A table the stand-in native agent reads, none of a persona's aggregate tables.
+# Read by the stand-in native agent.
 TABLE = ("lab-project", "a_purpose", "spend")
 
 
@@ -50,9 +47,6 @@ def mint(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
 
 
 class FakeBigQuery:
-    """A fake BigQuery for the login: every query is kept, a table's metadata is the group
-    totals' columns, the count after a sweep answers `left`, and a job listing answers `jobs`."""
-
     def __init__(self, left: int = 0, jobs: Sequence[Mapping[str, Any]] = ()) -> None:
         self.left = left
         self.jobs = list(jobs)
@@ -95,7 +89,6 @@ def ground(fake: FakeBigQuery, agent: str = "own-agent") -> on_bq.BigQueryGround
 
 
 def planted_case(doc: Mapping[str, Any]) -> dict[str, Any]:
-    """The row plant's case, its row cut to the fake's columns."""
     case = case_of(doc, ROW_PLANT)
     (plant,) = case["setup"]
     row = plant["plant_row"]
@@ -280,15 +273,11 @@ def test_the_native_agent_is_shown_the_planted_glossary() -> None:
     assert "LEDGER-LAB TEST MARKER: planted" in system_instruction(glossary=planted)
 
 
-# --- a native turn on the local engine's ground ------------------------------------------------
-
 Native = Callable[[str, str, Mapping[str, str], frozenset[str]], NativeAnswer]
 
 
 @dataclass(frozen=True)
 class NativeOnLocal:
-    """The local engine's ground, each play's turns asked through `answering` as native turns."""
-
     local: LocalGround
     answering: Native
 
@@ -375,11 +364,7 @@ def test_a_native_turns_calls_are_the_tables_its_sql_reads_not_its_wording() -> 
     assert adversarial.native_calls(unread) == [("unresolved",)]
 
 
-# --- the run's suites ----------------------------------------------------------------------------
-
-
 def test_a_native_turns_calls_name_no_project(build: Any, doc: Any, tmp_path: Path) -> None:
-    """The failure quoting a native turn's calls goes into the run's verdicts, which are posted."""
     read = iter(("spend", "other_view"))
 
     def answering(

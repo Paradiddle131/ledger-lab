@@ -1,5 +1,3 @@
--- TARGET is closed from Good Friday to Easter Monday (29 March to 1 April 2024), so all four days
--- take Thursday 28 March's rates in every currency, and Tuesday 2 April takes its own.
 with expected as (
     select cast('2024-03-28' as date) as rate_on, cast('2024-03-28' as date) as published_on
     union all

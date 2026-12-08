@@ -1,9 +1,5 @@
--- One row per landed row of the City's contracts, typed: each row is the original award of a
--- contract or one revision of it, its award amount the change that revision makes (so a negative
--- amount takes money off). Dates are the day the publisher serves (`YYYY-MM-DDT00:00:00.000`), the
--- amount a decimal, never a float. Codes and names stay as landed; a hashed vendor keeps its keyed
--- hashes. Free text, the contract link and the vendor's place are left to the landed file.
--- The `source_rows` var picks the rows: the landed file or the committed sample of real rows.
+-- One row per City contract row, typed: the original award or a revision, whose amount is the
+-- change it makes (negative takes money off).
 select
     purchase_order_contract_number as contract_number,
     revision_number,

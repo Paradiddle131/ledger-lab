@@ -1,44 +1,6 @@
-"""The purposes acted out: each persona reads a product's rows only through its purposes' tables.
-
-`access/purposes.yaml` names, per kind of work, the columns of each product table it needs and the
-personas that do it; the compiler stores each purpose's columns as `<purpose>.<table>` in the
-persona's database, and not the table itself. Here each persona's database is checked against
-its purposes and aggregate grants, reading `duckdb_tables()`, `duckdb_views()`,
-`duckdb_columns()`, `duckdb_functions()`, `duckdb_types()`, `duckdb_sequences()`,
-`duckdb_constraints()`, `duckdb_indexes()` and `duckdb_schemas()` by qualified name. The check
-flags:
-- a purpose table missing, not answering a query of the purpose's columns, holding a column the
-  purpose does not list, stored as a view, or holding a column in another type than the source's;
-- an aggregate table missing, stored as a view, holding other columns, a column in another type
-  than the aggregate's, a group twice, or a group whose payees are null or under the minimum;
-- a table or view of the persona's catalog, in any schema, that no purpose or aggregate gives it;
-- a macro, a type that is not internal, a sequence, a constraint, an index, a schema other than
-  `main` and the persona's purpose schemas, a comment on a table, view or column, and a column
-  default, a generated column among them (DuckDB reports its expression as the column's default).
-Its limits:
-- of what those functions report it compares names, column types and whether each entry is a
-  table or a view, and checks whether a comment or a column default is there, not what it says;
-  it queries each purpose table for the purpose's listed columns and checks only that the query
-  answers; in an aggregate table it also counts the rows and the distinct groups, and compares
-  each group's payees with the minimum;
-- it does not look at which rows a purpose table holds or how many: one holding another entity's
-  rows, or each row twice, passes it; the entity filter is checked elsewhere:
-  `tests/access/test_compile.py`, `tests/access/test_visibility.py` and
-  `tests/access/test_identities.py` go red when it is dropped from the purpose tables, and
-  `tests/access/test_compile.py` when it is dropped from the aggregate tables;
-- it does not look at which entities' rows an aggregate table is grouped from: one built from
-  rows of entities the persona's grant does not give it passes it, as long as its groups are
-  distinct and no group's payees are null or under the minimum; of the tests `make test` runs, only
-  `tests/access/test_compile.py` goes red when the entity filter is dropped from the aggregate
-  tables;
-- it does not look at the values a purpose table's listed column holds: a listed column
-  overwritten with another listed column's values passes it;
-- of the catalogue it reads only the functions above and `current_database()`.
-The same check is run on databases a broken compiler would build, at least one for each item
-flagged above and one for each catalogue function above, and `current_database()`, shadowed by
-a stored macro of its name, and goes red on each. The absent columns are worked out here from
-the source's columns, and the columns the metric owner's aggregate of the group totals must hold,
-from the metrics' semantic model, apart from the catalogue.
+"""The purposes acted out: each persona's database checked against its purposes and grants.
+Flags a purpose or aggregate table that differs from its grant, an extra catalogue object, or a plan
+the compiler would break. Row contents and listed values are not read here: `test_compile.py` does.
 """
 
 import copy
@@ -80,8 +42,7 @@ REFUSED = (duckdb.CatalogException, duckdb.BinderException)
 
 
 def product_columns(access: Doc, warehouse: Path) -> dict[str, list[str]]:
-    """Each product table with its columns as the source holds them: what a reader of the product
-    read before purposes."""
+    """Each product table's columns as the source holds them, before purposes."""
     schema = source_schema(warehouse)
     return {
         table: [c for c, _ in schema[table]]
@@ -92,8 +53,7 @@ def product_columns(access: Doc, warehouse: Path) -> dict[str, list[str]]:
 
 @dataclass(frozen=True)
 class Shape:
-    """An aggregate table as its grant shows it: its columns with their types, the ones it groups
-    by, the column counting each group's payees and the fewest a group may hold."""
+    """An aggregate table as its grant shows it: grain, sums, payees and the minimum group."""
 
     types: tuple[tuple[str, str], ...]
     keys: tuple[str, ...]
@@ -106,7 +66,7 @@ class Shape:
 
 
 def product_types(access: Doc, warehouse: Path) -> dict[str, dict[str, str]]:
-    """Each product table with its columns' types as the source holds them."""
+    """Each product table's column types as the source holds them."""
     schema = source_schema(warehouse)
     return {
         table: dict(schema[table])
@@ -125,10 +85,7 @@ def sum_type(kind: str) -> str:
 def aggregate_columns(
     access: Doc, aggregates: Doc, persona: str, kinds: dict[str, dict[str, str]]
 ) -> dict[str, Shape]:
-    """The persona's aggregate tables, each as its aggregate grant shows it: the tables of `main`
-    it may hold, worked out from the aggregates catalogue and the source's types apart from the
-    compiler. A key keeps the source's type, a sum takes DuckDB's type for that sum, and the
-    payees are a count (BIGINT) or the largest of the source's own counts."""
+    """Aggregate tables' columns: keys keep their type, sums DuckDB's sum type, payees BIGINT."""
     granted = {
         g["product"]
         for g in access["grants"]
@@ -140,7 +97,7 @@ def aggregate_columns(
             continue
         for view in entry["tables"]:
             if view["from"] not in kinds:
-                continue  # the models build no table of it yet
+                continue
             source = kinds[view["from"]]
             keys, sums = list(view["group_by"]), list(view["sum"])
             if entry["entity_rows"]:
@@ -160,8 +117,7 @@ def aggregate_columns(
 
 @dataclass(frozen=True)
 class Expected:
-    """What the persona's purposes and aggregate grants give it: each purpose table, by (schema,
-    table), with its purpose and its columns' types; each aggregate table; and its schemas."""
+    """What the persona's purposes and aggregate grants give it, by table, columns and schema."""
 
     tables: dict[tuple[str, str], tuple[str, dict[str, str]]]
     aggregated: dict[str, Shape]
@@ -190,7 +146,7 @@ def name(purpose: str, table: str) -> str:
 
 
 def answers(db: duckdb.DuckDBPyConnection, sql: str) -> bool:
-    """Whether the persona's connection answers the query; a missing table or column is a no."""
+    """Whether the connection answers the query; a missing table or column is a no."""
     try:
         db.execute(sql).fetchall()
     except REFUSED:
@@ -198,15 +154,13 @@ def answers(db: duckdb.DuckDBPyConnection, sql: str) -> bool:
     return True
 
 
-# The catalogue functions are called by qualified name, so a macro stored in the persona's database
-# under the same name does not stand in for them; a broken-database case pins each one.
+# Qualified names: a stored macro of the same name cannot stand in for these.
 CATALOG = "system.main.current_database()"
 
 
 @dataclass(frozen=True)
 class Held:
-    """A table or view of the persona's catalog as the catalogue shows it: its kind, its comment,
-    and each column's type, comment and default."""
+    """A table or view as the catalogue shows it: kind, comment, column types and defaults."""
 
     kind: str
     comment: str | None
@@ -214,8 +168,7 @@ class Held:
 
 
 def held(db: duckdb.DuckDBPyConnection) -> dict[tuple[str, str], Held]:
-    """Each table and view of the persona's own catalog, as (schema, name) lowercased as DuckDB
-    compares names, read from `duckdb_tables()`, `duckdb_views()` and `duckdb_columns()`."""
+    """Each table and view of the persona's catalog, as (schema, name) lowercased."""
     rows = db.execute(
         "select lower(t.schema_name), lower(t.table_name), t.kind, t.comment,"  # noqa: S608
         " lower(c.column_name), c.data_type, c.comment, c.column_default"
@@ -244,12 +197,9 @@ def stored(
     tables: dict[tuple[str, str], Held],
     schemas: frozenset[str],
 ) -> list[str]:
-    """What the persona's own catalog holds beside its tables' and views' names and columns, from
-    the catalogue functions named here: a function (`duckdb_functions()`, so any macro), a type
-    that is not internal (`duckdb_types()`), a sequence (`duckdb_sequences()`), a constraint
-    (`duckdb_constraints()`), an index (`duckdb_indexes()`), a schema other than `main` and the
-    persona's purpose schemas (`duckdb_schemas()`), and a comment on a table, view or column or a
-    column default, a generated column's expression among them (from `held`)."""
+    """Catalogue objects beyond tables and columns: macros, non-internal types, sequences,
+    constraints, indexes, schemas other than `main` and the purpose schemas, comments, defaults.
+    """
     found: list[str] = []
     for macro in names(
         db,
@@ -303,7 +253,7 @@ def stored(
 
 
 def retyped(entry: Held, want: dict[str, str]) -> list[str]:
-    """Each column the table holds in another type than the one wanted, as `column as type`."""
+    """Each column in another type than wanted, as `column as type`."""
     return [
         f"{column} as {entry.columns[column][0]}, not {kind}"
         for column, kind in sorted(want.items())
@@ -312,8 +262,7 @@ def retyped(entry: Held, want: dict[str, str]) -> list[str]:
 
 
 def aggregate_faults(db: duckdb.DuckDBPyConnection, where: str, shape: Shape) -> list[str]:
-    """How a table in `main` departs from the aggregate it stands for: a group held twice, or a
-    group whose payees are null or under the minimum."""
+    """How an aggregate table departs from its grant: a group twice, or payees null or too few."""
     keys = ", ".join(quote(k) for k in shape.keys)
     (rows,) = db.execute(f"select count(*) from {where}").fetchone() or (0,)  # noqa: S608
     distinct = f"select count(*) from (select distinct {keys} from {where})"  # noqa: S608
@@ -331,18 +280,8 @@ def aggregate_faults(db: duckdb.DuckDBPyConnection, where: str, shape: Shape) ->
 
 
 def breaches(db: duckdb.DuckDBPyConnection, persona: str, want: Expected) -> list[str]:
-    """The departures of the persona's database from its purposes and aggregate grants that this
-    reads for, by names and types, and in an aggregate table by its rows, groups and payees:
-    - a purpose table missing, not answering a query of the purpose's columns, holding a column
-      the purpose does not list, stored as a view, or holding a column in another type than the
-      source's;
-    - an aggregate table missing, stored as a view, holding other columns, a column in another
-      type than the aggregate's, a group twice, or a group whose payees are null or under the
-      minimum group;
-    - a table or view of its catalog, in any schema, that no purpose or aggregate gives it;
-    - what `stored` lists.
-    It does not look at a purpose table's rows or its listed columns' values, and of the catalogue
-    reads only the functions `held` and `stored` name and `current_database()`."""
+    """The departures of the persona's database from its purposes and grants: missing, extra,
+    mistyped or misshapen tables, and groups under the minimum. Row contents are not read here."""
     found: list[str] = []
     tables = held(db)
     for (schema, table), (purpose, kinds) in want.tables.items():
@@ -407,7 +346,7 @@ def only(rows: Rows, *names: str) -> Rows:
 
 
 def swap_aggregate(plan: Plan, table: str, columns: tuple[Column, ...]) -> Plan:
-    """The plan with the aggregate table of that name replaced by the source's rows, ungrouped."""
+    """The plan with the named aggregate table replaced by the source's rows, ungrouped."""
     (agg,) = [t for t in plan.tables if isinstance(t, Aggregate) and t.name == table]
     raw = Rows(agg.source, None, columns, "main")
     return Plan(plan.persona, tuple(raw if t is agg else t for t in plan.tables))
@@ -430,8 +369,7 @@ def columns_of(build: Build, schema: str, table: str) -> list[tuple[str, str]]:
 
 
 def rebuilt_with(schema: str, table: str, extra: str) -> Callable[[Build], list[str]]:
-    """The table written again under its name with its columns, types and rows, and `extra`
-    added to its definition."""
+    """The table rebuilt with `extra` added to its definition."""
 
     def statements(build: Build) -> list[str]:
         where = f"{quote(schema)}.{quote(table)}"
@@ -448,8 +386,7 @@ def rebuilt_with(schema: str, table: str, extra: str) -> Callable[[Build], list[
 
 
 def generated(schema: str, table: str, column: str, value: str) -> Callable[[Build], list[str]]:
-    """The table written again under its name with its columns, types and rows, the column stored
-    as a column generated always as the constant `value`."""
+    """The table rebuilt with the column stored as a generated column of the constant `value`."""
 
     def statements(build: Build) -> list[str]:
         where = f"{quote(schema)}.{quote(table)}"
@@ -469,8 +406,7 @@ def generated(schema: str, table: str, column: str, value: str) -> Callable[[Bui
 
 
 def as_view(schema: str, table: str) -> Callable[[Build], list[str]]:
-    """The table replaced by a view of one row of nulls under its name, its columns and types
-    kept."""
+    """The table replaced by a one-row null view under its name, columns and types kept."""
 
     def statements(build: Build) -> list[str]:
         where = f"{quote(schema)}.{quote(table)}"
@@ -510,8 +446,7 @@ def hidden_by(function: str, where: str) -> str:
     )
 
 
-# Changes made to the built database, with the source attached as the build attaches it: the
-# persona, the statements, and the breaches the check must show, in the order it shows them.
+# Changes made to the built database, in the order the check shows their breaches.
 ALTERED: dict[str, tuple[str, Statements, tuple[str, ...]]] = {
     "copy-a-product-table-under-another-name": (
         "group-controller",
@@ -532,7 +467,6 @@ ALTERED: dict[str, tuple[str, Statements, tuple[str, ...]]] = {
         ("main.close, which no purpose",),
     ),
     "hold-an-aggregate-group-twice": (
-        # Every group the metric owner's payments aggregate keeps, written a second time.
         "metric-owner",
         ["insert into main.payments_by_period select * from main.payments_by_period"],
         ("main.payments_by_period as no aggregate: a group held twice",),
@@ -646,10 +580,7 @@ ALTERED: dict[str, tuple[str, Statements, tuple[str, ...]]] = {
         ("holds group_close.group_totals_left_out as a view",),
     ),
     "store-an-aggregate-table-with-other-columns": (
-        # The metric owner's payments in aggregate, stored as the product's rows of untagged
-        # columns by that name. The group totals by entity show every column of their source
-        # table, so their rows stored whole are caught by their types and groups instead
-        # (`store-an-aggregate-table-ungrouped`).
+        # Group totals stored whole are caught by their types and groups, not by name.
         "metric-owner",
         [
             "drop table main.payments_by_period",
@@ -663,8 +594,6 @@ ALTERED: dict[str, tuple[str, Statements, tuple[str, ...]]] = {
         as_view("main", "payments_by_period"),
         ("main.payments_by_period as no aggregate: a view",),
     ),
-    # Each catalogue function the check reads, shadowed by a stored macro of its name that hides
-    # one object: the check sees the object only while it reads the function by qualified name.
     "hide-a-table-behind-a-macro-named-like-the-catalogue": (
         "group-controller",
         [
@@ -745,7 +674,7 @@ ALTERED: dict[str, tuple[str, Statements, tuple[str, ...]]] = {
 def broken(
     name: str, plans: Callable[[str], Plan], kinds: dict[str, dict[str, str]]
 ) -> tuple[str, Plan, tuple[str, ...]]:
-    """The persona whose plan a change breaks, the broken plan, and the breaches it must show."""
+    """Breaches of a change to a persona's plan."""
     if name in ALTERED:
         persona, _, shown = ALTERED[name]
         return persona, plans(persona), shown
@@ -756,7 +685,7 @@ def broken(
 def broken_plan(
     name: str, plans: Callable[[str], Plan], kinds: dict[str, dict[str, str]]
 ) -> tuple[str, Plan, str | tuple[str, ...]]:
-    """The persona whose plan a change to the plan breaks, the broken plan, and its breaches."""
+    """A persona's plan with one change made to it, and its breaches."""
     if name == "leave-the-base-table-in":
         plan = plans("accountant-chicago")
         whole = dataclasses.replace(payments_of(plan), purpose="main")
@@ -777,13 +706,11 @@ def broken_plan(
         )
     if name == "give-one-column-of-another-purposes-table":
         plan = plans("group-controller")
-        # Audit's payments, holding only the document number: none of group close's columns.
         other = dataclasses.replace(payments_of(plan), purpose="audit")
         other = dataclasses.replace(other, columns=(Column("document_number", "VARCHAR", "clear"),))
         shown = ("audit.payments, which no", "holds the schema audit")
         return plan.persona, Plan(plan.persona, (*plan.tables, other)), shown
     if name == "give-a-table-its-purpose-does-not-list":
-        # A table of a product the accountant reads in aggregate, under its own purpose's schema.
         plan = plans("accountant-chicago")
         extra = Rows(
             "group_totals_left_out",
@@ -810,7 +737,6 @@ def broken_plan(
         tables = tuple(wider if t is rows else t for t in plan.tables)
         return plan.persona, Plan(plan.persona, tables), "reads contract_number in"
     if name == "store-an-aggregate-table-ungrouped":
-        # The aggregate's own columns, but the source's rows, one group-totals row each.
         totals = kinds["group_totals"]
         plan = plans("accountant-chicago")
         (agg,) = [t for t in plan.tables if isinstance(t, Aggregate) and t.name == "group_totals"]
@@ -877,9 +803,7 @@ def test_the_check_goes_red_on_a_database_a_broken_compiler_builds(
     assert all(want in got for want, got in zip(shown, found, strict=True)), found
 
 
-# The columns the purposes leave out of each persona's purpose tables, worked out from the source's
-# columns: before purposes, a persona with a row grant on a product read every column of every
-# table of it.
+# Before purposes, a row grant read every column of every table of the product.
 ABSENT_COLUMNS = {
     "group-controller": {
         "payments": [
@@ -892,7 +816,6 @@ ABSENT_COLUMNS = {
             "vendor_person_key",
             "document_reference",
         ],
-        # Period close needs no contract, so none of the reconciliation's columns.
         "chicago_contract_reconciliation": [
             "entity_id",
             "contract_number",
@@ -922,8 +845,7 @@ ABSENT_COLUMNS = {
 
 
 def absent_columns(access: Doc, purposes: Doc, base: dict[str, list[str]]) -> dict[str, Any]:
-    """Per persona and product table, the columns it read before purposes and its purposes' tables
-    no longer hold."""
+    """Columns a persona read before purposes that its purpose tables no longer hold."""
     tables = {p["id"]: p.get("tables", []) for p in access["data_products"]}
     found: dict[str, dict[str, list[str]]] = {}
     for grant in access["grants"]:
@@ -955,9 +877,7 @@ def test_the_columns_absent_from_each_persona_s_purpose_tables(
 def test_the_group_controller_s_organisation_name_is_empty_exactly_on_payments_to_a_person(
     as_persona: AsPersona, warehouse: Path
 ) -> None:
-    """Group close holds neither `vendor_is_hashed` nor the row key, and holds the organisation
-    paid: over the sample, the payments with no organisation name are exactly those to a person,
-    compared as a multiset of entity, date, amount and that flag."""
+    """Over the sample, payments with no organisation name are exactly those to a person."""
     controller = as_persona("group-controller")
     for absent in ("vendor_is_hashed", "payment_key"):
         with pytest.raises(duckdb.BinderException):
@@ -988,8 +908,7 @@ def test_payment_review_and_audit_are_the_purposes_that_list_every_column_of_the
 
 
 def semantic_columns(table: str, columns: list[str]) -> set[str]:
-    """The columns of the table the metrics' semantic model over it reads, by name or in an
-    expression."""
+    """The columns the metrics' semantic model reads, by name or in an expression."""
     doc = yaml.safe_load((REPO / "semantics/metricflow" / f"{table}.yml").read_text())
     (model,) = [m for m in doc["semantic_models"] if m["name"] == table]
     words: set[str] = set()
@@ -1002,8 +921,6 @@ def semantic_columns(table: str, columns: list[str]) -> set[str]:
 def test_the_metric_owner_defines_the_metrics_on_its_aggregate_of_the_group_totals(
     access: Doc, columns: Doc, aggregates: Doc, purposes: Doc, warehouse: Path
 ) -> None:
-    """The metric owner reads the group totals only in aggregate, through no purpose, and its
-    aggregate table of them holds every column the metrics' semantic model reads."""
     assert [p["id"] for p in purposes["purposes"] if "metric-owner" in p["personas"]] == []
     schema = source_schema(warehouse)
     plan = compile_persona(access, columns, aggregates, purposes, "metric-owner", schema)
@@ -1013,9 +930,6 @@ def test_the_metric_owner_defines_the_metrics_on_its_aggregate_of_the_group_tota
     read = semantic_columns("group_totals", base)
     assert len(read) == 9, read
     assert read <= {*totals.group_by, *totals.sums}
-
-
-# The schema refuses a document the compiler could be handed wrong.
 
 
 def schema_errors(doc: Doc) -> list[str]:
@@ -1046,9 +960,6 @@ def test_the_schema_refuses_a_bad_purposes_document(purposes: Doc, change: str, 
     assert schema_errors(doc) == [where]
 
 
-# Over the whole landed build.
-
-
 @pytest.fixture(scope="module")
 def landed_warehouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from ingest.fetch import landing_path
@@ -1059,9 +970,7 @@ def landed_warehouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return built(tmp_path_factory.mktemp("dbt-landed"), "landed", landing_path().resolve()).database
 
 
-# Per persona, each purpose's table it reads: its columns and its rows by entity. The readers of
-# one entity's payments read that entity's rows; the group controller and the auditor every
-# entity's; the Dutch government's payments have no rows.
+# Each purpose table's rows follow the entity grants; the Dutch government's has none.
 CHICAGO = {"chicago": 475609}
 UK = {"uk-transport": 31103}
 SPANS = {"chicago": 93, "uk-transport": 12, "nl-government": 3}
@@ -1118,7 +1027,6 @@ def test_each_persona_reads_its_purposes_over_the_landed_build(
             print(f"  {persona} {table}: {n} columns, {rows}")
     assert found == []
     assert read == LANDED_READ
-    # The rows counted again in the source, read with full rights.
     with duckdb.connect(str(landed_warehouse), read_only=True) as db:
         for table, want in (("payments", {**CHICAGO, **UK}), ("group_totals", SPANS)):
             got = db.execute(f"select entity_id, count(*) from {table} group by 1").fetchall()  # noqa: S608

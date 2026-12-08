@@ -1,8 +1,5 @@
--- The landed budget statements, every column as landed, then what the suite's rules read: the year
--- and amount as numbers, how many moments each served row has, the article a row shares with
--- another served row, whether a name is doubly encoded or has spaces at its edges, whether the
--- amount is zero or negative, and, as one text, the years and moments at which the file serves
--- no non-zero figure at all.
+-- Quality flags over the landed Dutch budget statements: each row as landed, plus the typed
+-- values and per-row rule columns the suite reads.
 select
     *,
     try_cast(Begrotingsjaar as integer) as year_number,

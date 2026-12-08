@@ -1,4 +1,3 @@
--- Chicago's and the Dutch government's fiscal year is the calendar year: period n is month n.
 select
     entity_id,
     calendar_date

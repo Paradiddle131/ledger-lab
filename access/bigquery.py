@@ -1,33 +1,7 @@
-"""Acting as a persona on BigQuery: a token minted by impersonation, and capped queries with it.
+"""Acting as a persona on BigQuery: an impersonated token, and capped queries with it.
 
-The token comes from `gcloud auth print-access-token --impersonate-service-account`, run as the
-login of the machine the test runs on, never from a key file, and lives only in memory. The one
-identity `platform/gcp/identities.tf` lets mint persona tokens is the agent account, so the login
-reaches the persona's account through it: the chain is the agent account, named in
-`LEDGER_LAB_AGENT_ACCOUNT` by its account id (the part before the @) or by its whole address in the
-lab's project, then the persona's account, and the login needs only
-`iam.serviceAccounts.implicitDelegation` on the agent account. With the variable unset
-the login mints the persona's token itself, which only the agent account may do.
-
-Behind the cloud session's proxy the Authorization header on `*.googleapis.com` is replaced with
-the session's own credential, so a query made there runs as the agent account whatever token it
-carries; the persona queries run off that proxy, on the owner's machine, and each test reads
-`SESSION_USER()` to show whose identity BigQuery saw.
-
-A query goes to the `jobs.query` REST method as standard SQL, uncached, under a byte cap fixed in
-code that no setting raises (a persona's, or the publish's in `access/row_policies.py`), which a
-caller may lower for one query and never raise (the own agent's turn, `agent/bigquery.py`), and runs
-where the tables it reads are; it may bind named parameters and set job labels. Its answer gives
-each cell as text with its type, the bytes billed, the job's reference and its end time, in one page
-or not at all, and a query refused as over the cap can be read again in parts of its columns
-(`in_parts`). A dataset's listing, a table's metadata and a job's labels read back by its creator
-(`tables.list`, `tables.get`, `jobs.get`) are free metadata reads with the same token, and so is a
-dry run (`dry_run`: `jobs.insert` with `configuration.dryRun`, which runs no query and bills
-nothing), read for the tables, logical views, routines and property graphs BigQuery resolves the
-SQL's names to (`statistics.query.referencedTables`, `referencedLogicalViews`, `referencedRoutines`,
-`referencedPropertyGraphs`), its statement's type and the job's user. A refusal reports BigQuery's
-HTTP status and reason, and a failed mint `gcloud`'s exit status, or that it timed out or could not
-run, never their messages or the command, which name the project and the accounts.
+The token comes from `gcloud auth print-access-token` and lives only in memory. Behind the cloud
+session's proxy the Authorization header is replaced, so persona queries must run off it.
 """
 
 import re
@@ -43,8 +17,7 @@ from urllib.parse import quote
 import httpx
 
 AGENT_VARIABLE = "LEDGER_LAB_AGENT_ACCOUNT"
-# A persona query reads a sample-sized product or none; BigQuery bills at least 10 MB for each
-# table a query reads, so this cap admits a few small tables and stays far inside the free tier.
+# BigQuery bills at least 10 MB per table read, so this admits a few small tables in the free tier.
 MAX_BYTES_BILLED = 100_000_000
 QUERY_TIMEOUT_MS = 30_000
 ENDPOINT = "https://bigquery.googleapis.com/bigquery/v2/projects/{project}/queries"
@@ -67,8 +40,6 @@ def service_account(account_id: str, project: str) -> str:
 
 
 def agent_id(value: str, project: str) -> str:
-    """The agent account's id from `LEDGER_LAB_AGENT_ACCOUNT`, which names it by its id or by its
-    whole address in the lab's project; an address in another project is refused."""
     agent = value.strip()
     if "@" in agent:
         agent, _, domain = agent.partition("@")
@@ -80,8 +51,6 @@ def agent_id(value: str, project: str) -> str:
 
 
 def chain(persona_account: str, project: str, env: Mapping[str, str]) -> list[str]:
-    """The accounts the mint goes through, the persona's last: the agent account first when
-    `LEDGER_LAB_AGENT_ACCOUNT` names it."""
     agent = env.get(AGENT_VARIABLE, "").strip()
     if not agent:
         return [persona_account]
@@ -93,7 +62,6 @@ def _run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
 
 
 def mint(accounts: Sequence[str], run: Runner = _run) -> str:
-    """A short-lived access token for the last account, through the ones before it."""
     gcloud = shutil.which("gcloud") or "gcloud"
     command = [
         gcloud,
@@ -102,8 +70,7 @@ def mint(accounts: Sequence[str], run: Runner = _run) -> str:
         f"--impersonate-service-account={','.join(accounts)}",
         "--verbosity=error",
     ]
-    # A timeout's text holds the command, which names the accounts and the project; an OS error's
-    # names gcloud's path, which can name the login's home.
+    # Their messages name the accounts, project or home directory, so none is passed on.
     try:
         done = run(command)
     except subprocess.TimeoutExpired:
@@ -120,29 +87,16 @@ def mint(accounts: Sequence[str], run: Runner = _run) -> str:
 
 @dataclass(frozen=True)
 class Answer:
-    # Each row's cells as BigQuery's REST answer gives them: text, or None for a null.
     rows: list[tuple[Any, ...]]
     bytes_processed: int
-    # Each cell's type as the answer's schema names it (`STRING`, `INTEGER`, `NUMERIC` and the
-    # like), empty when the answer carries no schema.
     types: tuple[str, ...] = ()
-    # The bytes the job billed (`totalBytesBilled`), None when the answer does not say.
     bytes_billed: int | None = None
-    # The job's reference as the answer gives it (`projectId`, `location`, `jobId`), empty when
-    # no job was created.
     job: Mapping[str, str] = field(default_factory=dict)
-    # Each cell's column name as the answer's schema names it, empty when it carries no schema.
     columns: tuple[str, ...] = ()
-    # When the job ended (`endTime`, milliseconds since the epoch), in UTC; None when the answer
-    # does not say or says it in another form.
     ended: datetime | None = None
 
 
 def query_parameters(parameters: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Named query parameters as `jobs.query` takes them: a string as `STRING`, an integer as
-    `INT64`, a date as `DATE` and a decimal as `NUMERIC`; any other value is refused.
-    `agent.audit.bind` binds strings and integers alone; the adversarial cases' own queries bind
-    the dates and amounts their binds return (`agent/evals/adversarial_on_bigquery.py`)."""
     given = []
     for name, value in parameters.items():
         if isinstance(value, str):
@@ -161,23 +115,16 @@ def query_parameters(parameters: Mapping[str, Any]) -> list[dict[str, Any]]:
     return given
 
 
-# BigQuery's reason for a query refused by its bytes-billed cap, which it refuses before running.
 OVER_CAP = "bytesBilledLimitExceeded"
-# The reason this module gives an answer BigQuery had not finished within the wait; not one of
-# BigQuery's, since the call itself succeeded.
+# Set by this module, not BigQuery: the call succeeded but the job had not finished.
 UNFINISHED = "jobIncomplete"
-# The most tables one dataset's listing may return; a listing that runs past it is refused.
 LISTED = 1000
 
 
 def in_parts[T](
     read: Callable[[tuple[str, ...]], T], columns: Sequence[str], keep: Sequence[str]
 ) -> list[tuple[tuple[str, ...], T]]:
-    """`read` over the columns, or, where BigQuery refuses it as over the bytes-billed cap (a
-    query bills every row of each column it names, whatever the row access policies leave), over
-    parts of them split in two, each part keeping the `keep` columns, so the cap stays as it is and
-    no part bills more than it allows. Any other refusal, or a part that cannot be split further,
-    is raised."""
+    """Reads over `columns`, split in parts when BigQuery refuses the whole as over the byte cap."""
     whole = tuple(columns)
     try:
         return [(whole, read(whole))]
@@ -193,17 +140,11 @@ def in_parts[T](
         ]
 
 
-# A table, view or routine as BigQuery's job statistics name it: its project, dataset and id.
 Ref = tuple[str, str, str]
 
 
 @dataclass(frozen=True)
 class DryRun:
-    """What a dry run of a query reports: the tables, logical views and routines BigQuery resolved
-    its names to, each by project, dataset and id, how many property graphs it names, its
-    statement's type, and the address of the user BigQuery ran the dry run as, the last two None
-    when the answer does not say."""
-
     tables: tuple[Ref, ...]
     views: tuple[Ref, ...]
     routines: tuple[Ref, ...]
@@ -213,7 +154,6 @@ class DryRun:
 
 
 def _count(found: Any) -> int:
-    """How many entries a dry run's list holds; raises on any other shape."""
     if found is None:
         return 0
     if not isinstance(found, list):
@@ -222,7 +162,6 @@ def _count(found: Any) -> int:
 
 
 def _paths(found: Any, key: str) -> tuple[Ref, ...]:
-    """Each reference of a dry run's list, each part text; raises on any other shape."""
     if found is None:
         return ()
     if not isinstance(found, list):
@@ -241,8 +180,6 @@ def _paths(found: Any, key: str) -> tuple[Ref, ...]:
 
 
 class PersonaSession:
-    """Queries on the lab's BigQuery that carry one persona's token."""
-
     def __init__(
         self,
         project: str,
@@ -252,7 +189,7 @@ class PersonaSession:
     ) -> None:
         self._url = ENDPOINT.format(project=quote(project, safe=""))
         self._max_bytes_billed = max_bytes_billed
-        # httpx.Headers masks the Authorization value in its repr, which a traceback's locals show.
+        # httpx.Headers masks the token in its repr, so tracebacks do not show it.
         self._headers = httpx.Headers({"Authorization": f"Bearer {token}"})
         self._client = client
 
@@ -265,11 +202,7 @@ class PersonaSession:
         max_bytes_billed: int | None = None,
         timeout_ms: int | None = None,
     ) -> Answer:
-        """Run `sql` under the session's byte cap, or under `max_bytes_billed` where given, which
-        may lower that cap and never raise it. `parameters` are bound by name (`@<name>`);
-        `labels` are set on the job, which is then always created (`JOB_CREATION_REQUIRED`), since
-        a query BigQuery answers without a job carries no label; `timeout_ms` bounds both the wait
-        and the job (`jobTimeoutMs`, which BigQuery documents it tries, and may fail, to hold)."""
+        """Run under the byte cap. Labels force a job, as a job-less answer carries none."""
         cap = self._max_bytes_billed if max_bytes_billed is None else max_bytes_billed
         if (
             isinstance(cap, bool)
@@ -331,11 +264,6 @@ class PersonaSession:
         labels: Mapping[str, str] | None = None,
         max_bytes_billed: int | None = None,
     ) -> DryRun:
-        """Dry-run `sql` (`jobs.insert` with `configuration.dryRun`, as standard SQL, uncached,
-        under the session's byte cap or a lower `max_bytes_billed`, with `labels`): BigQuery
-        validates it and resolves its names, runs nothing and bills nothing. Raises
-        `PersonaQueryError` with BigQuery's status and reason when it refuses the SQL, and on an
-        answer of another shape."""
         cap = self._max_bytes_billed if max_bytes_billed is None else max_bytes_billed
         if (
             isinstance(cap, bool)
@@ -387,7 +315,6 @@ class PersonaSession:
         )
 
     def _get(self, path: str) -> dict[str, Any]:
-        """A metadata read (`tables.list`, `tables.get`): free, and refused as a query is."""
         url = self._url.removesuffix("/queries") + path
         response = self._client.get(url, headers=self._headers)
         if response.status_code != httpx.codes.OK:
@@ -403,8 +330,6 @@ class PersonaSession:
         return answer
 
     def job_labels(self, job: str, location: str) -> dict[str, str]:
-        """The labels of a job this identity ran (`jobs.get`, which a job's creator may call with
-        `bigquery.jobs.create` alone), a free metadata read."""
         answer = self._get(f"/jobs/{quote(job, safe='')}?location={quote(location, safe='')}")
         labels = (answer.get("configuration") or {}).get("labels") or {}
         if not isinstance(labels, dict):
@@ -412,8 +337,6 @@ class PersonaSession:
         return {str(k): str(v) for k, v in labels.items()}
 
     def tables(self, dataset: str) -> list[tuple[str, str]]:
-        """Each table, view or other kind of table a dataset holds, by name with its kind, as
-        BigQuery lists them to this identity (`tables.list`, a free metadata read)."""
         answer = self._get(f"/datasets/{quote(dataset, safe='')}/tables?maxResults={LISTED}")
         if answer.get("nextPageToken"):
             raise PersonaQueryError("the dataset's listing runs past one page")
@@ -426,8 +349,6 @@ class PersonaSession:
             raise PersonaQueryError("the dataset's listing has an unexpected shape") from None
 
     def table(self, dataset: str, table: str) -> tuple[str, list[tuple[str, str]], str | None]:
-        """A table's kind, its columns with their types in order, and a view's stored query, as
-        BigQuery shows them to this identity (`tables.get`, a free metadata read)."""
         answer = self._get(f"/datasets/{quote(dataset, safe='')}/tables/{quote(table, safe='')}")
         try:
             fields = answer.get("schema", {}).get("fields", [])
@@ -440,8 +361,6 @@ class PersonaSession:
 
 
 def _ended(answer: Mapping[str, Any]) -> datetime | None:
-    """The job's end time from a `jobs.query` answer's `endTime`, a count of milliseconds since
-    the epoch given as text; None when absent, not a whole positive count or out of range."""
     value = answer.get("endTime")
     if not isinstance(value, str) or not value.isascii() or not value.isdigit() or not int(value):
         return None

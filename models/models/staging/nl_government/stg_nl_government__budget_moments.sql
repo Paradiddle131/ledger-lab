@@ -1,10 +1,5 @@
--- One row per served row of the Dutch budget statements and budget moment, typed: the year as an
--- integer, the amount in euros as a decimal (the publisher's whole thousands times 1,000, so no
--- figure is rounded), and the chapter and article names with their edge spaces trimmed and the
--- two doubly encoded letters the file serves repaired. Every served year is kept; the mart keeps
--- the years the fiscal calendar covers. Amounts are as the file serves them, wrong or missing
--- figures included. The `source_rows` var picks the rows: the file the fetch kit landed
--- (`landed`) or the committed sample of real landed rows (`sample`).
+-- One row per served Dutch budget row, typed. Amounts are as served, wrong or missing figures
+-- included; the file's thousands become euros exactly, so no figure is rounded.
 {%- set served = landed_or_sample('nl_government', 'budget', 'nl_government_budget_sample') %}
 
 select

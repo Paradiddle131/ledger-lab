@@ -1,63 +1,6 @@
-"""`uv run python -m ingest.load <landed file>...`: load landed files from the landing bucket into
-the warehouse's `landed` dataset, one BigQuery load job per file.
+"""Loads landed files from the landing bucket into the warehouse's `landed` dataset.
 
-Each name must be one a landing step writes a file under (`landed_names`: a source's own step in
-`fetch.STEPS`, a set whose step returns one file, or a member of a set whose step returns files by
-member name) and an object at the root of the lab's landing bucket (`bucket.py`). A member of a set
-whose step returns one file is refused: a quarter of the securities filings, which the fetch kit
-would land alone as the publisher's file, and a month of the transport spend, which the fetch kit
-refuses to land alone because it names people and has no step of its own. What is checked is the
-name; the object's bytes are whatever the bucket holds under it. Each landed file is Parquet its
-step wrote: text columns as the publishers' text, typed columns only where the step typed them; the
-load keeps the file's own schema, so no delimiter, quoting, header or encoding rule can split a row
-differently from the landing. Column names are kept as they are; BigQuery refuses a Parquet column
-whose name holds a dot, so the steps land none (the legal-entity register's `Entity.LegalName` lands
-as `Entity_LegalName`). A file lands as the table named after it with underscores for its hyphens
-(`chicago-contracts` as `landed.chicago_contracts`), replaced whole (WRITE_TRUNCATE) so a re-run is
-idempotent, and a job that meets a single bad record fails and leaves the table as it was. Each
-file's table is loaded in turn; a failure stops before the next.
-
-Refused before any call: a project other than the one `LEDGER_LAB_GCP_PROJECT` names (read through
-`platform/gcp_project.py`, never the session's `GCP_PROJECT`), every project in a session that
-carries a `GCP_PROJECT`, whose credential is another lab's, a location in
-`LEDGER_LAB_BQ_LOCATION` outside the free-tier regions `platform/gcp/variables.tf` allows, and a
-name that is not in `landed_names` (hidden objects and the lock among them). Refused before any
-load: a landing bucket whose lock another landing or load holds, and a name the bucket does not
-hold. The load holds the landing's own lock (`Bucket.lock`) for its whole run, so no landing
-replaces an object while the set loads and no load starts during a landing; it releases the lock
-when it ends, on a failure too, and a killed load leaves it behind, as a killed landing does, for an
-operator to delete by hand once nothing runs.
-
-Load jobs from Cloud Storage bill nothing, and the loader runs no streaming insert. Before the first
-load and after each load it lists `landed` (`bq ls`) and describes each listed table (`bq show`),
-which bill nothing, and refuses to go on when the listing leaves out a table this run has loaded (an
-empty listing included), when a `bq show` answer gives a row or byte count that is not a JSON
-string of ASCII digits (`count`; a negative count is one such), or when the stored total is above
-`STORAGE_CAP` bytes, far inside BigQuery's free 10 GiB; a run that starts above the cap loads
-nothing. A table this run loaded counts at the larger of the bytes its `bq show`
-gave right after its load and the bytes the later `bq show` gives. A table this run did not load
-counts only as the listing and its `bq show` report it: the cap trusts `bq ls` for those.
-
-The live comparisons ask BigQuery three things of one landed table, each built here from the file's
-name and, for a column, its name as the table's own schema gives it, so a caller names no project,
-dataset or table: the row and non-null counts (`counts`), one column's distinct values
-(`distinct_values`) and a content digest (`digest`). Each query is dry-run first and refused above
-`MAX_BYTES_BILLED`, which also caps the job.
-
-The digest (`digest` on the BigQuery table, `local_digest` on the local file) covers the cells'
-values in column order and the row count, and not the order of the rows, the column names or the
-column types: an INTEGER 10 and a STRING '10' give one text. The live `warehouse` test
-(`check_table` in its tests) compares the column names and types from the table's schema separately.
-Each cell becomes text by one rule (a null is `N`; any other value is `V`, its UTF-8 length in
-bytes, `:` and its text, where an integer is its decimal digits and a boolean `true` or `false`), a
-row is the SHA-256 of its cells' texts in column order, and the digest is the row count with the sum
-of each of the eight 32-bit slices of every row's hash, so a changed cell, two cells swapped between
-rows, or a row dropped and another doubled changes it, the cases the tests run. It is a hash: equal
-digests are strong evidence of the same rows, not proof. Only the types the landing writes have a
-rule (text, integers, booleans); a column of another type is refused.
-
-The calls go through `bq`, whose credential the session's network proxy adds; a failure is reported
-by the file and `bq`'s exit status only, since its messages name the project.
+`python -m ingest.load <landed file>...` runs one load job per file, replacing its table whole.
 """
 
 import json
@@ -76,14 +19,10 @@ from ingest.bucket import LOCK, SCHEME, Bucket, BucketError, bucket_name, cloud_
 DATASET = "landed"
 LOCATION_VARIABLE = "LEDGER_LAB_BQ_LOCATION"
 VARIABLES_TF = Path(__file__).resolve().parent.parent / "platform" / "gcp" / "variables.tf"
-# A landed file's name: lower-case words and digits joined by hyphens, as the fetch kit names them.
 LANDED_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-# The landing is about 52 MB of Parquet; the `landed` dataset stays far below this.
 STORAGE_CAP = 2 * 1024**3
-# Every query's billed bytes, far inside the free 1 TiB a month and the daily query cap.
 MAX_BYTES_BILLED = 1_000_000_000
-# The digest: a row hash's 64 hex digits as eight slices of eight (32 bits each); a sum of one
-# slice over a million rows stays below 2**52, inside BigQuery's INT64 and DuckDB's BIGINT.
+# Eight 32-bit slices: a sum of one over a million rows stays inside INT64.
 SLICES = 8
 SLICE = 8
 
@@ -94,12 +33,13 @@ class LoadError(Exception):
     """A load was refused or failed; the message names files and tables, never the project."""
 
 
+# Errors name the file and bq's exit status only: bq's own messages name the project.
 def run_tool(command: Sequence[str]) -> str:
     return subprocess.run(command, capture_output=True, text=True, check=True).stdout  # noqa: S603
 
 
 def free_regions() -> tuple[str, ...]:
-    """The free-tier regions `platform/gcp/variables.tf`'s `region` validation allows."""
+    """The free-tier regions `platform/gcp/variables.tf` allows."""
     found = re.search(r"contains\(\[([^\]]*)\],\s*var\.region\)", VARIABLES_TF.read_text())
     if found is None:
         raise LoadError(f"no region validation in {VARIABLES_TF.name}")
@@ -118,10 +58,8 @@ def location(env: Mapping[str, str]) -> str:
 
 
 def landed_names() -> frozenset[str]:
-    """The names a landing step writes a file under: each source with its own step (`STEPS`), each
-    set whose step is declared to return one file (`bytes`), and the recorded members of each set
-    whose step is declared to return files by member name (a `dict`). A set whose step declares
-    anything else adds no name."""
+    """The names a landing step writes a file under: sources with a step, sets returning one file,
+    and members of sets returning files by name."""
     from ingest.fetch import SET_STEPS, SOURCES, STEPS, load_sources
 
     sources = load_sources(SOURCES)
@@ -136,7 +74,6 @@ def landed_names() -> frozenset[str]:
 
 
 def table_name(name: str, landed: frozenset[str] | None = None) -> str:
-    """The `landed` table a landed file loads into."""
     if not LANDED_NAME.fullmatch(name) or name not in (landed or landed_names()):
         raise LoadError(f"{name!r} is not a landed file's name")
     return name.replace("-", "_")
@@ -147,7 +84,6 @@ def bq(project: str, where: str, *command: str) -> list[str]:
 
 
 def load_command(project: str, where: str, bucket: str, name: str) -> list[str]:
-    """One load job: the landed object, as Parquet, replacing its table, with no bad record."""
     return bq(
         project,
         where,
@@ -171,8 +107,6 @@ def list_command(project: str, where: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Table:
-    """A loaded table's metadata: its rows, its stored bytes and its columns with their types."""
-
     name: str
     table: str
     rows: int
@@ -180,34 +114,25 @@ class Table:
     columns: tuple[tuple[str, str], ...]
 
 
-# A count as `bq --format=json` gives one: a JSON string of ASCII digits, at most 19 of them, the
-# width of BigQuery's INT64 maximum (9223372036854775807).
 COUNT = re.compile(r"[0-9]{1,19}")
 
 
 def count(value: object) -> int:
-    """A count from a `bq` answer, refused with a `ValueError` unless it is a JSON string that
-    `COUNT` matches whole. Refused: a JSON number (`Infinity` and `NaN` among them), a boolean,
-    null, a sign, a fraction, whitespace, an underscore, a digit outside ASCII, an empty string
-    and a string of more than 19 digits. Read through it: `numRows` and `numBytes` of
-    `bq show`, `totalBytesProcessed` of a dry run, and the cells of the counts and digest
-    queries."""
+    """A count from a `bq` answer: a JSON string of ASCII digits, else `ValueError`."""
     if not isinstance(value, str) or not COUNT.fullmatch(value):
         raise ValueError("a count that is no string of ASCII digits")
     return int(value)
 
 
 def summed(value: object) -> int:
-    """A `SUM` cell of a `bq` answer: null, as a sum over no rows answers, is 0; anything else is
-    read by `count`."""
+    """A `SUM` cell of a `bq` answer: null (no rows) is 0."""
     return 0 if value is None else count(value)
 
 
 def described(
     project: str, table: str, answer: str
 ) -> tuple[int, int, tuple[tuple[str, str], ...]]:
-    """Rows, bytes and columns of the table `bq show` describes, refused unless it is
-    `<lab project>.landed.<table>` and each count passes `count`."""
+    """Rows, bytes and columns from a `bq show` answer, refused if it names another table."""
     try:
         shown: Any = json.loads(answer)
         reference = shown["tableReference"]
@@ -259,10 +184,7 @@ def lab(env: Mapping[str, str]) -> tuple[str, str]:
 
 
 def stored(project: str, where: str, run: Runner, loaded: Mapping[str, int]) -> int:
-    """The bytes the tables `bq ls` lists in `landed` hold, from free metadata, each table listed
-    once counted once. `loaded` is the bytes each table this run loaded held right after its load,
-    by table: a listing that leaves one of them out is refused, and each counts at the larger of
-    that and its bytes now."""
+    """Stored bytes of `landed` tables, from free metadata; `loaded` counts at its larger size."""
     answer = call(run, "list the landed tables", list_command(project, where))
     try:
         listed: Any = json.loads(answer) if answer.strip() else []
@@ -289,8 +211,7 @@ def load(
     run: Runner = run_tool,
     fs: AbstractFileSystem | None = None,
 ) -> list[Table]:
-    """Load each landed file into its `landed` table, in turn, holding the landing's lock, and
-    describe the tables."""
+    """Loads the named files in turn under the landing's lock, describing each table."""
     if not names:
         raise LoadError("name at least one landed file")
     if len(set(names)) != len(names):
@@ -340,8 +261,7 @@ def load(
 
 
 def _query(project: str, where: str, sql: str, run: Runner) -> list[dict[str, Any]]:
-    """A standard SQL query's rows, after a dry run shows it bills at most `MAX_BYTES_BILLED`, and
-    under that cap."""
+    """Rows of a standard SQL query, run only after a dry run bills at most `MAX_BYTES_BILLED`."""
     flags = ["--nouse_legacy_sql", f"--maximum_bytes_billed={MAX_BYTES_BILLED}"]
     dry = call(
         run,
@@ -369,7 +289,7 @@ def _query(project: str, where: str, sql: str, run: Runner) -> list[dict[str, An
 
 
 def _one_row(project: str, where: str, sql: str, run: Runner) -> dict[str, Any]:
-    """The one row of a query that answers one, refused when the answer holds another number."""
+    """The one row of a query, refused for any other count."""
     rows = _query(project, where, sql, run)
     if len(rows) != 1:
         raise LoadError(f"the query answered {len(rows)} rows, not one")
@@ -378,8 +298,6 @@ def _one_row(project: str, where: str, sql: str, run: Runner) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Asked:
-    """One landed table to ask of: where it is and its columns, from its own `bq show`."""
-
     project: str
     where: str
     table: str
@@ -390,7 +308,7 @@ class Asked:
         return f"`{self.project}.{DATASET}.{self.table}`"
 
     def column(self, name: str) -> str:
-        """A column of the table, quoted; refused unless the table's schema names it."""
+        """A column of the table, quoted; refused unless its schema names it."""
         if name not in {c for c, _ in self.columns} or "`" in name or "\\" in name:
             raise LoadError(f"{DATASET}.{self.table} has no column {name!r}")
         return f"`{name}`"
@@ -404,7 +322,6 @@ def asked(name: str, env: Mapping[str, str], run: Runner) -> Asked:
 
 
 def counts(name: str, env: Mapping[str, str], run: Runner = run_tool) -> tuple[int, list[int]]:
-    """The loaded table's rows and each column's non-null cells, in column order."""
     t = asked(name, env, run)
     cells = ", ".join(f"COUNT({t.column(c)}) AS c{i}" for i, (c, _) in enumerate(t.columns))
     row = _one_row(t.project, t.where, f"SELECT COUNT(*) AS n, {cells} FROM {t.reference}", run)  # noqa: S608
@@ -417,7 +334,6 @@ def counts(name: str, env: Mapping[str, str], run: Runner = run_tool) -> tuple[i
 def distinct_values(
     name: str, column: str, env: Mapping[str, str], run: Runner = run_tool
 ) -> set[str | None]:
-    """One column's distinct values in the loaded table."""
     t = asked(name, env, run)
     sql = f"SELECT DISTINCT {t.column(column)} AS v FROM {t.reference}"  # noqa: S608
     try:
@@ -430,13 +346,11 @@ def distinct_values(
 
 @dataclass(frozen=True)
 class Digest:
-    """A table's rows, and the sum of each 32-bit slice of every row's hash."""
-
     rows: int
     sums: tuple[int, ...]
 
 
-# The text of a cell by its type, in each engine; the cell is `{c}`, already quoted.
+# Cell text by type; `{c}` is the quoted column.
 BIGQUERY_TEXT = {
     "STRING": "{c}",
     "INTEGER": "CAST({c} AS STRING)",
@@ -450,7 +364,6 @@ DUCKDB_TEXT = {
 
 
 def bigquery_digest_sql(reference: str, columns: Sequence[tuple[str, str]]) -> str:
-    """The digest over `reference` in BigQuery's dialect; columns are (quoted name, type)."""
     cells = []
     for c, kind in columns:
         if kind not in BIGQUERY_TEXT:
@@ -468,7 +381,6 @@ def bigquery_digest_sql(reference: str, columns: Sequence[tuple[str, str]]) -> s
 
 
 def duckdb_digest_sql(source: str, columns: Sequence[tuple[str, str]]) -> str:
-    """The same digest over `source` in DuckDB's dialect; columns are (quoted name, type)."""
     cells = []
     for c, kind in columns:
         if kind not in DUCKDB_TEXT:
@@ -487,8 +399,7 @@ def duckdb_digest_sql(source: str, columns: Sequence[tuple[str, str]]) -> str:
 
 
 def digest_of(row: Mapping[str, Any]) -> Digest:
-    """A digest from its query's row, as `bq --format=json` gives one: `n` read by `count`, each
-    slice's sum by `summed`."""
+    """A digest from its query's row: `n` by `count`, each slice's sum by `summed`."""
     try:
         return Digest(count(row["n"]), tuple(summed(row[f"s{i}"]) for i in range(SLICES)))
     except (KeyError, TypeError, ValueError):
@@ -496,7 +407,6 @@ def digest_of(row: Mapping[str, Any]) -> Digest:
 
 
 def digest(name: str, env: Mapping[str, str], run: Runner = run_tool) -> Digest:
-    """The loaded table's digest, in BigQuery."""
     t = asked(name, env, run)
     sql = bigquery_digest_sql(t.reference, [(t.column(c), kind) for c, kind in t.columns])
     return digest_of(_one_row(t.project, t.where, sql, run))

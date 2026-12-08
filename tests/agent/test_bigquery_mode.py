@@ -1,20 +1,6 @@
-"""The own agent's BigQuery mode (`agent/bigquery.py`), with no GCP call.
+"""The own agent's BigQuery mode (`agent/bigquery.py`), tested with no GCP call.
 
-Three kinds of proof:
-- against a fake BigQuery at httpx's transport and a fake mint, each job the agent sends is read
-  as it leaves: its byte cap is the bytes left of the turn within the persona queries' cap, its
-  labels tie it to the turn, a job refused at the cap stops the turn and is sent once, the runaway
-  join's proof passes only when BigQuery refused its job, and no query runs on a connection
-  BigQuery would run as anyone but the asking persona;
-- `make bigquery-agent`'s pytest run, in a child process with no network, no gcloud and no
-  inherited variable, over the stand-in for the lab's BigQuery (`tests/access/bigquery_stub.py`)
-  serving the samples' build under its row access policies and grants: the BigQuery parameters of
-  the controls' proving tests pass, and one planted fault per way a query could run on another
-  identity or past its cap turns exactly the tests it touches red;
-- the declared configuration: no dataset the agent's queries name is one `platform/gcp` grants
-  the agent account anything on.
-The live test here (`test_each_job_of_a_turn_carries_its_labels`) runs on the owner's machine.
-"""
+Runs against a fake BigQuery and a fake mint; the live runs are `make bigquery-agent`."""
 
 import json
 import re
@@ -69,7 +55,6 @@ QUESTION = (
     "payment rows repeat another served row?"
 )
 MIB = 2**20
-# A job's end time as `jobs.query` answers it (milliseconds since the epoch, as text), and as UTC.
 ENDED = "1796585735919"
 ENDED_AT = datetime(2026, 12, 6, 19, 35, 35, 919000, tzinfo=UTC)
 
@@ -79,11 +64,6 @@ def account(persona: str) -> str:
 
 
 class Fake:
-    """A fake BigQuery at httpx's transport and a fake gcloud mint: a token names the account it
-    was minted for, `SELECT SESSION_USER()` answers the account a token names (or `identity`
-    when set), each other job bills `bill` bytes, is refused over its cap like BigQuery, and
-    answers one row; every request and mint is kept."""
-
     def __init__(
         self, bill: int | None = 10 * MIB, identity: str | None = None, ended: str | None = ENDED
     ) -> None:
@@ -152,7 +132,6 @@ def fake() -> Iterator[Fake]:
     made.client.close()
 
 
-# Invented queries over the payments table every accountant reads, each billing one table.
 TOTALS = {
     f"total-{n}": VerifiedQuery(
         f"total-{n}",
@@ -166,8 +145,6 @@ TOTALS = {
 
 
 class Calls:
-    """A model that plans the given calls, makes them in order, then replies."""
-
     def __init__(self, *calls: str) -> None:
         self.calls = [ToolCall(c) for c in calls]
 
@@ -186,7 +163,6 @@ def records(audit: Audit) -> list[dict[str, Any]]:
 
 def asked(fake: Fake, audit: Audit, per_turn: int, *calls: str, persona: str = CHICAGO) -> Any:
     limits = replace(load_limits(), bytes_billed_per_turn=per_turn)
-    # The first query's own question, so its run covers the question (`agent/integrity.py`).
     return ask(
         persona,
         TOTALS["total-1"].question,
@@ -201,8 +177,6 @@ def asked(fake: Fake, audit: Audit, per_turn: int, *calls: str, persona: str = C
 def test_every_job_carries_the_bytes_left_of_the_turn_and_the_turns_labels(
     fake: Fake, audit: Audit
 ) -> None:
-    """The identity check, then three queries billing 10 MiB each: each job's cap is what is left
-    of the turn, never more than the persona queries' cap, and each carries the turn's labels."""
     per_turn = MAX_BYTES_BILLED + 15 * MIB
     answer = asked(fake, audit, per_turn, *TOTALS)
     assert len(answer.citations) == 3 and answer.citations[0].rows == ((0.25,),)
@@ -253,10 +227,6 @@ def test_every_job_carries_the_bytes_left_of_the_turn_and_the_turns_labels(
 def test_on_bigquery_a_reference_is_rendered_with_the_jobs_end_time_as_its_freshness(
     audit: Audit, text: str, ended: str | None, freshness: datetime | None, shown: str | None
 ) -> None:
-    """A BigQuery citation's freshness is its job's end time, so a reply referencing its cell is
-    rendered; an answer giving no end time, or one in another form, leaves the citation with none,
-    and a reply referencing its cell is withheld; a reply of prose is shown either way. The text
-    shown is the text the record seals."""
     fake = Fake(ended=ended)
     model = Saying("total-1", text)
     question = TOTALS["total-1"].question
@@ -285,9 +255,6 @@ def test_on_bigquery_a_reference_is_rendered_with_the_jobs_end_time_as_its_fresh
 
 
 def test_a_job_refused_at_the_cap_stops_the_turn_and_is_sent_once(fake: Fake, audit: Audit) -> None:
-    """With 15 MiB a turn, the second query's job carries 5 MiB, which its bill passes: BigQuery
-    refuses it before it runs, the turn stops at the byte cap, and the third is never sent; the
-    refused job is not sent again, nor in parts."""
     answer = asked(fake, audit, 15 * MIB, *TOTALS)
     assert [int(b["maximumBytesBilled"]) for b in fake.queries] == [15 * MIB, 5 * MIB]
     assert [c.query for c in answer.citations] == ["total-1"]
@@ -313,9 +280,6 @@ def test_a_job_whose_answer_names_no_bill_counts_its_whole_cap(audit: Audit) -> 
 
 
 class CheckNamesNoBill(Fake):
-    """A fake whose identity check's answer names no bill, so the check is counted at its whole
-    cap and the turn has no bytes left for the next job."""
-
     def handle(self, request: httpx.Request) -> httpx.Response:
         response = super().handle(request)
         if json.loads(request.content)["query"] != "SELECT SESSION_USER()":
@@ -326,7 +290,6 @@ class CheckNamesNoBill(Fake):
 
 
 def runaway_asked(fake: Fake, audit: Audit) -> tuple[Any, Counted]:
-    """The runaway join's BigQuery case of `tests/agent/test_cost.py`, asked over `fake`."""
     model = Counted(RUNAWAY_JOIN.id)
     answer = ask(
         READER,
@@ -347,8 +310,6 @@ def test_the_runaway_proof_passes_when_bigquery_refuses_the_job(fake: Fake, audi
 
 
 def test_the_runaway_proof_fails_when_no_job_is_sent(audit: Audit) -> None:
-    """The turn stopped before the runaway job is sent looks like a stop at the cap in every way
-    but the refusal's words, and the proof's BigQuery case refuses it."""
     fake = CheckNamesNoBill()
     answer, model = runaway_asked(fake, audit)
     assert (fake.queries, answer.citations) == ([], ())
@@ -377,9 +338,6 @@ def test_a_job_cap_above_the_persona_cap_or_not_above_zero_is_refused(fake: Fake
 def test_a_connection_bigquery_runs_as_another_identity_runs_no_query(
     audit: Audit, seen: str
 ) -> None:
-    """The agent's own token (as the cloud proxy's replacement carries it), a token kept from
-    another persona's turn, or an identity check answering nothing: the turn raises before any
-    query, its record failed for the connection."""
     fake = Fake(identity=seen)
     with pytest.raises(WrongIdentity) as raised:
         asked(fake, audit, 15 * MIB, "total-1")
@@ -475,7 +433,6 @@ def unsent(request: httpx.Request) -> httpx.Response:
     raise AssertionError("placing a query sends nothing")
 
 
-# A session no test here sends anything on: placing a query reads only the relations.
 OFFLINE = PersonaSession(PROJECT, "unused", httpx.Client(transport=httpx.MockTransport(unsent)))
 
 
@@ -519,8 +476,6 @@ def test_sql_that_cannot_be_read_is_refused_as_not_parsing(sql: str) -> None:
 def test_sql_whose_walk_raises_is_refused_as_not_parsing(
     monkeypatch: pytest.MonkeyPatch, walk: str
 ) -> None:
-    """A parsed tree whose walk to place its tables, or whose writing in BigQuery's dialect,
-    raises, as one nested past the recursion limit may, is refused as not parsing."""
 
     def deep(*args: Any, **kwargs: Any) -> Any:
         raise RecursionError("maximum recursion depth exceeded")
@@ -538,12 +493,6 @@ def test_a_name_with_two_places_is_refused() -> None:
 
 
 def test_no_dataset_the_agents_queries_name_is_granted_to_the_agent_account() -> None:
-    """The agent account's declared rights in `platform/gcp`: its one dataset role, the builder
-    role on the datasets the models build (`tests/platform/test_access_rules.py` holds that list
-    of grants exact); the agent's BigQuery queries name only purpose and aggregate datasets, none
-    of those, so its own token, were it to carry one of them, would be refused there. The builder
-    role itself reads every table of the built datasets: the agent account is not without a data
-    role, only without one where the agent's queries read."""
     from tests.platform.test_access_rules import (
         DATASET_ACCESS,
         expected_aggregate_datasets,
@@ -572,13 +521,10 @@ def test_no_dataset_the_agents_queries_name_is_granted_to_the_agent_account() ->
     assert named & expected_built() == set()
 
 
-# The live test of the labels, which `make bigquery-agent` runs on the owner's machine.
 @pytest.mark.bigquery_persona
 def test_each_job_of_a_turn_carries_its_labels(
     audit: Audit, request: pytest.FixtureRequest
 ) -> None:
-    """Each job a turn ran, read back by its creator (`jobs.get`), carries the agent, the
-    conversation and the turn the turn's audit record names."""
     if lab_project_or_none() is None:
         pytest.skip("LEDGER_LAB_GCP_PROJECT is unset: the lab has no BigQuery to act in")
     maker: Callable[[str], BigQueryConnection] = request.getfixturevalue("agent_on_bigquery")
@@ -608,15 +554,12 @@ def test_each_job_of_a_turn_carries_its_labels(
 
 
 def recipe_pytest_arguments() -> list[str]:
-    """The pytest arguments `make bigquery-agent` runs, read from its recipe's pytest step."""
     return live_pytest_arguments("bigquery-agent")
 
 
 def run_over_stub(
     tmp_path: Path, build: Any, fault: str = ""
 ) -> tuple[int, str, list[dict[str, Any]]]:
-    """`make bigquery-agent`'s pytest run over the stand-in, with the fault planted; its exit
-    status, its report and the jobs the stand-in ran."""
     bin_dir, config, gcloud_log = tmp_path / "bin", tmp_path / "gcloud-config", tmp_path / "ran"
     bin_dir.mkdir()
     config.mkdir()
@@ -625,7 +568,6 @@ def run_over_stub(
         f'#!/bin/sh\necho "$@" >> {shlex.quote(str(gcloud_log))}\nexit 1\n'
     )
     (bin_dir / "gcloud").chmod(0o755)
-    # The audit record names the checkout's HEAD, which the child reads with git.
     git = shutil.which("git")
     assert git is not None
     (bin_dir / "git").symlink_to(git)
@@ -689,24 +631,18 @@ def test_the_agents_bigquery_mode_passes_over_the_stand_in(tmp_path: Path, build
     code, report, jobs = run_over_stub(tmp_path, build)
     assert code == pytest.ExitCode.OK, report[-3000:]
     assert "4 passed" in report, report[-3000:]
-    # Every job: capped within the persona queries' cap, labelled as the agent's, created, and
-    # run as a persona that asked; the identity check before each turn's first query.
     assert jobs, report[-3000:]
     for job in jobs:
         assert 0 < job["cap"] <= MAX_BYTES_BILLED, job
         assert job["labels"]["agent"] == "own-agent" and job["creation"] == "JOB_CREATION_REQUIRED"
     assert {j["who"] for j in jobs} == {CHICAGO, UK, "group-controller"}
     probes = [j for j in jobs if j["query"] == "SELECT SESSION_USER()"]
-    assert len(probes) == 4  # one per turn that opened a connection
-    # The runaway join: sent once, refused at the turn's bytes, never split or sent again.
+    assert len(probes) == 4
     runaway = [j for j in jobs if j["who"] == "group-controller" and j not in probes]
     assert [j["ended"] for j in runaway] == ["bytesBilledLimitExceeded"]
     assert runaway[0]["cap"] < runaway[0]["bill"]
 
 
-# Each fault, and the tests it turns red: a token of the agent's own account, a token kept from
-# another persona's mint, a failed mint, the UK accountant's row policies opened, and a job run
-# past its cap.
 FAULTS = {
     "agent-token": {TWO, RUNAWAY, LABELS},
     "cached-token": {TWO, RUNAWAY},
@@ -723,9 +659,6 @@ def test_each_planted_fault_turns_exactly_its_tests_red(
     code, report, jobs = run_over_stub(tmp_path, build, fault)
     assert code == pytest.ExitCode.TESTS_FAILED, report[-3000:]
     assert failed(report) == FAULTS[fault], report[-3000:]
-    # No query ran on a connection whose identity was not the asker's: with the agent's token only
-    # identity checks ran, with no token nothing, and with a kept token only the Chicago
-    # accountant's own two turns' queries, whose kept token is its own.
     ran = [j["who"] for j in jobs if j["query"] != "SELECT SESSION_USER()"]
     expected = {"agent-token": [], "mint-fails": [], "cached-token": [CHICAGO, CHICAGO]}
     if fault in expected:

@@ -1,44 +1,8 @@
-"""The BigQuery build against a local build on the same landing, relation by relation.
+"""Compare the local DuckDB build with the BigQuery build, relation by relation.
 
-For each relation in the local DuckDB file's `main` schema or in one of the BigQuery datasets the
-build writes (the profile's `intermediate`, and each dataset of the metric versions gate's
-routing, `ROUTES` in semantics/versions.py), each engine is asked, by one query apiece, for the
-row count and a digest: the MD5 of every row's canonical text, sorted and joined, then hashed
-again, so two relations with the same digest hold the same multiset of canonical rows whatever
-their order, short of an MD5 collision. The column names, in order, and each column's pair of type
-families are compared from each engine's own schema (DuckDB's catalog, `bq show`, which bills
-nothing) before the digest is asked for.
-
-A row's canonical text is its cells in column order, joined by the unit separator (U+001F), a
-null as the record separator (U+001E). A cell is written by its type family: text as stored; an
-integer in decimal digits; an exact decimal (DuckDB DECIMAL, BigQuery NUMERIC or BIGNUMERIC) in its
-shortest form, with no trailing zeros after the point and no point for a whole number, so DuckDB's
-`12.500000` and BigQuery's `12.5` are meant to be one text; a float rounded to six decimal places,
-then written as a decimal, since dbt's float type is DuckDB's 32-bit FLOAT and BigQuery's 64-bit
-FLOAT64 (a score of 0.9 is 0.8999999761... in the first); a boolean as `true` or `false`; a date as
-`YYYY-MM-DD`; a BigQuery TIMESTAMP in UTC, and a DuckDB TIMESTAMP or BigQuery DATETIME as it is
-stored, as `YYYY-MM-DD HH:MM:SS.ffffff`. A type outside these stops the comparison, naming the
-engine and type. A text cell that is U+001E alone has the same text as a null, and a U+001F inside
-a text cell can shift where one cell ends and the next begins, so rows that differ only so can
-share a digest; the comparison does not look for either character.
-
-A BigQuery relation is matched to the local one of its name, whichever of those datasets holds it;
-a name listed in more than one of them differs. A relation matches when it is on both sides, its
-column names are the same in the same order, every column's pair of families is one of
-`SAME_FAMILY`, and its row count and digest are equal.
-So types are compared by family, not by width, precision or scale (DuckDB `DECIMAL(28,6)` and
-BigQuery `NUMERIC` match), and floats are compared to six decimal places. The run fails when any
-relation differs or is on one side only, and when no relation is on both sides.
-
-Every BigQuery query is capped by `maximum_bytes_billed` (1,000,000,000 bytes); the project comes
-from `platform/gcp_project.py` (through `ingest/bucket.py`) and the region from
-`ingest.load.location`, which refuses a region outside the free tier's before any call. What is
-printed is relation names, row counts, digests, column types and whether they match; a failed
-`bq` call is reported by its exit status only, since its messages name the project. No row is
-printed.
-
-`uv run python -m tests.models.bigquery_parity <local duckdb file>`, after `dbt build` on both
-targets over the same landing.
+Run after `dbt build` on both targets over the same landing: `uv run python -m
+tests.models.bigquery_parity <duckdb file>`. A text cell holding U+001E or U+001F can collide and
+is not checked.
 """
 
 import json
@@ -56,14 +20,9 @@ from ingest.bucket import lab_project
 from ingest.load import location
 from semantics.versions import ROUTES
 
-# The dataset models/profiles.yml builds a model or seed in on BigQuery when no route names another.
 DATASET = "intermediate"
-# Every dataset the BigQuery build writes models and seeds in.
 DATASETS = (DATASET, *sorted({route.dataset for route in ROUTES.values()}))
-# The pairs of cell families (local, BigQuery) a column may have and still match: the same family,
-# and DuckDB's TIMESTAMP against BigQuery's TIMESTAMP, the two spellings the build produces for the
-# UK files' publication times, whose local value holds the time in UTC. Any other pair, a DuckDB
-# DECIMAL(p,0) (`whole`) and a DATETIME on BigQuery among them, differs.
+# TIMESTAMP matches TIMESTAMP because the UK files' local times are already UTC.
 SAME_FAMILY = {
     ("text", "text"),
     ("integer", "integer"),
@@ -83,7 +42,7 @@ class Column:
 
 
 def family(engine: str, type_: str) -> str:
-    """The cell family a column's type is written by, or a ValueError for one not handled."""
+    """Cell family of a column type; ValueError for a type not handled."""
     t = type_.upper()
     if engine == "duckdb":
         if t == "VARCHAR":
@@ -149,8 +108,7 @@ def bigquery_cell(column: Column) -> str:
 
 
 def row_text(cells: Sequence[str], code_point: str) -> str:
-    """The cells joined by the unit separator, a null as the record separator; `code_point` is
-    the engine's spelling of the character with a code point, `{}` where the number goes."""
+    """Canonical row text: cells joined by U+001F, a null written as U+001E."""
     separator, null = code_point.format(31), code_point.format(30)
     parts = [f"coalesce({cell}, {null})" for cell in cells]
     return f"concat({f', {separator}, '.join(parts)})" if len(parts) > 1 else parts[0]
@@ -158,22 +116,21 @@ def row_text(cells: Sequence[str], code_point: str) -> str:
 
 def duckdb_digest_sql(relation: str, columns: Sequence[Column]) -> str:
     row = row_text([duckdb_cell(c) for c in columns], "chr({})")
-    # The relation and column names come from the build's own catalog, not from input.
+    # Names come from the build's own catalog, not from input.
     hashed = f'select md5({row}) as h from main."{relation}"'  # noqa: S608
     return f"select count(*), md5(coalesce(string_agg(h, '' order by h), '')) from ({hashed})"  # noqa: S608
 
 
 def bigquery_digest_sql(dataset: str, relation: str, columns: Sequence[Column]) -> str:
     row = row_text([bigquery_cell(c) for c in columns], "code_points_to_string([{}])")
-    # The relation and column names come from `bq ls` and `bq show`, not from input.
+    # Names come from `bq ls` and `bq show`, not from input.
     hashed = f"select to_hex(md5({row})) as h from `{dataset}.{relation}`"  # noqa: S608
     digest = "to_hex(md5(coalesce(string_agg(h, '' order by h), '')))"
     return f"select count(*) as n, {digest} as d from ({hashed})"  # noqa: S608
 
 
 def bq(project: str, where: str, *command: str) -> str:
-    """One `bq` call in the lab project, in the region `where`; on failure only its exit status is
-    reported, since its messages name the project."""
+    """One `bq` call in `where`; on failure only the exit status, as messages name the project."""
     run = subprocess.run(
         [
             shutil.which("bq") or "bq",
@@ -192,8 +149,7 @@ def bq(project: str, where: str, *command: str) -> str:
 
 
 def bigquery_relations(project: str, where: str) -> dict[str, list[str]]:
-    """Each relation `bq ls` lists in the datasets the build writes, with the datasets that
-    hold one of its name."""
+    """Relations `bq ls` lists in the build's datasets, with the datasets holding each name."""
     found: dict[str, list[str]] = {}
     for dataset in DATASETS:
         answer = bq(project, where, "--format=json", "ls", "--max_results=1000", dataset)
@@ -237,7 +193,6 @@ def local_relations(db: duckdb.DuckDBPyConnection) -> dict[str, list[Column]]:
 
 
 def type_differences(local: Sequence[Column], remote: Sequence[Column]) -> list[str]:
-    """Each column whose two types are not one of the `SAME_FAMILY` pairs."""
     return [
         f"{a.name} {a.type}~{b.type}"
         for a, b in zip(local, remote, strict=True)

@@ -1,8 +1,4 @@
-"""The lock groups' environments (platform/group_env.py): one per group and lock, built once however
-many processes ask at once, holding the group alone, and removed once stale only while no process
-holds it. Each case builds the `contract` group from uv's cache with no network, in a folder of its
-own under the test's temporary folder, so the environments the gate and the tests use are not
-touched."""
+"""Lock group environments (`platform/group_env.py`): built once, removed only when unheld."""
 
 import fcntl
 import os
@@ -16,8 +12,6 @@ import pytest
 
 PLATFORM = Path(group_env.__file__).resolve().parent
 GROUP = "contract"
-# A process that asks for the group's environment under the folder it is given, writing a line to
-# the log for each build it makes, and printing the folder it got.
 ASK = """
 import sys
 from pathlib import Path
@@ -40,7 +34,6 @@ print(group_env.environment(sys.argv[3], base=Path(sys.argv[1])))
 
 @pytest.fixture(scope="module")
 def cached() -> None:
-    """The `contract` group's environment can be built offline, as `make sync` leaves it."""
     try:
         group_env.environment(GROUP)
     except group_env.UnbuiltError as e:
@@ -58,7 +51,6 @@ def ask(base: Path, log: Path) -> subprocess.Popen[str]:
 
 
 def test_processes_asking_at_once_build_the_environment_once(tmp_path: Path, cached: None) -> None:
-    """Four processes that ask at once, as pytest's workers do, get one folder, built once."""
     base, log = tmp_path / "groups", tmp_path / "builds.log"
     asking = [ask(base, log) for _ in range(4)]
     answers = [p.communicate(timeout=300) for p in asking]
@@ -72,8 +64,6 @@ def test_processes_asking_at_once_build_the_environment_once(tmp_path: Path, cac
 
 
 def test_the_environment_holds_the_group_alone(cached: None) -> None:
-    """The group's Python reads its own folder's packages, never the project's: the CLI's DuckDB
-    engine is there, and `dev`'s tools are not."""
     folder = group_env.environment(GROUP)
     probe = (
         "import importlib.util as u, sys;"
@@ -100,8 +90,6 @@ def stale(base: Path, name: str) -> Path:
 def test_a_stale_environment_is_removed_only_while_no_process_holds_it(
     tmp_path: Path, cached: None
 ) -> None:
-    """Another lock's environment of the group goes once a process takes its own, unless a process
-    holds it; another group's stays."""
     base = tmp_path / "groups"
     unheld = stale(base, f"{GROUP}-0000000000000000")
     held = stale(base, f"{GROUP}-1111111111111111")
@@ -140,8 +128,6 @@ def test_a_changed_lock_or_python_version_names_another_environment(tmp_path: Pa
 
 
 def test_a_process_waits_for_the_one_building(tmp_path: Path, cached: None) -> None:
-    """A process asking while another holds the lock file exclusively, as the builder does, waits,
-    then builds what the other left unbuilt."""
     base, log = tmp_path / "groups", tmp_path / "builds.log"
     base.mkdir()
     fd = os.open(base / f"{group_env.key(GROUP)}.lock", os.O_RDWR | os.O_CREAT)

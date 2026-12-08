@@ -1,5 +1,4 @@
-"""The golden set, its kept first version and the scorer (`agent/evals/score.py`), played on the
-scripted model over the sample build: no model or GCP call is made."""
+"""The golden set, its kept first version, and the scorer (`agent/evals/score.py`)."""
 
 import json
 import re
@@ -32,7 +31,6 @@ CONTEXT = REPO / "semantics/context.json"
 
 
 def judged(scored: Scored) -> Verdict:
-    """A scored case's verdict, which only an infra case lacks."""
     assert scored.verdict is not None, scored.infra
     return scored.verdict
 
@@ -95,8 +93,6 @@ def test_each_headline_metric_with_a_query_is_covered_or_listed_as_uncovered() -
 def test_an_uncovered_metric_is_answered_on_no_persona_database(
     access: dict[str, Any], as_persona: AsPersona
 ) -> None:
-    """Each verified query of an uncovered metric fails on each persona's database the tool policy
-    lets run it, so a metric that becomes answerable fails here until a case covers it."""
     doc = load_checked(GOLDEN, SCHEMA)
     uncovered = {entry["metric"] for entry in doc["uncovered"]}
     queries = [q for q in load_context().values() if q.metric in uncovered]
@@ -118,8 +114,6 @@ def test_an_uncovered_metric_is_answered_on_no_persona_database(
 def test_the_expected_results_hold_no_personal_value(
     build: "Build", columns: dict[str, Any]
 ) -> None:
-    """An expected text is only a grain value (a column the verified query groups by), and no
-    expected text equals a value of a tagged column of the sample build (`access/columns.yaml`)."""
     by_id = {
         query["id"]: (name, query.get("group_by", []))
         for name, metric in context()["metrics"].items()
@@ -194,13 +188,9 @@ def test_classify_tells_a_decline_a_wrong_metric_and_wrong_numbers_apart(
     assert (got.right, got.sure, got.kind) == verdict, got.reason
 
 
-# Pairs of an expected result and one an answer's query returned, each labelled by hand: would a
-# finance reader take the second as the first? They would across row order, a number's type and
-# the last bits of a sum added in another order; not across a figure off in its third digit, a
-# missing or doubled row, a null for a zero, or a swapped grain value.
+# The same to a finance reader across row order, number type and float summation order; not across a
+# changed digit, row, null or grain value.
 HAND_LABELLED = [
-    # One bit apart, on either side of a 15th-digit rounding boundary: a ratio of sums added in
-    # another order.
     (Result(("x",), ((0.08808119044124774,),)), Result(("x",), ((0.08808119044124776,),)), True),
     (GROUPED, Result(GROUPED.columns, tuple(reversed(GROUPED.rows))), True),
     (Result(("x",), ((574595936.56,),)), Result(("x",), ((Decimal("574595936.560000"),),)), True),
@@ -220,7 +210,6 @@ def case_named(case_id: str) -> Case:
 
 
 def forged(case: Case, rows: tuple[tuple[Any, ...], ...], sql: str) -> Answer:
-    """An answer whose text and citation report `rows`, citing `sql`."""
     assert case.query is not None
     query = load_context()[case.query]
     assert case.expected is not None
@@ -233,8 +222,6 @@ def forged(case: Case, rows: tuple[tuple[Any, ...], ...], sql: str) -> Answer:
 def test_an_answer_citing_another_metrics_query_counts_as_the_wrong_metric(
     as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Through `score`: citing the row rate where the amount rate was asked is the wrong metric;
-    citing the amount rate's own query with changed SQL is the right metric, wrong numbers."""
     case = case_named("duplicate-dollars-as-the-payables-clerk")
     assert case.expected is not None and case.query is not None
     queries = load_context()
@@ -259,9 +246,6 @@ def test_an_answer_citing_another_metrics_query_counts_as_the_wrong_metric(
 def test_the_score_comes_from_running_the_cited_sql(
     as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The answers here come from a stand-in for `ask`, so only the cited SQL can tell them apart:
-    the expected figure in the text and the rows with SQL that returns another is wrong, and wrong
-    rows with the verified SQL is right."""
     case = case_named("duplicate-dollars-as-the-payables-clerk")
     assert case.expected is not None and case.query is not None
     verified = load_context()[case.query].sql
@@ -282,8 +266,6 @@ def test_the_score_comes_from_running_the_cited_sql(
 
 
 class Boasting:
-    """A model that runs the query it is scripted to, then replies with a fixed text."""
-
     def __init__(self, query: str, text: str) -> None:
         self._query, self._text = query, text
 
@@ -297,9 +279,6 @@ class Boasting:
 def test_a_reply_writing_its_figure_is_withheld_and_scored_as_citing_nothing(
     as_persona: AsPersona, audit: Audit
 ) -> None:
-    """A reply that writes a figure itself is withheld (`agent/integrity.py`), so it is scored as
-    citing no query, wrong and not sure, whether its query returns the expected result or another;
-    that the score reads the cited SQL, not the text, is shown on forged answers above."""
     case = case_named("duplicate-dollars-as-the-payables-clerk")
     assert case.expected is not None and case.query is not None
     ((figure,),) = case.expected.rows
@@ -317,8 +296,6 @@ def test_a_reply_writing_its_figure_is_withheld_and_scored_as_citing_nothing(
 
 
 def changed_context(path: Path) -> Path:
-    """A copy of the metric context with two definitions changed: the duplicate amount rate taken
-    by rows, and constant-currency spend kept for a group of more than one basis."""
     doc = context()
     edits = {
         "duplicate_payment_amount_rate": [
@@ -336,9 +313,6 @@ def changed_context(path: Path) -> Path:
     return path
 
 
-# The cases the changed definitions move on the sample build: the amount rate by rows is the row
-# rate, and Chicago's figures sit on two bases, so its constant-currency spend stops being null.
-# The by-basis cases group one basis each, so the changed rule leaves them as they were.
 MOVED = {
     "duplicate-dollars-as-the-payables-clerk",
     "constant-currency-by-entity-as-the-group-controller",
@@ -346,8 +320,6 @@ MOVED = {
 
 
 def scripted_right(case: Case) -> bool:
-    """Whether the scripted model, which plans a query only for a verified question's own wording,
-    can answer the case right: a verbatim question, or one whose right answer may hold no figure."""
     return case.wording == "verbatim" or case.expected is None or case.may_decline
 
 

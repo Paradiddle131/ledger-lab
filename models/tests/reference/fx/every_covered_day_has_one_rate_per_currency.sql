@@ -1,10 +1,5 @@
--- Every day a publication covers has exactly one rate per currency: the publication date and the
--- days before the next one, at most four of them, carried no more than four days, and the euro's
--- is 1; no day outside the publication dates has a rate. The days are counted from the published
--- rates themselves, whatever years they cover. A run of closed days longer than four leaves days
--- with no rate, which this test allows, since the committed sample is three windows of real
--- rates (29 December 2023, a fortnight of 2024 and March 2026); the landed test holds the landed
--- file to one unbroken run from its first rate to its last.
+-- Each covered day has exactly one rate per currency, and no rate falls outside the published
+-- range. Gaps longer than four closed days are allowed: the committed sample has them.
 with published as (
     select
         currency,

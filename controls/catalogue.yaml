@@ -1,7 +1,4 @@
-# The controls catalogue: each control, its owner, what it asserts and the tests that prove it.
-# A control is `implemented` only when its tests exist and prove it; one whose tests exist but
-# do not prove it yet says what it `awaits`. tests/test_controls.py checks both.
-# Shape: controls/schema.json. Owners are persona ids from access/personas.yaml.
+# Controls and their owners; `implemented` only when the tests prove the control.
 
 layers:
   - Identity and delegation

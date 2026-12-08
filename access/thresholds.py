@@ -1,37 +1,7 @@
-"""BigQuery's aggregate views: the tables of `access/aggregates.yaml` as views an aggregate grant
-reads in place of a product's rows, each returning only the groups of at least the minimum group.
+"""BigQuery's aggregate views: `access/aggregates.yaml` tables as views of groups at minimum size.
 
-Each product with aggregate tables has its own dataset of views, `<product>_aggregates`, which
-`platform/gcp/warehouse.tf` grants to that product's aggregate grantees alone and authorizes on
-its source: an entity-scoped product's mart in `intermediate` (its product dataset holds the
-governed copy, under row access policies a view would read as its querying persona), a group
-product's own dataset. A view therefore reads its source as itself, and its reader holds no
-grant on the source.
-
-Every view is the table itself, grouped at its grain (its `group_by` and `entity_group_by`, its
-sums and its units, the columns `access/compile.py` gives the local engine's aggregate table) with
-the minimum in a HAVING, so it holds only the kept groups and no column finer than its grain: each
-of its rows is one kept group, so no filter, coarser grouping or difference of two answers over
-one view reaches a group the minimum dropped (two tables that sum the same figures at different
-grains are `access/aggregates.yaml`'s open point). Two kinds, by what a table's units count:
-- `count_distinct`: `count(distinct <units_of>)` over the source rows, as `<units>`, kept when it
-  is at least the minimum group.
-- `max`: the largest per-row count of payees the source rows already hold, `max(<units_of>)`, kept
-  likewise.
-Both are the condition `access/compile.py` writes for the local engine. BigQuery's HAVING reads a
-bare name as the select list's alias first, so the condition names the source's column
-(`source.<units_of>`). No view carries an analysis rule: the grouping already returns only kept
-groups, and an aggregation threshold over row-level rows checks each query's groups apart, so two
-answers that each pass it can be subtracted to a group under the minimum.
-
-One view per table serves every aggregate reader of its product, so the readers must share one
-set of entities, which the view's filter names; a table whose readers do not is refused. A table
-of figures across all entities (`entity_rows: false`) is refused too: its minimum entities rule
-is the local engine's alone.
-
-Views are DDL, so the owner's login runs them: `python -m access.thresholds plan` prints the
-statements, `apply` runs them. The project comes from `LEDGER_LAB_GCP_PROJECT` and the location
-from `LEDGER_LAB_BQ_LOCATION`.
+Each groups its source at the table's grain, with the minimum in a HAVING.
+`python -m access.thresholds plan|apply` runs the DDL under the owner's login.
 """
 
 import re
@@ -50,9 +20,7 @@ from access.row_policies import ENTITY, RowPolicyError, path, query, run_tool
 ACCESS = Path(__file__).parent
 PERSONAS = ACCESS / "personas.yaml"
 AGGREGATES = ACCESS / "aggregates.yaml"
-# The dataset holding an entity-scoped product's marts, which no persona reads.
 MARTS = "intermediate"
-# The statements are built as text, so every name in them is checked against its shape.
 ENTITY_ID = re.compile(r"^[a-z][a-z0-9-]*$")
 COLUMN = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -71,7 +39,6 @@ class View:
     group_by: tuple[str, ...]
     sums: tuple[str, ...]
     units: str
-    # `count_distinct` or `max`, over `units_of`: how a group's units are counted.
     count: str
     units_of: str
     minimum: int
@@ -89,8 +56,7 @@ class View:
         if self.entities is not None:
             listed = ", ".join(f"'{e}'" for e in sorted(self.entities)) or "null"
             where = f" where {ENTITY} in ({listed})"
-        # BigQuery's HAVING reads a bare name as the select list's alias first, so `max(payees)`
-        # beside `max(payees) as payees` is an aggregate of an aggregate: the name is the source's.
+        # HAVING reads a bare name as the select alias, so the source's column is qualified.
         units = "count(distinct {})" if self.count == "count_distinct" else "max({})"
         keys = ", ".join(self.group_by)
         sums = "".join(f", sum({c}) as {c}" for c in self.sums)
@@ -114,7 +80,6 @@ def aggregates_dataset(product: str) -> str:
 
 
 def readers(catalogue: Mapping[str, Any], product: str) -> list[str]:
-    """The personas with an aggregate grant on the product, in catalogue order."""
     return list(
         dict.fromkeys(
             g["persona"]
@@ -125,7 +90,6 @@ def readers(catalogue: Mapping[str, Any], product: str) -> list[str]:
 
 
 def views(catalogue: Mapping[str, Any], aggregates: Mapping[str, Any]) -> list[View]:
-    """Every aggregate view, for each product with aggregate readers and aggregate tables."""
     products = {p["id"]: p for p in catalogue["data_products"]}
     found: list[View] = []
     for product, entry in aggregates["products"].items():
@@ -165,7 +129,6 @@ def views(catalogue: Mapping[str, Any], aggregates: Mapping[str, Any]) -> list[V
 
 
 def plan(catalogue: Mapping[str, Any], aggregates: Mapping[str, Any], project: str) -> list[str]:
-    """The statements the owner runs: every aggregate view, created or replaced."""
     return [v.sql(project) for v in views(catalogue, aggregates)]
 
 

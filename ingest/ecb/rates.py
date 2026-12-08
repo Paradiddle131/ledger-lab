@@ -1,12 +1,6 @@
-"""The European Central Bank's euro reference rates: the step that lands them.
+"""The ECB's euro reference rates: the step that lands them as Parquet.
 
-`step` turns the verified CSV the ECB data API serves (dataflow `EXR`, daily reference rates,
-data only) into Parquet with one row per date and currency: `date`, `currency` and `rate`, the
-units of the currency one euro buys, each the publisher's text, so no figure passes through a
-float. A day the ECB publishes no rate (a weekend, or a day the TARGET settlement system is
-closed) has no row in the served file and gets none here. The step refuses a file that is not
-this series: other columns, a row that is not a daily rate against the euro, a date that is no
-date, a rate that is not a positive decimal, a second rate for one date and currency, or no rate.
+Any other series is refused.
 """
 
 import csv
@@ -29,18 +23,17 @@ COLUMNS: tuple[str, ...] = (
     "TIME_PERIOD",
     "OBS_VALUE",
 )
-# The series: daily rates (frequency D) against the euro, the ECB reference rate (type SP00 and
-# suffix A).
+# Daily euro reference rates: frequency, denominator, type, suffix.
 SERIES = ("D", "EUR", "SP00", "A")
 DECIMAL = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 
 
 class RatesError(ValueError):
-    """The served file is not the daily euro reference rates this step knows."""
+    """Raised when the file is not the daily euro reference rates."""
 
 
 def _rate(row: list[str]) -> tuple[str, str, str]:
-    """A served row as (date, currency, rate), or a refusal."""
+    """A served row as (date, currency, rate)."""
     if len(row) != len(COLUMNS):
         raise RatesError("a row has a different number of fields than the columns")
     _key, freq, currency, denominator, kind, suffix, day, value = row
@@ -56,7 +49,7 @@ def _rate(row: list[str]) -> tuple[str, str, str]:
 
 
 def step(raw: bytes) -> bytes:
-    """The verified CSV as Parquet, one row per date and currency, every field as served."""
+    """The verified CSV as Parquet, one row per date and currency."""
     reader = csv.reader(io.StringIO(raw.decode("utf-8"), newline=""))
     if tuple(next(reader, ())) != COLUMNS:
         raise RatesError("the served columns differ from the reference rates'")

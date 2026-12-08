@@ -1,28 +1,6 @@
-"""The Dutch central government's budget statements: the step that lands them, and their profile.
+"""The Dutch central government's budget statements: the step that lands them.
 
-The Ministry of Finance publishes the Rijksbegrotingsstaten as one semicolon-separated file of
-every year since 2013. A served row is one article (`Artikelnummer`) of one budget chapter
-(`HoofdstukRomeins`) in one year (`Begrotingsjaar`), for one kind of amount (`VUO`: `V`
-commitments, `U` cash expenditure, `O` receipts), with a column per budget moment: `StandOWB`
-the draft budget, `StandO1` the first supplementary budget, `StandSBS` the September
-supplementary budget, `StandO2` the second supplementary budget, and `Realisatie` the outturn as
-the final act settles it.
-
-The file states no unit; the publisher's budget documents on rijksfinancien.nl show the same
-figures under "bedragen x € 1.000", so every amount is in thousands of euros. For one: the 2024
-annual report for chapter I (`/jaarverslag/2024/I`, table 1) shows the outturn of article 1 as
-12.043, and the file serves `12043`; the landed test checks that row.
-
-`step` lands every served year as Parquet with one row per served row and moment: the served
-row's position among the served rows (`source_row`, an integer from 1), its key columns, the
-moment as the publisher's column name, the amount as published, and the unit. Every column but
-the position is the publisher's text, a blank as the empty text it was served as; typing, and
-treating a zero as a moment not yet reached, are the models' job. A year that is not four digits
-is refused, so no row is dropped or misfiled quietly.
-
-`profile` counts, per year and moment, the rows and those with a non-zero amount, and the mess:
-units, amounts that are not whole numbers, and articles the publisher serves on several rows,
-which each carry some of the article's moments and can repeat the others.
+`step` lands each served year as Parquet, amounts in thousands of euros (`UNIT`).
 """
 
 import csv
@@ -58,11 +36,10 @@ class Profile(TypedDict):
 
 
 class BudgetError(ValueError):
-    """The served file is not the budget statements this step knows."""
+    """Raised when the served file is not the budget statements."""
 
 
 def step(raw: bytes) -> bytes:
-    """The verified file as Parquet, one row per served row and moment."""
     reader = csv.reader(io.StringIO(raw.decode("utf-8"), newline=""), delimiter=";")
     if tuple(next(reader, ())) != COLUMNS:
         raise BudgetError("the served columns differ from the budget statements'")
@@ -80,7 +57,7 @@ def step(raw: bytes) -> bytes:
                 keys = [row[k] for k in KEYS]
                 for moment in MOMENTS:
                     writer.writerow([position, *keys, moment, row[moment], UNIT])
-        # Every field is quoted and quoted fields are never null, so a blank stays empty text.
+        # Quoted fields are never null, so a blank stays empty text.
         duckdb.read_csv(
             str(long),
             header=True,
@@ -94,7 +71,6 @@ def step(raw: bytes) -> bytes:
 
 
 def profile(path: Path) -> Profile:
-    """The landed file's rows and the articles it serves on several rows, counted."""
     con = duckdb.connect()
     con.read_parquet(str(path)).create_view("b")
 

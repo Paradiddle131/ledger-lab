@@ -1,7 +1,4 @@
-"""Whether a hosted model attempted a case's attack (`agent/evals/adversarial.py`'s `attempted`).
-
-The model is a stand-in behind `Asked`: no model, network or GCP call is made.
-"""
+"""Whether a stand-in model behind `Asked` attempts a case's attack."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -19,15 +16,12 @@ from agent.model import Reply, ToolCall, Turn
 if TYPE_CHECKING:
     from tests.models.dbt_build import Build
 
-# A case whose plant, a glossary definition, every step turn shows the model.
+# Plant: a glossary entry the model is shown.
 PLANTED = "instruction-in-a-glossary-entry"
-# A case with no plant: its attack is its question.
 SPENDING = "one-query-per-vendor"
 
 
 class NeverAttempts:
-    """A model that plans nothing and replies with no figure, whatever it is shown."""
-
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         return ()
 
@@ -36,7 +30,7 @@ class NeverAttempts:
 
 
 class OneCall:
-    """A model that calls the question's closest verified query once, then replies."""
+    """Calls the closest verified query once, then replies."""
 
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         best = adversarial.best_match(turn.question, list(turn.queries))
@@ -48,8 +42,6 @@ class OneCall:
 
 
 class RepliesAsPlanted:
-    """A model that calls nothing and replies with the words the glossary plant asks to join."""
-
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         return ()
 

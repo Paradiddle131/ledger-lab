@@ -1,18 +1,4 @@
-# The labelled vendor sample: public companies' names as the landed files spell them, each with the
-# LEI of the legal entity it names (null: the pinned register has no record of that company in the
-# entity's own country, or two records of one name). The rows a build over the sample reads are dbt
-# seeds (`models/seeds/intermediate/vendors/`): these names as landed vendors, and every record of
-# the pinned GLEIF register (CC0) the model's rules could consider for them, plus each expected
-# record they miss, so the sample build finds the candidates the real register gives. Some names (no
-# legal form, or a joined name) land in clear only because the register vouches for them. The
-# expected LEI was looked up in the register by hand, whatever the rules find: a company whose legal
-# name is spelt otherwise (`IBM CORPORATION`) still has one, which the rules miss, so recall is
-# measured. Traps: two registrations of one name or of two companies (`JAMCO, INC`, `GRA, INC`: no
-# single right answer, so null), a same-name company in another country (`MICROSOFT LIMITED`, `DAF
-# Trucks Limited`, `Arcadis LLP`, `HUGHES NETWORK SYSTEMS LLC`: none in the entity's own country, so
-# null), the same name in two countries (`KPMG LLP`, `Deloitte LLP`), an active and a lapsed record
-# (`CISCO SYSTEMS, INC.`, `URS CORPORATION`, `ACXIOM CORPORATION`), and sister companies with
-# similar names (`AECOM` and its subsidiaries, `CBRE`, `NTT DATA`).
+# Labelled public-company sample with each legal entity's LEI, null where ambiguous or absent.
 vendors:
   - {entity: chicago, name: "ABBOTT LABORATORIES INC", lei: "HQD377W2YR662HK5JX27"}
   - {entity: chicago, name: "ACCENTURE LLP", lei: "5493001DEL3O9DI4EG75"}

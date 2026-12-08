@@ -1,114 +1,7 @@
-"""`make contract`: compare each data contract with the one of its id on `origin/main`, and fail
-on the changes listed here.
+"""`make contract`: fail when a contract change breaks a consumer of the contracts on `origin/main`.
 
-What it compares:
-
-- the files: every `*.odcs.yaml` path in `origin/main`'s tree, and every `*.odcs.yaml` file of the
-  working tree that git tracks or that is untracked and not ignored; paths are listed
-  NUL-separated, so a path git would quote is read too;
-- the contracts, matched by `id` wherever each file sits; each matched pair goes through the Data
-  Contract CLI's `breaking` comparison and the gate's quality-rule check;
-- every property of every contract, of the working tree (new contracts included) and of
-  `origin/main`, by its logical names (contract id, schema name, property name) and by the table
-  and column it describes: the table is the schema entry's `physicalName`, else its name; the
-  column is the property's `physicalName`, else its name. A name is normalised by taking off one
-  pair of double quotes wrapping a part whole and lower-casing it; a table is `table` or
-  `<schema>.table`, where `<schema>` is the `schema` of one of the contract's servers and is taken
-  off; a column holds no dot.
-
-These breaks pass only when a new major version lists them:
-
-- a line the CLI's `breaking` comparison grades as an error; the tests cover a column removed or
-  renamed, a physical or logical type changed, a column made nullable, a key or uniqueness
-  dropped, an accepted value added, a bound loosened and a quality rule removed;
-- a quality rule `origin/main` holds, keyed by its schema (or schema and property) and its id
-  (else its position), that is gone or differs in anything but `description` and `name`, since
-  the CLI cannot grade a changed SQL query.
-
-When both versions are MAJOR.MINOR.PATCH and the working tree's major number is above
-`origin/main`'s, the gate reads the ODCS `customProperties` entry `breakingChanges`, a list of
-`change` (the break exactly as this gate reports it, without the contract id) and `reason`. It
-passes when the breaks found equal the changes listed, and fails on:
-
-- a break found that is not listed;
-- a listed change that is neither a break found nor one of the refusals below;
-- an entry whose `reason` is missing or blank, an entry with no `change`, an entry holding any
-  other key, a change listed twice;
-- `customProperties` that is not a list, `breakingChanges` given twice or not a list.
-
-Otherwise (a version not MAJOR.MINOR.PATCH, or a major number that did not go up) each break found
-fails and the list is not read, so a list with no break beside it passes. The list is compared with
-`origin/main`'s contract: once a major version is on `origin/main`, the next break needs the next
-major version and a list of its own breaks.
-
-While `origin/main` holds a contract, these cases fail regardless of the version, and listing
-them does not excuse them:
-
-- in each contract of the working tree, its shape: a schema entry or property without a name; a
-  table or column name that cannot be normalised (not text, any other quote, white space, an
-  empty part, a table of more than two parts or under a schema no server names, a column with a
-  dot); two schema entries whose names are equal ignoring case; two properties of one schema whose
-  names are equal ignoring case, or over one column; a property holding `properties` or `items`,
-  since the gate reads one level; two quality rules anywhere in the contract that the gate reads
-  under one key: one place (`<schema>` or `<schema>.<property>`, by logical names) and one `id`
-  (compared exactly), or, for rules with no id, one place and one position in their lists, since
-  the gate compares rules by that key;
-- two schema entries over one table, in one contract or across the working tree;
-- a property over a column `origin/main` classifies `personal` whose `classification` is not
-  `personal`;
-- a property whose schema entry describes a table `origin/main` describes under another contract
-  id or schema name (said once per schema entry), or else a property over a column `origin/main`
-  describes under another property name (names compared exactly): the CLI compares by logical
-  names, so its removal line would hide what changed in that table or column;
-- a column `origin/main` classifies `personal` that no property of the working tree describes,
-  while a property of the working tree (new contracts included) describes a column `origin/main`
-  does not and is not classified `personal`: within one change a rename cannot be told from a
-  removal and an addition, so each such addition is reported; the removal alone stays declarable;
-- a schema name a contract holds on `origin/main` missing from that contract in the working tree,
-  since the CLI's one `Removed schema` line would excuse every break under it;
-- a contract of `origin/main` whose id no working-tree contract holds; a working-tree file YAML
-  cannot read, without an `id` or whose `id` is not text; two working-tree files with one id; a
-  matched contract the CLI cannot read;
-- a clone without `origin/main`, or whose `origin/main` tree or contract files git cannot read (a
-  partial clone whose remote is gone), or whose `origin/main` contract YAML cannot read, has no
-  `id` or has an `id` that is not text: the gate cannot compare, says why (for a missing
-  `origin/main`, how to fetch it) and exits with failure.
-
-Passing, as the tests show: an optional column added, a nullable column made required, an accepted
-value removed, a bound tightened, a description or a rule's wording changed, a new rule, a column
-newly classified `personal`, a new contract over a table of its own, a contract file moved.
-
-Limits, what the gate does not check:
-
-- while `origin/main` holds no contract, the gate passes without comparing the working tree, so
-  the first contracts are not checked at all, shape included;
-- a contract on `origin/main` is read leniently: its own shape is not checked, and a name that
-  cannot be normalised is only lower-cased. Its working-tree copy is read strictly, so a shape
-  refused above fails each change that keeps it, and the change that fixes it can be refused too
-  (a twin schema removed is a schema gone; a table name fixed reads as a new table, whose personal
-  columns are then described nowhere);
-- of two contracts on `origin/main` with one id, only the one listed last is compared;
-- `personal` is compared as that exact word: a column `origin/main` classifies `Personal` is not
-  held to it;
-- only double quotes are taken off a name: another quoting, such as `[payments]`, reads as a
-  different table;
-- a contract new to the working tree is not read by the CLI and has no version or list to check:
-  only its YAML, its id, its shape and the rules above that look across contracts apply to it;
-- a nested property on `origin/main` is not read;
-- the rule on a table `origin/main` describes under another contract id or schema name reads
-  properties: a working-tree schema entry with no properties over such a table is not refused by
-  it (the rule on two schema entries over one table still refuses it while another schema entry
-  of the working tree describes that table);
-- the CLI decides which other changes it grades as errors; one it grades lower passes unless a rule
-  above catches it;
-- the gate reads contracts, not data: a classification can be lost across two changes (an
-  unclassified column added in one, the personal column removed in a later major version), and a
-  column whose values the models copy under a new physical name is outside it. What covers those
-  is review of the contract with the masking tags, and the tests that hold the contract equal to
-  the dbt project.
-
-The comparison reads `origin/main` from the local clone and runs the CLI in this environment, so
-it needs no network.
+A break passes only when a new major version lists it in `breakingChanges`. Without `origin/main`
+the gate fails; while `origin/main` holds no contract, nothing is checked.
 """
 
 import re
@@ -126,9 +19,7 @@ REPO = Path(__file__).resolve().parents[2]
 CONTRACT = Path("models/contracts/payments.odcs.yaml")
 BASE = "origin/main"
 SUFFIX = ".odcs.yaml"
-# What a quality rule may change without breaking a consumer: its wording.
 WORDING = {"description", "name"}
-# The contract's own custom property that lists the breaks of a new major version.
 DECLARED = "breakingChanges"
 NEVER = "which no version can declare"
 SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -150,8 +41,7 @@ def git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def published(repo: Path, base: str = BASE) -> dict[str, str]:
-    """Every contract file `base` holds, by path, with its text; GateError when `base` is not in
-    the clone or git cannot read its tree or one of those files."""
+    """Contract files of `base` by path; GateError when git cannot read them."""
     if git(repo, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}").returncode != 0:
         raise GateError(
             f"{base} is not in this clone, so the contracts cannot be compared with it:"
@@ -171,8 +61,7 @@ def published(repo: Path, base: str = BASE) -> dict[str, str]:
 
 
 def working(repo: Path) -> dict[str, str]:
-    """Every contract file of the working tree, tracked or untracked and not ignored, by path,
-    with its text."""
+    """Working-tree contract files, tracked or untracked and not ignored, by path."""
     listed = git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard").stdout
     paths = [p for p in listed.split("\0") if p.endswith(SUFFIX) and (repo / p).is_file()]
     return {p: (repo / p).read_text() for p in paths}
@@ -192,14 +81,12 @@ def parsed(path: str, text: str) -> Contract | str:
 
 
 def rule_key(place: str, n: int, rule: dict[str, Any]) -> str:
-    """The key the gate compares a quality rule by: `<place>/<id>`, or `<place>/#<n> (no id)`
-    for the rule at position `n` of its list when it has no id."""
+    """Key of a quality rule: `<place>/<id>`, or `<place>/#<n> (no id)`."""
     return f"{place}/{rule.get('id') or f'#{n} (no id)'}"
 
 
 def rules(contract: Contract) -> dict[str, dict[str, Any]]:
-    """Every quality rule of a schema or of one of its properties, by `rule_key`, its place
-    `<schema>` or `<schema>.<property>` by logical names."""
+    """Quality rules of a contract by `rule_key`."""
     found: dict[str, dict[str, Any]] = {}
     for schema in contract.get("schema") or []:
         places = [(schema["name"], schema)] + [
@@ -231,16 +118,14 @@ def columns(contract: Contract) -> set[str]:
 
 
 def breaks(before: Contract, after: Contract) -> tuple[list[str], list[str]]:
-    """What in `after` breaks a consumer of `before`, each as one line: the CLI's breaks and the
-    quality rules gone or changed, which a new major version may declare; and the CLI failing to
-    read the pair or a schema name gone, which no version may."""
+    """`(declarable, never)`: breaks a new major version may declare, and breaks no version can."""
     found: list[str] = []
     try:
         result = DataContract(data_contract_str=yaml.safe_dump(before), inline_references=False)
         graded = result.breaking(
             DataContract(data_contract_str=yaml.safe_dump(after), inline_references=False)
         )
-    except Exception as e:  # the CLI raises its own and pydantic's errors on a bad contract
+    except Exception as e:  # The CLI and pydantic raise their own errors on a bad contract
         return [], [
             f"contract {after['id']} is unreadable, which no version can declare:"
             f" {str(e).splitlines()[0]}"
@@ -275,8 +160,7 @@ def schema_names(contract: Contract) -> list[str]:
 
 
 def identifier(part: str) -> str | None:
-    """One part of a name, lower-cased, without the double quotes that may wrap it whole; None
-    when it is empty or holds any other quote or white space."""
+    """One name part, lower-cased and unquoted; None if empty or holding a stray quote or space."""
     if len(part) >= 2 and part[0] == part[-1] == '"':
         part = part[1:-1]
     if not part or any(ch in "\"'`" or ch.isspace() for ch in part):
@@ -285,9 +169,7 @@ def identifier(part: str) -> str | None:
 
 
 def table_name(contract: Contract, schema: dict[str, Any]) -> str | None:
-    """The table a schema entry describes: its `physicalName`, else its name, as `table` or
-    `<server schema>.table`, each part an identifier, the prefix one a server of the contract
-    names; None when the name cannot be put in that form."""
+    """The table a schema entry describes: `table` or `<server schema>.table`; None if neither."""
     name = schema.get("physicalName") or schema.get("name")
     if not isinstance(name, str):
         return None
@@ -305,8 +187,7 @@ def table_name(contract: Contract, schema: dict[str, Any]) -> str | None:
 
 
 def column_name(prop: dict[str, Any]) -> str | None:
-    """The physical column a property describes: its `physicalName`, else its name, an
-    identifier with no dot; None otherwise."""
+    """The physical column a property describes; None when its name cannot be normalised."""
     name = prop.get("physicalName") or prop.get("name")
     found = identifier(name) if isinstance(name, str) else None
     return None if found is None or "." in found else found
@@ -314,8 +195,6 @@ def column_name(prop: dict[str, Any]) -> str | None:
 
 @dataclass(frozen=True)
 class Described:
-    """One property of a contract, by its logical names and the table and column it describes."""
-
     contract: str
     schema: str
     name: str
@@ -332,9 +211,7 @@ class Described:
 
 
 def normalised(contract: Contract, strict: bool) -> tuple[list[Described], list[str]]:
-    """Every property of the contract, and, when `strict`, what keeps its shape from being read
-    as one property per physical column of one table per schema entry. Not strict (a contract
-    already on origin/main), a name that cannot be normalised is only lower-cased."""
+    """Properties of the contract; when `strict`, also what blocks reading them."""
     found: list[Described] = []
     wrong: list[str] = []
     cid = str(contract["id"])
@@ -378,10 +255,7 @@ def normalised(contract: Contract, strict: bool) -> tuple[list[Described], list[
 
 
 def repeated_rule_keys(contract: Contract) -> list[str]:
-    """A line for each key `rule_key` gives to more than one quality rule of the contract, as
-    `rules()` reads it: of two rules under one key only the last is compared. Rules whose place
-    is not a named schema entry or property, and rules that are not mappings, are left to the
-    shape checks and the CLI's lint."""
+    """One line per quality-rule key that two or more rules share: the gate keeps only the last."""
     seen: set[str] = set()
     twice: list[str] = []
     for schema in contract.get("schema") or []:
@@ -409,9 +283,7 @@ def repeated_rule_keys(contract: Contract) -> list[str]:
 
 
 def refusals(before: dict[str, Contract], after: dict[str, Contract]) -> dict[str, list[str]]:
-    """The cases that fail regardless of the version, by contract id of the working tree's
-    `after`: the shape of each, and what they describe by normalised table and column compared
-    with `origin/main`'s `before`, read leniently."""
+    """Cases failing under any version, by contract id of `after`."""
     found: dict[str, list[str]] = {cid: [] for cid in after}
     old: list[Described] = []
     for contract in before.values():
@@ -514,8 +386,7 @@ def declaration(contract: Contract) -> tuple[list[str], list[str]]:
 def undeclared(
     before: Contract, after: Contract, found: list[str], refused: list[str]
 ) -> list[str]:
-    """The breaks `found` that `after` does not declare under a new major version, and every
-    listed break that did not happen or is wrongly listed."""
+    """Breaks in `found` that `after` does not declare, and listed breaks that did not happen."""
     old, new = major(before), major(after)
     if old is None or new is None or new <= old:
         if not found:
@@ -533,8 +404,7 @@ def undeclared(
 
 
 def compare(before: dict[str, str], after: dict[str, str], base: str = BASE) -> tuple[bool, str]:
-    """Whether the contract files `after` pass the gate against the files `before`, and the
-    report."""
+    """Whether the contract files `after` pass the gate against `before`, with the report."""
     if not before:
         return True, f"contract: {base} holds no contract, so nothing published can break"
     found: list[str] = []

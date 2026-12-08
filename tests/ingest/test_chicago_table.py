@@ -1,7 +1,6 @@
 """The shared Chicago landing: who is hashed, what else is blanked, and that nothing touches disk.
 
-Every person is invented; the organisations are invented too.
-"""
+Every person and organisation here is invented."""
 
 import csv
 import io

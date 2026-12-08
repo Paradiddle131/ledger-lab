@@ -1,6 +1,6 @@
-"""The governed finance metrics: their values over the sample and invented contracts, and each
-metric's owner and glossary term. The landed test pins each metric's real value.
-"""
+"""The governed finance metrics, checked over the sample build and the invented contracts.
+
+Each metric's value, owner and glossary term are checked here."""
 
 import csv
 import json
@@ -44,7 +44,6 @@ CONTRACT_METRICS = [
     "paid_against_fixed_award",
 ]
 ROLES = {"headline", "input"}
-# The five finance metrics the platform promises, by id in `semantics/finance_metrics.yaml`.
 PROMISED = {
     "spend-against-award",
     "remaining-commitment",
@@ -57,8 +56,7 @@ PROMISED = {
 def ownership_problems(
     metrics: list[dict[str, Any]], access: dict[str, Any], glossary: dict[str, Any]
 ) -> list[str]:
-    """Every metric whose MetricFlow meta lacks an owner who is a human persona and the owner of
-    its glossary term, a term the glossary holds, or a role (headline or input)."""
+    """Metrics whose owner is not a human persona, or whose glossary term or role is unknown."""
     kinds = {p["id"]: p["kind"] for p in access["personas"]}
     term_owners = {t["id"]: t.get("owner") for t in glossary["terms"]}
     found = []
@@ -111,8 +109,6 @@ PLANTED = (
 
 
 def parsed_with(tmp_path: Path, meta: str | None) -> dict[str, Any]:
-    """The semantic manifest `dbt parse` writes for a copy of the project whose
-    `spend_against_award` carries `meta` in place of its own (none at all when `meta` is None)."""
     copied = tmp_path / "project"
     ignore = shutil.ignore_patterns("target", "logs", "dbt_packages", "__pycache__")
     shutil.copytree(PROJECT, copied / PROJECT.name, ignore=ignore)
@@ -173,8 +169,6 @@ def test_a_metric_without_a_human_owner_or_a_known_term_is_refused(
     meta: str | None,
     expected: list[str],
 ) -> None:
-    """Each planted case is written into the metric's own YAML and read back through dbt's parse,
-    as `make check` reads the real definitions."""
     metrics = parsed_with(tmp_path, meta)["metrics"]
     assert ownership_problems(metrics, access, glossary) == [
         f"spend_against_award: {e}" for e in expected
@@ -182,14 +176,11 @@ def test_a_metric_without_a_human_owner_or_a_known_term_is_refused(
 
 
 def text(value: object) -> str | None:
-    """A served cell as text, blank as missing."""
     return None if value is None or value == "" else str(value)
 
 
 @dataclass
 class Chicago:
-    """The Chicago metrics worked out from the served rows."""
-
     payment_rows: int
     repeat_rows: int
     payment_amount: Decimal
@@ -217,9 +208,8 @@ class Chicago:
 
 
 def held_to(revisions: list[tuple[str | None, Decimal]]) -> Decimal:
-    """A contract's award held to, from its revisions (approval day, amount), each once: the
-    award after revisions, or, where revisions that are not all 0 net to 0, the highest award in
-    force after any approval day."""
+    """The award held to from the revisions: the award after revisions, or the highest award in
+    force where they net to 0."""
     after = sum((amount for _, amount in revisions), Decimal(0))
     if after != 0 or all(amount == 0 for _, amount in revisions):
         return after
@@ -237,10 +227,7 @@ def held_to(revisions: list[tuple[str | None, Decimal]]) -> Decimal:
 def worked_out_chicago(
     payments: list[tuple[Any, ...]], contracts: list[tuple[Any, ...]]
 ) -> Chicago:
-    """Payments as served (voucher, amount, check date, department, contract, vendor) and contract
-    rows (contract, revision, award, approval date), as text."""
     revisions: dict[str, list[tuple[str | None, Decimal]]] = defaultdict(list)
-    # A revision counts once, however many rows serve it.
     for contract, _, award, day in {(c, r, a, text(d) and d[:10]) for c, r, a, d in contracts}:
         revisions[contract].append((day, Decimal(award) if award else Decimal(0)))
     awards = {contract: held_to(rows) for contract, rows in revisions.items()}
@@ -261,8 +248,6 @@ def worked_out_chicago(
     repeat = []
     for row in rows:
         seen[row] += 1
-        # A copy, or a row without a department beside one with it, the vendor name the same or
-        # not.
         repeat.append(
             seen[row] > 1
             or (row[3] is None and same_payment(row, any_name=True) in with_department)
@@ -329,10 +314,6 @@ def assert_the_chicago_metrics_are_worked_out(build: Build, expected: Chicago) -
 def assert_the_contract_metrics_agree_with_the_reconciliation(
     build: Build, expected: Chicago
 ) -> dict[str, tuple[Decimal, Decimal]]:
-    """The contract metrics read the reconciliation's own figures for the contracts it holds to an
-    award above 0: their count, and over that population its positive differences are
-    `paid_over_award`; by break class, the metrics add up to their totals. Returns each class's
-    paid over award and remaining commitment."""
     ((contracts, over),) = query(
         build,
         "select count(*), coalesce(sum(case when difference > 0 then difference else 0 end), 0)"
@@ -350,7 +331,6 @@ def assert_the_contract_metrics_agree_with_the_reconciliation(
     }
     assert sum(o for o, _ in by_class.values()) == expected.paid_over_award
     assert sum(u for _, u in by_class.values()) == expected.unpaid_award
-    # A number only payments carry and a blanket have no award to be paid over or to remain.
     for kind in ("contract_not_found", "no_fixed_award", "negative_award"):
         assert by_class.get(kind, (0, 0)) == (0, 0), kind
     return by_class
@@ -358,7 +338,6 @@ def assert_the_contract_metrics_agree_with_the_reconciliation(
 
 def test_the_chicago_metrics_over_the_samples(build: Build) -> None:
     expected = sample_chicago()
-    # The samples hold repeats, contracts paid under their award and payments on no contract.
     assert expected.repeat_rows > 0
     assert expected.unpaid_award > 0
     assert_the_chicago_metrics_are_worked_out(build, expected)
@@ -370,11 +349,6 @@ def amounts(rows: list[dict[str, str]], key: str, metric: str) -> dict[str, Deci
 
 
 def assert_constant_currency_spend_is_worked_out(build: Build) -> dict[str, set[str]]:
-    """`constant_currency_spend` against the group totals worked out again: by basis, the sum of
-    each basis's figures at constant rates; by basis and calendar year of the span's start, the
-    same split by year; by entity, an entity's sum where it has one basis and no figure where it
-    has several; over the whole group, no figure. A query by month is refused, and by the period
-    start's month a whole year's figure has no month. Returns each entity's bases."""
     totals, _ = worked_out(build)
     starts = {
         (entity, year, period, basis): start
@@ -405,8 +379,6 @@ def assert_constant_currency_spend_is_worked_out(build: Build) -> dict[str, set[
         for r in rows
         if r["metric_time__year"]
     } == by_year
-    # A whole year's row has no period start, so the periods' inputs leave a group with no time
-    # for a basis of whole years: it carries no figure.
     assert all(not r["constant_currency_spend"] for r in rows if not r["metric_time__year"])
     rows = mf_query(build, ["constant_currency_spend"], ["group_total__entity_id"])
     assert amounts(rows, "group_total__entity_id", "constant_currency_spend") == {
@@ -430,21 +402,11 @@ def assert_constant_currency_spend_is_worked_out(build: Build) -> dict[str, set[
 
 
 def test_constant_currency_spend_over_the_samples(build: Build) -> None:
-    # Over the samples Chicago has two bases in January 2025 and March 2026 and the UK one, so the
-    # entity query holds a figure and a refusal; no whole year has rates.
     bases = assert_constant_currency_spend_is_worked_out(build)
     assert {e: len(b) for e, b in bases.items()} == {"chicago": 2, "uk-transport": 1}
 
 
-# Invented contracts, labelled as invented, in the reconciliation's columns: the award held to,
-# the award after revisions, what was paid, the class and the latest end date (the difference is
-# what was paid less the award held to). The samples hold no contract paid over a fixed award,
-# none held to an award other than its award after revisions and no negative award, so these are
-# what prove the contract metrics' rules. A negative award refunded below it (`REFUNDED`) has an
-# award less what was paid above 0, which no metric may count. The end dates put an underpaid
-# contract exactly on 31 October 2026, underpaid, overpaid and refunded ones after it and an
-# underpaid one the day before (`ENDED`), so a filter on the latest end date from that day keeps
-# each kind and its edge decides a figure.
+# Invented contracts, labelled as invented; the samples hold none of these cases.
 INVENTED = [
     ("UNDER", 1000, 1000, 300.25, "unspent", "2026-10-31"),
     ("OVER", 500, 500, 650, "unexplained", "2027-06-30"),
@@ -460,8 +422,6 @@ INVENTED = [
 
 
 def invented_contracts(build: Build, tmp_path: Path) -> Build:
-    """A build in `tmp_path` whose database holds the invented contracts as the contract
-    reconciliation, and nothing else, read through the sample build's semantic manifest."""
     (tmp_path / "target").mkdir()
     shutil.copy(build.cwd / "target" / "semantic_manifest.json", tmp_path / "target")
     database = tmp_path / "ledger_lab.duckdb"
@@ -482,23 +442,15 @@ def invented_contracts(build: Build, tmp_path: Path) -> Build:
 
 
 def test_the_contract_metrics_over_invented_contracts(build: Build, tmp_path: Path) -> None:
-    """Over the invented contracts: only an award held to above 0 is fixed (held to, not the award
-    after revisions), the unpaid part and the part paid over are each floored at 0 per contract
-    and never netted, and a blanket, a negative award, an award never above 0 and a number the
-    contracts table lacks stay out."""
     (row,) = mf_query(invented_contracts(build, tmp_path), CONTRACT_METRICS)
     got = {k: Decimal(v) for k, v in row.items()}
-    # Fixed: UNDER 1000, OVER 500, NETZERO 800 and NETZEROUNDER 400 (held to, not 0), ENDED 200.
     assert got["fixed_award"] == Decimal("2900")
     assert got["paid_against_fixed_award"] == Decimal("2000.25")
-    # Unpaid: UNDER 699.75, NETZEROUNDER 300, ENDED 150; OVER and NETZERO 0, not netted.
     assert got["remaining_commitment"] == Decimal("1149.75")
-    # Paid over: OVER 150, NETZERO 100.
     assert got["paid_over_award"] == Decimal("250")
     assert abs(got["spend_against_award"] - Decimal("2000.25") / 2900) < Decimal("1e-12")
 
 
-# Each metric's value over the landed files, as `mf query` gives it.
 LANDED = {
     "spend_against_award": "0.570307",
     "remaining_commitment": "71379226730.41",
@@ -512,12 +464,7 @@ LANDED = {
     "chicago_payment_amount": "119497897723.29",
     "chicago_repeat_amount": "7033758721.22",
 }
-# Contracts held to an award above 0.
 LANDED_FIXED_CONTRACTS = 86_218
-# Paid over award and remaining commitment by the reconciliation's break class, where either is
-# above 0. The reconciliation's own `unexplained` dollars over the award are $1,800,918.54 more:
-# 24 contracts whose revisions net to 0 and whose award in force never rose above 0, which hold no
-# fixed award here.
 LANDED_BY_CLASS = {
     "paid_before_fixed_award": ("355512087.25", "0.00"),
     "paid_in_full": ("53.43", "70.40"),
@@ -527,11 +474,8 @@ LANDED_BY_CLASS = {
     "unpaid": ("0.00", "19780804494.40"),
     "unspent": ("0.00", "51598422165.61"),
 }
-# Remaining commitment by the contract's latest end date against the files' cut-off.
 LANDED_LIVE = "28601363714.34"
 LANDED_NO_END = "10980642673.62"
-# Constant-currency spend in euros at the rates of 29 December 2023, by basis and by entity
-# (Chicago, split by basis, gives none).
 LANDED_BY_BASIS = {
     "cash-outturn": "1157995830000.0",
     "contract-payments": "9117744901.34",

@@ -1,11 +1,7 @@
-"""Chicago's contracts, their revisions and the payments made against them become the payments
-mart: one row per payment, its contract and that contract's award after revisions.
+"""Chicago's contracts, revisions and payments joined into the payments mart, checked against the
+cut.
 
-The sample build reads the Chicago seeds, which are the cut of real rows in `chicago_sample.yaml`
-landed by the landing's own step with a test key and the vendor seeds' register records; a test
-lands the cut again and holds the seeds to it. Each expectation here is worked out from the cut's
-served rows by this file's own arithmetic, not read back from the models. The landed test runs the
-build over the real landing and pins its counts.
+The sample build reads the committed cut, landed with a test key.
 """
 
 import csv
@@ -31,7 +27,6 @@ CHICAGO = Path(__file__).with_name("chicago_sample.yaml")
 CUT = yaml.safe_load(CHICAGO.read_text())
 SEEDS = PROJECT / "seeds" / "staging" / "chicago"
 REGISTER = PROJECT / "seeds" / "intermediate" / "vendors" / "vendor_legal_entities_sample.csv"
-# The key the cut is landed with: a test key, so no committed row depends on the real one.
 TEST_KEY = {KEY_VARIABLE: "test-key-" + "k" * 32}
 TABLES = {"chicago-contracts": contracts, "chicago-payments": payments}
 COMMON = [
@@ -50,14 +45,8 @@ COMMON = [
     "source_table",
     "is_repeat",
 ]
-# The mart's own columns after the shared ones: the published payee split by hash, and the
-# document numbers a clear column may show.
 SPLIT = ["vendor_organisation_name", "vendor_person_key", "document_reference"]
-# The vendors of contract 8878, private companies, whose second revision is served twice.
 REPEATED_REVISION_COMPANIES = {"V3 COMPANIES OF ILLINOIS, LIMITED", "V3 COMPANIES, LIMITED"}
-# Companies of the cut with no legal form the classifier accepts as one party (a `&`, a joined
-# name, `Company` alone) that the vendor seeds' register does not vouch for: the landing hashes
-# them with the test key, as a real landing hashes any payee without evidence.
 HASHED_COMPANIES = {
     "3M COMPANY",
     "AT&T CORP",
@@ -75,7 +64,7 @@ HASHED_COMPANIES = {
 
 
 def award_after_revisions(rows: list[dict[str, str]]) -> dict[str, Decimal]:
-    """Each contract's award: the sum of its revisions' amounts, a revision served twice once."""
+    """Sum of the revisions' amounts, a revision served twice counted once."""
     revisions = {
         (r["purchase_order_contract_number"], r["revision_number"]): Decimal(r["award_amount"])
         for r in rows
@@ -87,7 +76,6 @@ def award_after_revisions(rows: list[dict[str, str]]) -> dict[str, Decimal]:
 
 
 def served(columns: tuple[str, ...], rows: list[dict[str, str]]) -> bytes:
-    """Rows as the City serves them: CSV in the table's columns, blanks for cells not given."""
     out = io.StringIO()
     writer = csv.DictWriter(out, columns)
     writer.writeheader()
@@ -96,7 +84,6 @@ def served(columns: tuple[str, ...], rows: list[dict[str, str]]) -> bytes:
 
 
 def land(cut: dict[str, list[dict[str, str]]], landing: Path) -> None:
-    """The cut landed by the set's own step, with the test key and the vendor seeds' register."""
     with REGISTER.open() as f:
         register = Register(
             Record(
@@ -131,9 +118,6 @@ def payments_where(build: Build, where: str = "true", *params: object) -> list[d
 
 
 def test_the_cuts_vendors_are_companies_named_in_the_tree() -> None:
-    """Every vendor of the cut is a public company of the labelled vendor sample, one of the
-    companies the landing hashes for want of a vouching register record, or a company of the
-    repeated revision, so a person's row cannot slip in unseen."""
     companies = {
         v["name"] for v in yaml.safe_load(SAMPLE.read_text())["vendors"] if v["entity"] == "chicago"
     }
@@ -209,13 +193,11 @@ def test_the_award_after_revisions_sums_every_revision_once(build: Build) -> Non
         query(build, "select contract_number, award_after_revisions from int_chicago__contracts")
     )
     assert found == expected
-    # A contract with a negative revision and two revisions the legacy system numbered.
     maximus = [r for r in CUT["contracts"] if r["purchase_order_contract_number"] == "D0952390332"]
     assert sorted(r["revision_number"] for r in maximus)[:2] == ["0", "1"]
     assert any(Decimal(r["award_amount"]) < 0 for r in maximus)
     assert sum(not r["revision_number"].isdigit() for r in maximus) == 2
     assert found["D0952390332"] == Decimal("537719.70")
-    # Revision 2 of contract 8878 is served twice, under two vendor names: it counts once.
     v3 = [r for r in CUT["contracts"] if r["purchase_order_contract_number"] == "8878"]
     assert Counter(r["revision_number"] for r in v3) == {"0": 1, "2": 2}
     assert found["8878"] == Decimal("1251062")
@@ -223,7 +205,6 @@ def test_the_award_after_revisions_sums_every_revision_once(build: Build) -> Non
 
 
 def repeats_of_the_cut() -> Counter[str]:
-    """The repeats among the cut's payments by kind, by the rule's own definition."""
     rows = CUT["payments"]
     with_department = Counter(
         tuple(sorted((k, v) for k, v in p.items() if k != "department_name"))
@@ -267,8 +248,6 @@ def test_a_payment_served_again_is_kept_and_flagged(build: Build) -> None:
 def test_a_fully_paid_contract_was_paid_exactly_its_award_after_revisions(
     build: Build, contract: str
 ) -> None:
-    """Each row of these contracts adds to the award: the paid total is the sum of all rows, not
-    the latest row's amount (a revision of zero that changed only the dates)."""
     rows = [r for r in CUT["contracts"] if r["purchase_order_contract_number"] == contract]
     paid = sum(Decimal(p["amount"]) for p in CUT["payments"] if p["contract_number"] == contract)
     assert len(rows) > 1
@@ -286,8 +265,6 @@ def test_a_fully_paid_contract_was_paid_exactly_its_award_after_revisions(
 
 
 def test_a_payment_joins_its_contract_or_none(build: Build) -> None:
-    """A direct voucher has no contract; a number the contracts lack keeps its number and no
-    award; any other payment carries its contract's award."""
     awards = award_after_revisions(CUT["contracts"])
     expected: Counter[tuple[str | None, Decimal | None, Decimal]] = Counter()
     for p in CUT["payments"]:
@@ -317,8 +294,6 @@ def test_a_rolled_up_payment_keeps_its_year_and_gets_no_day(build: Build) -> Non
         assert row["payment_date"] is None
         assert row["fiscal_period"] is None
         assert row["document_number"] is None
-        # A calendar year the calendars cover is that fiscal year; the 2002 row (1996 to 2002)
-        # and an uncovered year get none.
         assert row["fiscal_year"] == (
             row["rolled_up_year"] if row["rolled_up_year"] in (2023, 2024) else None
         )
@@ -350,8 +325,6 @@ def test_a_hashed_payee_is_the_landing_hash_and_never_in_clear(build: Build) -> 
     assert any(c is not None for _, _, c in rows), "a hashed payee's contract still joins"
     clear = {v for (v,) in query(build, "select distinct vendor_name from payments")}
     assert not clear & HASHED_COMPANIES
-    # The split columns: the person key is the landing hash on exactly the hashed rows, and the
-    # organisation name is the served name on exactly the others.
     split = query(
         build,
         "select vendor_organisation_name, vendor_person_key from payments"
@@ -373,8 +346,6 @@ def test_the_mart_currency_is_the_entitys_own(build: Build, access: dict[str, An
 
 @pytest.mark.parametrize("table", TABLES)
 def test_each_chicago_seed_is_the_cut_as_the_landing_lands_it(tmp_path: Path, table: str) -> None:
-    """The seeds hold exactly what the landing's step writes for the cut with the test key: the
-    companies in clear, those the register does not vouch for hashed with that key."""
     land(CUT, tmp_path)
     con = duckdb.connect()
     landed = con.execute(f"select * from read_parquet('{tmp_path / table}')").fetchall()  # noqa: S608
@@ -387,7 +358,6 @@ def test_each_chicago_seed_is_the_cut_as_the_landing_lands_it(tmp_path: Path, ta
 def test_the_payment_key_is_the_same_in_another_landing_of_the_same_rows(
     build: Build, tmp_path: Path
 ) -> None:
-    """Landed again in the reverse order, the same payments get the same keys."""
     landing = tmp_path / "landing"
     landing.mkdir()
     land({"contracts": CUT["contracts"], "payments": CUT["payments"][::-1]}, landing)
@@ -414,8 +384,6 @@ def test_the_payment_key_is_the_same_in_another_landing_of_the_same_rows(
 
 @pytest.mark.landed
 def test_the_real_landing_builds_the_payments_mart(tmp_path: Path) -> None:
-    """Over the real landing: every payment once, the join measured, and the award rule against
-    what the City paid."""
     landing = landing_path().resolve()
     for name in (
         "chicago-contracts",
@@ -471,8 +439,6 @@ def test_the_real_landing_builds_the_payments_mart(tmp_path: Path) -> None:
         "rolled up, no fiscal year": 77_739,
         "2002 row, no fiscal year": 29_563,
     }
-    # Contracts with several revisions whose paid total equals, to the cent, the award by the
-    # sum of every revision, and by the latest revision's amount alone.
     exact = query(
         build,
         "with paid as (select contract_number, sum(amount) as paid from payments"
@@ -494,8 +460,6 @@ def test_the_real_landing_builds_the_payments_mart(tmp_path: Path) -> None:
             " where contract_number in ('P011551', '7116')",
         )
     )
-    # Six revisions, two negative and three legacy-numbered, paid in one 2002 row to the cent;
-    # and a contract whose second revision is served twice, paid exactly its award counted once.
     assert awards == {"P011551": Decimal("1560856.10"), "7116": Decimal("147938.00")}
     assert query(
         build,
@@ -520,8 +484,6 @@ def test_the_real_landing_builds_the_payments_mart(tmp_path: Path) -> None:
         ("without_department_other_name", True): (2_538, Decimal("2642748669.61")),
         ("rolled_up_itemised", True): (1, Decimal("426356.20")),
     }
-    # Leaving the repeats out, more contracts are paid exactly their award: the evidence that a
-    # repeat is the same payment served again rests on these totals, not on the City.
     paid_exactly = query(
         build,
         "with paid as (select contract_number, sum(amount) as raw,"

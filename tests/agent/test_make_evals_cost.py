@@ -1,7 +1,4 @@
-"""`make evals` and `make eval-report` read the lab's cost before and after their run in the lab's
-own environment, and run it alone elsewhere: make runs over a stub `uv`, first on PATH, that logs
-each call and answers with a chosen exit code; only `platform/gcp_project.py`, which calls nothing,
-runs for real."""
+"""`make evals` and `make eval-report` read the cost before and after a run."""
 
 import os
 import shutil

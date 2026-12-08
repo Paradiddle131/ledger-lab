@@ -1,9 +1,4 @@
-"""The pytest step of a live make target's recipe, read from the Makefile.
-
-Each live target's recipe reads the cost, runs `status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS
-uv run pytest <arguments> || status=$$?`,
-then reads the cost again (tests/test_live_opt_in.py holds that shape by running make); the tests
-that run a live target's pytest over stubs take its arguments from here."""
+"""The pytest step of a live make target's recipe, read from the Makefile."""
 
 import re
 import shlex
@@ -17,7 +12,6 @@ PYTEST_STEP = re.compile(
 
 
 def live_pytest_arguments(target: str) -> list[str]:
-    """The pytest arguments `make <target>` runs, from the one pytest step of its recipe."""
     lines = (REPO / "Makefile").read_text().splitlines()
     start = lines.index(f"{target}: sync")
     recipe = " ".join(

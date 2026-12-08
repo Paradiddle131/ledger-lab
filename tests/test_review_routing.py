@@ -1,6 +1,4 @@
-"""The lenses `REVIEW.md` gives the pinned paths, read from the working tree's `REVIEW.md`,
-checked against the review skill's `tier.sh`, which reads the default branch's copy.
-"""
+"""Parse `REVIEW.md`'s `## Sensitive` items and check them against the review skill's `tier.sh`."""
 
 import os
 import re
@@ -51,7 +49,6 @@ PINNED = {
     "tests/models/test_profile.py": {"control-prober", "guardrail-reviewer"},
 }
 
-# Paths outside the three areas, which no `## Sensitive` item matches.
 LEFT_OUT = (
     "ingest/ecb/rates.py",
     "platform/fresh_clone.py",
@@ -60,7 +57,6 @@ LEFT_OUT = (
 )
 
 
-# Short REVIEW.md texts, each one that tier.sh's parser refuses.
 REFUSED = [
     "## Sensitive\n- `a`\n## Sensitive\n- `b`\n",
     "## Routine\nprose\n",
@@ -155,7 +151,6 @@ def test_review_md_parses_by_the_tier_scripts_rules() -> None:
 
 
 def tier_sh(tmp_path: Path, review: str, paths: list[str]) -> subprocess.CompletedProcess[str]:
-    """Runs tier.sh on a scratch repository: a base holding `review` as REVIEW.md, then `paths`."""
     loadout = os.environ.get("LOADOUT", "")
     tier = (REPO / loadout / "skills" / "review" / "scripts" / "tier.sh").resolve()
     if not loadout or not tier.is_file():

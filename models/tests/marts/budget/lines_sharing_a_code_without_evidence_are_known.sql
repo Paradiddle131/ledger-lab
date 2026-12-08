@@ -1,10 +1,5 @@
--- Fails on every pair of lines under one year, kind, chapter code and article number whose
--- figures neither repeat nor differ at any moment where both are non-zero: such rows could be one
--- article served on two rows with nothing repeated, so each new one needs a look before it stays
--- two lines. The pairs listed have been looked at: the unallocated reserve of 2024 follows the
--- layout of the chapter's split articles (draft and first supplementary on one row, September on
--- the other) but the file repeats nothing to prove it; chapter L holds the Nationaal Groeifonds
--- beside a Foreign Affairs or a Klimaatfonds article under one number, different articles.
+-- Fails on each new pair of budget lines sharing a code with no evidence they are one article.
+-- `known` lists the pairs already checked by hand.
 {%- set figures = [
     'draft_budget_eur',
     'first_supplementary_eur',

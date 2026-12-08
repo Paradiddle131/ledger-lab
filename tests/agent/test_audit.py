@@ -1,17 +1,7 @@
-"""The own agent's audit records, written by `agent.ask.ask` to an `agent.audit.FileLog`.
+"""The own agent's audit records (`agent.ask.ask` writing to `agent.audit.FileLog`).
 
-The first tests rebuild an answer from its record alone: they read the log file and the kept
-values from disk, verify the chain up to the record, check the build the record names against the
-checkout (its commit and the digests of the files it lists), build the warehouse again from the
-record's target and variables, re-run each query as the record's persona with its kept bound values
-and match the result to its seal, then ask the scripted model of the release again with the kept
-question and those results and match its reply to the answer's seal. Each wrong record, value or
-chain below must stop that rebuild.
-
-The others break the log sink, or hand it a record it must refuse, and expect no answer, the log
-as it was, and no value of the turn in the error; and they read every record a run writes for
-values held in clear.
-"""
+Rebuild tests reproduce an answer from its record alone; the others check that a bad
+record or sink is refused."""
 
 import contextlib
 import hashlib
@@ -72,9 +62,6 @@ def need(holds: bool, message: str) -> None:
 
 
 def produce(as_persona: AsPersona, audit: Audit) -> None:
-    """Four turns written to `audit.log`: no persona, a question no query answers, then the
-    verified question asked by Chicago's accountant and by the UK accountant (records 2 and 3).
-    Nothing they return is kept: the rebuild reads only the files."""
     with pytest.raises(ValueError, match="not a persona"):
         ask("nobody-at-all", QUESTION, as_persona=as_persona, audit=audit)
     ask(CHICAGO, UNANSWERED, as_persona=as_persona, audit=audit)
@@ -83,8 +70,6 @@ def produce(as_persona: AsPersona, audit: Audit) -> None:
 
 
 def run_as(connection: duckdb.DuckDBPyConnection, text: str, values: Mapping[str, Any]) -> Any:
-    """The record's SQL on the persona's database, its unqualified names resolved in the schemas
-    that database holds, as the release's tool resolves them."""
     cursor = connection.cursor()
     held = cursor.execute(
         "select distinct table_schema from information_schema.tables"
@@ -104,8 +89,6 @@ def rebuild(
     catalogues: Mapping[str, Any],
     directory: Path,
 ) -> list[dict[str, Any]]:
-    """Rebuild record `seq` of the log at `log` from it alone, with the kept values under `kept`;
-    return each run's result as re-run. Raises `NotRebuilt` or `ChainBroken` when it fails."""
     records = read_log(log.read_bytes())
     need(seq < len(records), f"the log holds no record {seq}")
     verify_chain(records[: seq + 1])
@@ -117,8 +100,6 @@ def rebuild(
     for path, (salt, value) in opened.items():
         need(field(record, path) == seal(salt, value), f"the kept {path} does not open its seal")
 
-    # The build the record names, against the checkout: the same commit, no change to the dbt
-    # project since it, and each listed file's digest.
     head = git_out("rev-parse", "HEAD")
     build = record["data"]["build"]
     need(record["release"]["commit"] == head, "the release is not the checkout's commit")
@@ -152,8 +133,6 @@ def rebuild(
         need(seal(salt, result) == run["result"], f"run {index}: the result does not match")
         rerun.append({"columns": columns, "rows": rows, "sealed": result})
 
-    # The answer: the release's scripted model asked the kept question again, shown the results
-    # just re-run in the order the record lists them.
     question = opened["question"][1]
     queries = load_context()
     model = model_from_config({}, queries)
@@ -177,7 +156,6 @@ def rebuild(
     need(len(results) == len(record["runs"]), "the record lists a run the model does not call")
     metrics = list(dict.fromkeys((c.metric, c.version) for c in results))
     need(record["metrics"] == [{"name": n, "version": v} for n, v in metrics], "other metrics")
-    # The record holds the reply as `ask` showed it: each reference rendered from its cell.
     shown = render(step.text, results).text
     need(shown is not None, "the model's reply does not render from the re-run cells")
     need(seal(opened["answer"][0], shown) == record["answer"], "the answer does not match")
@@ -201,8 +179,6 @@ def field(record: Mapping[str, Any], path: str) -> Any:
 
 @pytest.fixture(scope="module")
 def rebuilt(tmp_path_factory: pytest.TempPathFactory) -> Warehouse:
-    """The warehouse built again, apart from the one the answers were made over, from a record's
-    build: its target and its dbt variables, once per such pair in this module."""
     from tests.models.dbt_build import built
 
     made: dict[str, Path] = {}
@@ -235,15 +211,9 @@ def produced(as_persona: AsPersona, audit: Audit) -> FileLog:
     return audit.log
 
 
-# Rebuilding an answer
-
-
 def test_answer_rebuilt_from_its_audit_record(
     produced: FileLog, rebuilt: Warehouse, catalogues: dict[str, Any], tmp_path: Path
 ) -> None:
-    """Records 2 and 3, Chicago's and the UK accountant's answers to one question, each rebuilt
-    from the files alone: Chicago's re-run gives one share in [0, 1], the UK's the empty sum's
-    null, each equal to the sealed result, and the model's reply equal to the sealed answer."""
     log, kept = produced.path, produced.kept
     (chicago,) = rebuild(log, kept, 2, rebuilt, catalogues, tmp_path / "chicago")
     (uk,) = rebuild(log, kept, 3, rebuilt, catalogues, tmp_path / "uk")
@@ -255,8 +225,6 @@ def test_answer_rebuilt_from_its_audit_record(
 
 
 def rewrite(log: Path, change: Callable[[list[dict[str, Any]]], None], rechain: bool) -> None:
-    """Change the log's records in place; with `rechain`, relink and re-digest them all, as a
-    writer rewriting the log would."""
     records = read_log(log.read_bytes())
     change(records)
     if rechain:
@@ -268,8 +236,6 @@ def rewrite(log: Path, change: Callable[[list[dict[str, Any]]], None], rechain: 
 
 
 def reseal(kept: Path, seq: int, path: str, value: Any) -> Callable[[list[dict[str, Any]]], None]:
-    """Replace a kept value and return the change that seals it into the record, as a writer
-    making up both would."""
     opened = json.loads((kept / f"{seq}.json").read_text())
     salt = new_salt()
     opened[path] = [salt, value]
@@ -294,7 +260,6 @@ OTHER_QUERY = "duplicate-payment-amount-rate"
 
 
 def wrong(case: str, log: Path, kept: Path) -> None:
-    """Break record 2 or what is kept for it, one way per case."""
     if case == "the result's seal":
         rewrite(log, lambda r: put(r[2], "runs/0/result", seal(new_salt(), "x")), rechain=True)
     elif case == "the result with its seal":
@@ -360,9 +325,6 @@ def test_a_wrong_record_kept_value_or_chain_is_not_rebuilt(
         rebuild(produced.path, produced.kept, 2, rebuilt, catalogues, tmp_path / "after")
 
 
-# One record per turn, and what it holds in clear
-
-
 class Looping:
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         return (ToolCall("duplicate-payment-rate"),) * (MAX_TOOL_CALLS + 1)
@@ -372,8 +334,6 @@ class Looping:
 
 
 class Unplanned:
-    """Plans nothing, makes one call, then replies: the call is refused as unplanned."""
-
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         return ()
 
@@ -382,9 +342,6 @@ class Unplanned:
 
 
 class Wandering:
-    """Plans nothing and keeps making calls, until the refusal limit stops it; past a hundred
-    steps it raises, so a turn the limit fails to end fails the test instead of running on."""
-
     def __init__(self) -> None:
         self.steps = 0
 
@@ -398,9 +355,6 @@ class Wandering:
 
 
 class DeniedThenUnplanned:
-    """Plans the write the policy denies, makes it, then an unplanned call, then replies: nothing
-    runs, and the policy's refusal names the turn's reason."""
-
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         return (ToolCall("chicago", "propose_entry"),)
 
@@ -410,8 +364,6 @@ class DeniedThenUnplanned:
 
 
 class ShownThenFails:
-    """Calls the verified query, then raises once it has seen the rows."""
-
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         return (ToolCall("duplicate-payment-rate"),)
 
@@ -472,13 +424,10 @@ def leaves(value: Any) -> list[Any]:
 
 
 def test_the_log_holds_no_sealed_value_in_clear(produced: FileLog) -> None:
-    """The question, the answer's text and every result cell appear nowhere in the log's bytes,
-    and no bound value appears there as a JSON string; each is in the kept values instead."""
     text = produced.path.read_text()
     for record in read_log(produced.path.read_bytes()):
         opened = json.loads((produced.kept / f"{record['seq']}.json").read_text())
         for path, (_, value) in opened.items():
-            # A result's column names are the SQL's own, which the record holds in clear.
             for leaf in leaves(value["rows"] if path.endswith("/result") else value):
                 if leaf is None:
                     continue
@@ -488,12 +437,7 @@ def test_the_log_holds_no_sealed_value_in_clear(produced: FileLog) -> None:
                     assert str(leaf) not in text, path
 
 
-# Fail closed
-
-
 class Broken:
-    """A sink that fails with a message carrying the turn's values, as a real one might."""
-
     def __init__(self) -> None:
         self.seen: list[Mapping[str, Any]] = []
 
@@ -536,8 +480,6 @@ def test_a_broken_log_sink_returns_no_answer(
 def test_a_line_write_that_fails_part_way_leaves_the_log_as_it_was(
     as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Half the record's line reaches the file, then the write raises: the log is truncated back,
-    its chain verifies, and the next turn takes the position the failed one would have."""
     assert isinstance(audit.log, FileLog)
     ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit)
     before = audit.log.path.read_bytes()
@@ -545,7 +487,7 @@ def test_a_line_write_that_fails_part_way_leaves_the_log_as_it_was(
 
     def torn(fd: int, data: bytes) -> None:
         if not data.endswith(b"\n"):
-            return real(fd, data)  # the kept values' file, which is written in full
+            return real(fd, data)
         real(fd, data[: len(data) // 2])
         raise OSError("the disk went away")
 
@@ -595,8 +537,6 @@ def test_a_record_the_schema_refuses_is_not_written_and_its_answer_not_given(
 
 
 def test_every_verified_query_bound_gives_the_rows_of_its_text(warehouse: Path) -> None:
-    """The tool sends each verified query with its values lifted to parameters; on the sample
-    warehouse each gives the rows its committed text gives, compared in any order."""
     with duckdb.connect(str(warehouse), read_only=True) as db:
         for query in load_context().values():
             text, values = bind(query.sql, "duckdb")
@@ -605,9 +545,6 @@ def test_every_verified_query_bound_gives_the_rows_of_its_text(warehouse: Path) 
             ), query.id
 
 
-# What a failed append leaves behind
-
-# An invented marker asked inside the question, so the clear values of the turn can be searched for.
 MARKER = "INVENTED-MARKER-7f3a"
 
 
@@ -616,11 +553,9 @@ def opened_path(fd: int) -> str:
 
 
 def failing(case: str, log: FileLog, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make one step of the next append raise."""
     write, fsync = agent.audit._write_all, os.fsync
 
     def write_failing(fd: int, data: bytes) -> None:
-        # The log's line ends in a newline; the kept values' file does not.
         if data.endswith(b"\n"):
             write(fd, data[: len(data) // 2])
             raise OSError("the disk went away")
@@ -646,8 +581,6 @@ def failing(case: str, log: FileLog, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_failed_append_leaves_no_value_of_its_turn_on_disk(
     case: str, as_persona: AsPersona, audit: Audit, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One step of the append raises: no answer, the log as it was, and no file under the folder
-    of kept values holds the marker the question carried; the next append then succeeds."""
     assert isinstance(audit.log, FileLog)
     ask(CHICAGO, UNANSWERED, as_persona=as_persona, audit=audit)
     before = audit.log.path.read_bytes()
@@ -663,12 +596,8 @@ def test_a_failed_append_leaves_no_value_of_its_turn_on_disk(
     verify_chain(read_log(audit.log.path.read_bytes()))
 
 
-# The writer's own refusals, past the schema
-
-
 @pytest.fixture
 def written(as_persona: AsPersona, audit: Audit) -> tuple[dict[str, Any], dict[str, Any]]:
-    """A record `ask` wrote, without its header, and its kept values: a body the writer takes."""
     assert isinstance(audit.log, FileLog)
     ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit)
     (record,) = read_log(audit.log.path.read_bytes())
@@ -711,9 +640,6 @@ def copy_of(value: Any) -> Any:
     return json.loads(json.dumps(value))
 
 
-# The folder of kept values
-
-
 def test_a_folder_of_kept_values_that_is_a_link_is_refused(
     as_persona: AsPersona, audit: Audit, tmp_path: Path
 ) -> None:
@@ -724,9 +650,6 @@ def test_a_folder_of_kept_values_that_is_a_link_is_refused(
     with pytest.raises(AuditWriteFailed, match="KeptFolderRefused"):
         ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit)
     assert list(elsewhere.iterdir()) == []
-
-
-# Strings in other quoting forms
 
 
 @pytest.mark.parametrize(
@@ -741,11 +664,7 @@ def test_bind_refuses_a_string_it_would_leave_in_clear(sql: str) -> None:
         bind(sql, "duckdb")
 
 
-# A turn that raises
-
-
 def failed_record(audit: Audit) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The log's one record, checked with its seals opened, and its kept values."""
     assert isinstance(audit.log, FileLog)
     (record,) = read_log(audit.log.path.read_bytes())
     verify_chain([record])

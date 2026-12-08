@@ -1,6 +1,4 @@
--- One row per entity and fiscal period. A fiscal year is twelve calendar months from the entity's
--- first month, labelled by the calendar year it starts in (the UK's 2024-25 is 2024); period 1 is
--- its first month. The status comes from the period-status seed.
+-- One row per entity and fiscal period, labelled by the calendar year its first month starts in.
 with months as (
     {{ fiscal_spine('month') }}
 ),

@@ -1,13 +1,8 @@
-"""The metric versions: every metric carries one, and the gate that fails `make check` when a
-definition changes against `origin/main` under the same version, or a metric loses its version or
-its owner (`semantics/versions.py`).
+"""The metric-versions gate (`semantics/versions.py`) under invented edits of the committed project.
 
-Each case runs the gate over a temporary git repository whose `origin/main` holds the committed dbt
-project and metric definitions; the working tree's change is made inside the test, so every edited
-definition here is invented for the test. The gate parses both trees with dbt itself, so the cases
-that turn on how dbt reads a tree (paths, `.dbtignore`, project configuration, filters, time
-spines) run whole; the rules of the comparison alone run on the semantic manifest dbt wrote for the
-committed tree, changed in place.
+Each case runs the gate over a temporary git repository holding `origin/main`, so a changed
+metric definition under the same version fails. Cases that depend on how dbt reads a tree
+run it whole.
 """
 
 import copy
@@ -31,9 +26,7 @@ from tests.semantics.metric_cli import manifest
 
 FOLDER = "semantics/metricflow"
 PROJECT_FILE = "models/dbt_project.yml"
-# The gate and what it runs from a clone of its own: the network refusal, the lock groups'
-# environments, and the lock and Python version its offline BigQuery parse builds the `bigquery`
-# group's environment from.
+# Read from the clone, so the BigQuery parse builds the locked environment the gate uses.
 GATE_FILES = [
     "semantics/versions.py",
     "semantics/offline/refusal.py",
@@ -55,7 +48,6 @@ def tracked(*paths: str) -> dict[str, str]:
     return {p: (versions.REPO / p).read_text() for p in listed.split("\0") if p}
 
 
-# The committed dbt project, its metric definitions and the gate itself.
 REAL = tracked("models", FOLDER, *GATE_FILES)
 CONTRACTS = f"{FOLDER}/contracts.yml"
 PAYMENTS = f"{FOLDER}/payments.yml"
@@ -72,8 +64,6 @@ def run(repo: Path, *args: str) -> str:
 
 
 def git_repo(tmp_path: Path, main: dict[str, str] | None) -> Path:
-    """A repository whose `origin/main` holds the files `main`, or (None) no `origin/main`; its
-    working tree starts as `main`."""
     repo = tmp_path / "repo"
     repo.mkdir(parents=True)
     run(repo, "init", "--quiet")
@@ -97,7 +87,6 @@ def write(repo: Path, files: dict[str, str]) -> None:
 
 
 def apply(repo: Path, edit: Edit, files: dict[str, str]) -> None:
-    """The working tree of `repo`, which holds `files`, changed by `edit`."""
     changed = dict(files)
     edit(changed)
     for path in files.keys() - changed.keys():
@@ -106,7 +95,6 @@ def apply(repo: Path, edit: Edit, files: dict[str, str]) -> None:
 
 
 def working(tmp_path: Path, edit: Edit, main: dict[str, str] = REAL) -> Path:
-    """A clone of `main` whose working tree is `main` changed by `edit`."""
     repo = git_repo(tmp_path, main)
     apply(repo, edit, main)
     return repo
@@ -119,7 +107,6 @@ def changed_from(main: dict[str, str], edit: Edit) -> dict[str, str]:
 
 
 def replaced(path: str, old: str, new: str) -> Edit:
-    """A text edit of one file, which must hold `old` exactly once."""
 
     def edit(files: dict[str, str]) -> None:
         assert files[path].count(old) == 1, f"{path} no longer holds {old!r} once"
@@ -129,8 +116,7 @@ def replaced(path: str, old: str, new: str) -> Edit:
 
 
 def on(path: str, kind: str, name: str, change: Callable[[Block], None]) -> Edit:
-    """An edit of the metric or semantic model `name` in the file at `path`, written back as YAML
-    of its own (another key order and folding, which the gate does not count as a change)."""
+    """Writes the block back as YAML; key order and folding are not a change."""
 
     def edit(files: dict[str, str]) -> None:
         content = yaml.safe_load(files[path])
@@ -158,8 +144,8 @@ def measure(model: str, name: str, key: str, value: object, path: str = CONTRACT
 
 
 def bump(name: str, path: str = CONTRACTS, to: int = 2, was: int = 1) -> Edit:
-    """The metric's version raised in its own line of text, so two such edits merge cleanly; in a
-    file another edit wrote back as YAML of its own, through that YAML."""
+    """Raises the version in its own text line, so two such edits merge; through the YAML where
+    another edit rewrote the file."""
 
     def edit(files: dict[str, str]) -> None:
         text = files[path]
@@ -197,7 +183,6 @@ def still(*names: str, at: int = 1) -> list[str]:
 
 
 def all_still() -> list[str]:
-    """Every metric's line of `still`, each at its committed version."""
     return [
         line for m in ALL_METRICS for line in still(m, at=2 if m in GROUP_TOTALS_METRICS else 1)
     ]
@@ -238,8 +223,6 @@ ALL_METRICS = sorted(
     ]
 )
 
-# A metric that reads another in its filter: remaining commitment over contracts paid nothing
-# over their award, invented for the test.
 UNPAID = "      measure: unpaid_award\n    config:\n"
 READS_A_METRIC = replaced(
     CONTRACTS,
@@ -257,7 +240,6 @@ OVER_AWARD_EXPR = (
 
 
 def spine_moved(files: dict[str, str]) -> None:
-    """MetricFlow's time spine moved from the day spine to the fiscal calendar's days."""
     text = files[CALENDARS].replace(
         "    time_spine:\n      standard_granularity_column: date_day\n", ""
     )
@@ -305,8 +287,6 @@ HIDDEN_BY_ATTRIBUTES: dict[str, tuple[dict[str, str], str | None]] = {
 def test_git_attributes_cannot_hide_a_change_on_main(
     tmp_path: Path, name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`origin/main` is read from git's objects as stored, so no export attribute leaves a file
-    out of it or rewrites one."""
     extra, info = HIDDEN_BY_ATTRIBUTES[name]
     main = {**REAL, **extra}
     edit = (
@@ -354,7 +334,6 @@ def test_project_vars_changed_with_every_version_bumped_pass(tmp_path: Path) -> 
 
 
 def test_a_metric_read_in_a_filter_is_part_of_the_definition(tmp_path: Path) -> None:
-    """A metric whose filter reads another metric changes when that metric does."""
     main = changed_from(REAL, READS_A_METRIC)
     edit = both(
         replaced(CONTRACTS, OVER_AWARD_EXPR, "        expr: award_held_to\n"),
@@ -369,8 +348,6 @@ PAYMENTS_MODEL = "models/models/marts/payments/_payments__models.yml"
 
 
 def v2_metric(files: dict[str, str]) -> None:
-    """A semantic model and a metric written on the payments model itself (dbt's newer spec,
-    `semantic_model:` and `metrics:` on a model's entry), invented for the test."""
     content = yaml.safe_load(files[PAYMENTS_MODEL])
     (model,) = [m for m in content["models"] if m["name"] == "payments"]
     model["semantic_model"] = {"name": "payments_on_the_model"}
@@ -405,8 +382,6 @@ def v2_dimension_added(files: dict[str, str]) -> None:
 
 
 def test_a_metric_on_a_model_entry_is_compared_too(tmp_path: Path) -> None:
-    """dbt's newer spec, a semantic model and metrics on a model's own entry, reaches the
-    comparison through dbt's manifest like any other: a dimension added there changes the metric."""
     main = changed_from(REAL, v2_metric)
     ok, report = versions.check(working(tmp_path, v2_dimension_added, main))
     assert not ok, report
@@ -439,7 +414,6 @@ semantic_models:
 
 
 def read_from_a_seed(files: dict[str, str]) -> None:
-    """A semantic model on a seed, invented for the test, whose seed entry reads the environment."""
     files[f"{FOLDER}/seeds.yml"] = SEED_READER
     replaced(
         CALENDARS,
@@ -461,7 +435,6 @@ snapshots:
 
 
 def read_from_a_snapshot(files: dict[str, str]) -> None:
-    """A semantic model on a snapshot, invented for the test, whose entry reads the environment."""
     files["models/snapshots/history.yml"] = SNAPSHOT
     files[f"{FOLDER}/snapshots.yml"] = (
         SEED_READER.replace("period_statuses", "period_history")
@@ -566,12 +539,10 @@ ROUTED = "      group_totals:\n        +schema: group_totals\n"
 
 
 def schema_macro(old: str, new: str) -> Edit:
-    """The committed schema macro's text with `old` (which it holds once) replaced by `new`."""
     return replaced(SCHEMA_MACRO_FILE, old, new)
 
 
 def node_config(path: str, name: str, config: str) -> Edit:
-    """A `config:` line of the test's own added to the model `name`'s entry in `path`."""
     return replaced(path, f"  - name: {name}\n", f"  - name: {name}\n    config: {config}\n")
 
 
@@ -587,7 +558,6 @@ SNAPSHOT_NODE = f"{SNAPSHOT_FILE}: snapshot period_status_history"
 
 
 def snapshot_with(setting: str) -> str:
-    """A snapshot of the period statuses, invented for the test, with one config `setting`."""
     return (
         "snapshots:\n  - name: period_status_history\n    relation: ref('period_status')\n"
         "    config:\n      unique_key: entity_id || fiscal_year || fiscal_period\n"
@@ -607,8 +577,8 @@ PAYMENTS_SQL = "models/models/marts/payments/payments.sql"
 
 
 def payments_on(condition: str) -> Edit:
-    """The payments mart moved to its product's dataset by a `config()` call that runs only when
-    `condition` holds, which no local target meets."""
+    """Moves the mart to its own dataset only when a command other than parse runs, which no
+    local target meets."""
     call = f"{{% if {condition} %}}{{{{ config(schema='payments') }}}}{{% endif %}}\n"
     return lambda files: files.update({PAYMENTS_SQL: call + files[PAYMENTS_SQL]})
 
@@ -682,16 +652,11 @@ def test_a_routing_the_gate_does_not_hold_fails_the_gate(tmp_path: Path, name: s
 
 
 def said(report: str, line: str) -> bool:
-    """Whether the report holds `line` as written: a local rule's line counts only where the
-    outcome check's own copy of it (the same text after `ON_BIGQUERY`) does not stand in for it."""
     starts = [i for i in range(len(report)) if report.startswith(line, i)]
     return any(line.startswith(ON_BIGQUERY) or not report[:i].endswith(ON_BIGQUERY) for i in starts)
 
 
 def test_a_metric_models_dataset_moved_is_a_changed_definition(tmp_path: Path) -> None:
-    """The dataset a semantic model's node is built in on BigQuery (its `schema` config, which
-    the allowed macro returns) is part of the definition: against a main that builds the
-    group totals in the profile's dataset, the committed routing changes their metrics."""
     main = changed_from(REAL, replaced(PROJECT_FILE, ROUTED, ""))
     routed = REAL[PROJECT_FILE]
     ok, report = versions.check(working(tmp_path, lambda f: f.update({PROJECT_FILE: routed}), main))
@@ -700,9 +665,6 @@ def test_a_metric_models_dataset_moved_is_a_changed_definition(tmp_path: Path) -
 
 
 def test_a_time_spines_dataset_moved_is_a_changed_definition(tmp_path: Path) -> None:
-    """The time spine's `schema` config is part of every definition: against a main whose spine
-    names a dataset (a main the gate reads, as it holds the base tree to the routing's readable
-    rules only), the committed spine in the profile's dataset changes every metric."""
     spine = node_config(CALENDARS, "metric_time_spine", "{schema: group_totals}")
     main = changed_from(REAL, spine)
     ok, report = versions.check(
@@ -712,7 +674,6 @@ def test_a_time_spines_dataset_moved_is_a_changed_definition(tmp_path: Path) -> 
     assert lines(report) == all_still(), report
 
 
-# dbt-bigquery's config names for something other than where a relation is built.
 NOT_PLACEMENT = {"job_retries", "job_execution_timeout_seconds", "compute_region"}
 ALIASES = (
     "import json; from dbt.adapters.bigquery.credentials import BigQueryCredentials as C;"
@@ -721,11 +682,8 @@ ALIASES = (
 
 
 def test_the_refused_bigquery_names_are_the_locked_adapters_placement_aliases() -> None:
-    """The gate's `BIGQUERY_ALIASES` are the locked dbt-bigquery's `_ALIASES` whose target is a
-    placement config, and each of its other aliases is one known not to place a relation, so an
-    alias the adapter adds fails here until it is sorted; read from the lock's `bigquery` group in
-    uv's cache, offline (semantics/versions.py `offline_run`), which `make sync` caches; when it is
-    not cached, the test fails as the gate does."""
+    """Reads the lock's bigquery group from uv's cache; without it the test fails as the gate
+    does."""
     found = versions.offline_run("python", "-c", ALIASES)
     assert found.returncode == 0, versions.group_failure(found.stderr) or found.stderr[-500:]
     aliases = json.loads(found.stdout)
@@ -735,8 +693,6 @@ def test_the_refused_bigquery_names_are_the_locked_adapters_placement_aliases() 
 
 
 def test_an_alias_on_a_metric_model_is_a_changed_definition(tmp_path: Path) -> None:
-    """An alias renames the relation on every target, so the local parse the gate compares sees
-    it (in a routed folder the routing's tables refuse it before; see `ROUTING_REFUSED`)."""
     edit = node_config(
         "models/models/reconciliations/_reconciliations__models.yml",
         "chicago_contract_reconciliation",
@@ -748,18 +704,12 @@ def test_an_alias_on_a_metric_model_is_a_changed_definition(tmp_path: Path) -> N
 
 
 def test_the_routing_names_declared_product_datasets_and_the_project_file_implements_it() -> None:
-    """Each routed dataset is one platform/gcp/warehouse.tf declares for a data product (its
-    `datasets` local: the products' ids with `_` for `-`), each route's tables are that product's
-    `tables` in access/personas.yaml, none is a product of `entity` scope (its rows wait on their
-    row access policies), the committed macro is the gate's own text, and the project file's
-    `+schema` settings are exactly the routes."""
     personas = yaml.safe_load((versions.REPO / "access" / "personas.yaml").read_text())
     products = {p["id"].replace("-", "_"): p for p in personas["data_products"]}
     for route in versions.ROUTES.values():
         assert route.dataset in products
         assert sorted(route.tables) == sorted(products[route.dataset]["tables"])
-        # A dataset read reaches every row of a table there with no row access policies, so an
-        # entity-scoped product is routed only in the change that creates its policies.
+        # Entity-scoped products are routed only once their row access policies exist.
         assert products[route.dataset]["scope"] != "entity", route
     macros = (versions.REPO / SCHEMA_MACRO_FILE).read_text()
     assert macros.count(versions.SCHEMA_MACRO) == 1
@@ -788,9 +738,6 @@ def test_the_routing_names_declared_product_datasets_and_the_project_file_implem
 def test_the_allowed_macro_routes_only_on_bigquery(
     adapter: str, custom: str | None, built_in: str
 ) -> None:
-    """The gate's copy of the macro, rendered by Jinja with the target dbt would give it: on
-    BigQuery a node's schema trimmed of surrounding whitespace, else the profile's dataset; on
-    another target the profile's schema."""
     target = {"type": adapter, "schema": {"bigquery": "intermediate", "duckdb": "main"}[adapter]}
     template = versions.SCHEMA_MACRO + "{{ generate_schema_name(custom, none) }}"
     rendered = jinja2.Environment(autoescape=False).from_string(template)  # noqa: S701
@@ -798,8 +745,6 @@ def test_the_allowed_macro_routes_only_on_bigquery(
 
 
 def test_a_metric_reading_a_dbt_var_fails_even_when_only_the_var_changes(tmp_path: Path) -> None:
-    """A metric whose YAML reads a dbt variable (`var()`) is refused on `origin/main` too, so the
-    gate fails a change of that variable alone."""
     main = changed_from(
         REAL,
         both(
@@ -847,8 +792,6 @@ def gitlink(repo: Path, path: str) -> None:
 
 
 def test_only_what_dbt_reads_is_exported_and_judged(tmp_path: Path) -> None:
-    """A link or an untracked file outside the dbt project's folders is neither copied nor
-    refused, on the working tree and on `origin/main`."""
     repo = git_repo(tmp_path / "clone", REAL)
     (repo / "docs").mkdir()
     (repo / "docs/readme-link.md").symlink_to("../README.md")
@@ -892,9 +835,6 @@ def test_a_link_or_submodule_dbt_would_read_fails_on_either_tree(tmp_path: Path)
 
 
 def test_the_macros_and_dispatch_entries_that_decide_relation_names_are_told_apart() -> None:
-    """The three relation macros and their `<prefix>__` implementations are refused, other macro
-    names are not; a `dispatch` entry for the `dbt` namespace, or one the gate cannot read, is
-    refused, one for another namespace is not."""
     for name in ("generate_alias_name", "default__generate_alias_name"):
         assert versions.names_relations(name)
     for name in ("duckdb__generate_schema_name", "bigquery__generate_database_name"):
@@ -909,9 +849,6 @@ def test_the_macros_and_dispatch_entries_that_decide_relation_names_are_told_apa
 
 
 def test_dbt_jinja_is_refused_where_dbt_renders_it() -> None:
-    """dbt's own renderer says where it renders: not a metric's `filter`, nor a model's
-    descriptions outside its metrics, but a metric's description, a semantic model's
-    `meta.filter`, and the rest."""
     from dbt.parser.schema_renderer import SchemaYamlRenderer
 
     jinja = "{{ env_var('ANY', '') }}"
@@ -948,8 +885,6 @@ def meta_of(manifest_metrics: list[Block], name: str) -> Block:
 
 @pytest.fixture(scope="module")
 def committed_once(tmp_path_factory: pytest.TempPathFactory) -> Block:
-    """The semantic manifest dbt writes for the committed tree, parsed by the gate once per module
-    and worker."""
     work = tmp_path_factory.mktemp("committed")
     repo = git_repo(work, REAL)
     tree = work / "tree"
@@ -960,8 +895,7 @@ def committed_once(tmp_path_factory: pytest.TempPathFactory) -> Block:
 
 @pytest.fixture
 def committed(committed_once: Block) -> Block:
-    """A copy of the one parse of the committed tree for each case, so a case that changes it
-    leaves the next case, whatever the order or the worker, the parse dbt wrote."""
+    """A copy per case, so an edit to the manifest never leaks into the next case."""
     return copy.deepcopy(committed_once)
 
 
@@ -1025,8 +959,6 @@ def added(parsed: Block) -> None:
 
 
 def compared(committed: Block, change: Change, before: Change | None = None) -> tuple[bool, str]:
-    """The comparison of the committed manifest (changed by `before`) with a copy changed by
-    `change`, both read as the gate reads a manifest dbt wrote."""
     base, after = copy.deepcopy(committed), copy.deepcopy(committed)
     if before is not None:
         before(base)
@@ -1147,7 +1079,6 @@ PASSES: dict[str, Edit] = {
 
 
 def test_jinja_the_lexer_cannot_read_is_refused() -> None:
-    """A file whose Jinja dbt's lexer cannot read is refused, since what it runs is unknown."""
     assert versions.invocation_reads("models/seeds/odd.csv", "a,b\n{{ x },1\n") == [
         "models/seeds/odd.csv: its Jinja does not lex (line 2), so the gate cannot read what it"
         " runs, which the gate refuses"
@@ -1173,9 +1104,6 @@ def with_filter(name: str, where: str) -> Change:
 
 
 def joined_model(parsed: Block) -> None:
-    """Two semantic models invented for the test: one joins the contract metrics' semantic model
-    through its `contract` entity and carries a `bridge` entity, the other joins only through
-    `bridge` and holds a dimension, so it is reached only transitively."""
     (contracts,) = [m for m in parsed["semantic_models"] if m["name"] == "chicago_contracts"]
     entity = contracts["entities"][0]
     assert entity["name"] == "contract", "the contract entity moved: update the test"
@@ -1249,9 +1177,6 @@ def test_a_main_whose_project_cannot_be_parsed_fails_the_gate(tmp_path: Path) ->
 
 
 def test_a_main_git_cannot_read_fails_the_gate(tmp_path: Path) -> None:
-    """A partial clone whose promisor is gone holds `origin/main`'s commits and trees but not its
-    files' objects, so `git cat-file` fails on them: the gate fails instead of reading the missing
-    files as empty."""
     source = git_repo(tmp_path / "source", REAL)
     run(source, "config", "uploadpack.allowFilter", "true")
     apply(source, replaced(CONTRACTS, "\nmetrics:", "\n# A comment.\nmetrics:"), REAL)
@@ -1277,8 +1202,6 @@ def test_a_main_git_cannot_read_fails_the_gate(tmp_path: Path) -> None:
 def test_a_main_whose_tree_git_cannot_list_fails_the_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With the object of `origin/main`'s `models` tree gone, `git ls-tree` of `origin/main`
-    fails: the gate fails instead of reading `origin/main` as holding no metric."""
     monkeypatch.setattr(versions, "_PUBLISHED", {})
     repo = working(tmp_path, replaced(CONTRACTS, FIXED_AWARD_EXPR, NEW_EXPR))
     sha = run(repo, "rev-parse", "origin/main:models").strip()
@@ -1288,8 +1211,6 @@ def test_a_main_whose_tree_git_cannot_list_fails_the_gate(
 
 
 def test_a_main_declaring_packages_fails_the_gate(tmp_path: Path) -> None:
-    """Packages declared on `origin/main` are refused there too, though the working tree drops
-    them."""
     main = changed_from(
         REAL, lambda files: files.update({"models/packages.yml": "packages:\n  - local: ../pkg\n"})
     )
@@ -1305,9 +1226,6 @@ def test_a_main_declaring_packages_fails_the_gate(tmp_path: Path) -> None:
 
 
 def test_two_branches_publishing_one_version_cannot_both_pass(tmp_path: Path) -> None:
-    """Branch A and branch B, both cut from one `main`, each change a metric and bump the
-    headline over both to 2. Once A is merged, B is refused until it merges `main`, and then
-    shows the headline changed again under version 2."""
     repo = git_repo(tmp_path, REAL)
     start = run(repo, "rev-parse", "HEAD").strip()
     run(repo, "checkout", "--quiet", "-b", "a")
@@ -1347,8 +1265,6 @@ def command(repo: Path) -> list[str]:
 def test_the_command_exits_non_zero_on_a_break_and_zero_without(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`python semantics/versions.py`, as `make metric-versions` runs it, in a clone of its own:
-    exit 1 on a break, 0 on a pass; its entry exits 1 when the comparison cannot be made."""
     broken = working(tmp_path / "broken", replaced(CONTRACTS, FIXED_AWARD_EXPR, NEW_EXPR))
     done = subprocess.run(command(broken), cwd=broken, capture_output=True, text=True, env=GATE_ENV)
     assert done.returncode == 1, done.stdout
@@ -1393,7 +1309,6 @@ def test_every_metric_carries_a_version(build: Build) -> None:
 
 
 def test_the_gate_reads_the_metrics_dbt_parses(build: Build) -> None:
-    """The gate's definitions name every metric dbt's own build parsed, each with its version."""
     parsed = manifest(build)
     read = versions.definitions(parsed)
     assert sorted(read) == ALL_METRICS

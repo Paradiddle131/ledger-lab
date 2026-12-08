@@ -1,7 +1,4 @@
-# The lab project's spend fences, persona identities, landing bucket and warehouse access rules,
-# as definitions the owner applies from their own shell; a session only validates them
-# (`make fences-validate`) and never plans or applies. No backend: the owner chooses where state
-# lives when applying.
+# The lab project's fences. Only the owner applies them; a session only validates (`make fences-validate`).
 terraform {
   required_version = "~> 1.11"
   required_providers {
@@ -26,9 +23,7 @@ provider "google-beta" {
   region  = var.region
 }
 
-# Billing-account APIs (Budgets) charge their quota to the caller's default project, where the API
-# may be off: this alias bills them to the lab project. Only they use it: Eventarc forwards the
-# override to Pub/Sub as its own service agent, which may not use the project's quota (403).
+# Only Budgets uses this alias: other resources fail (403) under the forwarded quota override.
 provider "google" {
   alias                 = "billing"
   project               = var.project

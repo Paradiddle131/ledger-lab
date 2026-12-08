@@ -1,11 +1,4 @@
-"""The UK Department for Transport's spend modelled into the payments shape: typed in staging,
-every landed version of a month kept, and the latest version of each month as payments on the UK's
-April to March periods.
-
-The sample build reads the UK sample seed: the committed real rows (`uk_transport_sample.yaml`)
-as the landing step lands them with a test key, which a test here lands again and holds the seed
-to. The landed tests build the same models over the real landing.
-"""
+"""Tests the UK Department for Transport's spend, modelled into the payments shape."""
 
 import calendar
 from collections import Counter
@@ -28,7 +21,6 @@ from tests.models.uk_transport_sample import TEST_KEY, landed, sample_rows, seed
 
 CONTENT_API = "https://www.gov.uk/api/content/government/publications/dft-spending-over-25000-"
 FILES = PROJECT / "seeds" / "staging" / "uk_transport" / "uk_transport_spend_files.csv"
-# The payments shape every entity's intermediate model shares, in order.
 SHAPE = [
     "payment_key",
     "entity_id",
@@ -45,9 +37,7 @@ SHAPE = [
     "source_table",
     "is_repeat",
 ]
-# Companies of the sample whose name the classifier cannot read as one party (a `&`, a `+`, a
-# bracket, no legal form) that the vendor seeds' register does not vouch for: the landing hashes
-# them with the test key, as a real landing hashes any supplier without evidence.
+# Unvouched names are hashed with the test key, as a real landing hashes them.
 HASHED_COMPANIES = {
     "COMPUTACENTER (UK) LIMITED",
     "E.ON Drive Solutions UK Limited",
@@ -61,16 +51,12 @@ HASHED_COMPANIES = {
 
 
 def landed_sum(path: Path) -> tuple[int, Decimal]:
-    """The landed set's rows and the sum of its amounts, read with Python's own decimal parsing of
-    the publisher's digits, not the models' cast."""
     rows = duckdb.connect().execute("select amount from read_parquet(?)", [str(path)])
     amounts = [str(a) for (a,) in rows.fetchall()]
     return len(amounts), sum((Decimal(a) for a in amounts), Decimal(0))
 
 
 def test_the_uk_seed_is_the_sample_as_the_landing_lands_it() -> None:
-    """The seed holds exactly what the landing's step writes for the committed rows with the test
-    key: the companies in clear, those the register does not vouch for hashed with that key."""
     assert Counter(seed_rows()) == Counter(landed())
     assert not any(c.startswith(("person:", "id:")) for r in sample_rows() for c in r)
     assert {r[3] for r in sample_rows()} >= HASHED_COMPANIES
@@ -213,7 +199,6 @@ def test_the_revision_unit_tests_and_the_rules_ran_and_passed(build: Build) -> N
 
 
 def pinned_files() -> dict[str, str]:
-    """Each pinned UK month's file name, by its source name."""
     return {
         name: entry["url"].rsplit("/", 1)[1]
         for name, entry in fetch.load_sources(fetch.SOURCES).items()
@@ -233,7 +218,6 @@ def test_the_publication_seed_lists_exactly_the_pinned_files() -> None:
 
 @pytest.mark.pages
 def test_each_pinned_file_was_published_when_the_seed_says() -> None:
-    """The seed's time for each file is its GOV.UK page's first publication, in UTC."""
     seed = publications()
     found = {}
     for name, file in pinned_files().items():
@@ -252,7 +236,6 @@ def test_each_pinned_file_was_published_when_the_seed_says() -> None:
 
 @pytest.fixture(scope="module")
 def real(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Build]:
-    """The whole project built over the real landing."""
     landing = fetch.landing_path().resolve()
     for name in (SET, REGISTER, "chicago-contracts", "chicago-payments"):
         if not (landing / name).exists():
@@ -262,8 +245,6 @@ def real(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Build]:
 
 @pytest.mark.landed
 def test_the_real_year_lands_whole_in_payments(real: Build) -> None:
-    """Every one of the 31,103 landed rows is a payment: no month has a second file, so none is
-    superseded, and the sum ties to the landed file's own digits."""
     rows, total = landed_sum(Path(real.env["LEDGER_LAB_LANDING"]) / SET)
     print("landed rows and sum:", rows, total)
     assert (rows, total) == (31_103, Decimal("44712766076.80"))
@@ -325,10 +306,6 @@ def test_the_real_mart_holds_each_entity_once_and_no_uk_row_is_a_repeat(real: Bu
 
 @pytest.mark.landed
 def test_the_real_identical_rows_are_consecutive_under_one_number(real: Build) -> None:
-    """The evidence on `is_repeat`: rows identical in every landed cell within their file, 121 rows
-    in 56 groups, every group consecutive rows under one transaction number (21 a clear number, 9
-    the placeholder `#`, 26 a keyed hash), 33 of the groups hashed rows whose served descriptions
-    the landing dropped (13 of them, 27 rows, differ as served); nothing ties them to a total."""
     path = Path(real.env["LEDGER_LAB_LANDING"]) / SET
     cells = ", ".join(c for c in COLUMNS if c not in ("source_file", "source_row"))
     groups = (
@@ -351,10 +328,6 @@ def test_the_real_identical_rows_are_consecutive_under_one_number(real: Build) -
 
 @pytest.mark.landed
 def test_every_sample_row_is_a_landed_row() -> None:
-    """Each committed row is a row of the landed set: exactly, supplier and transaction number
-    included, where the landing keeps the supplier in clear; on its file, paying body, date and
-    amount beside a hashed supplier, and a hashed number or the same placeholder, where the landing
-    hashes it."""
     path = landed_file(SET)
     landed_rows = (
         duckdb.connect()

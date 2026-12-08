@@ -1,6 +1,4 @@
-"""Currency translation through the ECB's euro rates: the rules over the sample, and the macro's
-refusals. The rules themselves are dbt tests in `models/`.
-"""
+"""Currency translation through the ECB's euro rates, and the macro's refusals."""
 
 import json
 import os
@@ -29,8 +27,6 @@ RULES = [
     "published_rates_keep_the_published_figure",
     "a_rate_is_carried_at_most_four_days",
 ]
-# The rates models and the tests whose every parent is one of them: a model of another folder
-# that reads the rates (the group totals) also reads models this build leaves out.
 SELECTION = [
     "--select",
     "ecb_rates_sample",
@@ -51,7 +47,6 @@ def environment(tmp_path: Path) -> dict[str, str]:
 
 
 def build_fx(tmp_path: Path, rates: str) -> dict[str, str]:
-    """Build the rates models and run every rule over the `rates` set; each result by name."""
     env = environment(tmp_path)
     result = dbt(env, tmp_path, "build", *SELECTION, "--vars", json.dumps({"source_rows": rates}))
     assert result.returncode == 0, result.stdout + result.stderr
@@ -76,7 +71,6 @@ def test_every_translation_rule_passes_on_the_sample(sample: Sample) -> None:
 
 
 def compiled(sample: Sample, arguments: str) -> str:
-    """The macro's select over a relation named `probe`, compiled against the sample build."""
     call = f"translate_currency('probe', 'amount', 'from_currency', 'to_currency', {arguments})"
     result = dbt(
         environment(sample.path),
@@ -96,8 +90,7 @@ def compiled(sample: Sample, arguments: str) -> str:
 
 @pytest.fixture(scope="module")
 def translate(sample: Sample) -> Callable[[str, str, str, str], list[tuple[Any, ...]]]:
-    """`translate(day, from, to, amount)` runs the macro over one posting on the sample's rates,
-    each argument a SQL literal."""
+    """Run the macro on one posting; each argument is a SQL literal."""
     query = compiled(sample, "rate_date='posted_on'")
 
     def run(day: str, from_currency: str, to_currency: str, amount: str) -> list[tuple[Any, ...]]:
@@ -132,7 +125,6 @@ def test_an_amount_no_rate_translates_stops_the_query(
     from_currency: str,
     to_currency: str,
 ) -> None:
-    """Never a null a sum would skip, and never a far-away rate: the query fails."""
     with pytest.raises(duckdb.Error, match="no ECB rate"):
         translate(day, from_currency, to_currency, "100.00")
 
@@ -151,8 +143,6 @@ def test_a_constant_rate_set_the_rates_lack_stops_the_query(sample: Sample) -> N
 
 
 def test_a_build_without_landed_rates_fails_on_the_missing_file(tmp_path: Path) -> None:
-    """The default rate set is the landed file: with none landed, the build stops, never falling
-    back to the test sample."""
     env = environment(tmp_path) | {"LEDGER_LAB_LANDING": str(tmp_path / "empty")}
     result = dbt(env, tmp_path, "build", "--select", "fx_published_rates")
     assert result.returncode != 0
@@ -176,8 +166,7 @@ def test_the_macro_refuses_a_call_it_cannot_honour(tmp_path: Path, arguments: st
 
 @pytest.mark.landed
 def test_the_rules_hold_over_every_landed_rate(tmp_path: Path) -> None:
-    """Over the whole landed file: every rule passes, and every day from the first rate to the
-    last has one rate per currency, carried at most four days."""
+    """Every rule passes over the landed file; rates carry at most four days."""
     rates = landed_file("ecb-rates")
     results = build_fx(tmp_path, "landed")
     assert {rule: results.get(rule) for rule in RULES} == dict.fromkeys(RULES, "pass")

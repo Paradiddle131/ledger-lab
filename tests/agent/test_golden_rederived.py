@@ -1,17 +1,4 @@
-"""Each expected result of the golden set (`agent/evals/golden.yaml`) derived again, apart from
-its verified query's SQL.
-
-For each case with a figure, the rows the case's query reads are fetched as they are, on the
-asking persona's database over the sample build, and the metric is computed here in Python from
-the definition its question states: no `sum`, `case` or `group by` of the verified SQL is reused.
-The expected result must match what this computes, compared as the scorer compares
-(`agent/evals/score.py`'s `classify`). A wrong expected answer, such as a filter or a null the SQL
-and the frozen rows share but the definition does not, fails here.
-
-What is not derived again: the served tables themselves (the payments mart's repeat flag, the
-contract reconciliation's award held to and paid totals, the group totals' constant-rate amounts),
-which the dbt project's own tests hold.
-"""
+"""Re-derives golden expected results in Python from each question's definition, not its SQL."""
 
 from collections.abc import Callable
 from datetime import date
@@ -27,7 +14,6 @@ Rows = list[tuple[Any, ...]]
 
 
 def fetch(connection: duckdb.DuckDBPyConnection, sql: str) -> Rows:
-    """`sql`'s rows, its tables found in whichever of the persona's schemas holds them."""
     cursor = connection.cursor()
     schemas = {
         schema
@@ -45,7 +31,6 @@ def ratio(top: Decimal | float | int, bottom: Decimal | float | int) -> float | 
 
 
 def duplicate_rate(connection: duckdb.DuckDBPyConnection) -> Result:
-    """Of the City of Chicago's served payment rows, dated or not, the share flagged as repeats."""
     rows = [
         r
         for r in fetch(connection, "select entity_id, is_repeat from payments")
@@ -56,7 +41,6 @@ def duplicate_rate(connection: duckdb.DuckDBPyConnection) -> Result:
 
 
 def duplicate_amount_rate(connection: duckdb.DuckDBPyConnection) -> Result:
-    """Of the dollars on Chicago's served payment rows, the share on rows flagged as repeats."""
     rows = [
         r
         for r in fetch(connection, "select entity_id, is_repeat, amount from payments")
@@ -76,12 +60,11 @@ CONTRACTS = (
 
 
 def fixed(connection: duckdb.DuckDBPyConnection) -> Rows:
-    """Chicago's contracts with a fixed award: one held to above zero."""
+    """Contracts with a fixed award: one held to above zero."""
     return [r for r in fetch(connection, CONTRACTS) if r[0] is not None and r[0] > 0]
 
 
 def spend_against_award(connection: duckdb.DuckDBPyConnection) -> Result:
-    """Paid on the fixed-award contracts, over their awards."""
     rows = fixed(connection)
     paid = sum((r[1] for r in rows), Decimal(0))
     awarded = sum((r[0] for r in rows), Decimal(0))
@@ -89,7 +72,7 @@ def spend_against_award(connection: duckdb.DuckDBPyConnection) -> Result:
 
 
 def unpaid(rows: Rows) -> Decimal | None:
-    """What is left of each fixed award once its payments are taken off, none below zero."""
+    """Each fixed award less its payments, floored at zero."""
     return sum((max(r[0] - r[1], Decimal(0)) for r in rows), Decimal(0)) if rows else None
 
 
@@ -98,15 +81,11 @@ def remaining_commitment(connection: duckdb.DuckDBPyConnection) -> Result:
 
 
 def remaining_on_running(connection: duckdb.DuckDBPyConnection) -> Result:
-    """As `remaining_commitment`, on the contracts whose last end date is 31 October 2026 or
-    later."""
     rows = [r for r in fixed(connection) if r[3] is not None and r[3] >= date(2026, 10, 31)]
     return Result(("remaining_commitment",), ((unpaid(rows),),))
 
 
 def paid_over_award(connection: duckdb.DuckDBPyConnection) -> Result:
-    """For each break class, what the fixed-award contracts were paid above their award; null for a
-    class with no fixed-award contract."""
     every = fetch(connection, CONTRACTS)
     classes: dict[str, Decimal | None] = {r[4]: None for r in every}
     for award, _, difference, _, break_class in every:
@@ -126,8 +105,7 @@ TOTALS = (
 def constant_currency(
     grain: Callable[[tuple[Any, ...]], tuple[Any, ...]],
 ) -> Callable[[duckdb.DuckDBPyConnection], tuple[tuple[Any, ...], ...]]:
-    """Per `grain` of the group totals, the constant-rate euros, or null where its figures span
-    more than one basis or mix period and whole-year figures."""
+    """Constant-rate euros per `grain`; null where rows mix bases or period kinds."""
 
     def derive(connection: duckdb.DuckDBPyConnection) -> tuple[tuple[Any, ...], ...]:
         groups: dict[tuple[Any, ...], list[tuple[Any, ...]]] = {}

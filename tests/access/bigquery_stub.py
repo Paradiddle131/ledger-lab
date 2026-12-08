@@ -1,44 +1,4 @@
-"""A stand-in for the lab's BigQuery, loaded as a plugin into a child pytest run of the visibility
-matrix's BigQuery parameter (`tests/access/test_visibility_on_bigquery.py`), so the engine's
-wiring runs end to end with no GCP call: the persona sessions' mint, every query and metadata read
-over HTTP, as each persona's token names it.
-
-It serves the dbt build of the samples (`STUB_WAREHOUSE`) as the catalogues and `platform/gcp` set
-BigQuery up, worked out here from the catalogues apart from the engine: the governed copies under
-one row access policy per reader (a tag's clear readers on the clear copy, its masked readers on
-the masked copy, the publisher on both), a tagged column of the clear copy refused to an identity
-that is not its clear reader, the purpose views and the aggregate views reading their sources as
-the persona querying them (authorized), each dataset readable and listable by the identities
-`platform/gcp` grants it to and refused (403) to every other, each aggregate view its generated
-statement, grouped at its grain with the minimum in a HAVING. Its SQL is BigQuery's, turned into
-DuckDB's by sqlglot, with a fingerprint of its own for FARM_FINGERPRINT. Like BigQuery it refuses
-a query over its bytes cap, here one naming more than `CAP_COLUMNS` distinct columns of the
-payments, and pages an answer of more than `PAGE_ROWS` rows; the engine's answer budget is
-lowered so its distinct values come in several parts.
-
-It also serves the own agent's BigQuery mode (`agent/bigquery.py`, run by
-`tests/agent/test_bigquery_mode.py`): `SELECT SESSION_USER()` answers the account whose token the
-request carries; named query parameters are bound; each job bills, as BigQuery does at least, 10
-MiB for each table its SQL names and nothing for one that names none, and a job whose bill is past
-its `maximumBytesBilled` is refused before it runs (`bytesBilledLimitExceeded`); every job's cap
-must be a whole number of bytes above zero and within the persona queries' cap; each answer names
-its job, whose labels its creator reads back (`jobs.get`). `STUB_JOBS` is where it appends, one
-JSON line per job, who ran it and with which cap, labels and bill, and how it ended; `STUB_BUILD`
-is the folder of the sample build `STUB_WAREHOUSE` was built in, which the child's session build
-then is, so the child builds nothing.
-
-`STUB_FAULT` plants one fault: `leak` gives the Chicago accountant's policy on the masked copy the
-UK entity's rows too; `unmasked` stores the clear person key in the masked copy it reads;
-`stray-view` adds a view of its own to the group close dataset; `changed` adds one to an amount of
-the clear copy as the payables clerk reads it; `no-minimum` serves the payments aggregate view
-with its HAVING's minimum at zero, its stored query still the generated one; `rows-open` gives the
-UK transport accountant's policies every entity's rows; `cap-ignored` runs a job past its cap; and
-of the mint: `agent-token` mints the token of the chain's first account, the agent's, as the cloud
-proxy's replacement would carry, `cached-token` hands every mint after the first the first one's
-token, and `mint-fails` fails every mint.
-`STUB_PROVEN` is the local engine's tally over the same build, which the BigQuery run must then
-reach. `STUB_LOG` is where it writes how many reads of each kind it served.
-"""
+"""Stand-in for the lab's BigQuery, loaded into a child pytest run; no GCP call."""
 
 import hashlib
 import json
@@ -73,12 +33,11 @@ def _no_network(address: Any, *args: Any, **kwargs: Any) -> socket.socket:
     raise RuntimeError("no network in this run")
 
 
-# Every query and metadata read is answered at httpx's transport below; nothing connects.
+# Answered at httpx's transport, so nothing connects.
 socket.create_connection = _no_network  # type: ignore[assignment]
 
 PROJECT = os.environ["LEDGER_LAB_GCP_PROJECT"]
 FAULT = os.environ.get("STUB_FAULT", "")
-# The least BigQuery bills for each table a query reads.
 TABLE_BYTES = 10 * 2**20
 LOCATION = "EU"
 CAP_COLUMNS = 10
@@ -150,8 +109,7 @@ def catalog(who: str) -> str:
 
 
 def resolved(sql: str, who: str, hidden: bool) -> str:
-    """BigQuery's SQL as DuckDB's, each table path the identity's own relation: its hidden one,
-    which a view reads as the querying identity, or the one its grants let it read."""
+    """BigQuery's SQL as DuckDB's, with table paths resolved per identity."""
 
     def place(match: re.Match[str]) -> str:
         dataset = f'"_{match[1]}"' if hidden else match[1]
@@ -163,7 +121,7 @@ def resolved(sql: str, who: str, hidden: bool) -> str:
 
 
 class Warehouse:
-    """Every identity's view of the warehouse, as one DuckDB catalog each."""
+    """Each identity's view of the warehouse."""
 
     def __init__(self, path: str) -> None:
         self.db = duckdb.connect()
@@ -172,7 +130,6 @@ class Warehouse:
         self.views: dict[tuple[str, str], str] = {}
         for view in PURPOSE_VIEWS:
             self.views[(view.dataset, view.name)] = view.select(PROJECT)
-        # What each view runs, where a fault plants another query under the stored one.
         self.served: dict[tuple[str, str], str] = {}
         for aggregate in AGGREGATE_VIEWS:
             generated = engine.generated_query(aggregate, PROJECT)
@@ -203,7 +160,6 @@ class Warehouse:
                     "payments",
                     "payments_masked",
                 ):
-                    # The clear person key in place of its hash, every other column as it is.
                     shown = ", ".join(
                         "c.vendor_person_key" if column == "vendor_person_key" else f"m.{column}"
                         for (column, *_) in self.db.execute(f"describe w.{table}").fetchall()
@@ -265,7 +221,6 @@ class Warehouse:
     def query(self, who: str, sql: str, parameters: dict[str, Any] | None = None) -> dict[str, Any]:
         tree = sqlglot.parse_one(sql, read="bigquery")
         named = {c.name for c in tree.find_all(exp.Column)}
-        # Only the payments are large enough for a query of them to reach the cap.
         large = re.search(r"\.payments(_masked)?`", sql) is not None
         if large and len(named) > CAP_COLUMNS:
             SERVED["over the cap"] += 1
@@ -326,14 +281,13 @@ def rendered(value: Any) -> str | None:
 
 
 WAREHOUSE: Warehouse | None = None
-# Each job by its id, as `jobs.get` reads it back, and the first token minted.
 JOBS: dict[str, dict[str, Any]] = {}
 MINTED: list[str] = []
 
 if "STUB_BUILD" in os.environ:
 
     def _built(tmp_path: Any, source_rows: str, landing: Any = None) -> Any:
-        """The sample build the stand-in serves, made by the parent run, in place of a new one."""
+        """The sample build the stand-in serves, in place of a new one."""
         assert (source_rows, landing) == ("sample", None)
         warehouse, folder = Path(os.environ["STUB_WAREHOUSE"]), Path(os.environ["STUB_BUILD"])
         return tests.models.dbt_build.Build("", warehouse, {}, {}, folder)
@@ -357,7 +311,7 @@ def ran(job: dict[str, Any]) -> None:
 
 
 def run_job(warehouse: Warehouse, account: str, who: str, body: dict[str, Any]) -> dict[str, Any]:
-    """One `jobs.query` call: capped, billed and logged as BigQuery would run it."""
+    """One `jobs.query` call: capped, billed and logged."""
     cap = body.get("maximumBytesBilled")
     assert isinstance(cap, str) and cap.isdigit(), body
     assert 0 < int(cap) <= MAX_BYTES_BILLED, body
@@ -390,7 +344,6 @@ def run_job(warehouse: Warehouse, account: str, who: str, body: dict[str, Any]) 
     JOBS[job_id] = job
     ran({**job, "ended": "done"})
     reference = {"projectId": PROJECT, "location": LOCATION, "jobId": job_id}
-    # When the job ended, as `jobs.query` gives it: milliseconds since the epoch, as text.
     ended = str(time.time_ns() // 1_000_000)
     return {**answer, "jobReference": reference, "totalBytesBilled": str(bill), "endTime": ended}
 
@@ -402,7 +355,7 @@ def _stubs(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> I
         WAREHOUSE = Warehouse(os.environ["STUB_WAREHOUSE"])
     warehouse = WAREHOUSE
     if "STUB_PROVEN" in os.environ:
-        # The test module as pytest imported it, which is not the one this plugin imports by name.
+        # pytest imports the test module under another name.
         proven = json.loads(os.environ["STUB_PROVEN"])
         monkeypatch.setattr(request.module, "LANDED_PROVEN", proven)
     monkeypatch.setattr(engine, "ANSWER_BYTES", 1500)
@@ -410,8 +363,7 @@ def _stubs(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> I
 
     def run(command: list[str], *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if list(command[1:3]) != ["auth", "print-access-token"]:
-            # Not a mint (git, for the audit record's release): the child's PATH holds no gcloud
-            # but the one that logs its call and fails.
+            # Not a mint: git, for the audit record's release. The PATH's gcloud only logs its call.
             return real_run(command, *args, **kwargs)
         if FAULT == "mint-fails":
             return subprocess.CompletedProcess(command, 1, "", "denied")

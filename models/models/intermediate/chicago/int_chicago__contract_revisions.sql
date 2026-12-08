@@ -1,9 +1,6 @@
--- One row per contract and revision: the original award (revision `0`) or a change to it, each
--- with the amount it adds or, when negative, takes off. The publisher numbers revisions in its
--- current system (`1`, `2`, ...) and lists modifications and time extensions imported from its
--- legacy one under their own document numbers (`C514026`, `P90853`, ...), which are revisions too.
--- A revision served on several rows counts once; its rows agree on the amount and the approval
--- day, and the unique test on this model fails the build if they ever do not.
+-- One row per contract and revision, with the amount it adds or takes off. Revisions carrying
+-- legacy document numbers (`C514026`-style) count as revisions too.
+-- A revision served on several rows counts once; its rows must agree on amount and approval day.
 select
     contract_number,
     revision_number,

@@ -1,12 +1,7 @@
-"""MetricFlow's command line (`mf`) over a dbt build on the local engine, offline.
+"""MetricFlow's `mf` command line over a dbt build, run offline.
 
-`mf` reads the semantic manifest dbt writes at parse time from `<project>/target/`, whatever
-`DBT_TARGET_PATH` says, so each build gets a project folder of its own beside it: the project and
-profile files and that build's manifest. Every run goes through
-`semantics/offline/offline_mf.py`, which turns the command's update check off and refuses any
-network call, and reads the build's database through the build's environment; a run that
-bypassed the runner would still refuse the network, through `semantics/offline/sitecustomize.py`.
-"""
+Each build gets its own project folder beside its manifest. Every run goes through
+`semantics/offline/offline_mf.py`, which refuses network calls."""
 
 import csv
 import json
@@ -24,7 +19,6 @@ MF = Path(sys.executable).with_name("mf")
 
 
 def manifest(build: Build) -> dict[str, Any]:
-    """The semantic manifest the build's parse wrote: semantic models, metrics, time spines."""
     return json.loads((build.cwd / "target" / "semantic_manifest.json").read_text())
 
 
@@ -39,10 +33,8 @@ def project(build: Build) -> Path:
 
 
 def mf_env(build: Build) -> dict[str, str]:
-    """The build's environment for a MetricFlow run: its project folder, the offline folder on the
-    import path, so any Python process started with it refuses the network even without the
-    runner, and a temporary folder of its own, so no cached update check from an earlier run can
-    hide a request."""
+    """Offline folder on the import path, and a temporary cache so no cached update check
+    hides a request."""
     folder = project(build)
     temporary = folder / "tmp"
     temporary.mkdir(exist_ok=True)
@@ -56,8 +48,7 @@ def mf_env(build: Build) -> dict[str, str]:
 
 def mf(build: Build, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        # Isolated (-I): the runner's own folder is not on the import path, so nothing here can
-        # stand in for a module of MetricFlow's; the runner installs the refusal itself.
+        # Isolated (-I): nothing in the runner's folder can shadow a MetricFlow module.
         [sys.executable, "-I", str(RUNNER), *args],
         env=mf_env(build),
         capture_output=True,
@@ -70,10 +61,7 @@ def mf(build: Build, *args: str) -> subprocess.CompletedProcess[str]:
 def mf_query(
     build: Build, metrics: list[str], group_by: list[str] | None = None, where: str | None = None
 ) -> list[dict[str, str]]:
-    """`mf query` of the metrics, one dict per row of its CSV output, values as `mf` writes them.
-
-    `mf` writes no CSV for an empty result, so the file is removed before each run and an empty
-    result, which `mf` reports in its output, gives no rows rather than an earlier query's."""
+    """The CSV is removed before each run, since `mf` writes none for an empty result."""
     out = build.cwd / "metricflow" / "query.csv"
     args = ["query", "--metrics", ",".join(metrics), "--csv", str(out)]
     if group_by:

@@ -1,12 +1,6 @@
 """Chicago's contracts and payments, landed together as one set (`python -m ingest.fetch chicago`).
 
-The City names one payee in both tables, and a payee one table hashes may sit in the other's
-free text (a contract description naming someone paid only by voucher). So neither table lands
-alone: the fetch kit lands the set only once both members have verified, and its step scrubs the
-two together (`table.land_all`), hashing a name in both tables or neither and blanking any
-description that names a payee either table hashes; payments carry no free text. The two landed
-files keep their own names, `chicago-contracts` and `chicago-payments`. The step tells the members
-apart by their served columns and refuses a set that is not exactly the two tables.
+A name is hashed in both tables or neither.
 """
 
 import csv
@@ -29,7 +23,6 @@ def step(
     env: Mapping[str, str] | None = None,
     register: Register | None = None,
 ) -> dict[str, bytes]:
-    """The verified members, by URL, as the two landed files by name."""
     served: dict[str, tuple[bytes, Table]] = {}
     for raw in files.values():
         header = tuple(next(csv.reader(io.StringIO(raw.decode("utf-8"), newline="")), ()))

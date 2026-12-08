@@ -1,33 +1,7 @@
 """Which payee names the legal-entity register vouches for, so they land in clear.
 
-A payee is hashed unless there is evidence it is an organisation (`ingest/individuals.py`). A
-record of the register is such evidence for one name only, and only when all of these hold:
-
-- its legal name and the payee's name have the same matching key (`match_key`): the whole name,
-  word for word, lower-cased in its NFC form, with punctuation between the words ignored and `&`
-  kept as a word. Nothing else is stripped: a legal-form suffix the register
-  carries and the payee lacks (`Example Ltd` for `Example`) does not match, since that is how a
-  person sharing a company's name would come out in clear;
-- its legal-form code makes a separate legal person (`LEGAL_PERSONS`; a code not listed never
-  vouches, and none the landing leaves out is listed);
-- its category is one the landing keeps for an organisation (`legal_entities.CATEGORIES`);
-- the payee's name carries no person marker (trading as, an estate, executors, a deceased) and no
-  word that is evidence of a person (`PERSON_EVIDENCE`: a role, a trust, a title, a degree, a
-  family's or a living person's holding, `c/o`), wherever it stands;
-- no party of the payee's name (its words between `&`, `and`, `en` or `y`) is person-shaped
-  (`person_shaped`): at most three counted words, letters only, once titles, suffixes, degrees,
-  particles, initials, address units and words holding a figure or any character that is not a
-  letter are set aside. A legal form counts as a word like any other and exempts nothing: a name
-  the classifier passes for its legal form never needs the register, and one it hashes (initials
-  before `B.V.`, a joined second party) stays hashed if a person could carry it. Doubt means hash:
-  a sole trader may share a name with a registered company, and nothing in the record tells them
-  apart.
-
-So the register turns hashed organisations back into named ones, never a name a person could
-carry. The matching key is also the `vendor_match_key` macro of the dbt models, which match
-names already in clear to the register more loosely; that looser match never decides what is
-hashed. The register is the landed `gleif-legal-entities` file under the landing path; a step that
-hashes payees refuses to run until it is landed.
+A payee stays hashed unless a register record vouches for its whole name as an organisation's
+(`ingest/individuals.py`). The register is the landed `gleif-legal-entities` file.
 """
 
 import re
@@ -51,10 +25,6 @@ from ingest.scrub import MEMORY, in_memory
 
 REGISTER = "gleif-legal-entities"
 TOKEN = re.compile(r"[^\W_]+|&")
-# The person-shape guard. Not counted as words of a name: titles, a person's suffixes and degrees,
-# name particles, initials and any word holding a figure or a character that is not a letter (an
-# ordinal, a unit, a superscript, a Roman numeral sign), and address-unit words; a joiner splits
-# the name into parties.
 TITLES = frozenset(
     {"mr", "mrs", "ms", "miss", "mx", "dr", "prof", "sir", "dame", "lady", "lord", "rev", "hon"}
     | {"fr", "dhr", "mevr", "mw", "drs", "ir", "ing"}
@@ -68,29 +38,15 @@ PARTICLES = frozenset(
     | {"van", "von", "het", "te", "ter", "ten", "op", "bin", "ibn", "al", "el"}
 )
 JOINERS = frozenset({"&", "and", "en", "y"})
-# The words of an address unit after a name (`apt 4b`), not counted either.
 UNITS = frozenset({"apt", "apartment", "unit", "suite", "ste", "flat", "no", "room", "rm", "box"})
-# A party's name, as the guard counts it, has at most this many words (`jane q example jr`).
 PERSON_WORDS = 3
-# Words that are evidence of a person wherever they stand in a name, as a person marker is: the
-# classifier's doubt words (roles, trusts, titles, a person's suffixes, joiners of a second party
-# such as `as` or `for`) other than the joiners the guard splits on, the guard's titles and
-# suffixes, and the words of a family's or a living person's holding.
+# Person-evidence words, excluding the joiners the guard splits parties on.
 PERSON_EVIDENCE = (DOUBT_WORDS - JOINERS) | TITLES | SUFFIXES | {"family", "revocable", "living"}
 PERSON_EVIDENCE |= {"irrevocable"}
 MARKS = "'`’-"
 
-# Legal-form codes (ISO 20275, as the register files them) that make a separate legal person, with
-# the form's name in GLEIF's list and its jurisdiction. Every code here is a body corporate under
-# its law: a company, corporation, limited liability company, bank, cooperative, foundation,
-# association with legal personality, public-law body, or a British limited liability partnership.
-# Every British and Dutch form of a legal person is listed; of the American forms (several hundred,
-# one list a state), those that the pinned register files a vouching record under, so a re-pin
-# that needs another adds it here. Left out on purpose: partnerships of every other kind (an
-# English limited partnership has no legal personality; the rest are usually named after their
-# partners), trusts, unincorporated associations, a Dutch legal person still being formed or a
-# fund for joint account, a British government entity (a department is no legal person of its
-# own), forms GLEIF calls only "other", and registrations of a name rather than a body.
+# Legal forms (ISO 20275) that are separate legal persons; unlisted codes never vouch.
+# Partnerships and trusts are left out on purpose.
 LEGAL_PERSONS: dict[str, str] = {
     "8CF0": "Assurance Company (GB)",
     "E12O": "Building Society (GB)",
@@ -201,20 +157,13 @@ class RegisterError(StepError):
 
 
 def match_key(name: str) -> str:
-    """The name's runs of letters and digits, and `&`, in its NFC form lower-cased, joined by single
-    spaces: punctuation, spacing and invisible characters between words are ignored. It is the
-    `vendor_match_key` macro's key exactly (a landed test compares the two over every landed
-    name), which is why it is NFC and lower case, the forms both engines have; a name written in
-    compatibility characters (full-width letters) then matches no record and stays hashed."""
-    # `İ` is the one letter whose full lower case (`i` and a combining dot) differs from the simple
-    # one (`i`) the SQL engines use.
+    """The matching key of a name: NFC words in lower case, as the dbt macro computes them."""
+    # `İ` lower-cases differently from the SQL engines, which the key must match.
     lowered = unicodedata.normalize("NFC", name).replace("İ", "i").lower()
     return " ".join(TOKEN.findall(lowered))
 
 
 def _tokens(name: str) -> list[str]:
-    """The name's words in its NFC form lower-cased, a combining mark or an inner apostrophe or
-    hyphen kept inside its word, and `&` as a word of its own."""
     text = unicodedata.normalize("NFC", name).replace("İ", "i").lower()
     tokens, word = [], ""
     for c in [*text, " "]:
@@ -242,10 +191,7 @@ def _counted(word: str) -> bool:
 
 
 def person_shaped(name: str) -> bool:
-    """True when any party of the name (its words between joiners: `&`, `and`, `en`, `y`) has at
-    most `PERSON_WORDS` counted words: letters only, two or more, not a title, suffix, degree or
-    particle. A legal form is a counted word like any other, so `Jane Example Ltd` is shaped too;
-    a name the classifier passes never needs the register."""
+    """True when a party of the name has at most `PERSON_WORDS` counted words, all letters."""
     parties: list[list[str]] = [[]]
     for word in _tokens(name):
         if word in JOINERS:
@@ -264,24 +210,18 @@ def carries_person_evidence(name: str) -> bool:
 
 
 def separate_legal_person(category: str, form: str) -> bool:
-    """True when a register record's legal form makes a separate legal person and its category is
-    one the landing keeps as an organisation."""
+    """True when a record's legal form is a separate legal person and its category is kept."""
     return form in LEGAL_PERSONS and category in CATEGORIES
 
 
 @dataclass(frozen=True)
 class Record:
-    """What of a register record the vouching reads."""
-
     legal_name: str
     category: str
     form: str
 
 
 class Register:
-    """The matching keys of the register's records whose legal form makes a separate legal
-    person, and the names they vouch for."""
-
     def __init__(self, records: Iterable[Record]) -> None:
         self.keys = frozenset(
             match_key(r.legal_name) for r in records if separate_legal_person(r.category, r.form)
@@ -324,5 +264,4 @@ class Register:
         )
 
     def vouched(self, names: Iterable[str]) -> frozenset[str]:
-        """The names among these that a record vouches for."""
         return frozenset(n for n in names if n and self.vouches(n))

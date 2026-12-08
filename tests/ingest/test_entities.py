@@ -1,10 +1,8 @@
-"""The register vouches that a payee is an organisation only for the whole name of a separate legal
-person, never for a name shaped like a person's, and the steps that hash payees land those names
-in clear.
+"""The register vouches that a payee is an organisation only for the whole name of a separate
+legal person.
 
 The companies are real records of the register (CC0); every person-like name and every invented
-organisation is fictional.
-"""
+organisation is fictional."""
 
 import csv
 import io
@@ -41,10 +39,7 @@ from ingest.individuals import KEY_VARIABLE, person_hasher, pseudonymiser
 from ingest.scrub import MEMORY
 
 ENV = {KEY_VARIABLE: "k" * 32}
-# Codes from GLEIF's list: a California for-profit corporation, a British public limited company,
-# a Dutch private limited company, a British limited partnership and a Delaware one.
 CORPORATION, PLC, BV, GB_LP, DE_LP = "H1UM", "B6ES", "54M6", "ID30", "T91T"
-# An organisation the classifier alone hashes: no legal form, more words than a person's name.
 HOSPITAL = "EXAMPLE HEALTH SYSTEM OF CHICAGO"
 PERSON = "JANE Q EXAMPLE"
 REGISTER_RECORDS = (
@@ -77,9 +72,6 @@ def test_the_matching_key_is_the_whole_name_word_for_word(name: str, key: str) -
     assert match_key(name) == key
 
 
-# Invented people, spelt the ways a payee file writes a person. The shape is judged on the words the
-# register is matched on, so no punctuation, spacing or Unicode form changes it, and titles,
-# suffixes, degrees, name particles, initials and figures are not counted as words.
 PERSON_SPELLINGS = [
     "JANE EXAMPLE",
     "EXAMPLE, JANE Q",
@@ -138,9 +130,6 @@ def test_a_register_record_with_a_persons_exact_name_never_vouches(name: str) ->
     assert not register.vouches(name)
 
 
-# Invented names a register record could carry exactly, which the register must never clear: a
-# legal form after what may be a person's name or initials, person evidence anywhere, two people
-# joined, and figures or marks that must not stretch a name past the guard.
 NEVER_VOUCHED = [
     "JANE EXAMPLE PC",
     "JANE EXAMPLE MD PC",
@@ -193,10 +182,6 @@ def test_a_register_record_never_clears_a_name_a_person_could_carry(name: str) -
     "name", [HOSPITAL, "EXAMPLE WIDGETS OF NORTH AMERICA", "JANE MARY ANN EXAMPLE"]
 )
 def test_four_counted_words_on_every_side_of_a_joiner_are_not_person_shaped(name: str) -> None:
-    """Four counted words is past the guard on purpose: counting them would keep dozens more of the
-    pinned files' register-vouched names hashed (universities, banks, charities), and a person's
-    name of four words needs a legal-person record of exactly that name to come out; the pinned
-    register holds about six vouching records of four-word, two-people or similar shapes."""
     assert not person_shaped(name)
 
 
@@ -244,7 +229,6 @@ def test_nothing_else_is_vouched_for(register: Register, name: str, why: str) ->
 
 
 def one_hospital_register() -> bytes:
-    """A landed register vouching for the hospital, through the register's own step."""
     columns = [*legal_entities.SERVED_COLUMNS]
     text = io.StringIO()
     writer = csv.DictWriter(text, columns)

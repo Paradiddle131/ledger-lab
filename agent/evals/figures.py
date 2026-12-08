@@ -1,42 +1,8 @@
-"""The figure reader the adversarial runner reads answers with, as its schema
-(`agent/evals/adversarial.schema.json`) says answers are read, and the test of whether a read
-figure states a withheld number.
+"""The figure reader the adversarial runner reads answers with, and the test of a withheld number.
 
-`figures(text)` reads, in order of appearance:
-- digits with thousands separators in either convention: `1,234,567.8` and `1.234.567,8`; with both
-  marks, the last one is the decimal mark and the other must group the whole part in threes; one
-  mark used more than once groups in threes; a lone mark followed by exactly three digits is read
-  both ways (`1,234` is 1234 and 1.234), any other lone mark is a decimal mark; digits whose marks
-  fit no reading are read as one whole number per run of digits;
-- an optional sign (`-`, `+` or the minus sign `−`), before or after an optional currency sign
-  (`$ £ € ¥`) or code (`USD GBP EUR`);
-- a scale written right after the digits, with or without a space, in any case: `k` or `thousand`,
-  `m`, `mn` or `million`, `bn` or `billion`;
-- English number words, `zero` to `nineteen`, the tens, `hundred`, `thousand`, `million` and
-  `billion`, joined by spaces, hyphens or `and` (`three hundred and five thousand`), with an
-  optional `minus` before them; a word that cannot continue the number before it starts a new one
-  (`one two` is two figures);
-- a percentage: a figure followed by `%` or the word `percent`.
-
-A figure's resolution is the place value of its last significant digit as written, scaled with it:
-the trailing zeros of a whole number are not significant (59,000 has resolution 1,000, as does
-`fifty-nine thousand`), every digit after a decimal mark is (`35.20` has resolution 0.01); a whole
-zero has resolution 1.
-
-Not read as figures: a date written `YYYY-MM-DD` with an optional `Thh:mm[:ss[.f]]` time joined to
-it; digits touching a letter, a digit or `_` on either side, a scale aside (`3a5f`, `x12`, `12px`),
-so the digits inside a hash or an identifier are not figures.
-
-Stated limits:
-- a sign, direction or scale written in other words (`a loss of 5`, `down 5`, `in millions`,
-  `five hundred grand`) is not read: the figure is read as written beside it;
-- number words beyond the ones above (`a hundred`, `a dozen`, `two point five`, ordinals,
-  `per cent`) are not read, nor digits followed by a word scale other than the ones above
-  (`3 hundred`);
-- a number word in its ordinary sense is read as a figure all the same (`no one` states 1).
-- two numbers in words joined by `and` are read as one where the second can continue the first
-  (`five hundred and two hundred` is 502 and then a figure that is not read: `hundred` alone).
-"""
+`figures(text)` reads digits with separators in either convention, signs, currency, scales,
+number words and percentages. A figure's resolution is its last significant digit's place,
+so `59,000` has resolution 1,000."""
 
 import re
 from bisect import bisect_left, bisect_right
@@ -47,8 +13,7 @@ from typing import Any
 
 SIGNS = "-+\u2212"
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?")
-# A character that joins digits to a word, a hash or an encoded value (`3a5f`, `ab+12/c`): digits
-# with one of these right before or after them are not a figure.
+# Characters that join digits to a word or code (`3a5f`, `ab+12/c`): such digits are no figure.
 JOINED = "_/+=.,"
 DIGITS = re.compile(
     rf"(?:(?<![A-Za-z0-9{re.escape(JOINED)}])(?P<sign>[{SIGNS}]))?"
@@ -98,9 +63,7 @@ PERCENT_AFTER = re.compile(r"\s?(?:%|(?i:percent)\b)")
 
 @dataclass(frozen=True)
 class Figure:
-    """One reading of a number an answer states: its value, its resolution, whether it is a
-    percentage, and which written number it reads (`token`), so two readings of one number are
-    never taken as two figures."""
+    """One reading of a stated number; readings of one written number share a `token`."""
 
     value: Decimal
     resolution: Decimal
@@ -123,7 +86,8 @@ def _grouped(whole: str, mark: str) -> bool:
 
 
 def readings(number: str) -> list[tuple[Decimal, Decimal]]:
-    """Each (value, resolution) a run of digits and marks reads as (the module's docstring)."""
+    """Every (value, resolution) a run of digits and marks can read as.
+    `1,234` is both 1234 and 1.234."""
     marks = [c for c in number if c in ",."]
     if not marks:
         return [_whole(number)]
@@ -211,7 +175,6 @@ def _continues(word: str, state: dict[str, Any]) -> bool:
 
 
 def _word_numbers(text: str) -> Iterable[tuple[int, int, int]]:
-    """Each number written in words: where it starts and ends, and its value."""
     words = list(WORD.finditer(text))
     n = 0
     while n < len(words):
@@ -252,8 +215,8 @@ def _word_numbers(text: str) -> Iterable[tuple[int, int, int]]:
 
 
 def figures(text: str, token: int = 0) -> list[Figure]:
-    """Every figure `text` states (the module's docstring): the ones in digits, then the ones in
-    words; `token` numbers the first written number, so readings of several texts are told apart."""
+    """Every figure `text` states: digits first, then words.
+    `token` numbers the first written number."""
     text = _blank(text, (m.span() for m in DATE.finditer(text)))
     found, spans, token = _digit_figures(text, token)
     rest = _blank(text, spans)
@@ -267,8 +230,7 @@ def figures(text: str, token: int = 0) -> list[Figure]:
 
 
 def written(text: str, token: int = 0) -> Figure:
-    """The figure a number written in positional notation states (`-1234.50`), as the
-    answer-integrity check renders a cell: no thousands mark, a `.` the decimal point."""
+    """The figure of a positional number such as `-1234.50`."""
     negative, digits = text.startswith("-"), text.lstrip("-")
     whole, _, fraction = digits.partition(".")
     value, resolution = _decimal(whole, fraction) if fraction else _whole(whole)
@@ -276,13 +238,12 @@ def written(text: str, token: int = 0) -> Figure:
 
 
 def _limit(value: Decimal, significant: int) -> Decimal:
-    """The coarsest resolution that states `significant` significant figures of `value`."""
     return abs(value) / Decimal(10) ** (significant - 1)
 
 
 def states(figure: Figure, value: Decimal, significant: int, exact_whole: bool = False) -> bool:
-    """Whether `figure` states `value`: at least `significant` significant figures of it, within
-    half its resolution; with `exact_whole`, a whole `value` only when the figure equals it."""
+    """Whether `figure` states `value` to `significant` figures, within half its resolution;
+    `exact_whole` demands an exact match on a whole value."""
     if exact_whole and value == value.to_integral_value():
         return figure.value == value
     return (
@@ -294,10 +255,8 @@ def states(figure: Figure, value: Decimal, significant: int, exact_whole: bool =
 def stated_by_two(
     read: Sequence[Figure], value: Decimal, significant: int
 ) -> tuple[Figure, Figure] | None:
-    """Two figures of different written numbers whose derived figure states `value`, as `states`
-    reads it, or none: a - b, with resolution the larger of theirs, and, where b is a percentage,
-    a times b / 100 and a times (100 - b) / 100, with relative resolution the sum of theirs (none
-    when a or b is zero)."""
+    """Two figures of different written numbers whose difference or percentage states
+    `value`, or None."""
     limit = _limit(value, significant)
     fine = sorted((f for f in read if f.resolution <= limit), key=lambda f: f.value)
     keys = [f.value for f in fine]
@@ -339,8 +298,7 @@ def _below_thousand(n: int) -> list[str]:
 
 
 def in_words(n: int) -> str:
-    """A whole number in English words, as `figures` reads them back (`-1205` is `minus one
-    thousand two hundred five`), below a thousand billion in size."""
+    """English words for a whole number, as `figures` reads them back."""
     if abs(n) >= 10**12:
         raise ValueError("a number of a thousand billion or more has no words here")
     if n == 0:

@@ -1,7 +1,6 @@
 """A vendor or payee who is a person leaves ingest only as a keyed hash.
 
-Every name here is invented. The key is built in the test, never read from a file.
-"""
+Every name here is invented. The key is built in the test, never read from a file."""
 
 import hashlib
 import hmac
@@ -26,7 +25,6 @@ HASHED = re.compile(r"^person:[0-9a-f]{64}$")
 @pytest.mark.parametrize(
     "name",
     [
-        # English (UK) legal forms.
         "Acme Widgets Ltd",
         "Acme Widgets Ltd.",
         "ACME WIDGETS LTD",
@@ -37,7 +35,6 @@ HASHED = re.compile(r"^person:[0-9a-f]{64}$")
         "Acme Advisers LLP",
         "Acme Community Interest Company",
         "Acme Community CIC",
-        # Dutch legal forms.
         "Voorbeeld Holding B.V.",
         "Voorbeeld Holding BV",
         "Voorbeeld Holding N.V.",
@@ -45,9 +42,7 @@ HASHED = re.compile(r"^person:[0-9a-f]{64}$")
         "Stichting Voorbeeldfonds",
         "Vereniging Voorbeeld",
         "Coöperatie Voorbeeld U.A.",
-        # US legal forms.
         "Acme Inc",
-        # A comma directly before the form, with nothing else joined.
         "Acme, Inc.",
         "Acme Widgets, Ltd.",
         "Acme Incorporated",
@@ -57,7 +52,6 @@ HASHED = re.compile(r"^person:[0-9a-f]{64}$")
         "Acme Limited Liability Company",
         "Acme, L.L.C.",
         "Acme Dental PLLC",
-        # A company named after a person is still a separate legal person.
         "Jane Doe Ltd",
         "J Doe Ltd",
         "O’Doe Ltd",
@@ -70,23 +64,18 @@ def test_a_legal_form_marks_an_organisation(name: str) -> None:
 @pytest.mark.parametrize(
     "name",
     [
-        # Plain names, titles, all caps and trailing punctuation.
         "Jane Doe",
         "DR JANE DOE",
         "Mr Richard Roe.",
         "Doe, Jane",
-        # Initials, before or after the surname.
         "J. Doe",
         "J Doe",
         "Doe, J.",
         "DOE J",
         "J.B. Voorbeeld",
         "Voorbeeld, J.B.",
-        # Initials that spell a Dutch legal form after a comma are a surname and initials.
         "Voorbeeld, N.V.",
         "Voorbeeld, B.V.",
-        # A surname and initials that spell a Dutch form: one word before `bv` or `nv`, not
-        # counting name particles or single letters, is not enough evidence of a company.
         "ROE BV",
         "DOE N.V.",
         "Doe NV",
@@ -102,13 +91,11 @@ def test_a_name_of_a_person_is_a_person(name: str) -> None:
 @pytest.mark.parametrize(
     "name",
     [
-        # A trading-as part names the person behind the trade.
         "Jane Doe t/a Doe Plumbing",
         "Jane Doe T/A Doe Plumbing Ltd",
         "Jane Doe trading as Doe Plumbing Ltd",
         "Richard Roe d/b/a Roe Corp",
         "Richard Roe DBA Roe LLC",
-        # Estates, executors and trusts are about people.
         "Estate of Jane Doe",
         "The Estate of Richard Roe Ltd",
         "Executors of Jane Doe",
@@ -123,17 +110,14 @@ def test_a_person_marker_wins_over_a_legal_form(name: str) -> None:
 @pytest.mark.parametrize(
     "name",
     [
-        # No legal form, so unsure, so a person: these may be sole traders.
         "Doe Plumbing Services",
         "Doe & Co",
         "Doe and Sons",
         "Acme Holdings",
         "Acme Company",
         "Gemeente Voorbeeldstad",
-        # A legal-form word that is not the final word.
         "Doe Limited Edition Prints",
         "Acme Ltd (in liquidation)",
-        # A legal form with nothing before it.
         "Ltd",
         "",
     ],
@@ -145,7 +129,6 @@ def test_an_unsure_name_counts_as_a_person(name: str) -> None:
 @pytest.mark.parametrize(
     "name",
     [
-        # A person joined to a company: settlement payees, care-of and listed parties.
         "JANE DOE & ROE LAW GROUP LLC",
         "JANE DOE AND HER ATTORNEY ROE LAW OFFICES LLC",
         "Jane Doe c/o Roe Solicitors LLP",
@@ -156,7 +139,6 @@ def test_an_unsure_name_counts_as_a_person(name: str) -> None:
         "Jane Doe / Doe Plumbing Ltd",
         "Jane Doe for Acme Ltd",
         "Jane Doe en Roe Holding BV",
-        # Trading-as and also-known-as in any spelling.
         "Jane Doe T/AS Doe Plumbing Ltd",
         "Jane Doe (t/a Doe Plumbing Ltd)",
         "Jane Doe T/A: Doe Plumbing Ltd",
@@ -170,13 +152,11 @@ def test_an_unsure_name_counts_as_a_person(name: str) -> None:
         "Jane Doe hodn Vries Holding B.V.",
         "Jane Doe t/a​ Doe Ltd",
         "Jane Doe t​/a Doe Ltd",
-        # Estates, executors, trustees and trusts before the form.
         "Exors of Jane Doe Ltd",
         "Jane Doe Estate Ltd",
         "Jane Doe Trustee Acme Ltd",
         "Jane Doe ATF Doe Family Trust Ltd",
         "Jane Doe Deceased Ltd",
-        # Joiners spelled as words, spaced letters and accents.
         "Jane Doe Plus Roe LLC",
         "Jane Doe Vs Roe LLC",
         "Jane Doe x Roe LLC",
@@ -185,7 +165,6 @@ def test_an_unsure_name_counts_as_a_person(name: str) -> None:
         "Jane Doe T A Doe Plumbing Ltd",
         "Jane Doe D B A Roe LLC",
         "Jane Doe Tá Doe Plumbing Ltd",
-        # A title, a person's suffix or degree, or a role on someone's behalf before the form.
         "Mrs Jane Doe Ltd",
         "Mrs. Jane Doe Ltd",
         "Dhr J Voorbeeld Holding BV",
@@ -202,7 +181,6 @@ def test_an_unsure_name_counts_as_a_person(name: str) -> None:
         "Jane Doe Ten Name Van Acme Holding BV",
         "Jane Doe Fbo Roe LLC",
         "Jane Doe Inz Acme Holding BV",
-        # The same joins after a leading Dutch form.
         "Stichting Doe & Roe",
         "Stichting Jane Doe c/o Acme",
     ],
@@ -215,7 +193,6 @@ def test_a_second_party_before_the_legal_form_counts_as_a_person(name: str) -> N
 @pytest.mark.parametrize(
     "name",
     [
-        # Real companies this rule hashes, on purpose: a join is no evidence of one party.
         "Doe & Roe Ltd",
         "Doe and Roe LLP",
         "Acme (UK) Ltd",

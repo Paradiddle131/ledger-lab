@@ -1,20 +1,5 @@
-# A cut of the City of Chicago's contracts and payments for the model tests: real rows of the
-# pinned files, in the columns the City serves. The Chicago seeds
-# (`models/seeds/staging/chicago/`) are these rows as the landing's own step
-# (`ingest/chicago/table.py`) lands them with a test hash key and the vendor seeds' register
-# records, and a test lands them again and holds the seeds to it. Every vendor is a company, none
-# a person: public companies of the labelled vendor sample (`vendor_sample.yaml`), and companies
-# whose name the classifier cannot read as one party (`ERNST & YOUNG LLP`, `3M COMPANY`) and the
-# seeds' register does not vouch for, which the step hashes with the test key, as a real landing
-# hashes any payee without evidence, and the two names of the private company V3 Companies on
-# contract 8878; no row carries a hash made with the real key. The purchase-order descriptions,
-# contract links, vendor ids and places are left out, since no model reads them; nothing here is
-# free text.
-# The rows show the mess the models handle: a contract with a negative revision and revisions
-# numbered by the legacy system (D0952390332), contracts paid exactly their award after revisions
-# (18942, 17466), a revision served twice under two vendor names (8878), itemised, rolled-up and 2002 payments, direct vouchers (`DV`), contract numbers
-# the contracts table lacks (T26417, T26263), refunds, a `Multiple` voucher, a payment served
-# twice, and payments served once with and once without a department (76213).
+# Real City of Chicago rows for the model tests; the seeds are these rows as landed with a test key.
+# No row carries a real-key hash.
 contracts:
   - {purchase_order_contract_number: "11236", revision_number: "0", specification_number: "25470", contract_type: "PRO SERV CONSULTING $250,000orABOVE", start_date: "2006-01-01T00:00:00.000", end_date: "2011-12-31T00:00:00.000", approval_date: "2006-04-20T00:00:00.000", department: "DEPT OF BUSINESS & INFORMATION SERVICES", vendor_name: "UNISYS CORPORATION", award_amount: "6000000", procurement_type: "MASTER AGREEMENT"}
   - {purchase_order_contract_number: "11236", revision_number: "1", specification_number: "25470", contract_type: "PRO SERV CONSULTING $250,000orABOVE", start_date: "2006-01-01T00:00:00.000", end_date: "2011-07-08T00:00:00.000", approval_date: "2011-08-04T00:00:00.000", department: "DEPT OF BUSINESS & INFORMATION SERVICES", vendor_name: "UNISYS CORPORATION", award_amount: "0", procurement_type: "MASTER AGREEMENT"}

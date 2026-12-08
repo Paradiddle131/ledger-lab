@@ -1,13 +1,7 @@
-"""`make contract-test`: run `datacontract test` over the local dbt build.
+"""`make contract-test`: run `datacontract test` over a DuckDB 1.5 copy of the local dbt build.
 
-The CLI's DuckDB engine needs DuckDB 1.5, which conflicts with the project's 2.0 and cannot open
-the database dbt builds, so the engine runs in the lock's `contract` group's one environment
-(platform/group_env.py), built from uv's cache with no network, never fetched here (`make sync`
-builds it, fetching into uv's cache what it lacks), over a copy of the build written in
-1.5's storage format: `models/target/ledger_lab.duckdb`, where the profile's local output writes by
-default, becomes `target/ledger_lab.cli.duckdb` under the repository's root, the file the contract's
-`local` server names. The test therefore runs on the older engine over a copy, not
-on the project's own engine, until the CLI supports DuckDB 2.0.
+The CLI's engine cannot open the project's DuckDB 2.0 database, so it reads a copy, run in the
+lock's `contract` group environment.
 """
 
 import os
@@ -17,7 +11,7 @@ from pathlib import Path
 
 import duckdb
 
-# The lock groups' environments (platform/group_env.py), found from this file wherever it runs.
+# Found from this file's location, so the script runs from any directory.
 sys.path.append(str(Path(__file__).resolve().parents[2] / "platform"))
 import group_env  # noqa: E402
 
@@ -42,8 +36,7 @@ def for_the_cli(database: Path, target: Path) -> Path:
 def in_engine_env(
     *command: str, env: dict[str, str] | None = None, stdin: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Run a command in the engine's locked environment, built from uv's cache only; UnbuiltError
-    when it cannot be."""
+    """Run a command in the engine's locked environment; UnbuiltError if it is not built."""
     folder = group_env.environment(GROUP, repo=REPO)
     return subprocess.run(  # noqa: S603
         group_env.command(folder, *command),

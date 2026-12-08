@@ -1,16 +1,4 @@
-"""Each persona is an identity a test acts as, enforced by what its connection can reach.
-
-The local engine has no users or roles, so a persona's connection opens a database named after it
-that holds only its purposes' tables of the warehouse tables it may read row by row
-(`<purpose>.<table>`, `access/purposes.yaml`), with the entity rows of them, and the aggregate
-tables of the products it reads in aggregate (`access/compile.py`, whose own tests prove the rows,
-the masking and the minimum group, in `tests/access/test_compile.py`, and the purposes in
-`tests/access/test_purposes.py`); the connection is read-only and cannot reach any file, so nothing
-else is there to read. The persona's reach is read
-through qualified names, which a temporary object cannot shadow. `persona` and `agent` are
-parametrised in `tests/conftest.py` from the schema-checked catalogue. Nothing here calls GCP: the
-BigQuery mode is only the service account it would impersonate.
-"""
+"""Each persona is an identity whose connection reaches only what its grants give."""
 
 import copy
 import re
@@ -28,10 +16,6 @@ from tests.conftest import load_purposes
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 Doc = dict[str, Any]
-# What `access/personas.yaml` says each access lets a persona see row by row, stated here apart
-# from the code under test: `read` rows in clear and `edit` the definitions it changes; `aggregate`
-# allows only aggregates above the minimum group, so it reaches the product's aggregate tables and
-# no rows; `draft` and `post` go through the approval workflow and read nothing.
 ROW_ACCESS = {"read": True, "edit": True, "aggregate": False, "draft": False, "post": False}
 SERVICE_ACCOUNT = re.compile(
     r"(?P<persona>[a-z][a-z0-9-]{4,28}[a-z0-9])"
@@ -40,7 +24,7 @@ SERVICE_ACCOUNT = re.compile(
 
 
 def expected(access: Doc, persona: str) -> dict[str, set[str | None]]:
-    """The products the persona sees rows of, each with the entities whose rows it sees."""
+    """The products the persona sees rows of, and the entities."""
     seen: dict[str, set[str | None]] = {}
     for grant in access["grants"]:
         if grant["persona"] == persona and ROW_ACCESS[grant["access"]]:
@@ -53,8 +37,7 @@ def tables_of(access: Doc) -> dict[str, list[str]]:
 
 
 def expected_rows(access: Doc, persona: str) -> dict[str, set[str | None]]:
-    """The tables the persona reads rows in, `main.` for none, each `<purpose>.<table>` of its
-    purposes in `access/purposes.yaml` with the entities it sees of the table's product."""
+    """The tables the persona reads in rows, as `<purpose>.<table>`."""
     seen = expected(access, persona)
     found: dict[str, set[str | None]] = {}
     for purpose in load_purposes()["purposes"]:
@@ -68,7 +51,7 @@ def expected_rows(access: Doc, persona: str) -> dict[str, set[str | None]]:
 
 
 def expected_aggregates(access: Doc, aggregates: Doc, persona: str) -> set[str]:
-    """The aggregate tables of the products the persona reads in aggregate, in its main schema."""
+    """The aggregate tables of the products the persona reads in aggregate."""
     return {
         f"main.{view['name']}"
         for grant in access["grants"]
@@ -83,7 +66,7 @@ def expected_tables(access: Doc, aggregates: Doc, persona: str) -> set[str]:
 
 
 def warehouse_tables(access: Doc) -> set[str]:
-    """The product tables under the names a persona's main schema would give them."""
+    """The product tables under the names a persona's schema gives."""
     return {f"main.{table}" for tables in tables_of(access).values() for table in tables}
 
 
@@ -108,7 +91,7 @@ def entities_in(db: duckdb.DuckDBPyConnection, persona: str, table: str) -> set[
 
 
 def present(warehouse: Path, table: str) -> set[str | None]:
-    """The entities the warehouse holds rows of in the table, read as the builder."""
+    """The entities the warehouse holds rows of in the table."""
     with duckdb.connect(str(warehouse), read_only=True) as db:
         return entities_in(db, "ledger_lab", f"main.{table.partition('.')[2]}")
 
@@ -120,7 +103,7 @@ def test_each_persona_gets_its_own_identity(
     assert db.execute("select system.main.current_database()").fetchone() == (persona,)
     assert tables(db, persona) == expected_tables(access, aggregates, persona)
     for table, entities in expected_rows(access, persona).items():
-        if entities != {None}:  # a group product: the table itself is the whole grant
+        if entities != {None}:
             assert entities_in(db, persona, table) == entities & present(warehouse, table), table
 
 
@@ -138,7 +121,6 @@ def test_aggregate_draft_and_post_alone_reach_no_rows(
             f"main.{v['name']}" for v in aggregates["products"].get(product, {}).get("tables", [])
         }
         rows = {t for t in held if t.partition(".")[2] in tables_of(access)[product]}
-        # The persona holds no table of the product but its aggregate tables, when it has them.
         assert rows <= views, product
 
 

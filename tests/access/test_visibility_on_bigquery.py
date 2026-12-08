@@ -1,13 +1,4 @@
-"""The visibility matrix's BigQuery engine (`tests/access/visibility_on_bigquery.py`), offline.
-
-`make bigquery-visibility`'s pytest run, in a child process with no network, no gcloud and no
-inherited variable, over a stand-in for the lab's BigQuery (`tests/access/bigquery_stub.py`) that
-serves the dbt build of the samples as the catalogues and `platform/gcp` set BigQuery up: the
-engine proves exactly the cells the local engine proves over the same build and leaves exactly the
-ones it proves on invented tables only; one planted fault per kind of cell turns exactly the cells
-it touches red; and the report names no project, account or token. Beside it, the engine's own
-pieces: its masking SQL, its typed cells and its refusal of what it cannot read.
-"""
+"""The visibility matrix's BigQuery engine, run offline over the stand-in."""
 
 import json
 import re
@@ -51,7 +42,7 @@ def sample_tally(
     warehouse: Path,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> dict[str, dict[str, int]]:
-    """Each persona's cells the local engine proves over the samples' build, by kind."""
+    """The cells the local engine proves over the samples, by kind."""
     local = LocalEngine(
         warehouse,
         Catalogues(access, columns, aggregates, purposes),
@@ -68,8 +59,7 @@ def sample_tally(
 def run_over_stub(
     tmp_path: Path, warehouse: Path, proven: dict[str, dict[str, int]], fault: str = ""
 ) -> tuple[int, str, dict[str, int]]:
-    """`make bigquery-visibility`'s pytest run over the stand-in, with the fault planted; its exit
-    status, its report and the reads the stand-in served, by kind."""
+    """The pytest run over the stand-in with one fault planted; its status, report and reads."""
     bin_dir, config, gcloud_log = tmp_path / "bin", tmp_path / "gcloud-config", tmp_path / "ran"
     bin_dir.mkdir()
     config.mkdir()
@@ -125,13 +115,10 @@ def test_the_bigquery_engine_proves_the_local_engines_cells_and_leaves_its_inven
     assert f"{proven} cells proven on BigQuery, {left} left to the local engine:" in report
     for persona in PERSONAS:
         assert f"  {persona}: " in report, persona
-    # Each of the engine's ways of reading a large table was taken, and no read billed past the
-    # stand-in's cap.
     assert served.get("over the cap") and served.get("distinct in parts"), served
     assert served.get("aggregate views") and served.get("metadata reads"), served
 
 
-# Each fault, and the cells of the one persona it touches, which alone go red.
 FAULTS = {
     "leak": ("accountant-chicago", {"payments uk-transport"}),
     "unmasked": ("accountant-chicago", {"tag individual-id"}),
@@ -166,7 +153,6 @@ def test_the_live_tally_is_the_landed_builds_with_the_invented_cells_left() -> N
 
 
 def test_the_masking_sql_is_the_python_rules() -> None:
-    """The same SQL the engine holds to `test_visibility.mask` live, here only its text."""
     assert masked_sql("hash", "c") == "TO_BASE64(SHA256(c))"
     assert masked_sql("nullify", "c") == "CAST(NULL AS STRING)"
     assert masked_sql("last-four", "c") == (

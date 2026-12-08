@@ -1,7 +1,6 @@
-"""Chicago's payments land with every payee who may be a person hashed, and keep their mess.
+"""Chicago's payments land with every payee who may be a person hashed.
 
-The organisations are real rows of the City's table; every person's name and voucher is invented.
-"""
+The organisations are real rows of the City's table; every person's name and voucher is invented."""
 
 import csv
 import io
@@ -19,12 +18,10 @@ from ingest.entities import Register
 from ingest.individuals import KEY_VARIABLE
 
 ENV = {KEY_VARIABLE: "k" * 32}
-# A register that vouches for no name, so only the classifier decides.
 NONE = Register(())
 
 
 def step(raw: bytes, env: dict[str, str], register: Register) -> bytes:
-    """The table landed on its own, as the set's landing scrubs it."""
     return land_all({"t": (raw, TABLE)}, env, register)["t"]
 
 

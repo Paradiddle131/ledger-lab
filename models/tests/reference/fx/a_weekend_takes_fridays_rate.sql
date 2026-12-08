@@ -1,6 +1,3 @@
--- A Saturday and a Sunday translate at the Friday's rates: 6 and 7 April 2024 take 5 April's,
--- the same result as the Friday itself, and the Friday's is its published rate (1,000 dollars
--- or pounds within half a cent of 1,000 ÷ 1.0841 or 1,000 ÷ 0.85773 euros).
 with postings as (
     select cast('2024-04-05' as date) as posted_on, 'USD' as currency, 1000.00 as amount
     union all

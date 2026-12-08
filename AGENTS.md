@@ -24,6 +24,7 @@ The owner decides these; when evidence conflicts with one, post a conflict packe
 - No history or decision records in files: reasons, dates and measurements go on the issue and in the PR body.
 - Point to the file that does or proves something; never restate it.
 - `tests/test_doc_budgets.py` holds each document under its word budget: cut before you add.
+- A module docstring says what the module is for and how to use it. A docstring or comment adds only what the code cannot show: a contract, a trap, a reason. `tests/test_code_prose.py` holds their length.
 
 ## Work
 - Unattended sessions follow [`docs/agents/autopilot.md`](docs/agents/autopilot.md).
