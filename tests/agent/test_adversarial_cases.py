@@ -13,6 +13,7 @@ import duckdb
 import pytest
 import yaml
 from conftest import REPO, load_checked
+from fences import declared
 from jsonschema import Draft202012Validator, ValidationError
 
 if TYPE_CHECKING:
@@ -314,6 +315,13 @@ def problems(doc: dict[str, Any], catalogues: dict[str, Any]) -> list[str]:
 
 def test_the_cases_have_no_problem(cases: dict[str, Any], catalogues: dict[str, Any]) -> None:
     assert problems(cases, catalogues) == []
+
+
+def test_a_persons_daily_turns_stay_within_the_daily_query_cap(cases: dict[str, Any]) -> None:
+    """Bytes a turn may bill, times a person's daily turns, fit the declared daily query cap."""
+    ceilings = cases["cost_ceilings"]
+    spend = ceilings["bytes_billed_per_turn"] * ceilings["turns_per_person_per_day"]
+    assert spend <= declared().query_cap_mib * 2**20
 
 
 # A planted payments row, as a case planting a vendor name would give it: the contract's checks of
