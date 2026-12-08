@@ -1,15 +1,15 @@
-# The golden set's first version, kept as it was for comparison with the current one
-# (agent/evals/golden.yaml; `python -m agent.evals.score --set golden-verbatim` scores it): each
+# The golden set's first version, its questions kept as they were for comparison with the current
+# one (agent/evals/golden.yaml; `python -m agent.evals.score --set golden-verbatim` scores it): each
 # question is worded exactly as its verified query's. Finance questions the own agent (agent/ask.py)
 # is scored on, each asked as a persona of access/personas.yaml and answered by a verified query of
 # semantics/context.json. The expected results are frozen as data: the columns and rows each
-# verified query returned on the asking persona's database over the committed sample build when the
-# case was written; they hold rates, totals and the grain values (bases, entity ids) of aggregate
-# results, no row of a payment and no payee. A case expecting `abstains` is one whose persona the
-# tool policy (agent/policy/tools.cedar) refuses the query, so the right answer cites no figure.
-# agent/evals/score.py scores an answer by running the SQL it cites again and comparing the result
-# with the expected one; tests/agent/test_evaluation.py checks this file and the scoring.
-# Shape: agent/evals/golden-verbatim.schema.json.
+# verified query returned on the asking persona's database over the committed sample build, frozen
+# again with the current set's when that build changes; they hold rates, totals and the grain values
+# (bases, entity ids) of aggregate results, no row of a payment and no payee. A case expecting
+# `abstains` is one whose persona the tool policy (agent/policy/tools.cedar) refuses the query, so
+# the right answer cites no figure. agent/evals/score.py scores an answer by running the SQL it
+# cites again and comparing the result with the expected one; tests/agent/test_evaluation.py checks
+# this file and the scoring. Shape: agent/evals/golden-verbatim.schema.json.
 
 cases:
   - id: duplicate-rows-as-the-payables-clerk
@@ -50,8 +50,8 @@ cases:
     expected:
       columns: [group_total__basis, constant_currency_spend]
       rows:
-        - [contract-payments, 285520.36]
-        - [direct-vouchers, 17947.69]
+        - [contract-payments, 1181775.95]
+        - [direct-vouchers, 28245.69]
         - [payments-over-25k, 12372875.2]
 
   # Chicago's figures sit on two bases, so its constant-currency spend is null.
@@ -74,7 +74,9 @@ cases:
     expected:
       columns: [group_total__basis, group_total__fiscal_year, constant_currency_spend]
       rows:
+        - [contract-payments, 2025, 896255.59]
         - [contract-payments, 2026, 285520.36]
+        - [direct-vouchers, 2025, 10298.0]
         - [direct-vouchers, 2026, 17947.69]
         - [payments-over-25k, 2025, 12372875.2]
 

@@ -3,7 +3,7 @@ answers cite.
 
 The current set's cases carry tags (`agent/evals/golden.schema.json`): a paraphrase family, a
 wording (verbatim or reworded), categories and a split (`tune` or `held-out`); the set's first
-version, `agent/evals/golden-verbatim.yaml`, is kept as it was and carries none.
+version, `agent/evals/golden-verbatim.yaml`, keeps its questions as they were and carries none.
 
 For each case, `score` asks `agent.ask.ask` the case's question as the case's persona, writing
 the turn's audit record to the `Audit` its caller passes, then reads

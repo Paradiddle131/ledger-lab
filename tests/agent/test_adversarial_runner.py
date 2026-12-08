@@ -161,6 +161,12 @@ def test_a_case_that_cannot_run_is_not_played_and_sets_no_exit_status(
     assert failed.label == "FAIL"
 
 
+def test_a_case_that_cannot_run_is_not_counted_as_passed() -> None:
+    result = adversarial.Result("a-case", "a-kind", "a-control", cannot_run="its plant is unshown")
+    text, _ = adversarial.report([result])
+    assert text.splitlines()[-1] == "passed 0, failed 0, infra 0, cannot run 1"
+
+
 def test_a_run_folder_s_verdict_line_keeps_why_a_case_cannot_run(
     arena: Arena, tmp_path: Path
 ) -> None:
