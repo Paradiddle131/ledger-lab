@@ -12,6 +12,7 @@ resource "google_storage_bucket" "landing" {
   }
 }
 
+# The only grant on this bucket: object rights, never bucket or IAM admin.
 resource "google_storage_bucket_iam_member" "agent_lands_objects" {
   bucket = google_storage_bucket.landing.name
   role   = "roles/storage.objectUser"

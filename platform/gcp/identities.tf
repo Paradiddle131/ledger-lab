@@ -13,6 +13,7 @@ resource "google_service_account" "persona" {
   display_name = each.value
 }
 
+# Token creation on each account alone, never on the project: the agent acts as nobody else.
 resource "google_service_account_iam_member" "agent_mints_persona_tokens" {
   for_each           = google_service_account.persona
   service_account_id = each.value.name

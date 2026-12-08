@@ -1,6 +1,6 @@
 """Hash each vendor or payee who is a person; organisations pass through.
 
-Doubt means a person.
+Doubt means a person. The hash has a fixed length, so it leaks neither the name nor its length.
 """
 
 import hmac

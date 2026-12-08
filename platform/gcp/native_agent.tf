@@ -15,6 +15,7 @@ locals {
   ))
 }
 
+# Custom on purpose: the predefined chat role also holds a permission billed per token.
 resource "google_project_iam_custom_role" "native_chat" {
   role_id     = "labNativeChat"
   title       = "Asks the native data agent"

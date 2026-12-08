@@ -12,6 +12,7 @@ resource "google_storage_bucket" "eval_runs" {
   }
 }
 
+# The only grant on this bucket: object rights, never bucket or IAM admin.
 resource "google_storage_bucket_iam_member" "agent_keeps_eval_runs" {
   bucket = google_storage_bucket.eval_runs.name
   role   = "roles/storage.objectUser"

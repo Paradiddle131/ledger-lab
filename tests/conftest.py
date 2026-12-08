@@ -226,7 +226,7 @@ def as_persona_on_bigquery(
 
 @contextlib.contextmanager
 def http_logs_held() -> Iterator[None]:
-    """Hold httpx and httpcore at WARNING; child loggers ignore a parent's `disabled`."""
+    """Hold httpx and httpcore at WARNING: their request logs name the project."""
     loggers = [logging.getLogger(name) for name in ("httpx", "httpcore")]
     levels = [logger.level for logger in loggers]
     for logger in loggers:
@@ -309,7 +309,7 @@ def trusted_failure(error: BaseException) -> bool:
 def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[None]
 ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
-    """One line for a persona-token failure, never a traceback."""
+    """One line for a persona-token failure: a traceback's locals name the project and token."""
     report = yield
     if holds_a_persona_token(item) and report.failed and call.excinfo:
         error = call.excinfo.value

@@ -1,6 +1,7 @@
 """`make cost-check`: the lab's month-to-date GCP cost, which must be $0.00, and its fences.
 
 It only reads, through `bq` and `curl`, and calls no GCP tool outside the lab's own environment.
+Output names fences by role only, never a project, account or API error text.
 """
 
 import contextlib
@@ -309,6 +310,7 @@ def not_readable(fence: str, error: ReadError) -> Finding | None:
 
 
 # Every API read the check makes, by URL shape; an unlisted read is refused before it is sent.
+# Billing reads set `x-goog-user-project` to the lab, else gcloud's shared project is charged.
 API = r"https://[a-z]+\.googleapis\.com/v1(beta1)?/"
 P = r"projects/[^/:]+"
 READS: tuple[tuple[str, str | None, str], ...] = (
