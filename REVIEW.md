@@ -1,5 +1,7 @@
 # Review
 
+Stage: lab
+
 The paths whose change takes the sensitive review tier, and the lenses each adds, beside the floor the `review` skill always applies.
 The list names the files at the core of three areas, person hashing, access, and the spend and project fences, which always take the sensitive tier.
 It is not every file that can affect them: a change elsewhere that touches personal data, a grant or spend is raised to sensitive by the lead or a reviewer, as the `review` skill's tier rule says.
