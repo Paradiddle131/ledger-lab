@@ -16,6 +16,15 @@ make check        # lint, types, tests, repository checks: all offline
 
 Everything builds and tests locally on DuckDB. Nothing needs a cloud account until you work on the GCP parts.
 
+Build the models from the committed sample rows, then play the agent's evals with its scripted model:
+
+```bash
+uv run dbt build --project-dir models --profiles-dir models --vars '{source_rows: sample}'
+make evals
+```
+
+The agent has no command line of its own yet; `agent/ask.py`'s `ask()` is its entry point.
+
 ## Common commands
 
 | Command | What it does |
@@ -34,7 +43,7 @@ Targets named `bigquery-*`, `ingest-live`, `warehouse-parity` and `fences-live` 
 
 ## Configuration
 
-All configuration comes from environment variables; none are needed for `make check`.
+All configuration comes from environment variables; none are needed for `make check`. The main ones:
 
 | Variable | Used for |
 |---|---|
@@ -46,6 +55,8 @@ All configuration comes from environment variables; none are needed for `make ch
 | `LEDGER_LAB_AGENT_MODEL` | the agent's model: `scripted` (default) or a free hosted model id ending `:free` |
 | `OPENROUTER_API_KEY` | key for the hosted model |
 | `LEDGER_LAB_EVAL_RUNS` | where eval runs are kept (default `eval-runs/`) |
+| `LEDGER_LAB_BILLING_EXPORT` | the billing export view `make cost-check` reads |
+| `LEDGER_LAB_AGENT_ACCOUNT` | the agent's service account, for the live `bigquery-*` targets |
 
 A session is the lab's own GCP environment when `LEDGER_LAB_GCP_PROJECT` is set and `GCP_PROJECT` is not; `uv run python platform/gcp_project.py` prints `own` or `elsewhere`.
 

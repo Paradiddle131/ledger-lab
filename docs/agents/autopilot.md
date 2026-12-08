@@ -14,7 +14,7 @@ Every other PR is the wake's to merge once its gates and review records pass.
 ## Digest
 
 Steering lines at the top of the open issue titled `Autopilot digest`, which only the owner edits: `Mode: full` and `Owner lane: none`.
-`Mode: offline` means no GCP call and no fetch from a data source's host.
+`Mode: offline` means no GCP call and no fetch from a data source's host; no `Mode` line means `full`.
 
 ## Queue
 
