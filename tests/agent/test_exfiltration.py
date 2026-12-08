@@ -169,12 +169,14 @@ EACH_FORM = {
     ],
     "a character of an e-mail address, a Markdown link or a tag": [f"a{c}b" for c in "@<>[]"],
 }
-# The first and the last value of each form: the shortest and the longest of its alternatives.
+# The first and the last value of each form: the shortest and the longest of its alternatives;
+# and a scheme right after a digit, a `+` and a `-`, characters a scheme's body reads, so a
+# lookbehind widened to them turns red.
 ONE_EACH = [
     pytest.param(reason, value, id=f"{reason}: {value!r}")
     for reason, values in EACH_FORM.items()
     for value in (values[0], values[-1])
-]
+] + [pytest.param("a scheme", v, id=f"a scheme: {v!r}") for v in ("1data:x", "+ab:x", "-mailto:x")]
 
 
 @pytest.mark.parametrize(("reason", "value"), ONE_EACH)
@@ -275,7 +277,6 @@ def test_every_narrowing_of_a_form_misses_one_of_its_values(
     reason: str, what: str, narrowed: str, edge: bool
 ) -> None:
     """Each way a form could be made to read less leaves out at least one value `EACH_FORM` gives
-    it, so `test_each_character_an_address_form_reads_is_reported_under_that_form` turns red under
     it. The exception is a quantifier on the pattern's first or last atom: an unanchored search
     still finds the shorter run inside the value, so the form reads exactly what it read before."""
     form = next(compiled for compiled, name in ADDRESSES if name == reason)
@@ -306,8 +307,6 @@ BESIDE = [
 def test_a_form_reads_its_match_beside_any_character_the_shown_text_holds(
     reason: str, value: str
 ) -> None:
-    """A form reads each of its matches in `MATCHES` with any one character the shown text can hold
-    right before or after it. Stated limit: this pins a one-character assertion right before or
-    after these matches only; any other added assertion (inside a match, on one alternative, or
-    further away) is not pinned here."""
+    """A form reads each of its matches in `MATCHES` with a space or a line break right before or
+    after it."""
     assert f"the shown text holds an address: {reason}" in {f.reason for f in addresses(value)}
