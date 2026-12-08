@@ -62,7 +62,7 @@ tags:
 # What the masking does, and no more: it keeps a person's keyed hash from the masked readers. It
 # does not stop a reader who holds the publisher's file from finding a hashed payee, by a voucher
 # number (the masked value is an unsalted hash of a public number, reversed by hashing the file)
-# or by amount and date (ARCHITECTURE.md gives the counts).
+# or by amount and date.
 products:
   payments:
     columns:

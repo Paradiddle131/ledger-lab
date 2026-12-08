@@ -54,7 +54,7 @@ PINNED = {
 # Paths outside the three areas, which no `## Sensitive` item matches.
 LEFT_OUT = (
     "ingest/ecb/rates.py",
-    "platform/next_item.py",
+    "platform/fresh_clone.py",
     "agent/policy/tools.py",
     "tests/test_controls.py",
 )
