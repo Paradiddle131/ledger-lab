@@ -6,7 +6,9 @@
 default `eval-runs/`, else, in the lab's own environment only, the run kept in the eval runs bucket,
 which `agent/evals/keep.py`'s `fetch` copies into the eval runs folder first) and writes the page
 to `--out`, by default `<run id>.html` beside the run folder, then prints its path. Outside the
-lab's own environment a run missing locally is refused with no call. It reads the case tags
+lab's own environment a run missing locally is refused with no call. `make eval-report` reads the
+lab's cost before and after in the lab's own environment; `python -m agent.evals.report` alone
+reads no cost. It reads the case tags
 (question, categories, persona, control) from the checkout's sets, and refuses a run whose manifest
 names another digest of a set than the checkout's; a base run may hold another digest, and its
 cases are then paired with the checkout's by id, those the checkout does not hold left out.
@@ -288,6 +290,9 @@ def paired(rows: Sequence[Judged], base: Sequence[Judged]) -> Paired | None:
 
 
 # The manifest inputs a comparison names when they differ, each with the manifest fields it reads.
+# The warehouse is where the queries ran and what its data build holds (its target, its variables
+# and each source's file digest), not the build's invocation id, time or commit, which differ
+# between any two builds of the same data.
 INPUTS: dict[str, tuple[tuple[str, ...], ...]] = {
     "commit": (("commit",), ("uncommitted_sha256",)),
     "model and settings": (("model",),),
@@ -295,7 +300,12 @@ INPUTS: dict[str, tuple[tuple[str, ...], ...]] = {
     "metric context": (("sha256", "metric_context"),),
     "golden set": (("sets", runs.GOLDEN, "sha256"),),
     "adversarial set": (("sets", runs.ADVERSARIAL, "sha256"),),
-    "warehouse": (("warehouse",), ("data",)),
+    "warehouse": (
+        ("warehouse",),
+        ("data", "build", "target"),
+        ("data", "build", "vars"),
+        ("data", "sources"),
+    ),
     "agent": (("agent",),),
 }
 
@@ -304,6 +314,11 @@ def _field(found: Mapping[str, Any], path: Sequence[str]) -> Any:
     value: Any = found
     for key in path:
         value = value.get(key) if isinstance(value, Mapping) else None
+    if path == ("data", "sources") and isinstance(value, list):
+        # Each source by its name and file digest, leaving out when it landed.
+        value = sorted(
+            (str(s.get("name")), str(s.get("sha256"))) for s in value if isinstance(s, Mapping)
+        )
     return value
 
 
@@ -633,7 +648,7 @@ def build(folder: Path, base: Path | None = None) -> str:
     return render(found, rows, _lines(folder / "calls.jsonl"), against)
 
 
-def locate(run: str, env: Mapping[str, str], fs: Any = None) -> Path:
+def locate(run: str, env: Mapping[str, str]) -> Path:
     """The folder of `run`: a folder path, else its id under the eval runs folder, else, in the
     lab's own environment only, the run kept in the eval runs bucket, copied into that folder;
     raises `keep.KeepError` when none holds it (no call made outside the lab's own environment)."""
@@ -648,7 +663,7 @@ def locate(run: str, env: Mapping[str, str], fs: Any = None) -> Path:
             f"no run folder {run!r}, as a path or under the eval runs folder, and a kept run is"
             " read only in the lab's own environment"
         )
-    return keep.fetch(run, root, env, fs)
+    return keep.fetch(run, root, env)
 
 
 def main(argv: Sequence[str]) -> int:

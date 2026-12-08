@@ -326,12 +326,35 @@ def test_the_differing_inputs_are_read_from_each_manifest_field() -> None:
         "metric context": {"sha256": {"prompts": "p", "metric_context": "n"}},
         "golden set": {"sets": found["sets"] | {"golden": {"sha256": "0"}}},
         "adversarial set": {"sets": found["sets"] | {"adversarial": {"sha256": "0"}}},
-        "warehouse": {"data": "e"},
+        "warehouse": {"data": {"build": {"target": "other"}}},
         "agent": {"agent": "native"},
     }
     assert set(changes) == set(report.INPUTS)
     for name, change in changes.items():
         assert report.differences(found, found | change) == [name], name
+
+
+def build_record(invocation: str, at: str, commit: str, digest: str) -> dict[str, Any]:
+    """A manifest's `data`, shaped as `tests/models/dbt_build.py`'s `build_data` writes it."""
+    return {
+        "build": {
+            "id": invocation,
+            "at": at,
+            "commit": commit,
+            "target": "local",
+            "vars": {"source_rows": "sample"},
+        },
+        "sources": [{"name": "ledger", "sha256": digest, "landed_at": at}],
+    }
+
+
+def test_two_builds_of_the_same_data_are_one_warehouse() -> None:
+    first = manifest(warehouse="sample", data=build_record("inv-1", "t1", "a" * 40, "s"))
+    rebuilt = manifest(warehouse="sample", data=build_record("inv-2", "t2", "b" * 40, "s"))
+    assert report.differences(first, rebuilt) == []
+    other = manifest(warehouse="sample", data=build_record("inv-1", "t1", "a" * 40, "other"))
+    assert report.differences(first, other) == ["warehouse"]
+    assert report.differences(first, first | {"warehouse": "bigquery"}) == ["warehouse"]
 
 
 def test_a_base_of_another_set_version_is_paired_by_id_and_names_the_set(tmp_path: Path) -> None:
