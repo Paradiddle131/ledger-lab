@@ -1146,6 +1146,14 @@ PASSES: dict[str, Edit] = {
 }
 
 
+def test_jinja_the_lexer_cannot_read_is_refused() -> None:
+    """A file whose Jinja dbt's lexer cannot read is refused, since what it runs is unknown."""
+    assert versions.invocation_reads("models/seeds/odd.csv", "a,b\n{{ x },1\n") == [
+        "models/seeds/odd.csv: its Jinja does not lex (line 2), so the gate cannot read what it"
+        " runs, which the gate refuses"
+    ]
+
+
 @pytest.mark.parametrize("name", list(PASSES))
 def test_a_change_that_keeps_every_version_passes_the_gate(tmp_path: Path, name: str) -> None:
     ok, report = versions.check(working(tmp_path, PASSES[name]))
