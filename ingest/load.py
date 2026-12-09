@@ -14,6 +14,7 @@ from typing import Any, get_origin, get_type_hints
 
 from fsspec import AbstractFileSystem
 
+from ingest import lineage
 from ingest.bucket import LOCK, SCHEME, Bucket, BucketError, bucket_name, cloud_storage, lab_project
 
 DATASET = "landed"
@@ -251,6 +252,7 @@ def load(
                 raise LoadError(
                     f"{DATASET} holds {total} bytes, above the {STORAGE_CAP}-byte cap: stop"
                 )
+            lineage.loaded(root, name, project, tables[-1].table)
         return tables
     except BucketError as error:
         failed = LoadError(str(error))

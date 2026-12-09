@@ -57,6 +57,7 @@ All configuration comes from environment variables; none are needed for `make ch
 | `LEDGER_LAB_EVAL_RUNS` | where eval runs are kept (default `eval-runs/`) |
 | `LEDGER_LAB_BILLING_EXPORT` | the billing export view `make cost-check` reads |
 | `LEDGER_LAB_AGENT_ACCOUNT` | the agent's service account, for the live `bigquery-*` targets |
+| `OPENLINEAGE_URL`, or `OPENLINEAGE__TRANSPORT__TYPE=file`, `…__LOG_FILE_PATH` (in a `logs/` you create) and `…__APPEND=true` | where loads and `dbt-ol build` send lineage, naming the project; unset, loads send none |
 
 A session is the lab's own GCP environment when `LEDGER_LAB_GCP_PROJECT` is set and `GCP_PROJECT` is not; `uv run python platform/gcp_project.py` prints `own` or `elsewhere`.
 

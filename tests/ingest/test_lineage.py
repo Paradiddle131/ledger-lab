@@ -1,0 +1,113 @@
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ingest import lineage
+from ingest.load import load
+from tests.ingest.test_load import BUCKET, ENV, LANDED, PROJECT, Bq, bucket_holding
+from tests.models.dbt_build import PROJECT as DBT_PROJECT
+from tests.models.dbt_build import Build
+
+
+def to_file(monkeypatch: pytest.MonkeyPatch, path: Path) -> dict[str, str]:
+    settings = {
+        "OPENLINEAGE__TRANSPORT__TYPE": "file",
+        "OPENLINEAGE__TRANSPORT__LOG_FILE_PATH": str(path),
+        "OPENLINEAGE__TRANSPORT__APPEND": "true",
+    }
+    for key, value in settings.items():
+        monkeypatch.setenv(key, value)
+    return settings
+
+
+def events(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def test_each_load_sends_its_landed_file_in_and_its_table_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    to_file(monkeypatch, tmp_path / "events.jsonl")
+    load(LANDED, ENV, Bq(), bucket_holding(*LANDED))
+    edges = [
+        ((e["inputs"][0]["namespace"], e["inputs"][0]["name"]), e["outputs"][0]["name"])
+        for e in events(tmp_path / "events.jsonl")
+    ]
+    assert edges == [
+        ((f"gs://{BUCKET}", "chicago-contracts"), f"{PROJECT}.landed.chicago_contracts"),
+        ((f"gs://{BUCKET}", "ecb-rates"), f"{PROJECT}.landed.ecb_rates"),
+    ]
+
+
+def test_a_lineage_transport_that_fails_stops_no_load(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    to_file(monkeypatch, tmp_path / "no-such-folder" / "events.jsonl")
+    tables = load(LANDED, ENV, Bq(), bucket_holding(*LANDED))
+    assert [t.table for t in tables] == ["landed.chicago_contracts", "landed.ecb_rates"]
+    assert capsys.readouterr().err.count("lineage: not sent") == 2
+
+
+@pytest.mark.parametrize(
+    ("variables", "clients"),
+    [
+        ({}, 0),
+        ({"OPENLINEAGE_URL": "", "OPENLINEAGE__TRANSPORT__TYPE": ""}, 0),
+        ({"OPENLINEAGE_CONFIG": "openlineage.yml", "OPENLINEAGE_NAMESPACE": "x"}, 0),
+        ({"OPENLINEAGE_URL": "http://localhost:5000"}, 2),
+    ],
+)
+def test_only_a_set_url_or_transport_makes_a_client(
+    monkeypatch: pytest.MonkeyPatch, variables: dict[str, str], clients: int
+) -> None:
+    for key in [k for k in os.environ if k.startswith("OPENLINEAGE")]:
+        monkeypatch.delenv(key)
+    for key, value in variables.items():
+        monkeypatch.setenv(key, value)
+    made: list[None] = []
+    monkeypatch.setattr(lineage, "OpenLineageClient", lambda: made.append(None))
+    load(LANDED, ENV, Bq(), bucket_holding(*LANDED))
+    assert len(made) == clients
+
+
+def test_dbt_ol_traces_a_mart_to_the_models_it_is_built_from(
+    build: Build, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "dbt.jsonl"
+    env = build.env | to_file(monkeypatch, path)
+    project = ["--project-dir", str(DBT_PROJECT), "--profiles-dir", str(DBT_PROJECT)]
+    dbt_ol = Path(sys.executable).with_name("dbt-ol")
+    subprocess.run(
+        [
+            dbt_ol,
+            "send-events",
+            *project,
+            "--target",
+            "local",
+            "--target-path",
+            str(build.cwd / "target"),
+        ],
+        env=env,
+        cwd=build.cwd,
+        check=True,
+        capture_output=True,
+    )
+    inputs: dict[str, set[str]] = {}
+    for event in events(path):
+        for output in event.get("outputs", []):
+            inputs.setdefault(output["name"], set()).update(i["name"] for i in event["inputs"])
+    reached, todo = set(), ["ledger_lab.main.payments"]
+    while todo:
+        name = todo.pop()
+        if name not in reached:
+            reached.add(name)
+            todo.extend(inputs.get(name, ()))
+    assert {
+        "ledger_lab.main.stg_chicago__payments",
+        "ledger_lab.main.stg_uk_transport__spend",
+    } <= reached
