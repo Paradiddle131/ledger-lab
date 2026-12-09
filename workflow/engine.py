@@ -2,7 +2,7 @@
 
 `Workflow.propose` drafts the entry and stops before posting; `Workflow.decide` resumes the run
 with the decision. A run is a LangGraph thread keyed by its inputs on the checkpointer given;
-`Workflow.connect` keeps runs in PostgreSQL, so a killed run continues where it stopped."""
+`Workflow.connect` keeps runs in PostgreSQL, so a run killed before its approval continues."""
 
 import hashlib
 from collections.abc import Iterator, Mapping
@@ -53,7 +53,7 @@ class Workflow:
             return {"draft": ledger.draft(state["run"], state["proposal"])}
 
         def wait(state: Run) -> dict[str, Any]:
-            return {"decision": interrupt({"draft": state["draft"], **state["proposal"]})}
+            return {"decision": interrupt(state["proposal"])}
 
         def post(state: Run) -> dict[str, Any]:
             ledger.post(state["draft"])
@@ -73,23 +73,23 @@ class Workflow:
 
     @classmethod
     @contextmanager
-    def connect(cls, ledger: Ledger, conninfo: str = "") -> Iterator["Workflow"]:
-        """Runs kept in PostgreSQL; an empty `conninfo` takes libpq's environment variables."""
-        with psycopg.Connection[DictRow].connect(
-            conninfo, autocommit=True, row_factory=dict_row
-        ) as connection:
-            saver = PostgresSaver(connection)
+    def connect(cls, ledger: Ledger) -> Iterator["Workflow"]:
+        """Runs kept in the PostgreSQL database libpq's environment variables name."""
+        with psycopg.Connection[DictRow].connect(autocommit=True, row_factory=dict_row) as db:
+            saver = PostgresSaver(db)
             saver.setup()
             yield cls(ledger, saver)
 
     def propose(self, proposal: Mapping[str, Any]) -> str:
-        """Starts the run for these inputs, or continues theirs if it `stopped` mid-step."""
+        """Starts the run for these inputs, or continues theirs if it stopped before its approval.
+
+        A run that stopped after its approval is left for a person: its post may have landed."""
         run = run_key(proposal)
         snapshot = self.graph.get_state(self._config(run))
         if not snapshot.values:
             start = cast(Run, {"run": run, "proposal": dict(proposal)})
             self.graph.invoke(start, self._config(run))
-        elif self.status(run) == "stopped":
+        elif not snapshot.interrupts and "decision" not in snapshot.values:
             self.graph.invoke(None, self._config(run))
         return run
 
