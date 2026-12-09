@@ -41,7 +41,7 @@ TIMEOUT = httpx.Timeout(60.0)
 # Checked per chunk: a silent server is noticed after one more read timeout.
 DEADLINE = 1800.0
 # A download that may name people stays in memory, never on disk (AGENTS.md, individuals hashed).
-MAX_IN_MEMORY = 512 * 1024 * 1024
+MAX_IN_MEMORY = 1024 * 1024 * 1024
 MAX_ON_DISK = 4 * 1024 * 1024 * 1024
 # Portals close long responses early; a rerun completes.
 ATTEMPTS = 3
@@ -49,7 +49,7 @@ BACKOFF = 5.0
 # Errors a rerun can cure; error statuses and proxy refusals stay fatal.
 DROPPED = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
 
-STEPS: dict[str, Callable[[bytes], bytes]] = {
+STEPS: dict[str, Callable[[Any], bytes]] = {
     "ecb-rates": rates.step,
     "gleif-legal-entities": legal_entities.step,
     "nl-government-budget": budget.step,
@@ -60,7 +60,7 @@ SET_STEPS: dict[str, Callable[[dict[str, Any]], bytes | dict[str, bytes]]] = {
     facts.SET: facts.step,
 }
 # Steps that read an open file rather than bytes.
-STREAMED = frozenset({facts.SET})
+STREAMED = frozenset({"gleif-legal-entities", facts.SET})
 # Sets whose steps read the landed register; refused while it is not landed.
 READS_THE_REGISTER = frozenset({spend.SET, together.SET})
 
@@ -284,9 +284,12 @@ def fetch(name: str, landing: Path | Bucket) -> Path | str:
     if entry["names_people"] and step is None:
         raise SourcesError(f"{name} names people but has no step to hash them before landing")
     with downloaded(name, name, entry) as raw:
-        if not isinstance(raw, bytes):
-            raise FetchError(f"{name}: only a set's step reads a streamed download")
-        out = run_step(name, step, raw) if step else raw
+        if step:
+            out = run_step(name, step, raw)
+        elif isinstance(raw, bytes):
+            out = raw
+        else:
+            raise FetchError(f"{name}: a streamed download needs a step")
     return land_files(name, landing, {name: out})[0]
 
 

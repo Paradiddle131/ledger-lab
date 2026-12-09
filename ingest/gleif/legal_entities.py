@@ -11,7 +11,7 @@ import zipfile
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import TypedDict
+from typing import BinaryIO, TypedDict
 
 import duckdb
 
@@ -155,9 +155,9 @@ def _blank_people(row: list[str], names: Sequence[int]) -> int:
     return blanked
 
 
-def _member(raw: bytes) -> tuple[zipfile.ZipFile, zipfile.ZipInfo]:
+def _member(raw: bytes | BinaryIO) -> tuple[zipfile.ZipFile, zipfile.ZipInfo]:
     try:
-        archive = zipfile.ZipFile(io.BytesIO(raw))
+        archive = zipfile.ZipFile(io.BytesIO(raw) if isinstance(raw, bytes) else raw)
     except zipfile.BadZipFile as error:
         raise LegalEntitiesError("the served file is not a ZIP archive") from error
     members = archive.infolist()
@@ -203,7 +203,7 @@ def _screen(
     return counts
 
 
-def step(raw: bytes) -> bytes:
+def step(raw: bytes | BinaryIO) -> bytes:
     """Land the verified archive's screened records for the vendors' countries as Parquet."""
     # Imported here: the kit imports this module to register its step.
     from ingest.fetch import work_folder
