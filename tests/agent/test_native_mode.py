@@ -572,6 +572,7 @@ def test_figures_compare_by_number_and_shape() -> None:
     assert same_figures([["0.25"]], [[0.25]])
     assert same_figures([[None]], [[None]])
     assert not same_figures([[0.25]], [[0.26]])
+    assert not same_figures([[574595936.57]], [[574595936.56]])
     assert not same_figures([[0.25, 1]], [[0.25]])
     assert not same_figures([], [[0.25]])
 
