@@ -272,9 +272,8 @@ def publisher_write(project: str, env: Mapping[str, str]) -> Write:
     accounts = chain(service_account(PUBLISHER, project), project, env)
 
     def write(sql: str) -> None:
-        token = mint(accounts)
         with httpx.Client(timeout=120) as client:
-            PersonaSession(project, token, client, MAX_BYTES_BILLED).query(sql)
+            PersonaSession(project, mint(accounts, client), client, MAX_BYTES_BILLED).query(sql)
 
     return write
 

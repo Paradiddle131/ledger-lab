@@ -827,7 +827,7 @@ def as_publisher(project: str) -> Callable[[str], list[tuple[Any, ...]]]:
             accounts = chain(service_account(PUBLISHER, project), project, os.environ)
             with httpx.Client(timeout=60) as client:
                 READ[("publisher", sql)] = (
-                    PersonaSession(project, mint(accounts), client).query(sql).rows
+                    PersonaSession(project, mint(accounts, client), client).query(sql).rows
                 )
         return READ[("publisher", sql)]
 

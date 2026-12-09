@@ -223,7 +223,9 @@ def as_persona_on_bigquery(
 
             def act(persona: str) -> PersonaSession:
                 account = identity(access, persona).service_account(project)
-                return PersonaSession(project, mint(chain(account, project, os.environ)), client)
+                return PersonaSession(
+                    project, mint(chain(account, project, os.environ), client), client
+                )
 
             yield act
 

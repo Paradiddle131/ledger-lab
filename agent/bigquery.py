@@ -116,7 +116,7 @@ def connector(
 
     def connect(persona: str) -> BigQueryConnection:
         account = identity(known.access, persona).service_account(project)
-        token = mint(chain(account, project, os.environ if env is None else env), run)
+        token = mint(chain(account, project, os.environ if env is None else env), client, run)
         session = PersonaSession(project, token, client)
         return BigQueryConnection(persona, project, session, relations(persona, known))
 

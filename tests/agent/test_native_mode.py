@@ -123,14 +123,22 @@ class Fake:
         self.dry_runs: list[httpx.Request] = []
         self.order: list[str] = []
         self.mints: list[list[str]] = []
+        self.scopes: list[list[str]] = []
         self.client = httpx.Client(transport=httpx.MockTransport(self.handle))
 
     def mint(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
-        accounts = command[3].split("=", 1)[1].split(",")
-        self.mints.append(accounts)
-        return subprocess.CompletedProcess(list(command), 0, f"token-for:{accounts[-1]}", "")
+        return subprocess.CompletedProcess(list(command), 0, "the-callers-token", "")
 
     def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host == "iamcredentials.googleapis.com":
+            accounts = [d.rsplit("/", 1)[-1] for d in json.loads(request.content)["delegates"]]
+            accounts.append(request.url.path.rsplit("/", 1)[-1].split(":", 1)[0])
+            self.mints.append(accounts)
+            (scope,) = json.loads(request.content)["scope"]
+            self.scopes.append([scope])
+            # Only the chat's token is marked, so a swap between chat and session shows.
+            mark = ".cloud" if scope.endswith("cloud-platform") else ""
+            return httpx.Response(200, json={"accessToken": f"token-for{mark}:{accounts[-1]}"})
         if request.url.host == "bigquery.googleapis.com" and request.url.path.endswith("/jobs"):
             self.dry_runs.append(request)
             self.order.append("dry run")
@@ -199,16 +207,15 @@ def test_past_the_free_window_nothing_is_minted_or_sent(fake: Fake, day: date) -
 
 def test_the_call_carries_the_personas_own_token_minted_through_the_agent(fake: Fake) -> None:
     fake.ask()
-    assert fake.mints == [
-        [
-            f"{AGENT_ID}@{PROJECT}.iam.gserviceaccount.com",
-            f"{CHICAGO}@{PROJECT}.iam.gserviceaccount.com",
-        ]
+    chain = [
+        f"{AGENT_ID}@{PROJECT}.iam.gserviceaccount.com",
+        f"{CHICAGO}@{PROJECT}.iam.gserviceaccount.com",
     ]
+    assert fake.mints == [chain, chain]
     (request,) = fake.requests
     assert (
         request.headers["authorization"]
-        == f"Bearer token-for:{CHICAGO}@{PROJECT}.iam.gserviceaccount.com"
+        == f"Bearer token-for.cloud:{CHICAGO}@{PROJECT}.iam.gserviceaccount.com"
     )
     assert str(request.url) == ENDPOINT.format(project=PROJECT)
 
@@ -216,7 +223,7 @@ def test_the_call_carries_the_personas_own_token_minted_through_the_agent(fake: 
 def test_each_call_mints_its_own_token(fake: Fake) -> None:
     fake.ask()
     fake.ask()
-    assert len(fake.mints) == 2
+    assert len(fake.mints) == 4
 
 
 def test_a_persona_the_catalogue_lacks_is_refused_before_the_mint(fake: Fake) -> None:
@@ -334,11 +341,15 @@ def test_an_unreachable_service_raises_without_its_cause() -> None:
     assert "token-for" not in str(raised.value)
 
 
-def test_the_identity_bigquery_runs_the_token_as_is_checked_before_the_chat(fake: Fake) -> None:
+def test_the_identity_the_session_runs_as_is_checked_before_the_chat(fake: Fake) -> None:
     fake.ask()
     (check,) = fake.checks
     assert json.loads(check.content)["query"] == "SELECT SESSION_USER()"
-    assert check.headers["authorization"] == fake.requests[0].headers["authorization"]
+    assert fake.order[:2] == ["identity", "chat"]
+    assert (
+        check.headers["authorization"]
+        == f"Bearer token-for:{CHICAGO}@{PROJECT}.iam.gserviceaccount.com"
+    )
 
 
 def test_a_token_bigquery_runs_as_another_identity_sends_no_chat() -> None:
@@ -944,7 +955,7 @@ def test_each_reported_sql_is_dry_run_as_the_persona_after_the_identity_check_an
     fake = Fake(answer=[*says(RATE_SQL)[:3], *says(LATER_QUERY)[1:]])
     ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
     assert fake.order == ["identity", "chat", "dry run", "dry run"]
-    token = fake.requests[0].headers["authorization"]
+    token = fake.checks[0].headers["authorization"]
     labels = json.loads(fake.checks[0].content)["labels"]
     cap = str(min(load_limits().bytes_billed_per_turn, MAX_BYTES_BILLED))
     sent = []
@@ -1154,3 +1165,16 @@ def test_a_dry_run_reports_what_bigquery_resolved() -> None:
         assert "secret-token" not in str(raised.value)
         with pytest.raises(PersonaQueryError, match="above zero"):
             session.dry_run("SELECT 1", max_bytes_billed=MAX_BYTES_BILLED + 1)
+
+
+def test_the_native_chat_gets_cloud_platform_and_the_personas_jobs_bigquery_alone() -> None:
+    fake = Fake()
+    fake.ask()
+    assert fake.scopes == [
+        ["https://www.googleapis.com/auth/cloud-platform"],
+        ["https://www.googleapis.com/auth/bigquery"],
+    ]
+    (chat,) = fake.requests
+    assert chat.headers["authorization"].startswith("Bearer token-for.cloud:")
+    jobs = [*fake.checks, *fake.dry_runs]
+    assert jobs and all(r.headers["authorization"].startswith("Bearer token-for:") for r in jobs)

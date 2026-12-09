@@ -1,7 +1,8 @@
 """Acting as a persona on BigQuery: an impersonated token, and capped queries with it.
 
-The token comes from `gcloud auth print-access-token` and lives only in memory. Behind the cloud
-session's proxy the Authorization header is replaced, so persona queries must run off it.
+The caller's gcloud token asks IAM Credentials for the persona's, with BigQuery's scope alone; both
+live only in memory. Behind the cloud session's proxy the Authorization header is replaced, so
+persona queries must run off it.
 """
 
 import re
@@ -21,6 +22,10 @@ AGENT_VARIABLE = "LEDGER_LAB_AGENT_ACCOUNT"
 MAX_BYTES_BILLED = 100_000_000
 QUERY_TIMEOUT_MS = 30_000
 ENDPOINT = "https://bigquery.googleapis.com/bigquery/v2/projects/{project}/queries"
+MINT_ENDPOINT = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{account}:generateAccessToken"
+BIGQUERY_SCOPE = "https://www.googleapis.com/auth/bigquery"
+# Gemini Data Analytics (the native agent) documents this scope alone.
+CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 ACCOUNT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
@@ -61,28 +66,52 @@ def _run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(list(command), capture_output=True, text=True, check=False, timeout=120)  # noqa: S603
 
 
-def mint(accounts: Sequence[str], run: Runner = _run) -> str:
+def mint(
+    accounts: Sequence[str], client: httpx.Client, run: Runner = _run, scope: str = BIGQUERY_SCOPE
+) -> str:
+    """The last account's token through the others, with `scope` alone."""
     gcloud = shutil.which("gcloud") or "gcloud"
-    command = [
-        gcloud,
-        "auth",
-        "print-access-token",
-        f"--impersonate-service-account={','.join(accounts)}",
-        "--verbosity=error",
-    ]
     # Their messages name the accounts, project or home directory, so none is passed on.
     try:
-        done = run(command)
+        done = run([gcloud, "auth", "print-access-token", "--verbosity=error"])
     except subprocess.TimeoutExpired:
         raise PersonaQueryError("minting the persona's token timed out") from None
     except OSError:
         raise PersonaQueryError("minting the persona's token could not run gcloud") from None
     if done.returncode != 0:
         raise PersonaQueryError(f"minting the persona's token failed with status {done.returncode}")
-    token = done.stdout.strip()
-    if not token or any(c.isspace() for c in token):
+    # The caller's token is broader than the persona's: kept out of the frame's plain locals.
+    headers = None
+    if single_token(done.stdout.strip()):
+        headers = httpx.Headers({"Authorization": f"Bearer {done.stdout.strip()}"})
+    del done
+    if headers is None:
+        raise PersonaQueryError("minting the persona's token printed no single token")
+    body = {
+        "delegates": [f"projects/-/serviceAccounts/{a}" for a in accounts[:-1]],
+        "scope": [scope],
+    }
+    url = MINT_ENDPOINT.format(account=quote(accounts[-1], safe="@"))
+    try:
+        answer = client.post(url, json=body, headers=headers)
+    except httpx.HTTPError:
+        raise PersonaQueryError("minting the persona's token could not reach IAM") from None
+    if answer.status_code != 200:
+        raise PersonaQueryError(
+            f"minting the persona's token was refused with HTTP {answer.status_code}"
+        )
+    try:
+        token = answer.json()["accessToken"]
+    except (ValueError, KeyError, TypeError):
+        token = None
+    if not isinstance(token, str) or not single_token(token):
+        token = None
         raise PersonaQueryError("minting the persona's token printed no single token")
     return token
+
+
+def single_token(value: str) -> bool:
+    return bool(value) and value.isascii() and not any(c.isspace() for c in value)
 
 
 @dataclass(frozen=True)
