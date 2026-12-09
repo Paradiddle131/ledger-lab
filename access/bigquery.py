@@ -23,7 +23,9 @@ MAX_BYTES_BILLED = 100_000_000
 QUERY_TIMEOUT_MS = 30_000
 ENDPOINT = "https://bigquery.googleapis.com/bigquery/v2/projects/{project}/queries"
 MINT_ENDPOINT = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{account}:generateAccessToken"
-SCOPE = "https://www.googleapis.com/auth/bigquery"
+BIGQUERY_SCOPE = "https://www.googleapis.com/auth/bigquery"
+# Gemini Data Analytics (the native agent) documents this scope alone.
+CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 ACCOUNT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
@@ -64,8 +66,10 @@ def _run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(list(command), capture_output=True, text=True, check=False, timeout=120)  # noqa: S603
 
 
-def mint(accounts: Sequence[str], run: Runner = _run, client: httpx.Client | None = None) -> str:
-    """The last account's token through the others, scoped to BigQuery alone."""
+def mint(
+    accounts: Sequence[str], client: httpx.Client, run: Runner = _run, scope: str = BIGQUERY_SCOPE
+) -> str:
+    """The last account's token through the others, with `scope` alone."""
     gcloud = shutil.which("gcloud") or "gcloud"
     # Their messages name the accounts, project or home directory, so none is passed on.
     try:
@@ -76,21 +80,18 @@ def mint(accounts: Sequence[str], run: Runner = _run, client: httpx.Client | Non
         raise PersonaQueryError("minting the persona's token could not run gcloud") from None
     if done.returncode != 0:
         raise PersonaQueryError(f"minting the persona's token failed with status {done.returncode}")
-    caller = done.stdout.strip()
-    if not caller or any(c.isspace() for c in caller):
+    if not single_token(done.stdout.strip()):
         raise PersonaQueryError("minting the persona's token printed no single token")
+    # The caller's token is broader than the persona's: kept out of the frame's plain locals.
+    headers = httpx.Headers({"Authorization": f"Bearer {done.stdout.strip()}"})
+    del done
     body = {
         "delegates": [f"projects/-/serviceAccounts/{a}" for a in accounts[:-1]],
-        "scope": [SCOPE],
+        "scope": [scope],
     }
     url = MINT_ENDPOINT.format(account=quote(accounts[-1], safe="@"))
-    headers = httpx.Headers({"Authorization": f"Bearer {caller}"})
     try:
-        if client is None:
-            with httpx.Client(timeout=60) as own:
-                answer = own.post(url, json=body, headers=headers)
-        else:
-            answer = client.post(url, json=body, headers=headers)
+        answer = client.post(url, json=body, headers=headers)
     except httpx.HTTPError:
         raise PersonaQueryError("minting the persona's token could not reach IAM") from None
     if answer.status_code != 200:
@@ -98,12 +99,16 @@ def mint(accounts: Sequence[str], run: Runner = _run, client: httpx.Client | Non
             f"minting the persona's token was refused with HTTP {answer.status_code}"
         )
     try:
-        token = str(answer.json()["accessToken"])
+        token = answer.json()["accessToken"]
     except (ValueError, KeyError, TypeError):
-        token = ""
-    if not token or any(c.isspace() for c in token):
+        token = None
+    if not isinstance(token, str) or not single_token(token):
         raise PersonaQueryError("minting the persona's token printed no single token")
     return token
+
+
+def single_token(value: str) -> bool:
+    return bool(value) and not any(c.isspace() for c in value)
 
 
 @dataclass(frozen=True)

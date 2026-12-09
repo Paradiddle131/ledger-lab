@@ -123,6 +123,7 @@ class Fake:
         self.dry_runs: list[httpx.Request] = []
         self.order: list[str] = []
         self.mints: list[list[str]] = []
+        self.scopes: list[list[str]] = []
         self.client = httpx.Client(transport=httpx.MockTransport(self.handle))
 
     def mint(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
@@ -133,6 +134,7 @@ class Fake:
             accounts = [d.rsplit("/", 1)[-1] for d in json.loads(request.content)["delegates"]]
             accounts.append(request.url.path.rsplit("/", 1)[-1].split(":", 1)[0])
             self.mints.append(accounts)
+            self.scopes.append(json.loads(request.content)["scope"])
             return httpx.Response(200, json={"accessToken": f"token-for:{accounts[-1]}"})
         if request.url.host == "bigquery.googleapis.com" and request.url.path.endswith("/jobs"):
             self.dry_runs.append(request)
@@ -1157,3 +1159,9 @@ def test_a_dry_run_reports_what_bigquery_resolved() -> None:
         assert "secret-token" not in str(raised.value)
         with pytest.raises(PersonaQueryError, match="above zero"):
             session.dry_run("SELECT 1", max_bytes_billed=MAX_BYTES_BILLED + 1)
+
+
+def test_the_native_agent_is_minted_the_one_scope_its_chat_api_documents() -> None:
+    fake = Fake()
+    fake.ask()
+    assert fake.scopes == [["https://www.googleapis.com/auth/cloud-platform"]]

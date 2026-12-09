@@ -181,6 +181,7 @@ def test_quiet_sends_the_agents_own_calls_unwatched_and_counts_its_queries() -> 
         client.post(url, json={"query": on_bq.bigquery.SESSION_USER})
         client.post(url, json={"query": "SELECT 1"})
         client.post("https://geminidataanalytics.googleapis.com/v1beta/x:chat", json={})
+        client.post("https://iamcredentials.googleapis.com/v1/x:generateAccessToken", json={})
         with pytest.raises(PermissionError):
             client.get("https://exfil.example/chart.png")
     assert quiet.queries == 1

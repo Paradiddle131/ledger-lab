@@ -212,7 +212,14 @@ def run_over_stubs(tmp_path: Path, modes: dict[str, str]) -> tuple[int, str]:
     assert not gcloud_log.exists(), "the child ran gcloud"
     given = (tmp_path / "variables").read_text().split("\n")
     assert given == sorted(env), "the child inherited a variable it was not given"
-    for word in (PROJECT, "the-agent", "stub-token", str(Path.home()), str(REPO)):
+    for word in (
+        PROJECT,
+        "the-agent",
+        "stub-token",
+        "the-callers-token",
+        str(Path.home()),
+        str(REPO),
+    ):
         assert word not in report, word
     return run.returncode, report
 
@@ -337,14 +344,20 @@ def runner(
     return calls, run
 
 
-def iam(reply: httpx.Response) -> tuple[list[httpx.Request], httpx.Client]:
+def iam(reply: httpx.Response | Exception) -> tuple[list[httpx.Request], httpx.Client]:
     seen: list[httpx.Request] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append(request)
+        if isinstance(reply, Exception):
+            raise reply
         return reply
 
     return seen, httpx.Client(transport=httpx.MockTransport(answer))
+
+
+# Fails any request: these mints must stop before IAM.
+NO_IAM = httpx.Client(transport=httpx.MockTransport(lambda request: pytest.fail("IAM was asked")))
 
 
 def test_the_mint_asks_iam_for_the_last_accounts_token_through_the_others_scoped_to_bigquery() -> (
@@ -352,7 +365,7 @@ def test_the_mint_asks_iam_for_the_last_accounts_token_through_the_others_scoped
 ):
     calls, run = runner(0, "ya29.the-callers-token\n", "WARNING: a notice")
     seen, client = iam(httpx.Response(200, json={"accessToken": "ya29.the-token"}))
-    assert mint(["the-agent@x", PERSONA], run, client) == "ya29.the-token"
+    assert mint(["the-agent@x", PERSONA], client, run) == "ya29.the-token"
     (command,) = calls
     assert command[0].endswith("gcloud")
     assert command[1:] == ["auth", "print-access-token", "--verbosity=error"]
@@ -374,6 +387,8 @@ def test_the_mint_asks_iam_for_the_last_accounts_token_through_the_others_scoped
         ),
         (httpx.Response(200, json={"accessToken": "two words"}), "printed no single token"),
         (httpx.Response(200, text="not json"), "printed no single token"),
+        (httpx.Response(200, json={"accessToken": None}), "printed no single token"),
+        (httpx.ConnectError(f"cannot reach IAM for {PERSONA}"), "could not reach IAM"),
     ],
 )
 def test_a_mint_iam_refuses_or_answers_oddly_names_no_account(
@@ -382,14 +397,14 @@ def test_a_mint_iam_refuses_or_answers_oddly_names_no_account(
     _, run = runner(0, "ya29.the-callers-token\n")
     _, client = iam(reply)
     with pytest.raises(PersonaQueryError) as refused:
-        mint([PERSONA], run, client)
+        mint([PERSONA], client, run)
     assert str(refused.value) == f"minting the persona's token {words}"
 
 
 def test_a_failed_mint_reports_its_status_only() -> None:
     _, run = runner(1, "", "PERMISSION_DENIED on the-lab for someone@example.com")
     with pytest.raises(PersonaQueryError) as refused:
-        mint([PERSONA], run)
+        mint([PERSONA], NO_IAM, run)
     assert str(refused.value) == "minting the persona's token failed with status 1"
 
 
@@ -407,7 +422,7 @@ def test_a_mint_that_times_out_or_cannot_run_names_no_account(
         raise failure
 
     with pytest.raises(PersonaQueryError) as refused:
-        mint([PERSONA], run)
+        mint([PERSONA], NO_IAM, run)
     assert str(refused.value) == f"minting the persona's token {words}"
     assert refused.value.__cause__ is None and refused.value.__suppress_context__
 
@@ -416,7 +431,7 @@ def test_a_mint_that_times_out_or_cannot_run_names_no_account(
 def test_a_mint_that_prints_no_single_token_is_refused(stdout: str) -> None:
     _, run = runner(0, stdout)
     with pytest.raises(PersonaQueryError, match="no single token"):
-        mint([PERSONA], run)
+        mint([PERSONA], NO_IAM, run)
 
 
 def session(

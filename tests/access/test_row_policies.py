@@ -345,7 +345,7 @@ def test_a_publish_writes_as_the_publisher_through_the_agent(
     minted: list[list[str]] = []
     sent: list[httpx.Request] = []
 
-    def mint(accounts: Sequence[str]) -> str:
+    def mint(accounts: Sequence[str], client: object) -> str:
         minted.append(list(accounts))
         return "publisher-token"
 
@@ -405,7 +405,7 @@ def entities_with_rows(project: str, table: str) -> set[str]:
         accounts = chain(service_account(PUBLISHER, project), project, os.environ)
         sql = f"SELECT DISTINCT entity_id FROM `{project}.payments.{table}`"  # noqa: S608
         with httpx.Client(timeout=60) as client:
-            answer = PersonaSession(project, mint(accounts), client).query(sql)
+            answer = PersonaSession(project, mint(accounts, client), client).query(sql)
         HELD[(project, table)] = {row[0] for row in answer.rows}
     return HELD[(project, table)]
 
