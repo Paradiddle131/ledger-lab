@@ -86,6 +86,10 @@ def test_the_approver_merges_only_active_vendors_with_bills(
         "archived": [archived],
         "none": [],
     }[other]
+    for partner in partners:  # each billed, so its own check refuses it
+        line = {"name": "services", "quantity": 1, "price_unit": 1}
+        bill = {"move_type": "in_invoice", "partner_id": partner, "invoice_date": "2026-01-15"}
+        erp.execute("account.move", "create", bill | {"invoice_line_ids": [(0, 0, line)]})
     with pytest.raises(RuntimeError, match="A merge takes"):
         identities.merge(
             approver, identities.action(erp, "merge_vendors_action"), [vendor, *partners]
