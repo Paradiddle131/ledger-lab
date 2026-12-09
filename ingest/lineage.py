@@ -1,11 +1,12 @@
 """Sends OpenLineage events where the environment says, so the backend is configuration.
 
 `OPENLINEAGE_URL` names a server (Marquez, a catalog); `OPENLINEAGE__TRANSPORT__TYPE=file` with
-`OPENLINEAGE__TRANSPORT__LOG_FILE_PATH` appends JSON lines. With neither, nothing is sent.
-dbt sends its own when run as `dbt-ol`, from the same variables.
+`..._LOG_FILE_PATH` and `..._APPEND=true` appends JSON lines. Only these variables count: with
+none set, nothing is sent. dbt sends its own when run as `dbt-ol`, from the same variables.
 """
 
 import os
+import sys
 from datetime import UTC, datetime
 
 from openlineage.client import OpenLineageClient
@@ -31,14 +32,19 @@ def loaded(bucket: str, file: str, project: str, table: str) -> None:
     """One load job: a landed file in, its warehouse table out, named as dbt-ol names BigQuery."""
     if not configured():
         return
-    OpenLineageClient().emit(
-        RunEvent(
-            eventType=RunState.COMPLETE,
-            eventTime=datetime.now(UTC).isoformat(),
-            run=Run(runId=str(generate_new_uuid())),
-            job=Job(namespace=NAMESPACE, name=f"load.{table}"),
-            producer=PRODUCER,
-            inputs=[InputDataset(namespace=f"gs://{bucket}", name=file)],
-            outputs=[OutputDataset(namespace="bigquery", name=f"{project}.{table}")],
-        )
+    try:
+        OpenLineageClient().emit(event(bucket, file, project, table))
+    except Exception as error:  # noqa: BLE001 - lineage is a side channel: a load never fails on it
+        print(f"lineage: not sent for {table}: {error}", file=sys.stderr)
+
+
+def event(bucket: str, file: str, project: str, table: str) -> RunEvent:
+    return RunEvent(
+        eventType=RunState.COMPLETE,
+        eventTime=datetime.now(UTC).isoformat(),
+        run=Run(runId=str(generate_new_uuid())),
+        job=Job(namespace=NAMESPACE, name=f"load.{table}"),
+        producer=PRODUCER,
+        inputs=[InputDataset(namespace=f"gs://{bucket}", name=file)],
+        outputs=[OutputDataset(namespace="bigquery", name=f"{project}.{table}")],
     )

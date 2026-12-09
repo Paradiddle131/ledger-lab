@@ -44,6 +44,15 @@ def test_each_load_sends_its_landed_file_in_and_its_table_out(
     ]
 
 
+def test_a_lineage_transport_that_fails_stops_no_load(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    to_file(monkeypatch, tmp_path / "no-such-folder" / "events.jsonl")
+    tables = load(LANDED, ENV, Bq(), bucket_holding(*LANDED))
+    assert [t.table for t in tables] == ["landed.chicago_contracts", "landed.ecb_rates"]
+    assert capsys.readouterr().err.count("lineage: not sent") == 2
+
+
 def test_with_no_transport_set_a_load_makes_no_client(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in [k for k in os.environ if k.startswith("OPENLINEAGE")]:
         monkeypatch.delenv(key)
