@@ -21,6 +21,8 @@ from workflow.erp import odoo
 
 ENTITY = "chicago"
 BATCH = 500
+# The ERP stops a request after 120 s and pays about five bills a second.
+PAYMENTS = 100
 BILL_TYPES = ["in_invoice", "in_refund"]
 # Repeats are one payment served under a second name; rolled-up rows have no day or voucher;
 # a zero row moves no money and Odoo marks its bill paid with no payment.
@@ -133,7 +135,7 @@ def post(erp: odoo.Odoo, source: Sequence[Row]) -> Posted:
             unpaid[(b["invoice_date"], b["move_type"])].append(b["id"])
     paid = 0
     for (day, _), ids in sorted(unpaid.items()):
-        for part in chunks(ids):
+        for part in chunks(ids, PAYMENTS):
             context = {"active_model": "account.move", "active_ids": list(part)}
             values = {"payment_date": day, "journal_id": bank, "group_payment": False}
             wizard = erp.execute("account.payment.register", "create", values, context=context)

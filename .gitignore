@@ -23,6 +23,8 @@ landing/
 !/models/seeds/staging/uk_transport/uk_transport_spend_files.csv
 # Real rows of the UK spend, companies only, landed with a test key (Open Government Licence v3.0).
 !/models/seeds/staging/uk_transport/uk_transport_spend_sample.csv
+# The ERP's journal lines for the Chicago sample's 2026 rows: accounts, amounts and payment keys only.
+!/models/seeds/staging/erp/erp_journal_lines_sample.csv
 *.tsv
 *.xlsx
 *.xls
