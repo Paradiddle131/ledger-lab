@@ -16,31 +16,37 @@ from workflow.engine import Workflow
 from workflow.proposals.over_award import flags, proposal
 
 
-def test_the_payment_that_crosses_the_award_and_every_later_one_are_flagged(
-    tmp_path: Path,
-) -> None:
+def test_payments_from_the_day_that_crosses_the_award_on_are_flagged(tmp_path: Path) -> None:
     warehouse = tmp_path / "over.duckdb"
     with duckdb.connect(str(warehouse)) as db:
         db.execute(
             "create table chicago_contract_reconciliation as select * from (values"
-            " ('C', true, 100.0, 0.05, 'unexplained', 1, 4, 120.0, 20.0)) as t(contract_number,"
-            " in_contracts_table, award_held_to, rounding_allowance, break_class, revision_count,"
-            " payment_rows, paid, difference)"
+            " ('C', true, 100.0, 0.05, 'unexplained', 1, 5, 125.0, 25.0),"
+            " ('D', true, 100.0, 0.05, 'unexplained', 1, 3, 100.5, 0.5))"
+            " as t(contract_number, in_contracts_table, award_held_to, rounding_allowance,"
+            " break_class, revision_count, payment_rows, paid, difference)"
         )
         db.execute(
             "create table int_chicago__payments as select * from (values"
             " ('a', 'C', 'V', 60.0, date '2024-01-01', null, false),"
-            " ('b', 'C', 'V', 30.0, date '2024-02-01', null, false),"
             " ('r', 'C', 'V', 30.0, date '2024-02-01', null, true),"
-            " ('c', 'C', 'V', 20.0, date '2024-03-01', null, false),"
-            " ('d', 'C', 'V', 10.0, null, 2024, false))"
+            " ('z', 'C', 'V', 30.0, date '2024-02-01', null, false),"
+            " ('y', 'C', 'V', 20.0, date '2024-02-01', null, false),"
+            " ('n', 'C', 'V', -5.0, date '2024-03-01', null, false),"
+            " ('d', 'C', 'V', 20.0, null, 2024, false),"
+            " ('e', 'D', 'V', 100.03, date '2024-01-01', null, false),"
+            " ('f', 'D', 'V', 0.47, date '2024-02-01', null, false))"
             " as t(payment_key, contract_number, vendor_name, amount, payment_date,"
             " rolled_up_year, is_repeat)"
         )
     found = [proposal(f, ACCRUAL["requester"]) for f in flags(warehouse)]
+    # C crosses on 1 February with two payments; the repeat and the refund are not held. D's
+    # first payment is within the rounding allowance.
     assert [(p["payment"], p["paid_on"], p["remaining_award"]) for p in found] == [
-        ("c", "2024-03-01", "10"),
+        ("y", "2024-02-01", "40"),
+        ("z", "2024-02-01", "40"),
         ("d", "2024-12-31", "0"),
+        ("f", "2024-02-01", "0"),
     ]
 
 
@@ -61,7 +67,12 @@ def test_real_over_award_payments_are_proposed_and_only_an_approval_holds_one(
         " and break_class not in ('no_fixed_award', 'negative_award')",
     )
     assert {(f.contract, f.break_class) for f in found} == set(over)
-    assert all(f.paid_before + f.amount > f.award >= Decimal(0) for f in found)
+    # Each contract's first flagged day starts within its award: the flags begin where it crossed.
+    first: dict[str, Decimal] = {}
+    for f in found:
+        first.setdefault(f.contract, f.paid_before)
+    allowance = {f.contract: Decimal("0.05") * f.revisions for f in found}
+    assert all(first[f.contract] <= f.award + allowance[f.contract] for f in found)
     ledger = Ledger()
     workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
     held, kept = (proposal(f, ACCRUAL["requester"]) for f in found[:2])

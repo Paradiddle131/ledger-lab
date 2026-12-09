@@ -1,9 +1,8 @@
 """Payments that take a Chicago contract past its award, each a proposal to hold the payment.
 
-`flags` reads the contract reconciliation: in a contract paid over the award it holds to, every
-payment at or after the one that crossed it is flagged, with the contract's break class and
-history as evidence. Rows without a day count on their year's last day, as the reconciliation
-counts them. `proposal` turns a flag into a workflow proposal."""
+`flags` reads the contract reconciliation: in a contract paid over its award, every positive
+payment from the day that crossed it on is flagged, with the break class and history as evidence.
+Undated rows count on their year's last day, as in the reconciliation."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -21,22 +20,24 @@ with over as (
     where in_contracts_table and award_held_to >= 0 and difference > rounding_allowance
         and break_class not in ('no_fixed_award', 'negative_award')
 ),
-running as (
+payments as (
     select
         payments.payment_key, payments.contract_number, payments.vendor_name, payments.amount,
-        coalesce(payments.payment_date, make_date(payments.rolled_up_year, 12, 31)) as paid_by,
-        sum(payments.amount) over (
-            partition by payments.contract_number
-            order by coalesce(payments.payment_date, make_date(payments.rolled_up_year, 12, 31)),
-                payments.payment_key
-            rows between unbounded preceding and current row
-        ) as paid_through
+        coalesce(payments.payment_date, make_date(payments.rolled_up_year, 12, 31)) as paid_by
     from int_chicago__payments as payments
     inner join over on payments.contract_number = over.contract_number
     where not payments.is_repeat
+),
+-- Totals by day: payments on one day share it, so none of them goes first.
+running as (
+    select
+        *,
+        sum(amount) over (partition by contract_number order by paid_by) as paid_through,
+        sum(amount) over (partition by contract_number, paid_by) as paid_that_day
+    from payments
 )
 select running.payment_key, running.contract_number, running.vendor_name, running.amount,
-    running.paid_by, running.paid_through - running.amount, over.award_held_to,
+    running.paid_by, running.paid_through - running.paid_that_day, over.award_held_to,
     over.break_class, over.revision_count, over.payment_rows, over.paid
 from running
 inner join over on running.contract_number = over.contract_number
