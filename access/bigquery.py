@@ -81,10 +81,11 @@ def mint(
     if done.returncode != 0:
         raise PersonaQueryError(f"minting the persona's token failed with status {done.returncode}")
     # The caller's token is broader than the persona's: kept out of the frame's plain locals.
-    printed = single_token(done.stdout.strip())
-    headers = httpx.Headers({"Authorization": f"Bearer {done.stdout.strip()}"})
+    headers = None
+    if single_token(done.stdout.strip()):
+        headers = httpx.Headers({"Authorization": f"Bearer {done.stdout.strip()}"})
     del done
-    if not printed:
+    if headers is None:
         raise PersonaQueryError("minting the persona's token printed no single token")
     body = {
         "delegates": [f"projects/-/serviceAccounts/{a}" for a in accounts[:-1]],
@@ -110,7 +111,7 @@ def mint(
 
 
 def single_token(value: str) -> bool:
-    return bool(value) and not any(c.isspace() for c in value)
+    return bool(value) and value.isascii() and not any(c.isspace() for c in value)
 
 
 @dataclass(frozen=True)

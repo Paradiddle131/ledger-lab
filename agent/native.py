@@ -361,7 +361,7 @@ def ask_native(
     headers = httpx.Headers(
         {"Authorization": f"Bearer {mint(accounts, client, run, CLOUD_PLATFORM_SCOPE)}"}
     )
-    # Behind a proxy that swaps the token, the chat would run as another identity.
+    # Proves the session's identity; the chat's token comes from the same chain and caller.
     connection = BigQueryConnection(
         persona, project, PersonaSession(project, mint(accounts, client, run), client), places
     )

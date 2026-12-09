@@ -389,6 +389,7 @@ def test_the_mint_asks_iam_for_the_last_accounts_token_through_the_others_scoped
         (httpx.Response(200, text="not json"), "printed no single token"),
         (httpx.Response(200, json={"accessToken": None}), "printed no single token"),
         (httpx.Response(200, json={"accessToken": 12345}), "printed no single token"),
+        (httpx.Response(200, json={"accessToken": "ya29.tok\u00e9n"}), "printed no single token"),
         (httpx.ConnectError(f"cannot reach IAM for {PERSONA}"), "could not reach IAM"),
     ],
 )
@@ -431,7 +432,7 @@ def test_a_mint_that_times_out_or_cannot_run_names_no_account(
     assert refused.value.__context__ is None or refused.value.__suppress_context__
 
 
-@pytest.mark.parametrize("stdout", ["", "\n", "two tokens\n"])
+@pytest.mark.parametrize("stdout", ["", "\n", "two tokens\n", "ya29.tok\u00e9n\n"])
 def test_a_mint_that_prints_no_single_token_is_refused(stdout: str) -> None:
     _, run = runner(0, stdout)
     with pytest.raises(PersonaQueryError, match="no single token"):
