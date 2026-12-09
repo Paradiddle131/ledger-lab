@@ -1,22 +1,22 @@
 """The approval workflow: an agent proposes, a named person decides, and only an approval posts.
 
-`Workflow.propose` drafts the entry and stops before posting; `Workflow.decide` resumes the run
-with the decision. A run is a LangGraph thread keyed by its inputs on the checkpointer given;
+`propose` drafts the entry and waits; `decide` resumes the run, an approval only once
+`workflow/approval.py` verifies it. A run is a LangGraph thread keyed by the hash of its inputs;
 `Workflow.connect` keeps runs in PostgreSQL, so a run killed before its approval continues."""
 
-import hashlib
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast
 
 import psycopg
-import rfc8785
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from psycopg.rows import DictRow, dict_row
+
+from workflow.approval import Decision, seen, verify
 
 Status = Literal["waiting", "rejected", "posted", "stopped"]
 
@@ -29,12 +29,6 @@ class Ledger(Protocol):
     def post(self, draft: str) -> None: ...
 
 
-@dataclass(frozen=True)
-class Decision:
-    approver: str
-    approved: bool
-
-
 class Run(TypedDict):
     run: str
     proposal: dict[str, Any]
@@ -43,12 +37,10 @@ class Run(TypedDict):
     posted: NotRequired[bool]
 
 
-def run_key(proposal: Mapping[str, Any]) -> str:
-    return hashlib.sha256(rfc8785.dumps(dict(proposal))).hexdigest()
-
-
 class Workflow:
-    def __init__(self, ledger: Ledger, checkpointer: BaseCheckpointSaver) -> None:
+    def __init__(self, ledger: Ledger, checkpointer: BaseCheckpointSaver, key: bytes) -> None:
+        self.key = key
+
         def draft(state: Run) -> dict[str, Any]:
             return {"draft": ledger.draft(state["run"], state["proposal"])}
 
@@ -73,18 +65,18 @@ class Workflow:
 
     @classmethod
     @contextmanager
-    def connect(cls, ledger: Ledger) -> Iterator["Workflow"]:
+    def connect(cls, ledger: Ledger, key: bytes) -> Iterator["Workflow"]:
         """Runs kept in the PostgreSQL database libpq's environment variables name."""
         with psycopg.Connection[DictRow].connect(autocommit=True, row_factory=dict_row) as db:
             saver = PostgresSaver(db)
             saver.setup()
-            yield cls(ledger, saver)
+            yield cls(ledger, saver, key)
 
     def propose(self, proposal: Mapping[str, Any]) -> str:
         """Starts the run for these inputs, or continues theirs if it stopped before its approval.
 
         A run that stopped after its approval is left for a person: its post may have landed."""
-        run = run_key(proposal)
+        run = seen(proposal)
         snapshot = self.graph.get_state(self._config(run))
         if not snapshot.values:
             start = cast(Run, {"run": run, "proposal": dict(proposal)})
@@ -96,8 +88,9 @@ class Workflow:
     def decide(self, run: str, decision: Decision) -> Status:
         if self.status(run) != "waiting":
             raise ValueError(f"run {run} is not waiting for a decision")
-        resume = {"approver": decision.approver, "approved": decision.approved}
-        self.graph.invoke(Command(resume=resume), self._config(run))
+        if decision.approved:
+            verify(self.key, decision, self.graph.get_state(self._config(run)).values["proposal"])
+        self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
         return self.status(run)
 
     def status(self, run: str) -> Status:

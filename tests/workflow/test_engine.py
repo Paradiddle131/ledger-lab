@@ -14,9 +14,11 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from tests.stack import stack_database
-from workflow.engine import Decision, Workflow
+from workflow.approval import Decision, sign
+from workflow.engine import Workflow
 
 REPO = Path(__file__).resolve().parents[2]
+KEY = b"approval key of these tests"
 ACCRUAL = {"kind": "accrual", "requester": "agent", "amount": "1250.00", "account": "2100"}
 
 
@@ -43,7 +45,7 @@ def ledger() -> Ledger:
 
 @pytest.fixture
 def workflow(ledger: Ledger) -> Workflow:
-    return Workflow(ledger, InMemorySaver())
+    return Workflow(ledger, InMemorySaver(), KEY)
 
 
 def test_a_proposal_drafts_once_and_waits(workflow: Workflow, ledger: Ledger) -> None:
@@ -58,20 +60,25 @@ def test_a_decided_run_takes_no_second_decision_or_proposal(
     workflow: Workflow, ledger: Ledger, approved: bool, status: str
 ) -> None:
     run = workflow.propose(ACCRUAL)
-    assert workflow.decide(run, Decision("approver", approved=approved)) == status
+    assert (
+        workflow.decide(
+            run, sign(KEY, "approver", ACCRUAL) if approved else Decision("approver", False)
+        )
+        == status
+    )
     assert workflow.propose(ACCRUAL) == run
     with pytest.raises(ValueError, match="not waiting"):
-        workflow.decide(run, Decision("approver", approved=True))
+        workflow.decide(run, sign(KEY, "approver", ACCRUAL))
     assert workflow.status(run) == status
     assert (ledger.drafted, ledger.posted) == ([run], [run] if approved else [])
 
 
 def test_a_post_that_failed_is_not_retried_by_proposing_again() -> None:
     ledger = Ledger(fail_posts=1)
-    workflow = Workflow(ledger, InMemorySaver())
+    workflow = Workflow(ledger, InMemorySaver(), KEY)
     run = workflow.propose(ACCRUAL)
     with pytest.raises(TimeoutError):
-        workflow.decide(run, Decision("approver", approved=True))
+        workflow.decide(run, sign(KEY, "approver", ACCRUAL))
     workflow.propose(ACCRUAL)
     assert (workflow.status(run), ledger.posted) == ("stopped", [run])
 
@@ -96,7 +103,7 @@ class Stalling(StackLedger):
             time.sleep(600)
         return ref
 
-with Workflow.connect(Stalling()) as workflow:
+with Workflow.connect(Stalling(), b'unused') as workflow:
     print(workflow.propose(ACCRUAL), flush=True)
     time.sleep(600)
 """
@@ -151,10 +158,10 @@ def test_a_killed_run_resumes_at_the_approval_with_one_draft(
     os.kill(killed.pid, signal.SIGKILL)
     killed.wait()
 
-    with Workflow.connect(stack_ledger) as workflow:
+    with Workflow.connect(stack_ledger, KEY) as workflow:
         run = workflow.propose(ACCRUAL)
         assert (run, workflow.status(run), stack_ledger.drafted) == (drafted, "waiting", redrafts)
-        assert workflow.decide(run, Decision("approver", approved=True)) == "posted"
+        assert workflow.decide(run, sign(KEY, "approver", ACCRUAL)) == "posted"
         workflow.propose(ACCRUAL)
         assert (workflow.status(run), stack_ledger.drafted) == ("posted", redrafts)
     assert stack_ledger.rows() == [(run, True)]
