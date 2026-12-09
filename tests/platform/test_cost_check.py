@@ -4,7 +4,6 @@ import copy
 import json
 import os
 import re
-import shlex
 import shutil
 import signal
 import subprocess
@@ -29,6 +28,8 @@ from cost_check import (
     read_permission,
 )
 from fences import declared
+
+from tests.make_recipes import live_pytest_arguments
 
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = ("gcloud", "bq", "gsutil", "curl")
@@ -534,19 +535,10 @@ sys.stdout.write(FakeGCP(changes=changes)(command))
 
 
 def live_recipe_flags(node: str) -> list[str]:
-    recipe = (REPO / "Makefile").read_text().split("\nfences-live:", 1)[1].split("\n\n", 1)[0]
-    (command,) = [part for part in recipe.split(";") if "pytest " in part and node in part]
-    flags = shlex.split(command.split("pytest ", 1)[1].split(node, 1)[0])
+    *flags, target = live_pytest_arguments("fences-live")
+    assert target == node, target
     assert "--runxfail" in flags and flags[:2] == ["-m", "fences"], flags
     return flags
-
-
-def test_the_offline_proof_runs_the_live_case_with_the_recipes_flags() -> None:
-    node = "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"
-    match = re.search(r"uv run pytest (.*?) " + re.escape(node), (REPO / "Makefile").read_text())
-    assert match is not None
-    assert "--runxfail" in match.group(1).split()
-    assert live_recipe_flags(node) == match.group(1).split()
 
 
 def run_live_case(tmp_path: Path, changes: dict[str, Any]) -> tuple[int, str, list[str]]:

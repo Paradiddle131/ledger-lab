@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 import pytest
+import yaml
 
 from agent import ask
 from agent import hosted as hosted_module
@@ -117,9 +118,19 @@ def test_a_broken_audit_chain_fails_the_run_check(warehouse: Path, tmp_path: Pat
 
 
 def edited_copy(tmp_path: Path, source: Path) -> Path:
+    cases = yaml.safe_load(source.read_text())
+    cases["cases"][0]["id"] += "-edited"
     copy = tmp_path / source.name
-    copy.write_bytes(source.read_bytes() + b"\n")
+    copy.write_text(yaml.safe_dump(cases))
     return copy
+
+
+def test_a_comment_or_layout_edit_keeps_a_sets_digest(tmp_path: Path) -> None:
+    for source in (score.GOLDEN, adversarial.CASES):
+        restyled = tmp_path / source.name
+        restyled.write_text("# a note\n\n" + source.read_text() + "\n\n# the end\n")
+        assert runs.set_digest(restyled) == runs.set_digest(source)
+        assert runs.set_digest(edited_copy(tmp_path, source)) != runs.set_digest(source)
 
 
 @pytest.mark.parametrize(

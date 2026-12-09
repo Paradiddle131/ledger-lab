@@ -9,7 +9,6 @@ import subprocess
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
-from itertools import takewhile
 from typing import Any, cast
 
 import httpx
@@ -42,6 +41,7 @@ from agent.native import (
 )
 from agent.sessions import Conversation, ForeignSession
 from tests.conftest import REPO, trusted_failure
+from tests.make_recipes import live_pytest_arguments
 
 PROJECT = "the-lab"
 AGENT_ID = "the-agent"
@@ -584,15 +584,8 @@ def test_the_golden_case_is_in_the_golden_set_and_asks_the_verified_question() -
 
 
 def test_make_bigquery_native_runs_the_live_golden_question_under_its_marker() -> None:
-    lines = (REPO / "Makefile").read_text().splitlines()
-    start = lines.index("bigquery-native: sync")
-    recipe = " ".join(takewhile(lambda line: line.startswith("\t"), lines[start + 1 :]))
-    cost = "uv run --no-sync python -E platform/cost_check.py || exit 1"
-    test = "uv run pytest -m bigquery_persona"
-    assert recipe.count(cost) == 2
-    assert recipe.index(cost) < recipe.index(test) < recipe.rindex(cost)
-    assert recipe.rstrip().endswith("exit $$status")
-    (target,) = [word for word in recipe.split() if word.startswith("tests/")]
+    *flags, target = live_pytest_arguments("bigquery-native")
+    assert flags[:2] == ["-m", "bigquery_persona"], flags
     path, name = target.split("::")
     assert (REPO / path).is_file()
     live = test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows

@@ -74,7 +74,7 @@ def set_tags(found: Mapping[str, Any] | None) -> dict[tuple[str, str], Tags]:
         if found is None:
             break
         kept = found.get("sets", {}).get(suite, {}).get("sha256")
-        if kept != runs.digest(path.read_bytes()):
+        if kept != runs.set_digest(path):
             raise ValueError(
                 f"the run's {suite} set is not the checkout's: report it from the commit it ran on"
             )

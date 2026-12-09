@@ -1,24 +1,40 @@
-"""The pytest step of a live make target's recipe, read from the Makefile."""
+"""What a make target runs, read from `make -n` rather than the Makefile's text."""
 
-import re
 import shlex
-from itertools import takewhile
+import shutil
+import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-PYTEST_STEP = re.compile(
-    r"status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS (uv run pytest .*?) \|\| status=\$\$\?;"
-)
+
+
+def make(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    """`make` in the repo with `sync` taken as done, so nothing is installed."""
+    tool = shutil.which("make")
+    assert tool is not None
+    return subprocess.run(  # noqa: S603
+        [tool, "--no-print-directory", "-o", "sync", *args],
+        capture_output=True,
+        text=True,
+        cwd=REPO,
+        check=check,
+        timeout=60,
+    )
+
+
+def dry_run(target: str, *overrides: str) -> str:
+    """The shell lines `make <target>` would run, continuations joined."""
+    return make("-n", target, *overrides).stdout.replace("\\\n", " ")
 
 
 def live_pytest_arguments(target: str) -> list[str]:
-    lines = (REPO / "Makefile").read_text().splitlines()
-    start = lines.index(f"{target}: sync")
-    recipe = " ".join(
-        line.strip().removesuffix("\\").strip()
-        for line in takewhile(lambda line: line.startswith("\t"), lines[start + 1 :])
-    )
-    (command,) = PYTEST_STEP.findall(recipe)
-    uv, run, *arguments = shlex.split(command)
-    assert [uv, run, arguments[0]] == ["uv", "run", "pytest"], command
-    return arguments[1:]
+    """The arguments of the one `uv run pytest` the target runs."""
+    words = shlex.split(dry_run(target))
+    starts = [i for i in range(len(words) - 2) if words[i : i + 3] == ["uv", "run", "pytest"]]
+    assert len(starts) == 1, words
+    arguments = []
+    for word in words[starts[0] + 3 :]:
+        if word in ("||", "&&", ";"):
+            break
+        arguments.append(word.removesuffix(";"))
+    return arguments
