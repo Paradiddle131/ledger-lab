@@ -1,10 +1,12 @@
 """Approvals (`workflow/approval.py`): a forged, altered or self-made one posts nothing."""
 
+from pathlib import Path
+
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 
@@ -17,11 +19,11 @@ def ledger() -> Ledger:
 
 
 @pytest.fixture
-def workflow(ledger: Ledger) -> Workflow:
+def workflow(ledger: Ledger, tmp_path: Path) -> Workflow:
     approvers = APPROVERS | {
-        ACCRUAL["requester"]: REQUESTER.public_key(),
+        ACCRUAL["requester"]["persona"]: REQUESTER.public_key(),
     }
-    return Workflow(ledger, InMemorySaver(), approvers)
+    return Workflow(ledger, InMemorySaver(), approvers, evidence(tmp_path))
 
 
 @pytest.mark.parametrize(
@@ -30,7 +32,7 @@ def workflow(ledger: Ledger) -> Workflow:
         (sign(KEY, "someone", ACCRUAL), "not a named approver"),
         (sign(REQUESTER, "approver", ACCRUAL), "signature"),
         (sign(KEY, "approver", ACCRUAL | {"amount": "1.00"}), "proposal changed"),
-        (sign(REQUESTER, ACCRUAL["requester"], ACCRUAL), "requester"),
+        (sign(REQUESTER, ACCRUAL["requester"]["persona"], ACCRUAL), "requester"),
     ],
     ids=["unnamed", "forged", "proposal-changed", "requester"],
 )

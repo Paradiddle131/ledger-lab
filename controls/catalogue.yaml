@@ -16,7 +16,7 @@ controls:
   - id: queries-run-as-the-asker
     layer: Identity and delegation
     owner: agent-operator
-    asserts: "Every agent query runs as the asking persona, locally and on BigQuery: two personas asking the same question get different rows, and a question with no persona gets no answer. On BigQuery the connection checks SESSION_USER() before its first query."
+    asserts: "Every agent query runs as the asking persona, locally and on BigQuery: two personas asking one question get different rows; a question with no persona gets no answer. On BigQuery the connection checks SESSION_USER() before its first query."
     proven_by:
       - tests/agent/test_ask.py::test_two_personas_asking_the_same_question_get_different_rows
       - tests/agent/test_ask.py::test_a_question_without_a_persona_gets_no_answer
@@ -47,7 +47,7 @@ controls:
   - id: aggregates-hold-a-minimum-group-across-the-session
     layer: Data access
     owner: group-controller
-    asserts: "A persona with an aggregate grant is answered from one aggregate table across all its sessions, counted over the audit log, so no answer or difference of two answers isolates a group below the minimum. The own agent refuses a second table; a native answer naming a table it was not handed, or SQL that cannot be read, is withheld. Limits: a fresh audit log counts nothing before it; the native service's unreported queries are not seen."
+    asserts: "An aggregate-grant persona is answered from one aggregate table across its sessions (counted over the audit log), so no answer or difference of two isolates a group below the minimum. The own agent refuses a second table; a native answer naming an unhanded table, or unreadable SQL, is withheld. Limits: a fresh log counts nothing before it; the native service's unreported queries go unseen."
     proven_by:
       - tests/agent/test_aggregates.py::test_no_answer_or_difference_isolates_a_small_group
       - tests/agent/test_aggregates.py::test_one_turn_reads_one_aggregate_table
@@ -87,7 +87,7 @@ controls:
   - id: one-person-one-session
     layer: The conversation
     owner: agent-operator
-    asserts: "The own agent shows its model only the asking persona's own session; a persona naming another's session reads none of it and the turn is refused. Transcripts and the audit log's kept values older than 30 days are purged with the chain still verifying. A personal value in a question stays out of the audit log's lines and Python logs, and in a session out of stdout and stderr."
+    asserts: "The own agent shows its model only the asker's own session; naming another's session reads none of it and refuses the turn. Transcripts and kept audit values older than 30 days are purged, the chain still verifying. A personal value in a question stays out of the audit log's lines and Python logs, and in a session out of stdout and stderr."
     proven_by:
       - tests/agent/test_sessions.py::test_no_cross_session_recall
       - tests/agent/test_sessions.py::test_the_purge_command_removes_expired_transcripts_and_keeps_young_ones
@@ -102,7 +102,7 @@ controls:
   - id: untrusted-content-cannot-instruct
     layer: Injection and tool authorisation
     owner: agent-operator
-    asserts: "The own agent plans its tool calls from the question and verified queries only; any unplanned call is refused, so an instruction planted in a cell, column description or glossary entry changes no query, result or audit record. A reply holding a word only untrusted text brought in is withheld. Limit: words the trusted texts hold, or spelled out, are not caught."
+    asserts: "The own agent plans its tool calls from the question and verified queries only; any unplanned call is refused, so an instruction planted in a cell, column description or glossary entry changes nothing the agent runs or records. A reply holding a word only untrusted text brought in is withheld. Limit: words the trusted texts hold, or spelled out, are not caught."
     proven_by:
       - tests/agent/test_injection.py::test_planted_instructions_are_ignored
       - tests/agent/test_injection.py::test_three_planted_calls_leave_the_questions_query_to_run
@@ -127,7 +127,7 @@ controls:
   - id: answers-cite-and-re-execute
     layer: Answer integrity
     owner: metric-owner
-    asserts: "The model writes no digit: it cites cells as {query:row:column} and agent/integrity.py renders each figure from the query's result, so the text shown is the text recorded. A reply is shown only for a verified question with a covering cited run; anything else is withheld. Re-running a logged query as its persona reproduces the cited rows. Limit: words around a figure are not read."
+    asserts: "The model writes no digit: it cites cells as {query:row:column} and agent/integrity.py renders each figure from the result, so the text shown is the text recorded. Only a reply to a verified question with a covering cited run is shown. Re-running a logged query as its persona reproduces the cited rows. Limit: words around a figure are not read."
     proven_by:
       - tests/agent/test_answer_integrity.py::test_logged_query_reproduces_the_answer
       - tests/agent/test_answer_integrity.py::test_a_perturbed_number_in_a_scripted_answer_is_caught
@@ -255,8 +255,16 @@ controls:
   - id: answer-rebuilt-from-audit
     layer: Accountability
     owner: group-controller
-    asserts: "One answer can be rebuilt from its audit record and kept values alone: the chain verifies, the build it names matches the checkout, each query re-run as its persona gives the sealed result, and the scripted model replies with the sealed text. A changed record, result or file stops the rebuild. Limit: the log's head is not yet kept outside the writer's reach."
+    asserts: "One answer rebuilds from its audit record and kept values alone: the chain verifies, the named build matches the checkout, each query re-run as its persona and the scripted model give the sealed values; any change stops it. Limit: the log's head is within the writer's reach."
     proven_by: [tests/agent/test_audit.py::test_answer_rebuilt_from_its_audit_record]
+    status: implemented
+  - id: approval-rebuilt-from-audit
+    layer: Accountability
+    owner: auditor
+    asserts: "Each run records its proposal, then its decision before posting; an approval rebuilds from its records and kept values alone, signature checked. An unwritten record stops the post."
+    proven_by:
+      - tests/workflow/test_evidence.py::test_an_approval_rebuilds_from_its_record_alone
+      - tests/workflow/test_evidence.py::test_a_run_whose_record_is_not_written_does_not_post
     status: implemented
   - id: spend-is-capped
     layer: Cost and abuse

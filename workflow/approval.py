@@ -36,8 +36,12 @@ def _signed(approver: str, at: str, proposal_hash: str) -> bytes:
     return rfc8785.dumps({"approver": approver, "at": at, "seen": proposal_hash})
 
 
+def now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
 def sign(key: Ed25519PrivateKey, approver: str, proposal: Mapping[str, Any]) -> Decision:
-    at = datetime.now(UTC).isoformat()
+    at = now()
     proposal_hash = seen(proposal)
     signature = key.sign(_signed(approver, at, proposal_hash)).hex()
     return Decision(approver, True, at, proposal_hash, signature)
@@ -57,5 +61,5 @@ def verify(
         raise Refused("the approval's signature does not match") from None
     if decision.seen != seen(proposal):
         raise Refused("the proposal changed after it was approved")
-    if decision.approver == proposal["requester"]:
+    if decision.approver == proposal["requester"]["persona"]:
         raise Refused("the requester cannot approve their own proposal")
