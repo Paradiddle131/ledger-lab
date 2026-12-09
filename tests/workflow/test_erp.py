@@ -66,7 +66,7 @@ def state(erp: odoo.Odoo, entry: int) -> str:
 @pytest.mark.stack
 def test_the_proposer_drafts_through_its_action_and_cannot_post_or_edit(erp: odoo.Odoo) -> None:
     proposer = identities.as_persona("proposer")
-    drafting = identities.action(erp, "draft")
+    drafting = identities.action(erp, "draft_entry")
     entry = identities.draft(proposer, drafting, accrual(proposer))
     assert state(erp, entry) == "draft"
     with pytest.raises(RuntimeError, match="journal, a date, a reference and lines only"):
@@ -85,8 +85,8 @@ def test_the_approver_posts_a_draft_it_did_not_enter_and_cannot_enter_or_pay(
     erp: odoo.Odoo,
 ) -> None:
     proposer, approver = identities.as_persona("proposer"), identities.as_persona("approver")
-    entry = identities.draft(proposer, identities.action(erp, "draft"), accrual(proposer))
-    identities.post(approver, identities.action(erp, "post"), [entry])
+    entry = identities.draft(proposer, identities.action(erp, "draft_entry"), accrual(proposer))
+    identities.post(approver, identities.action(erp, "post_entries_action"), [entry])
     assert state(erp, entry) == "posted"
     for model in ("account.move", "account.move.line", "account.payment"):
         with pytest.raises(RuntimeError, match="not allowed to create"):
@@ -108,9 +108,9 @@ def test_one_user_holding_both_rights_is_reported_and_cannot_post_its_own_entry(
     try:
         assert identities.conflicting(identities.held(erp)[login]) == ["enter-and-approve-entry"]
         alone = identities.as_persona(login)
-        entry = identities.draft(alone, identities.action(erp, "draft"), accrual(alone))
+        entry = identities.draft(alone, identities.action(erp, "draft_entry"), accrual(alone))
         with pytest.raises(RuntimeError, match="someone else entered"):
-            identities.post(alone, identities.action(erp, "post"), [entry])
+            identities.post(alone, identities.action(erp, "post_entries_action"), [entry])
         assert state(erp, entry) == "draft"
     finally:
         erp.execute("res.users", "write", [both], {"active": False})
