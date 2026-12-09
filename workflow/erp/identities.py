@@ -1,12 +1,13 @@
 """The ERP users of the personas that hold a ledger grant, with the ERP rights their grants map to.
 
-`create` makes the rights and users (`python -m workflow.erp.odoo` runs it) and refuses a persona
-whose grants conflict; `held` reads the rights back as grants, for the conflicting-pair check;
-`post` is how an approver posts an entry someone else entered."""
+`create` makes them (`python -m workflow.erp.odoo` runs it), refusing a persona whose grants
+conflict; `held` reads the rights back as grants for the conflicting-pair check. `draft` and
+`post` are the proposer's and the approver's only ways to change the books."""
 
 import hashlib
 import hmac
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from access.review import Grant, conflicts, load_catalogues
@@ -15,21 +16,29 @@ from workflow.erp.odoo import Odoo
 ENTITY = "chicago"
 MODULE = "ledger_lab"
 READ = "account.group_account_readonly"
-DRAFT, POST = f"{MODULE}.draft_entries", f"{MODULE}.post_entries"
-POSTING_ACTION = f"{MODULE}.post_approved"
-# Odoo lets anyone who may post also enter entries and pay vendors, so the approver gets no
-# Odoo posting group: it runs this action, which posts as the system.
-POSTING = """\
+# Odoo's own rights let whoever edits an entry also post it, and whoever posts also pay vendors.
+# So neither user may write the books: each runs one action, which writes as the system.
+DRAFT_CODE = """\
+entry = env.context.get('entry') or {}
+lines = entry.get('lines') or []
+if set(entry) - {'journal_id', 'date', 'ref', 'lines'} \\
+        or any(set(line) - {'account_id', 'name', 'debit', 'credit'} for line in lines):
+    raise UserError('A draft holds a journal, a date, a reference and lines only.')
+values = {k: v for k, v in entry.items() if k != 'lines'}
+values |= {'move_type': 'entry', 'line_ids': [(0, 0, line) for line in lines]}
+move = env['account.move'].sudo().create(values)
+action = {'type': 'ir.actions.act_window_close', 'res_id': move.id}
+"""
+POST_CODE = """\
 if records.filtered(lambda m: m.create_uid == env.user or m.move_type != 'entry'):
     raise UserError('An approver posts journal entries someone else entered.')
 records.sudo().action_post()
 """
-# Covers a write of the state and a draft set to post itself by the scheduler.
-OUT_OF_DRAFT = f"""\
-if records.filtered(lambda m: m.state != 'draft' or m.auto_post != 'no') \\
-        and not env.user.has_group('{POST}'):
-    raise UserError('Only the posting action takes an entry out of draft.')
-"""
+# access: (group, action, its code)
+RIGHTS = {
+    "draft": (f"{MODULE}.draft_entries", f"{MODULE}.draft_entry", DRAFT_CODE),
+    "post": (f"{MODULE}.post_entries", f"{MODULE}.post_entries_action", POST_CODE),
+}
 
 
 def password(login: str) -> str:
@@ -46,8 +55,18 @@ def ref(erp: Odoo, xmlid: str) -> int:
     return erp.execute("ir.model.data", "check_object_reference", *xmlid.split("."))[1]
 
 
+def action(admin: Odoo, access: str) -> int:
+    """The id of the draft or post action, which its own users cannot read."""
+    return ref(admin, RIGHTS[access][1])
+
+
+def draft(proposer: Odoo, action: int, entry: Mapping[str, Any]) -> int:
+    """Drafts a journal entry (`journal_id`, `date`, `ref`, `lines`) and returns its id."""
+    context = {"active_model": "account.move", "entry": dict(entry)}
+    return proposer.execute("ir.actions.server", "run", [action], context=context)["res_id"]
+
+
 def post(approver: Odoo, action: int, moves: list[int]) -> None:
-    """Runs the posting action, whose id (`ref(admin, POSTING_ACTION)`) the approver cannot read."""
     context = {"active_model": "account.move", "active_ids": moves}
     approver.execute("ir.actions.server", "run", [action], context=context)
 
@@ -64,61 +83,27 @@ def conflicting(grants: tuple[Grant, ...]) -> list[str]:
     return [c.rule for c in conflicts(grants, load_catalogues()["review"]["conflicts"])]
 
 
-def ensure(erp: Odoo, name: str, model: str, values: dict[str, Any]) -> int:
-    domain = [("module", "=", MODULE), ("name", "=", name)]
+def ensure(erp: Odoo, xmlid: str, model: str, values: dict[str, Any]) -> int:
+    domain = [("module", "=", MODULE), ("name", "=", xmlid.split(".")[1])]
     if found := erp.execute("ir.model.data", "search_read", domain, fields=["res_id"]):
         return found[0]["res_id"]
     record = erp.execute(model, "create", values)
-    named = {"module": MODULE, "name": name, "model": model, "res_id": record}
+    named = {"module": MODULE, "name": xmlid.split(".")[1], "model": model, "res_id": record}
     erp.execute("ir.model.data", "create", named)
     return record
 
 
 def rights(erp: Odoo) -> dict[str, int]:
-    """The ERP group each ledger access maps to, with the rules that hold drafts and posting."""
-    automation = [("name", "=", "base_automation"), ("state", "!=", "installed")]
-    if modules := erp.execute("ir.module.module", "search", automation):
-        erp.execute("ir.module.module", "button_immediate_install", modules)
-    read = ref(erp, READ)
+    """The ERP group each ledger access maps to; the draft and post groups only run an action."""
+    mapped = {"read": ref(erp, READ)}
     [move] = erp.execute("ir.model", "search", [("model", "=", "account.move")])
-    [line] = erp.execute("ir.model", "search", [("model", "=", "account.move.line")])
-    edit = {"perm_read": True, "perm_write": True, "perm_create": True, "perm_unlink": False}
-    access = [(0, 0, {"name": DRAFT, "model_id": m, **edit}) for m in (move, line)]
-    draft = ensure(
-        erp,
-        "draft_entries",
-        "res.groups",
-        {"name": "Ledger lab: draft entries", "implied_ids": [(4, read)], "model_access": access},
-    )
-    approve = ensure(
-        erp,
-        "post_entries",
-        "res.groups",
-        {"name": "Ledger lab: post entries", "implied_ids": [(4, read)]},
-    )
-    # The proposer changes only its own draft journal entries and their lines.
-    own = "[('{0}state', '=', 'draft'), ('{0}move_type', '=', 'entry'), "
-    own += "('{0}create_uid', '=', user.id)]"
-    for name, model, prefix in (("own_drafts", move, ""), ("own_draft_lines", line, "move_id.")):
-        rule = {"name": name, "model_id": model, "domain_force": own.format(prefix)}
-        ensure(erp, name, "ir.rule", rule | {"perm_read": False, "groups": [(6, 0, [draft])]})
-    fields = [("model_id", "=", move), ("name", "in", ["state", "auto_post"])]
-    guard = {"name": "out of draft", "model_id": move, "state": "code", "code": OUT_OF_DRAFT}
-    ensure(
-        erp,
-        "out_of_draft",
-        "base.automation",
-        {
-            "name": "Only the posting action takes an entry out of draft",
-            "model_id": move,
-            "trigger": "on_create_or_write",
-            "trigger_field_ids": [(6, 0, erp.execute("ir.model.fields", "search", fields))],
-            "action_server_ids": [(0, 0, guard)],
-        },
-    )
-    posting = {"name": "Post approved entries", "model_id": move, "state": "code", "code": POSTING}
-    ensure(erp, "post_approved", "ir.actions.server", posting | {"groups_id": [(6, 0, [approve])]})
-    return {"read": read, "draft": draft, "post": approve}
+    for access, (group, run, code) in RIGHTS.items():
+        name = f"Ledger lab: {access} entries"
+        values = {"name": name, "implied_ids": [(4, mapped["read"])]}
+        mapped[access] = ensure(erp, group, "res.groups", values)
+        values = {"name": name, "model_id": move, "state": "code", "code": code}
+        ensure(erp, run, "ir.actions.server", values | {"groups_id": [(6, 0, [mapped[access]])]})
+    return mapped
 
 
 def create(erp: Odoo) -> None:
@@ -139,7 +124,7 @@ def create(erp: Odoo) -> None:
 
 def held(erp: Odoo) -> dict[str, tuple[Grant, ...]]:
     """Each ERP user's ledger rights as grants, implied groups included."""
-    mapped = {"read": ref(erp, READ), "draft": ref(erp, DRAFT), "post": ref(erp, POST)}
+    mapped = {"read": ref(erp, READ)} | {a: ref(erp, r[0]) for a, r in RIGHTS.items()}
     domain = [("share", "=", False)]
     users = erp.execute("res.users", "search_read", domain, fields=["login", "groups_id"])
     return {

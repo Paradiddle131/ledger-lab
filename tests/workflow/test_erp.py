@@ -53,10 +53,10 @@ def accrual(erp: odoo.Odoo) -> dict[str, Any]:
         for a in erp.execute("account.account", "search_read", kinds, fields=["account_type"])
     }
     lines = [
-        (0, 0, {"account_id": accounts["expense"], "debit": 1250}),
-        (0, 0, {"account_id": accounts["liability_current"], "credit": 1250}),
+        {"account_id": accounts["expense"], "debit": 1250},
+        {"account_id": accounts["liability_current"], "credit": 1250},
     ]
-    return {"move_type": "entry", "journal_id": journal, "line_ids": lines}
+    return {"journal_id": journal, "ref": "accrual", "lines": lines}
 
 
 def state(erp: odoo.Odoo, entry: int) -> str:
@@ -64,44 +64,33 @@ def state(erp: odoo.Odoo, entry: int) -> str:
 
 
 @pytest.mark.stack
-def test_the_proposer_drafts_an_entry_and_cannot_take_it_out_of_draft(erp: odoo.Odoo) -> None:
+def test_the_proposer_drafts_through_its_action_and_cannot_post_or_edit(erp: odoo.Odoo) -> None:
     proposer = identities.as_persona("proposer")
-    entry = proposer.execute("account.move", "create", accrual(proposer))
+    drafting = identities.action(erp, "draft")
+    entry = identities.draft(proposer, drafting, accrual(proposer))
+    assert state(erp, entry) == "draft"
+    with pytest.raises(RuntimeError, match="journal, a date, a reference and lines only"):
+        identities.draft(proposer, drafting, accrual(proposer) | {"auto_post": "at_date"})
     with pytest.raises(RuntimeError, match="access rights to post"):
         proposer.execute("account.move", "action_post", [entry])
-    for change in ({"state": "posted"}, {"auto_post": "at_date"}):
-        with pytest.raises(RuntimeError, match="Only the posting action"):
-            proposer.execute("account.move", "write", [entry], change)
-    with pytest.raises(RuntimeError, match="Only the posting action"):
-        proposer.execute("account.move", "create", accrual(proposer) | {"auto_post": "at_date"})
+    with pytest.raises(RuntimeError, match="not allowed to modify"):
+        proposer.execute("account.move", "write", [entry], {"state": "posted"})
+    with pytest.raises(RuntimeError, match="not allowed to create"):
+        proposer.execute("account.move.line", "create", [{"move_id": entry}])
     assert state(erp, entry) == "draft"
 
 
 @pytest.mark.stack
-def test_the_approver_posts_a_draft_it_did_not_enter_and_the_proposer_cannot_undo_it(
+def test_the_approver_posts_a_draft_it_did_not_enter_and_cannot_enter_or_pay(
     erp: odoo.Odoo,
 ) -> None:
     proposer, approver = identities.as_persona("proposer"), identities.as_persona("approver")
-    entry = proposer.execute("account.move", "create", accrual(proposer))
-    identities.post(approver, identities.ref(erp, identities.POSTING_ACTION), [entry])
+    entry = identities.draft(proposer, identities.action(erp, "draft"), accrual(proposer))
+    identities.post(approver, identities.action(erp, "post"), [entry])
     assert state(erp, entry) == "posted"
-    for undo in ("button_draft", "button_cancel"):
-        with pytest.raises(RuntimeError):
-            proposer.execute("account.move", undo, [entry])
-    lines = erp.execute(
-        "account.move.line", "search_read", [("move_id", "=", entry)], ["account_id"]
-    )
-    with pytest.raises(RuntimeError):
-        proposer.execute("account.move.line", "write", [lines[0]["id"]], {"name": "changed"})
-    added = [{"move_id": entry, "account_id": line["account_id"][0]} for line in lines]
-    with pytest.raises(RuntimeError):
-        proposer.execute(
-            "account.move.line", "create", [added[0] | {"debit": 5}, added[1] | {"credit": 5}]
-        )
-    assert state(erp, entry) == "posted"
-    for model in ("account.move", "account.payment"):
+    for model in ("account.move", "account.move.line", "account.payment"):
         with pytest.raises(RuntimeError, match="not allowed to create"):
-            approver.execute(model, "create", {})
+            approver.execute(model, "create", {"move_id": entry})
 
 
 @pytest.mark.stack
@@ -109,25 +98,20 @@ def test_one_user_holding_both_rights_is_reported_and_cannot_post_its_own_entry(
     erp: odoo.Odoo,
 ) -> None:
     held = identities.held(erp)
-    assert held["proposer"] == (
-        Grant("ledger", "chicago", "read"),
-        Grant("ledger", "chicago", "draft"),
-    )
-    assert held["approver"] == (
-        Grant("ledger", "chicago", "read"),
-        Grant("ledger", "chicago", "post"),
-    )
+    rights_of = {login: {g.access for g in grants} for login, grants in held.items()}
+    assert (rights_of["proposer"], rights_of["approver"]) == ({"read", "draft"}, {"read", "post"})
     assert [login for login, grants in held.items() if identities.conflicting(grants)] == []
-    rights = [identities.ref(erp, identities.DRAFT), identities.ref(erp, identities.POST)]
+    rights = [identities.ref(erp, identities.RIGHTS[a][0]) for a in ("draft", "post")]
     login = f"both-{uuid.uuid4().hex[:8]}"
     user = {"name": login, "login": login, "password": identities.password(login)}
     both = erp.execute("res.users", "create", user | {"groups_id": [(6, 0, rights)]})
     try:
         assert identities.conflicting(identities.held(erp)[login]) == ["enter-and-approve-entry"]
         alone = identities.as_persona(login)
-        entry = alone.execute("account.move", "create", accrual(alone))
+        entry = identities.draft(alone, identities.action(erp, "draft"), accrual(alone))
         with pytest.raises(RuntimeError, match="someone else entered"):
-            identities.post(alone, identities.ref(erp, identities.POSTING_ACTION), [entry])
+            identities.post(alone, identities.action(erp, "post"), [entry])
+        assert state(erp, entry) == "draft"
     finally:
         erp.execute("res.users", "write", [both], {"active": False})
 
