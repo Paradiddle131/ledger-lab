@@ -102,8 +102,8 @@ models:
       - name: repeat_kind
         description: >
           Why a row is a repeat, null on a first row: `exact`, a copy after the first of rows
-          identical in every column (2,560 rows on the pinned files); `without_department`, a row
-          with no department beside an otherwise identical row that has one (7,300);
+          identical in every column; `without_department`, a row
+          with no department beside an otherwise identical row that has one;
           `without_department_other_name`, a row with no department beside a row that has one
           and is the same in voucher, amount, day or year and contract but for the vendor name, so
           the City serves one payment under two names of its vendor, a spelling (`ACME INC`,

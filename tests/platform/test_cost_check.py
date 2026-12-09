@@ -945,8 +945,9 @@ def test_rows_without_one_currency_code_do_not_pass(change: dict[str, Any], said
     assert last.startswith("cost-check: failed on the cost;"), out
 
 
-def test_mixed_currencies_with_a_cost_above_zero_still_say_stop() -> None:
-    code, out = check(ENV, FakeGCP(rows=[HEALTHY_ROW | {"cost": "0.5", "currencies": "2"}]))
+@pytest.mark.parametrize("cost", ["0.5", "-0.5"])
+def test_mixed_currencies_with_a_cost_but_zero_still_say_stop(cost: str) -> None:
+    code, out = check(ENV, FakeGCP(rows=[HEALTHY_ROW | {"cost": cost, "currencies": "2"}]))
     assert code != 0
     assert "stop GCP work" in out.splitlines()[0]
 
