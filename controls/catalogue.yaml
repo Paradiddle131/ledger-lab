@@ -24,7 +24,7 @@ controls:
   - id: no-persona-holds-conflicting-duties
     layer: Identity and delegation
     owner: group-controller
-    asserts: "No persona's grants hold both sides of a conflicting duty pair in access/review.yaml; Pairs no grant can state are reported not checkable, never passing. The agent account can act as both proposer and approver; the access review shows it."
+    asserts: "No persona's grants hold both sides of a conflicting duty pair in access/review.yaml; today that is drafting and posting an entry. Pairs no grant can state are reported not checkable, never passing. The agent account can act as both proposer and approver; the access review shows it."
     proven_by:
       - tests/access/test_review.py::test_a_planted_conflict_fails_the_duty_check
       - tests/access/test_review.py::test_no_persona_holds_a_conflicting_pair

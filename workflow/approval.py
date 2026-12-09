@@ -53,7 +53,7 @@ def verify(
             bytes.fromhex(decision.signature),
             _signed(decision.approver, decision.at, decision.seen),
         )
-    except (InvalidSignature, ValueError):
+    except InvalidSignature:
         raise Refused("the approval's signature does not match") from None
     if decision.seen != seen(proposal):
         raise Refused("the proposal changed after it was approved")
