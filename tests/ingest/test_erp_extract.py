@@ -42,3 +42,11 @@ def test_the_sample_seed_is_what_the_extract_lands_for_the_sample_year(
         )
     assert landed == seeded
     assert len({row[-1] for row in seeded}) == len(keys)
+
+
+def test_a_year_with_no_posted_bills_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(odoo, "admin", lambda: None)
+    monkeypatch.setattr(extract, "moves", lambda _erp, _year: {})
+    monkeypatch.setattr(extract, "lines", lambda _erp, _kept: [])
+    with pytest.raises(SystemExit, match="no posted bills from source rows in 1999"):
+        extract.main(["--year", "1999"])

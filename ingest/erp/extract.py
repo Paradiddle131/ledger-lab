@@ -1,9 +1,8 @@
-"""Lands the ERP's posted journal lines that came from a source row, as `erp-journal-lines`.
+"""Lands a year of the ERP's posted journal lines from source rows, as `erp-journal-lines`.
 
-`python -m ingest.erp.extract --year <y>` reads, as the ERP's admin, the year's posted vendor bills
-keyed by a `payment_key` (`workflow/erp/post.py`) and the payment entries referencing that key, and
-lands their lines as Parquet in `LEDGER_LAB_LANDING`, a folder or the bucket. The ERP's fiscal year
-is the calendar year."""
+`python -m ingest.erp.extract --year <y>` reads, as admin, the year's posted bills keyed by a
+`payment_key` (`workflow/erp/post.py`) and the payments referencing that key. It lands their lines
+as Parquet in `LEDGER_LAB_LANDING`, replacing the year landed before."""
 
 import argparse
 import tempfile
@@ -87,6 +86,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     year = parser.parse_args(argv).year
     erp = odoo.admin()
     found = lines(erp, moves(erp, year))
+    if not found:
+        raise SystemExit(f"extract: no posted bills from source rows in {year}")
     [landed] = land_files(NAME, landing(), {NAME: parquet(found)})
     print(f"extract: {len(found)} journal lines of {year} landed at {landed}")
 

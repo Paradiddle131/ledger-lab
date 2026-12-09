@@ -3,7 +3,7 @@ models:
     description: >
       The ledger data product: the ERP's posted journal lines, one row per line as in a universal
       journal. Every line is derived (the ERP posted it from a source row) and carries that row's
-      `payment_key` as its source document. Lines outside the fiscal calendar are left out.
+      `payment_key` as its source document.
     columns:
       - name: entity_id
         description: The entity whose books the ERP keeps.

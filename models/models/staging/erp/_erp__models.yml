@@ -3,6 +3,10 @@ models:
     description: >
       The ERP's posted journal lines for vendor bills and their payments, each keyed by the
       `payment_key` of the source row it was posted from.
+    columns:
+      - name: posting_date
+        data_tests:
+          - dates_in_fiscal_calendar
 
 seeds:
   - name: erp_journal_lines_sample
