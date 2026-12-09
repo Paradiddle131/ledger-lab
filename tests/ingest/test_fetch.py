@@ -521,11 +521,43 @@ def test_a_response_over_the_byte_cap_fails_and_keeps_nothing(
     write_sources: Callable[..., Path],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(fetch, "MAX_BYTES", len(FILE) - 1)
+    monkeypatch.setattr(fetch, "MAX_ON_DISK", len(FILE) - 1)
     write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
     with pytest.raises(fetch.FetchError, match="more than"):
         fetch.fetch("payments", landing)
     assert everything_under(landing) == []
+
+
+def test_a_download_that_may_name_people_never_touches_the_disk(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_disk(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a download that may name people went to disk")
+
+    monkeypatch.setattr(fetch.tempfile, "TemporaryFile", no_disk)
+    monkeypatch.setitem(fetch.STEPS, "payees", lambda raw: raw.upper())
+    write_sources(payees=entry(f"{site.base}/file.csv", sha256(FILE), names_people=True))
+    assert fetch.fetch("payees", landing).read_bytes() == FILE.upper()
+    monkeypatch.setattr(fetch, "MAX_IN_MEMORY", len(FILE) - 1)
+    with pytest.raises(fetch.FetchError, match="more than"):
+        fetch.fetch("payees", landing)
+
+
+def test_a_streamed_set_step_reads_its_downloads_as_files(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(
+        fetch.SET_STEPS, "spend", lambda files: b"".join(f.read() for f in files.values())
+    )
+    monkeypatch.setattr(fetch, "STREAMED", frozenset({"spend"}))
+    write_sources(**{"spend-1": entry(f"{site.base}/file.csv", sha256(FILE))})
+    assert fetch.fetch_set("spend", landing)[0].read_bytes() == FILE
 
 
 def test_a_slow_drip_server_fails_at_the_deadline(
@@ -697,7 +729,7 @@ def test_files_that_land_together_replace_the_old_ones_and_leave_nothing_else(
 def test_a_set_that_reads_the_register_is_refused_before_any_download_without_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    def no_download(entry: dict) -> bytes:
+    def no_download(*args: Any) -> str:
         raise AssertionError("nothing is downloaded")
 
     monkeypatch.setattr(fetch, "download", no_download)
@@ -912,7 +944,7 @@ def test_a_set_lands_in_the_bucket_through_its_step_only(
 def test_a_set_that_reads_the_register_needs_it_in_the_bucket(
     bucket: Bucket, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    def no_download(entry: dict) -> bytes:
+    def no_download(*args: Any) -> str:
         raise AssertionError("nothing is downloaded")
 
     monkeypatch.setattr(fetch, "download", no_download)

@@ -11,7 +11,7 @@ import zipfile
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import urlsplit
 
 import yaml
@@ -162,7 +162,7 @@ def _facts(
         }
 
 
-def facts(files: Mapping[str, bytes], ciks: Iterable[str]) -> list[dict[str, Any]]:
+def facts(files: Mapping[str, bytes | BinaryIO], ciks: Iterable[str]) -> list[dict[str, Any]]:
     """The listed companies' revenue facts, one row per fact per filing."""
     ciks = frozenset(ciks)
     seen_quarters: set[str] = set()
@@ -173,7 +173,7 @@ def facts(files: Mapping[str, bytes], ciks: Iterable[str]) -> list[dict[str, Any
         if source in seen_quarters:
             raise FilingsError(f"{source}: a second archive for the quarter")
         seen_quarters.add(source)
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        with zipfile.ZipFile(io.BytesIO(raw) if isinstance(raw, bytes) else raw) as archive:
             filings = _filings(source, archive, ciks)
             reported |= {sub["cik"] for sub in filings.values()}
             for row in _facts(source, archive, filings):
@@ -194,7 +194,7 @@ def facts(files: Mapping[str, bytes], ciks: Iterable[str]) -> list[dict[str, Any
     return sorted(rows.values(), key=lambda r: tuple(r[c] for c in order))
 
 
-def step(files: Mapping[str, bytes], listed: Iterable[str] | None = None) -> bytes:
+def step(files: Mapping[str, bytes | BinaryIO], listed: Iterable[str] | None = None) -> bytes:
     """Land the verified quarters as one Parquet file of the listed companies' facts."""
     ciks = [c["cik"] for c in companies()] if listed is None else listed
     out = io.StringIO()
