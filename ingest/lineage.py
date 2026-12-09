@@ -1,9 +1,8 @@
 """Sends OpenLineage events where the environment says, so the backend is configuration.
 
-`OPENLINEAGE_URL` names a server (Marquez, a catalog); `OPENLINEAGE__TRANSPORT__TYPE=file` with
-`..._LOG_FILE_PATH` and `..._APPEND=true` appends JSON lines; events name the project, so keep
-the file out of the tree or under the ignored `logs/`. Only these variables count: with
-none set, nothing is sent. dbt sends its own when run as `dbt-ol`, from the same variables.
+Only `OPENLINEAGE_URL` (a server) or `OPENLINEAGE__TRANSPORT__*` (`TYPE=file`, `LOG_FILE_PATH`,
+`APPEND=true`) count; with none, nothing is sent. Events name the project: keep files under the
+ignored `logs/`. `dbt-ol` reads the same variables.
 """
 
 import os
