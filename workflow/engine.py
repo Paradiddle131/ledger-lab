@@ -1,7 +1,7 @@
 """The approval workflow: an agent proposes, a named person decides, and only an approval posts.
 
 `propose` drafts the entry and waits; `decide` resumes it once `workflow/approval.py`
-verifies an approval and `workflow/evidence.py` records the decision. A run is a LangGraph thread
+verifies the decision and `workflow/evidence.py` records the decision. A run is a LangGraph thread
 keyed by the hash of its inputs; `Workflow.connect` keeps runs in PostgreSQL, so a run killed
 before its approval continues."""
 
@@ -100,7 +100,6 @@ class Workflow:
         return run
 
     def decide(self, run: str, decision: Decision) -> Status:
-        """Resumes a waiting run once its decision is verified and recorded."""
         if self.status(run) != "waiting":
             raise ValueError(f"run {run} is not waiting for a decision")
         state = self.graph.get_state(self._config(run)).values

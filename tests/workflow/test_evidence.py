@@ -38,7 +38,13 @@ def test_an_approval_rebuilds_from_its_record_alone(workflow: Workflow, ledger: 
         ("approval", ledger.posted[0]),
     ]
     assert rebuild(log, APPROVERS, 1) == (ACCRUAL, approval)
-    for position in (0, -1, 2):
+    forged = sign(Ed25519PrivateKey.generate(), "approver", ACCRUAL)
+    run = workflow.propose(ACCRUAL | {"amount": "9.99"})
+    state = workflow.graph.get_state(workflow._config(run)).values
+    workflow.evidence.decided(state["evidence"], state["proposal"], forged, state["draft"])
+    with pytest.raises(Refused, match="signature"):
+        rebuild(log, APPROVERS, 3)
+    for position in (0, -1, 4):
         with pytest.raises(Refused, match="no approval"):
             rebuild(log, APPROVERS, position)
 
