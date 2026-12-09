@@ -21,7 +21,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote
 
-from fences import Declared, declared
+from fences import Declared, declared, same_workflow
 from gcp_project import FOREIGN, foreign_session, lab_project_or_none
 
 EXPORT_VARIABLE = "LEDGER_LAB_BILLING_EXPORT"
@@ -453,8 +453,8 @@ class Fences:
         runs_as = optional(answer, "serviceAccount", str, "").rsplit("/", 1)[-1]
         if runs_as != self.kill_switch_account:
             problems.append("it does not run as the kill switch account")
-        if answer.get("sourceContents") != want.workflow_source:
-            problems.append("its source differs from the declared workflow")
+        if not same_workflow(answer.get("sourceContents"), want.workflow_source):
+            problems.append("its steps differ from the declared workflow")
         low, high = want.kill_threshold_bounds
         raw = optional(answer, "userEnvVars", dict, {}).get("KILL_THRESHOLD", "")
         try:
@@ -469,7 +469,7 @@ class Fences:
         return judged(
             "kill switch workflow",
             problems,
-            f"ACTIVE in {want.region}, runs as the kill switch account, source as declared, "
+            f"ACTIVE in {want.region}, runs as the kill switch account, steps as declared, "
             f"kill threshold {threshold:g} (declared range {low:g}-{high:g})",
         )
 

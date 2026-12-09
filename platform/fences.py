@@ -6,9 +6,41 @@ from pathlib import Path
 from typing import Any
 
 import hcl2
+import yaml
 
 GCP = Path(__file__).resolve().parent / "gcp"
 WORKFLOW_SOURCE = GCP / "kill_switch.workflow.yaml"
+
+
+class _UniqueKeys(yaml.SafeLoader):
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        keys = [self.construct_object(k, deep=deep) for k, _ in node.value]
+        if len(keys) != len(set(keys)):
+            raise yaml.constructor.ConstructorError(None, None, "a duplicate key", node.start_mark)
+        return super().construct_mapping(node, deep=deep)
+
+
+def _typed(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _typed(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_typed(v) for v in value]
+    return (type(value).__name__, value)
+
+
+def same_workflow(deployed: object, declared: str) -> bool:
+    """Whether two workflow sources parse to the same program: comments and layout do not count.
+
+    Duplicate keys and a source that is not a mapping never match; `1` and `true` stay apart."""
+    if not isinstance(deployed, str):
+        return False
+    try:
+        programs = [yaml.load(text, Loader=_UniqueKeys) for text in (deployed, declared)]  # noqa: S506
+    except yaml.YAMLError:
+        return False
+    if not all(isinstance(p, dict) and p for p in programs):
+        return False
+    return _typed(programs[0]) == _typed(programs[1])
 
 
 def unquote(value: Any) -> Any:
