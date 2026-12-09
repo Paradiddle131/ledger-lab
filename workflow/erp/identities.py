@@ -35,13 +35,14 @@ if records.filtered(lambda m: m.create_uid == env.user or m.move_type != 'entry'
 records.sudo().action_post()
 """
 MERGE_CODE = """\
-vendors = records.sudo().sorted('id')
-companies = env['res.company'].sudo().search([]).partner_id
-if not 2 <= len(vendors) <= 3 \\
-        or vendors.filtered(lambda p: p.create_uid == env.user or p.user_ids or p in companies) \\
+vendors = records.sudo().with_context(active_test=False).sorted('id')
+bills = [('move_type', '=', 'in_invoice'), ('partner_id', 'in', vendors.ids)]
+billed = env['account.move'].sudo().search(bills).partner_id
+if not 2 <= len(vendors) <= 3 or vendors - billed \\
+        or vendors.filtered(lambda p: not p.active or p.user_ids or p.create_uid == env.user) \\
         or len(set(vendors.bank_ids.mapped('acc_number'))) > 1:
-    raise UserError('A merge takes two or three vendors someone else entered, '
-                    'none a user or company, with one bank account at most.')
+    raise UserError('A merge takes two or three active vendors with bills, none a user or '
+                    'entered by the caller, with one bank account at most.')
 env['base.partner.merge.automatic.wizard'].sudo()._merge(vendors.ids, vendors[0])
 """
 # access: (group, {action: (model, its code)})

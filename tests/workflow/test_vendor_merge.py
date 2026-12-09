@@ -68,8 +68,8 @@ def test_only_an_approved_merge_leaves_one_vendor_with_both_histories(
 
 
 @pytest.mark.stack
-@pytest.mark.parametrize("other", ["approver's own", "company's", "none"])
-def test_the_approver_merges_only_vendors_and_never_alone(
+@pytest.mark.parametrize("other", ["approver's own", "company's", "system's", "archived", "none"])
+def test_the_approver_merges_only_active_vendors_with_bills(
     erp: odoo.Odoo,  # noqa: F811
     other: str,
 ) -> None:
@@ -77,9 +77,13 @@ def test_the_approver_merges_only_vendors_and_never_alone(
     [vendor] = vendors(erp, [f"vendor {uuid.uuid4().hex[:8]}"])
     [me] = erp.execute("res.users", "search_read", [("login", "=", "approver")], ["partner_id"])
     [company] = erp.execute("res.company", "read", [1], ["partner_id"])
+    [archived] = vendors(erp, [f"archived {uuid.uuid4().hex[:8]}"])
+    erp.execute("res.partner", "write", [archived], {"active": False})
     partners = {
         "approver's own": [me["partner_id"][0]],
         "company's": [company["partner_id"][0]],
+        "system's": [identities.ref(erp, "base.partner_root")],
+        "archived": [archived],
         "none": [],
     }[other]
     with pytest.raises(RuntimeError, match="A merge takes"):

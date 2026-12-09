@@ -54,15 +54,15 @@ class Merges:
         self.action = action
 
     def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
-        """The vendors to merge, by ERP id; each name must name exactly one vendor that is no
-        user's, in the ERP's own entity."""
+        """The vendors to merge, by ERP id: each name must name exactly one partner with a vendor
+        bill, in the ERP's own entity."""
         if proposal["entity"] != identities.ENTITY:
             raise ValueError(
                 f"the ERP keeps {identities.ENTITY}'s books, not {proposal['entity']}'s"
             )
         ids = []
         for named in proposal["names"]:
-            domain = [("name", "=", named["name"]), ("user_ids", "=", False)]
+            domain = [("name", "=", named["name"]), ("invoice_ids.move_type", "=", "in_invoice")]
             found = self.reader.execute("res.partner", "search", domain)
             if len(found) != 1:
                 raise LookupError(f"{len(found)} ERP vendors named {named['name']!r}")

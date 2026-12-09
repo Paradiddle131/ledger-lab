@@ -89,7 +89,7 @@ conflicts:
       - {product: ledger, access: post}
   - id: create-and-pay-vendor
     duties: [create vendor, pay vendor]
-    not_checkable: No grant creates or pays a vendor. Vendors arrive with the landed public records, the approver's post grant only merges ones the agent proposes, and the payables clerk reads the payments its duty processes.
+    not_checkable: No grant creates or pays a vendor. Vendors arrive with the landed public records, the approver's post grant only merges two or three vendors with bills that someone else entered, and the payables clerk reads the payments its duty processes.
   - id: make-and-deploy-change
     duties: [make change, deploy change]
     not_checkable: Editing the metric definitions is a grant, but deploying a change is merging it and applying platform/gcp, rights on the repository and the project that no catalogue records.
