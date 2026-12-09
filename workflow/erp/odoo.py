@@ -1,7 +1,8 @@
 """The stack's ERP (Odoo) over its JSON-RPC API, and its setup as the City of Chicago's books.
 
-`python -m workflow.erp.odoo` creates the `erp` database, installs accounting and configures
-the company; it is idempotent. The URL and passwords come from `LEDGER_LAB_ERP_*`."""
+`python -m workflow.erp.odoo` creates the `erp` database, installs accounting, configures the
+company and creates the personas' users (`identities.py`); it is idempotent. The URL and
+passwords come from `LEDGER_LAB_ERP_*`."""
 
 import os
 from typing import Any
@@ -55,4 +56,6 @@ def setup() -> Odoo:
 
 
 if __name__ == "__main__":
-    setup()
+    from workflow.erp import identities
+
+    identities.create(setup())
