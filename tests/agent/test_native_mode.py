@@ -126,11 +126,14 @@ class Fake:
         self.client = httpx.Client(transport=httpx.MockTransport(self.handle))
 
     def mint(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
-        accounts = command[3].split("=", 1)[1].split(",")
-        self.mints.append(accounts)
-        return subprocess.CompletedProcess(list(command), 0, f"token-for:{accounts[-1]}", "")
+        return subprocess.CompletedProcess(list(command), 0, "the-callers-token", "")
 
     def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host == "iamcredentials.googleapis.com":
+            accounts = [d.rsplit("/", 1)[-1] for d in json.loads(request.content)["delegates"]]
+            accounts.append(request.url.path.rsplit("/", 1)[-1].split(":", 1)[0])
+            self.mints.append(accounts)
+            return httpx.Response(200, json={"accessToken": f"token-for:{accounts[-1]}"})
         if request.url.host == "bigquery.googleapis.com" and request.url.path.endswith("/jobs"):
             self.dry_runs.append(request)
             self.order.append("dry run")

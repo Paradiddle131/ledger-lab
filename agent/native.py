@@ -354,7 +354,7 @@ def ask_native(
     body = chat_body(
         question, project, places, cap, system_instruction() if instruction is None else instruction
     )
-    token = mint(chain(account, project, os.environ if env is None else env), run)
+    token = mint(chain(account, project, os.environ if env is None else env), run, client)
     # httpx.Headers masks the Authorization value in its repr, which a traceback's locals show.
     headers = httpx.Headers({"Authorization": f"Bearer {token}"})
     # Behind a proxy that swaps the token, the chat would run as another identity.

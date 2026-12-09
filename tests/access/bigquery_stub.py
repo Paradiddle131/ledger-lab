@@ -367,14 +367,23 @@ def _stubs(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> I
             return real_run(command, *args, **kwargs)
         if FAULT == "mint-fails":
             return subprocess.CompletedProcess(command, 1, "", "denied")
-        accounts = command[3].split("=", 1)[1].split(",")
+        return subprocess.CompletedProcess(command, 0, "the-callers-token", "")
+
+    def minted(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer the-callers-token"
+        body = json.loads(request.content)
+        assert body["scope"] == ["https://www.googleapis.com/auth/bigquery"]
+        accounts = [d.rsplit("/", 1)[-1] for d in body["delegates"]]
+        accounts.append(unquote(request.url.path).rsplit("/", 1)[-1].split(":", 1)[0])
         token = "stub-token:" + (accounts[0] if FAULT == "agent-token" else accounts[-1])
         MINTED.append(token)
         if FAULT == "cached-token":
             token = MINTED[0]
-        return subprocess.CompletedProcess(command, 0, token, "")
+        return httpx.Response(200, json={"accessToken": token})
 
     def handle(self: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
+        if request.url.host == "iamcredentials.googleapis.com":
+            return minted(request)
         account = request.headers["authorization"].split("stub-token:", 1)[-1]
         who = account.split("@", 1)[0]
         path = [unquote(p) for p in urlparse(str(request.url)).path.split("/")]

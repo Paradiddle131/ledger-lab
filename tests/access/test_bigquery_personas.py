@@ -67,6 +67,8 @@ class _BigQuery(http.server.BaseHTTPRequestHandler):
         self.rfile.read(int(self.headers["Content-Length"]))
         who = self.headers["Authorization"].rsplit(":", 1)[-1]
         answer = {"jobComplete": True, "totalBytesProcessed": "0", "rows": [{"f": [{"v": who}]}]}
+        if self.path.endswith(":generateAccessToken"):
+            answer = {"accessToken": _minted(self.path)}
         body = json.dumps(answer).encode()
         self.send_response(200)
         self.send_header("X-Probe", f"{os.environ['LEDGER_LAB_GCP_PROJECT']} {AGENT}")
@@ -77,9 +79,15 @@ class _BigQuery(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+def _minted(path):
+    return "stub-token:" + path.rsplit("/", 1)[-1].split(":", 1)[0].replace("%40", "@")
+
 _server = http.server.HTTPServer(("127.0.0.1", 0), _BigQuery)
 threading.Thread(target=_server.serve_forever, daemon=True).start()
 LOOPBACK = f"http://127.0.0.1:{_server.server_port}/bigquery/v2/projects/{{project}}/queries"
+MINT_LOOPBACK = (
+    f"http://127.0.0.1:{_server.server_port}/v1/projects/-/serviceAccounts/{{account}}:generateAccessToken"
+)
 
 def pytest_keyboard_interrupt(excinfo):
     # A real second Ctrl-C while pytest renders the first, in `interrupt-twice`.
@@ -95,6 +103,7 @@ def _stubs(request, monkeypatch):
         monkeypatch.setenv("LEDGER_LAB_AGENT_ACCOUNT", "Bad_Agent")
     if mode == "setup-fails":
         raise RuntimeError(f"no setup for {AGENT} in {os.getcwd()}")
+    monkeypatch.setattr(access.bigquery, "MINT_ENDPOINT", MINT_LOOPBACK)
     if mode == "ok":
         monkeypatch.setattr(access.bigquery, "ENDPOINT", LOOPBACK)
 
@@ -104,11 +113,12 @@ def _stubs(request, monkeypatch):
         if mode == "timeout":
             raise subprocess.TimeoutExpired(command, 120)
         if mode == "mint-fails":
-            return subprocess.CompletedProcess(command, 1, "", "denied for " + command[3])
-        token = "stub-token:" + command[3].rsplit(",", 1)[-1]
-        return subprocess.CompletedProcess(command, 0, token, "")
+            return subprocess.CompletedProcess(command, 1, "", "denied for " + AGENT)
+        return subprocess.CompletedProcess(command, 0, "the-callers-token", "")
 
     def handle(self, request):
+        if request.url.path.endswith(":generateAccessToken"):
+            return httpx.Response(200, json={"accessToken": _minted(request.url.raw_path.decode())})
         token = request.headers["authorization"]
         who = token.rsplit(":", 1)[-1]
         if mode in ("interrupt-query", "interrupt-twice"):
@@ -327,17 +337,53 @@ def runner(
     return calls, run
 
 
-def test_the_mint_asks_gcloud_for_the_last_accounts_token_through_the_others() -> None:
-    calls, run = runner(0, "ya29.the-token\n", "WARNING: using impersonation")
-    assert mint(["the-agent@x", PERSONA], run) == "ya29.the-token"
+def iam(reply: httpx.Response) -> tuple[list[httpx.Request], httpx.Client]:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return reply
+
+    return seen, httpx.Client(transport=httpx.MockTransport(answer))
+
+
+def test_the_mint_asks_iam_for_the_last_accounts_token_through_the_others_scoped_to_bigquery() -> (
+    None
+):
+    calls, run = runner(0, "ya29.the-callers-token\n", "WARNING: a notice")
+    seen, client = iam(httpx.Response(200, json={"accessToken": "ya29.the-token"}))
+    assert mint(["the-agent@x", PERSONA], run, client) == "ya29.the-token"
     (command,) = calls
     assert command[0].endswith("gcloud")
-    assert command[1:] == [
-        "auth",
-        "print-access-token",
-        f"--impersonate-service-account=the-agent@x,{PERSONA}",
-        "--verbosity=error",
-    ]
+    assert command[1:] == ["auth", "print-access-token", "--verbosity=error"]
+    (request,) = seen
+    assert request.url.path == f"/v1/projects/-/serviceAccounts/{PERSONA}:generateAccessToken"
+    assert request.headers["authorization"] == "Bearer ya29.the-callers-token"
+    assert json.loads(request.content) == {
+        "delegates": ["projects/-/serviceAccounts/the-agent@x"],
+        "scope": ["https://www.googleapis.com/auth/bigquery"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("reply", "words"),
+    [
+        (
+            httpx.Response(403, json={"error": {"message": f"denied for {PERSONA}"}}),
+            "was refused with HTTP 403",
+        ),
+        (httpx.Response(200, json={"accessToken": "two words"}), "printed no single token"),
+        (httpx.Response(200, text="not json"), "printed no single token"),
+    ],
+)
+def test_a_mint_iam_refuses_or_answers_oddly_names_no_account(
+    reply: httpx.Response, words: str
+) -> None:
+    _, run = runner(0, "ya29.the-callers-token\n")
+    _, client = iam(reply)
+    with pytest.raises(PersonaQueryError) as refused:
+        mint([PERSONA], run, client)
+    assert str(refused.value) == f"minting the persona's token {words}"
 
 
 def test_a_failed_mint_reports_its_status_only() -> None:

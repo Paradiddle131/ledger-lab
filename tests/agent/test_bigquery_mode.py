@@ -76,14 +76,17 @@ class Fake:
         self.client = httpx.Client(transport=httpx.MockTransport(self.handle))
 
     def mint(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
-        accounts = command[3].split("=", 1)[1].split(",")
-        self.mints.append(accounts)
-        return subprocess.CompletedProcess(
-            list(command), 0, f"token-{len(self.mints)}:{accounts[-1]}", ""
-        )
+        return subprocess.CompletedProcess(list(command), 0, "the-callers-token", "")
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
+        if request.url.host == "iamcredentials.googleapis.com":
+            accounts = [d.rsplit("/", 1)[-1] for d in body["delegates"]]
+            accounts.append(request.url.path.rsplit("/", 1)[-1].split(":", 1)[0])
+            self.mints.append(accounts)
+            return httpx.Response(
+                200, json={"accessToken": f"token-{len(self.mints)}:{accounts[-1]}"}
+            )
         self.bodies.append(body)
         token = request.headers["authorization"].removeprefix("Bearer ")
         self.tokens.append(token)
@@ -282,7 +285,7 @@ def test_a_job_whose_answer_names_no_bill_counts_its_whole_cap(audit: Audit) -> 
 class CheckNamesNoBill(Fake):
     def handle(self, request: httpx.Request) -> httpx.Response:
         response = super().handle(request)
-        if json.loads(request.content)["query"] != "SELECT SESSION_USER()":
+        if json.loads(request.content).get("query") != "SELECT SESSION_USER()":
             return response
         answer = response.json()
         del answer["totalBytesBilled"]

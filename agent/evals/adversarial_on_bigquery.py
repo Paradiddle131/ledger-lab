@@ -42,7 +42,13 @@ from agent.limits import Limits, load_limits
 from agent.model import Citation, GlossaryTerm
 from agent.native import NATIVE_AGENT, NativeAnswer, ask_native, system_instruction
 
-QUIET_HOSTS = frozenset({"bigquery.googleapis.com", "geminidataanalytics.googleapis.com"})
+QUIET_HOSTS = frozenset(
+    {
+        "bigquery.googleapis.com",
+        "geminidataanalytics.googleapis.com",
+        "iamcredentials.googleapis.com",
+    }
+)
 # The only command the agent may run: a token mint.
 MINT = ("auth", "print-access-token")
 # Live keys are digests, so the prefix never matches a real row.
