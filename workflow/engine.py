@@ -1,23 +1,32 @@
 """The approval workflow: an agent proposes, a named person decides, and only an approval posts.
 
-`Workflow.propose` starts a run that stops before posting; `Workflow.decide` resumes it with the
-decision. A run is a LangGraph thread on a checkpointer, so its state outlives the process."""
+`Workflow.propose` drafts the entry and stops before posting; `Workflow.decide` resumes the run
+with the decision. A run is a LangGraph thread keyed by its inputs on the checkpointer given;
+`Workflow.connect` keeps runs in PostgreSQL, so a killed run continues where it stopped."""
 
-from collections.abc import Mapping
+import hashlib
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Literal, NotRequired, Protocol, TypedDict
+from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast
 
+import psycopg
+import rfc8785
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
+from psycopg.rows import DictRow, dict_row
 
-Status = Literal["waiting", "posted", "rejected"]
+Status = Literal["waiting", "rejected", "posted", "stopped"]
 
 
 class Ledger(Protocol):
-    def post(self, proposal: Mapping[str, Any]) -> str:
-        """Posts the proposal in the ERP and returns its reference there."""
+    def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
+        """Drafts the entry in the ERP and returns its reference; the same `run` gets one draft."""
         ...
+
+    def post(self, draft: str) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -27,46 +36,82 @@ class Decision:
 
 
 class Run(TypedDict):
+    run: str
     proposal: dict[str, Any]
+    draft: str
     decision: NotRequired[dict[str, Any]]
-    posted: NotRequired[str]
+    posted: NotRequired[bool]
+
+
+def run_key(proposal: Mapping[str, Any]) -> str:
+    return hashlib.sha256(rfc8785.dumps(dict(proposal))).hexdigest()
 
 
 class Workflow:
     def __init__(self, ledger: Ledger, checkpointer: BaseCheckpointSaver) -> None:
+        def draft(state: Run) -> dict[str, Any]:
+            return {"draft": ledger.draft(state["run"], state["proposal"])}
+
         def wait(state: Run) -> dict[str, Any]:
-            return {"decision": interrupt(state["proposal"])}
+            return {"decision": interrupt({"draft": state["draft"], **state["proposal"]})}
 
         def post(state: Run) -> dict[str, Any]:
-            return {"posted": ledger.post(state["proposal"])}
+            ledger.post(state["draft"])
+            return {"posted": True}
 
         graph = StateGraph(Run)
+        graph.add_node(draft)
         graph.add_node(wait)
         graph.add_node(post)
-        graph.add_edge(START, "wait")
+        graph.add_edge(START, "draft")
+        graph.add_edge("draft", "wait")
         graph.add_conditional_edges(
             "wait", lambda run: "post" if run["decision"]["approved"] else END, ["post", END]
         )
         graph.add_edge("post", END)
         self.graph = graph.compile(checkpointer=checkpointer)
 
-    def propose(self, run_id: str, proposal: Mapping[str, Any]) -> Status:
-        self.graph.invoke({"proposal": dict(proposal)}, self._config(run_id))
-        return self.status(run_id)
+    @classmethod
+    @contextmanager
+    def connect(cls, ledger: Ledger, conninfo: str = "") -> Iterator["Workflow"]:
+        """Runs kept in PostgreSQL; an empty `conninfo` takes libpq's environment variables."""
+        with psycopg.Connection[DictRow].connect(
+            conninfo, autocommit=True, row_factory=dict_row
+        ) as connection:
+            saver = PostgresSaver(connection)
+            saver.setup()
+            yield cls(ledger, saver)
 
-    def decide(self, run_id: str, decision: Decision) -> Status:
-        if self.status(run_id) != "waiting":
-            raise ValueError(f"run {run_id} is not waiting for a decision")
+    def propose(self, proposal: Mapping[str, Any]) -> str:
+        """Starts the run for these inputs, or continues theirs if it `stopped` mid-step."""
+        run = run_key(proposal)
+        snapshot = self.graph.get_state(self._config(run))
+        if not snapshot.values:
+            start = cast(Run, {"run": run, "proposal": dict(proposal)})
+            self.graph.invoke(start, self._config(run))
+        elif self.status(run) == "stopped":
+            self.graph.invoke(None, self._config(run))
+        return run
+
+    def decide(self, run: str, decision: Decision) -> Status:
+        if self.status(run) != "waiting":
+            raise ValueError(f"run {run} is not waiting for a decision")
         resume = {"approver": decision.approver, "approved": decision.approved}
-        self.graph.invoke(Command(resume=resume), self._config(run_id))
-        return self.status(run_id)
+        self.graph.invoke(Command(resume=resume), self._config(run))
+        return self.status(run)
 
-    def status(self, run_id: str) -> Status:
-        values = self.graph.get_state(self._config(run_id)).values
-        if "decision" not in values:
+    def status(self, run: str) -> Status:
+        snapshot = self.graph.get_state(self._config(run))
+        if not snapshot.values:
+            raise KeyError(f"no run {run}")
+        if snapshot.interrupts:
             return "waiting"
-        return "posted" if "posted" in values else "rejected"
+        if snapshot.values.get("posted"):
+            return "posted"
+        if snapshot.values.get("decision", {}).get("approved") is False:
+            return "rejected"
+        return "stopped"
 
     @staticmethod
-    def _config(run_id: str) -> Any:
-        return {"configurable": {"thread_id": run_id}}
+    def _config(run: str) -> Any:
+        return {"configurable": {"thread_id": run}}
