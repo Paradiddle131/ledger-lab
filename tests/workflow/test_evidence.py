@@ -1,6 +1,8 @@
 """Evidence (`workflow/evidence.py`): an approval rebuilds from the audit log alone, and a run
 whose record is not written does not post."""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -81,3 +83,27 @@ def test_a_run_stopped_after_its_record_keeps_that_decision(workflow: Workflow, 
     else:
         assert workflow.decide(run, decision) == status
     assert [r["kind"] for r in workflow.evidence.log.records()] == ["proposal", "approval"]
+
+
+def test_two_decisions_at_once_record_and_apply_one(
+    workflow: Workflow, ledger: Ledger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = workflow.propose(ACCRUAL)
+    log = workflow.evidence.log
+    read = log.records
+
+    def slow() -> list[dict[str, Any]]:  # widens the window between reading and writing
+        time.sleep(0.3)
+        return read()
+
+    monkeypatch.setattr(log, "records", slow)
+    decisions = [sign(KEY, "approver", ACCRUAL), Decision("approver", False)]
+    with ThreadPoolExecutor(2) as pool:
+        outcomes = [
+            f.exception() or f.result()
+            for f in [pool.submit(workflow.decide, run, d) for d in decisions]
+        ]
+    decided = [r["decision"] for r in read() if r["kind"] == "approval"]
+    assert len(decided) == 1
+    assert ledger.posted == ([run] if decided == ["approved"] else [])
+    assert sum(isinstance(o, ValueError) for o in outcomes) == 1
