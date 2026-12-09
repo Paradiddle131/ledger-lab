@@ -152,9 +152,9 @@ unit_tests:
   - name: a_moment_not_served_is_null_and_the_outturn_stays_beside_the_budget
     description: >
       Real served rows of the King's allowance in 2026 and 2025. For 2026 the file serves the
-      draft and the September supplementary budget only (the publisher has published the first
-      supplementary one, the file carries zeros), so the first and second supplementary figures
-      and the outturn are null, not zero, and the current budget is the September figure; the
+      draft, the September and the second supplementary budget (the publisher has published the
+      first supplementary one, the file carries zeros), so the first supplementary figure and the
+      outturn are null, not zero, and the current budget is the second supplementary figure; the
       zero served as 2026's outturn never becomes a budget figure. In 2025 the outturn stays
       beside the current budget, the second supplementary figure. The 2025 first supplementary
       figure of 37,266 thousand is the file's error, kept as served: the publisher prints
@@ -171,7 +171,7 @@ unit_tests:
           - {source_row: 6865, fiscal_year: 2026, kind: U, chapter_code: I, chapter_name: De Koning, article_number: "1", article_name: Grondwettelijke uitkering aan de leden van het Koninklijk Huis, moment: StandOWB, amount_eur: 12571000}
           - {source_row: 6865, fiscal_year: 2026, kind: U, chapter_code: I, chapter_name: De Koning, article_number: "1", article_name: Grondwettelijke uitkering aan de leden van het Koninklijk Huis, moment: StandO1, amount_eur: 0}
           - {source_row: 6865, fiscal_year: 2026, kind: U, chapter_code: I, chapter_name: De Koning, article_number: "1", article_name: Grondwettelijke uitkering aan de leden van het Koninklijk Huis, moment: StandSBS, amount_eur: 12571000}
-          - {source_row: 6865, fiscal_year: 2026, kind: U, chapter_code: I, chapter_name: De Koning, article_number: "1", article_name: Grondwettelijke uitkering aan de leden van het Koninklijk Huis, moment: StandO2, amount_eur: 0}
+          - {source_row: 6865, fiscal_year: 2026, kind: U, chapter_code: I, chapter_name: De Koning, article_number: "1", article_name: Grondwettelijke uitkering aan de leden van het Koninklijk Huis, moment: StandO2, amount_eur: 12571000}
           - {source_row: 6865, fiscal_year: 2026, kind: U, chapter_code: I, chapter_name: De Koning, article_number: "1", article_name: Grondwettelijke uitkering aan de leden van het Koninklijk Huis, moment: Realisatie, amount_eur: 0}
       - input: ref('fiscal_periods')
         rows:
@@ -180,7 +180,7 @@ unit_tests:
     expect:
       rows:
         - {budget_line_key: nl-government-2025-U-I-1-1, first_supplementary_eur: 37266000, second_supplementary_eur: 12422000, current_budget_eur: 12422000, current_budget_moment: StandO2, outturn_eur: 12452000}
-        - {budget_line_key: nl-government-2026-U-I-1-1, first_supplementary_eur: null, second_supplementary_eur: null, current_budget_eur: 12571000, current_budget_moment: StandSBS, outturn_eur: null}
+        - {budget_line_key: nl-government-2026-U-I-1-1, first_supplementary_eur: null, second_supplementary_eur: 12571000, current_budget_eur: 12571000, current_budget_moment: StandO2, outturn_eur: null}
 
   - name: a_repeated_figure_makes_two_rows_one_line_and_a_differing_one_keeps_them_apart
     description: >

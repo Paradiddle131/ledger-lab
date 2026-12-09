@@ -783,7 +783,7 @@ def month_to_date(project: str, export: str, run: Runner) -> tuple[bool, str, st
         )
     problem = currency_problem(row)
     if problem is not None or row.currency is None:
-        stop = "; their summed cost is above zero: stop GCP work" if row.cost > 0 else ""
+        stop = "; their summed cost is not zero: stop GCP work" if row.cost != 0 else ""
         return unjudged(f"{problem or 'no currency'}, so the cost has no one unit{stop}")
     unit = row.currency
     cents = row.cost.quantize(Decimal("0.01"))
@@ -791,8 +791,9 @@ def month_to_date(project: str, export: str, run: Runner) -> tuple[bool, str, st
     fresh = (
         f"{row.month_rows} rows this month" if row.month_rows else "no rows yet this month"
     ) + f", newest export {row.newest or 'unknown'}"
-    if row.cost > 0:
-        line = f"FAIL month-to-date cost is {shown}, above 0.00 {unit}: stop GCP work ({fresh})"
+    if row.cost != 0:  # below zero: credits outran a cost that was billed
+        side = "above" if row.cost > 0 else "below"
+        line = f"FAIL month-to-date cost is {shown}, {side} 0.00 {unit}: stop GCP work ({fresh})"
         return False, f"cost-check: {line}", unit
     line = (
         f"ok month-to-date cost is {shown} ({fresh}; dry run first: {scanned} bytes, under the "

@@ -2,15 +2,15 @@
   "name": "nl-government-budget",
   "meta": {
     "pinned": {
-      "rows": 39735,
-      "served_rows": 7947,
+      "rows": 39745,
+      "served_rows": 7949,
       "articles_on_several_rows": 152,
       "doubly_encoded_name_rows": 25,
       "name_with_edge_space_rows": 215,
-      "zero_amounts": 13362,
+      "zero_amounts": 12894,
       "negative_amounts": 143,
       "moments_not_served": [
-        "2013 StandSBS, 2014 StandSBS, 2015 StandSBS, 2016 StandSBS, 2017 StandSBS, 2018 StandSBS, 2019 StandSBS, 2020 StandSBS, 2021 StandSBS, 2022 StandSBS, 2026 Realisatie, 2026 StandO1, 2026 StandO2, 2027 Realisatie, 2027 StandO1, 2027 StandO2, 2027 StandSBS"
+        "2013 StandSBS, 2014 StandSBS, 2015 StandSBS, 2016 StandSBS, 2017 StandSBS, 2018 StandSBS, 2019 StandSBS, 2020 StandSBS, 2021 StandSBS, 2022 StandSBS, 2026 Realisatie, 2026 StandO1, 2027 Realisatie, 2027 StandO1, 2027 StandO2, 2027 StandSBS"
       ]
     },
     "names": []

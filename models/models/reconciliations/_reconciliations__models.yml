@@ -57,8 +57,8 @@ models:
         description: >
           A tag, true on a term agreement: a contract typed `Term Agreement` on any of its rows,
           or numbered `T` and five digits, as most contracts typed so are. Its payments seldom
-          keep to its award (on the pinned files 7 of the 1,156 paid term agreements with an award
-          were paid it, against 25,281 of the 58,759 other contracts), but being one explains no
+          keep to its award (under 1% of paid term agreements with an award are paid it, against
+          over 40% of other contracts), but being one explains no
           particular excess, so it classes nothing.
         data_tests:
           - not_null
@@ -153,8 +153,7 @@ models:
         description: >
           A tag, true on a contract paid over its award whose excess all sits in the 2002 row:
           without that row it is within its award. It says where the excess is, not why: most
-          contracts with a 2002 row are paid in full (15,257 of the 27,238 with an award on the
-          pinned files), so the row is no cause by itself.
+          contracts with a 2002 row and an award are paid in full, so the row is no cause by itself.
         data_tests:
           - not_null
 

@@ -453,12 +453,12 @@ def test_the_real_landing_keeps_the_contract(tmp_path: Path) -> None:
     assert len(checks) == CHECKS
     rows = dict(query(build, "select entity_id, count(*) from payments group by 1"))
     print("mart rows by entity:", rows)
-    assert rows == {"chicago": 475_609, "uk-transport": 31_103}
+    assert rows == {"chicago": 475_150, "uk-transport": 31_103}
     hashed = dict(
         query(build, "select entity_id, count(*) from payments where vendor_is_hashed group by 1")
     )
     print("hashed payees by entity:", hashed)
-    assert hashed == {"chicago": 350_698, "uk-transport": 12_008}
+    assert hashed == {"chicago": 350_362, "uk-transport": 12_008}
     keyed = query(
         build,
         "select count(*) from payments where entity_id = 'uk-transport'"
@@ -527,7 +527,7 @@ def split_payees_and_documents(build: Build, landing: Path) -> None:
     served = {e: rest for e, *rest in duckdb.connect().execute(LANDED_SPLIT, files).fetchall()}
     print("landed hashed, clear, clear-reference and amount-and-date-pinned rows:", served)
     assert served == {
-        "chicago": [350_698, 124_911, 84_783, 247_360],
+        "chicago": [350_362, 124_788, 84_670, 247_091],
         "uk-transport": [12_008, 19_095, 0, 11_845],
     }
     shared = uk_shared_transactions(landing)
