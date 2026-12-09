@@ -3,11 +3,15 @@
 from dataclasses import replace
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
-from tests.workflow.test_engine import ACCRUAL, KEY, Ledger
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
+
+REQUESTER = Ed25519PrivateKey.generate()
+AUDITOR = Ed25519PrivateKey.generate()
 
 
 @pytest.fixture
@@ -17,18 +21,23 @@ def ledger() -> Ledger:
 
 @pytest.fixture
 def workflow(ledger: Ledger) -> Workflow:
-    return Workflow(ledger, InMemorySaver(), KEY)
+    approvers = APPROVERS | {
+        ACCRUAL["requester"]: REQUESTER.public_key(),
+        "auditor": AUDITOR.public_key(),
+    }
+    return Workflow(ledger, InMemorySaver(), approvers)
 
 
 @pytest.mark.parametrize(
     ("approval", "reason"),
     [
-        (sign(b"another key", "approver", ACCRUAL), "signature"),
+        (sign(KEY, "someone", ACCRUAL), "not a named approver"),
+        (sign(REQUESTER, "approver", ACCRUAL), "signature"),
         (replace(sign(KEY, "approver", ACCRUAL), approver="auditor"), "signature"),
         (sign(KEY, "approver", ACCRUAL | {"amount": "1.00"}), "proposal changed"),
-        (sign(KEY, ACCRUAL["requester"], ACCRUAL), "requester"),
+        (sign(REQUESTER, ACCRUAL["requester"], ACCRUAL), "requester"),
     ],
-    ids=["forged", "approver-swapped", "proposal-changed", "requester"],
+    ids=["unnamed", "forged", "approver-swapped", "proposal-changed", "requester"],
 )
 def test_a_bad_approval_is_refused_and_nothing_posts(
     workflow: Workflow, ledger: Ledger, approval: Decision, reason: str

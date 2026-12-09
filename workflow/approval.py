@@ -1,17 +1,18 @@
 """An approval: who approved, when, and a hash of exactly the proposal they saw, signed.
 
-`sign` makes one with the approval key; `verify` refuses one whose signature fails, whose
-proposal changed since, or whose approver is the proposal's requester. The caller supplies the
-key; none is committed."""
+Each approver signs with their own private key (`sign`); the workflow holds only the named
+approvers' public keys, so whoever runs it cannot approve in their name. `verify` refuses an
+unnamed approver, a bad signature, a changed proposal and the proposal's requester."""
 
 import hashlib
-import hmac
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 import rfc8785
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 
 class Refused(PermissionError):
@@ -31,22 +32,29 @@ def seen(proposal: Mapping[str, Any]) -> str:
     return hashlib.sha256(rfc8785.dumps(dict(proposal))).hexdigest()
 
 
-def _mac(key: bytes, approver: str, at: str, proposal_hash: str) -> str:
-    message = rfc8785.dumps({"approver": approver, "at": at, "seen": proposal_hash})
-    return hmac.new(key, message, hashlib.sha256).hexdigest()
+def _signed(approver: str, at: str, proposal_hash: str) -> bytes:
+    return rfc8785.dumps({"approver": approver, "at": at, "seen": proposal_hash})
 
 
-def sign(key: bytes, approver: str, proposal: Mapping[str, Any]) -> Decision:
+def sign(key: Ed25519PrivateKey, approver: str, proposal: Mapping[str, Any]) -> Decision:
     at = datetime.now(UTC).isoformat()
     proposal_hash = seen(proposal)
-    signature = _mac(key, approver, at, proposal_hash)
+    signature = key.sign(_signed(approver, at, proposal_hash)).hex()
     return Decision(approver, True, at, proposal_hash, signature)
 
 
-def verify(key: bytes, decision: Decision, proposal: Mapping[str, Any]) -> None:
-    expected = _mac(key, decision.approver, decision.at, decision.seen)
-    if not hmac.compare_digest(expected, decision.signature):
-        raise Refused("the approval's signature does not match")
+def verify(
+    approvers: Mapping[str, Ed25519PublicKey], decision: Decision, proposal: Mapping[str, Any]
+) -> None:
+    if decision.approver not in approvers:
+        raise Refused(f"{decision.approver!r} is not a named approver")
+    try:
+        approvers[decision.approver].verify(
+            bytes.fromhex(decision.signature),
+            _signed(decision.approver, decision.at, decision.seen),
+        )
+    except (InvalidSignature, ValueError):
+        raise Refused("the approval's signature does not match") from None
     if decision.seen != seen(proposal):
         raise Refused("the proposal changed after it was approved")
     if decision.approver == proposal["requester"]:

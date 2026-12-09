@@ -11,6 +11,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
 from tests.stack import stack_database
@@ -18,7 +19,8 @@ from workflow.approval import Decision, sign
 from workflow.engine import Workflow
 
 REPO = Path(__file__).resolve().parents[2]
-KEY = b"approval key of these tests"
+KEY = Ed25519PrivateKey.generate()
+APPROVERS = {"approver": KEY.public_key()}
 ACCRUAL = {"kind": "accrual", "requester": "agent", "amount": "1250.00", "account": "2100"}
 
 
@@ -45,7 +47,7 @@ def ledger() -> Ledger:
 
 @pytest.fixture
 def workflow(ledger: Ledger) -> Workflow:
-    return Workflow(ledger, InMemorySaver(), KEY)
+    return Workflow(ledger, InMemorySaver(), APPROVERS)
 
 
 def test_a_proposal_drafts_once_and_waits(workflow: Workflow, ledger: Ledger) -> None:
@@ -75,7 +77,7 @@ def test_a_decided_run_takes_no_second_decision_or_proposal(
 
 def test_a_post_that_failed_is_not_retried_by_proposing_again() -> None:
     ledger = Ledger(fail_posts=1)
-    workflow = Workflow(ledger, InMemorySaver(), KEY)
+    workflow = Workflow(ledger, InMemorySaver(), APPROVERS)
     run = workflow.propose(ACCRUAL)
     with pytest.raises(TimeoutError):
         workflow.decide(run, sign(KEY, "approver", ACCRUAL))
@@ -103,7 +105,7 @@ class Stalling(StackLedger):
             time.sleep(600)
         return ref
 
-with Workflow.connect(Stalling(), b'unused') as workflow:
+with Workflow.connect(Stalling(), {}) as workflow:
     print(workflow.propose(ACCRUAL), flush=True)
     time.sleep(600)
 """
@@ -158,7 +160,7 @@ def test_a_killed_run_resumes_at_the_approval_with_one_draft(
     os.kill(killed.pid, signal.SIGKILL)
     killed.wait()
 
-    with Workflow.connect(stack_ledger, KEY) as workflow:
+    with Workflow.connect(stack_ledger, APPROVERS) as workflow:
         run = workflow.propose(ACCRUAL)
         assert (run, workflow.status(run), stack_ledger.drafted) == (drafted, "waiting", redrafts)
         assert workflow.decide(run, sign(KEY, "approver", ACCRUAL)) == "posted"

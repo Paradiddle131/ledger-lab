@@ -32,7 +32,7 @@ controls:
   - id: approvals-are-signed
     layer: Identity and delegation
     owner: approver
-    asserts: "An entry posts only on an approval signed over exactly what the approver saw; a forged, altered or requester's approval posts nothing."
+    asserts: "An entry posts only on an approval signed with a named approver's own key over exactly what they saw; a forged, altered or requester's approval posts nothing."
     proven_by: [tests/workflow/test_approval.py::test_a_bad_approval_is_refused_and_nothing_posts]
     status: implemented
   - id: warehouse-enforces-visibility

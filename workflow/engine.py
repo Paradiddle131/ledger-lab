@@ -10,6 +10,7 @@ from dataclasses import asdict
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast
 
 import psycopg
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
@@ -38,8 +39,13 @@ class Run(TypedDict):
 
 
 class Workflow:
-    def __init__(self, ledger: Ledger, checkpointer: BaseCheckpointSaver, key: bytes) -> None:
-        self.key = key
+    def __init__(
+        self,
+        ledger: Ledger,
+        checkpointer: BaseCheckpointSaver,
+        approvers: Mapping[str, Ed25519PublicKey],
+    ) -> None:
+        self.approvers = approvers
 
         def draft(state: Run) -> dict[str, Any]:
             return {"draft": ledger.draft(state["run"], state["proposal"])}
@@ -65,12 +71,14 @@ class Workflow:
 
     @classmethod
     @contextmanager
-    def connect(cls, ledger: Ledger, key: bytes) -> Iterator["Workflow"]:
+    def connect(
+        cls, ledger: Ledger, approvers: Mapping[str, Ed25519PublicKey]
+    ) -> Iterator["Workflow"]:
         """Runs kept in the PostgreSQL database libpq's environment variables name."""
         with psycopg.Connection[DictRow].connect(autocommit=True, row_factory=dict_row) as db:
             saver = PostgresSaver(db)
             saver.setup()
-            yield cls(ledger, saver, key)
+            yield cls(ledger, saver, approvers)
 
     def propose(self, proposal: Mapping[str, Any]) -> str:
         """Starts the run for these inputs, or continues theirs if it stopped before its approval.
@@ -89,7 +97,9 @@ class Workflow:
         if self.status(run) != "waiting":
             raise ValueError(f"run {run} is not waiting for a decision")
         if decision.approved:
-            verify(self.key, decision, self.graph.get_state(self._config(run)).values["proposal"])
+            verify(
+                self.approvers, decision, self.graph.get_state(self._config(run)).values["proposal"]
+            )
         self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
         return self.status(run)
 

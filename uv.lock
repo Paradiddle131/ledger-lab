@@ -1539,6 +1539,7 @@ contract = [
     { name = "datacontract-cli", extra = ["duckdb"], marker = "extra == 'group-10-ledger-lab-contract'" },
 ]
 dev = [
+    { name = "cryptography" },
     { name = "datacontract-cli" },
     { name = "dbt-core" },
     { name = "dbt-duckdb" },
@@ -1571,6 +1572,7 @@ requires-dist = [{ name = "cedarpy", specifier = "==4.12.2" }]
 bigquery = [{ name = "dbt-bigquery", specifier = "==1.12.3" }]
 contract = [{ name = "datacontract-cli", extras = ["duckdb"], specifier = "==1.2.9" }]
 dev = [
+    { name = "cryptography", specifier = "==50.0.2" },
     { name = "datacontract-cli", specifier = "==1.2.9" },
     { name = "dbt-core", specifier = "==1.12.7" },
     { name = "dbt-duckdb", specifier = "==1.11.1" },
