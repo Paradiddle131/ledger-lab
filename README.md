@@ -36,7 +36,7 @@ The agent has no command line of its own yet; `agent/ask.py`'s `ask()` is its en
 | `make scan`, `make fresh-clone` | prove no secret, identifier or data is committed |
 | `uv run python -m ingest.fetch <source>` | download, verify and land one source from `ingest/sources.yaml` |
 | `make evals` | play the agent's golden set and adversarial cases; `make eval-report RUN=<id>` shows a run |
-| `make stack-up`, `make stack-down` | start or stop the container stack (Docker) |
+| `make stack-up [PROFILE=erp]`, `make stack-down` | start or stop the container stack (Docker), with the ERP set up |
 | `make cost-check` | print this month's GCP cost and spend fences |
 
 Targets named `bigquery-*`, `ingest-live`, `warehouse-parity` and `fences-live` call GCP and run only in the lab's own environment (below).

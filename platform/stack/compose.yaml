@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_USER: ${LEDGER_LAB_DB_USER:-ledger_lab}
       POSTGRES_PASSWORD: ${LEDGER_LAB_DB_PASSWORD:?set LEDGER_LAB_DB_PASSWORD for the stack's database}
-      LEDGER_LAB_DATABASES: erp lineage orchestrator agent_sessions workflow_checkpoints
+      LEDGER_LAB_DATABASES: lineage orchestrator agent_sessions workflow_checkpoints
     ports:
       - "127.0.0.1:${LEDGER_LAB_DB_PORT:-}:5432"
     volumes:
@@ -18,6 +18,32 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  erp:
+    image: odoo:18.0@sha256:580af0e1c1d7bd791bb085400faaf1d56be091ea91a8d0706fb73b5fa876c174
+    profiles: [erp]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      HOST: db
+      USER: ${LEDGER_LAB_DB_USER:-ledger_lab}
+      PASSWORD: ${LEDGER_LAB_DB_PASSWORD}
+      ODOO_RC: /tmp/odoo.conf
+      MASTER: ${LEDGER_LAB_ERP_MASTER_PASSWORD:?set LEDGER_LAB_ERP_MASTER_PASSWORD for the ERP}
+    # The database manager's password is read only from the config file; the ERP creates its
+    # own `erp` database through its API (workflow/erp/setup.py).
+    entrypoint:
+      - sh
+      - -c
+      - printf '[options]\nadmin_passwd = %s\n' "$$MASTER" > "$$ODOO_RC" && exec /entrypoint.sh odoo --db-filter='^erp$$' --without-demo=all
+    ports:
+      - "127.0.0.1:${LEDGER_LAB_ERP_PORT:-}:8069"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8069/web/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
 
 volumes:
   db-data:
