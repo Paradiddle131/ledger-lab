@@ -88,6 +88,16 @@ def test_the_approver_posts_a_draft_it_did_not_enter_and_the_proposer_cannot_und
     for undo in ("button_draft", "button_cancel"):
         with pytest.raises(RuntimeError):
             proposer.execute("account.move", undo, [entry])
+    lines = erp.execute(
+        "account.move.line", "search_read", [("move_id", "=", entry)], ["account_id"]
+    )
+    with pytest.raises(RuntimeError):
+        proposer.execute("account.move.line", "write", [lines[0]["id"]], {"name": "changed"})
+    added = [{"move_id": entry, "account_id": line["account_id"][0]} for line in lines]
+    with pytest.raises(RuntimeError):
+        proposer.execute(
+            "account.move.line", "create", [added[0] | {"debit": 5}, added[1] | {"credit": 5}]
+        )
     assert state(erp, entry) == "posted"
     for model in ("account.move", "account.payment"):
         with pytest.raises(RuntimeError, match="not allowed to create"):
@@ -116,7 +126,7 @@ def test_one_user_holding_both_rights_is_reported_and_cannot_post_its_own_entry(
         assert identities.conflicting(identities.held(erp)[login]) == ["enter-and-approve-entry"]
         alone = identities.as_persona(login)
         entry = alone.execute("account.move", "create", accrual(alone))
-        with pytest.raises(RuntimeError, match="someone other than who entered it"):
+        with pytest.raises(RuntimeError, match="someone else entered"):
             identities.post(alone, identities.ref(erp, identities.POSTING_ACTION), [entry])
     finally:
         erp.execute("res.users", "write", [both], {"active": False})

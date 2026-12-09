@@ -20,8 +20,8 @@ POSTING_ACTION = f"{MODULE}.post_approved"
 # Odoo lets anyone who may post also enter entries and pay vendors, so the approver gets no
 # Odoo posting group: it runs this action, which posts as the system.
 POSTING = """\
-if records.filtered(lambda m: m.create_uid == env.user):
-    raise UserError('An entry is posted by someone other than who entered it.')
+if records.filtered(lambda m: m.create_uid == env.user or m.move_type != 'entry'):
+    raise UserError('An approver posts journal entries someone else entered.')
 records.sudo().action_post()
 """
 # Covers a write of the state and a draft set to post itself by the scheduler.
@@ -96,12 +96,12 @@ def rights(erp: Odoo) -> dict[str, int]:
         "res.groups",
         {"name": "Ledger lab: post entries", "implied_ids": [(4, read)]},
     )
-    drafts = {
-        "name": "drafts only",
-        "domain_force": "[('state', '=', 'draft')]",
-        "perm_read": False,
-    }
-    ensure(erp, "drafts_only", "ir.rule", drafts | {"model_id": move, "groups": [(6, 0, [draft])]})
+    # The proposer changes only its own draft journal entries and their lines.
+    own = "[('{0}state', '=', 'draft'), ('{0}move_type', '=', 'entry'), "
+    own += "('{0}create_uid', '=', user.id)]"
+    for name, model, prefix in (("own_drafts", move, ""), ("own_draft_lines", line, "move_id.")):
+        rule = {"name": name, "model_id": model, "domain_force": own.format(prefix)}
+        ensure(erp, name, "ir.rule", rule | {"perm_read": False, "groups": [(6, 0, [draft])]})
     fields = [("model_id", "=", move), ("name", "in", ["state", "auto_post"])]
     guard = {"name": "out of draft", "model_id": move, "state": "code", "code": OUT_OF_DRAFT}
     ensure(
