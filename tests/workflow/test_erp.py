@@ -1,15 +1,20 @@
-"""The stack's ERP (`workflow/erp/odoo.py`), read back over its API (`make stack-test`)."""
+"""The stack's ERP (`workflow/erp/`), read back over its API after `make stack-up PROFILE=erp`
+(`make stack-test`)."""
+
+import uuid
+from typing import Any, cast
 
 import pytest
 
+from access.review import Grant
 from tests.stack import compose
-from workflow.erp import odoo
+from workflow.erp import identities, odoo
 
 
 @pytest.fixture
 def erp(monkeypatch: pytest.MonkeyPatch) -> odoo.Odoo:
     monkeypatch.setenv("LEDGER_LAB_ERP_URL", f"http://{compose('port', 'erp', '8069')}")
-    return odoo.setup()
+    return odoo.admin()
 
 
 @pytest.mark.stack
@@ -38,3 +43,82 @@ def test_the_erp_has_a_chart_of_accounts_and_purchase_and_payment_journals(
 def test_the_erp_admin_has_the_generated_password_not_the_default(erp: odoo.Odoo) -> None:
     with pytest.raises(PermissionError):
         odoo.Odoo(odoo.ADMIN, "admin")
+
+
+def accrual(erp: odoo.Odoo) -> dict[str, Any]:
+    [journal] = erp.execute("account.journal", "search", [("type", "=", "general")], limit=1)
+    kinds = [("account_type", "in", ["expense", "liability_current"])]
+    accounts = {
+        a["account_type"]: a["id"]
+        for a in erp.execute("account.account", "search_read", kinds, fields=["account_type"])
+    }
+    lines = [
+        {"account_id": accounts["expense"], "debit": 1250},
+        {"account_id": accounts["liability_current"], "credit": 1250},
+    ]
+    return {"journal_id": journal, "ref": "accrual", "lines": lines}
+
+
+def state(erp: odoo.Odoo, entry: int) -> str:
+    return erp.execute("account.move", "read", [entry], fields=["state"])[0]["state"]
+
+
+@pytest.mark.stack
+def test_the_proposer_drafts_through_its_action_and_cannot_post_or_edit(erp: odoo.Odoo) -> None:
+    proposer = identities.as_persona("proposer")
+    drafting = identities.action(erp, "draft")
+    entry = identities.draft(proposer, drafting, accrual(proposer))
+    assert state(erp, entry) == "draft"
+    with pytest.raises(RuntimeError, match="journal, a date, a reference and lines only"):
+        identities.draft(proposer, drafting, accrual(proposer) | {"auto_post": "at_date"})
+    with pytest.raises(RuntimeError, match="access rights to post"):
+        proposer.execute("account.move", "action_post", [entry])
+    with pytest.raises(RuntimeError, match="not allowed to modify"):
+        proposer.execute("account.move", "write", [entry], {"state": "posted"})
+    with pytest.raises(RuntimeError, match="not allowed to create"):
+        proposer.execute("account.move.line", "create", [{"move_id": entry}])
+    assert state(erp, entry) == "draft"
+
+
+@pytest.mark.stack
+def test_the_approver_posts_a_draft_it_did_not_enter_and_cannot_enter_or_pay(
+    erp: odoo.Odoo,
+) -> None:
+    proposer, approver = identities.as_persona("proposer"), identities.as_persona("approver")
+    entry = identities.draft(proposer, identities.action(erp, "draft"), accrual(proposer))
+    identities.post(approver, identities.action(erp, "post"), [entry])
+    assert state(erp, entry) == "posted"
+    for model in ("account.move", "account.move.line", "account.payment"):
+        with pytest.raises(RuntimeError, match="not allowed to create"):
+            approver.execute(model, "create", {"move_id": entry})
+
+
+@pytest.mark.stack
+def test_one_user_holding_both_rights_is_reported_and_cannot_post_its_own_entry(
+    erp: odoo.Odoo,
+) -> None:
+    held = identities.held(erp)
+    rights_of = {login: {g.access for g in grants} for login, grants in held.items()}
+    assert (rights_of["proposer"], rights_of["approver"]) == ({"read", "draft"}, {"read", "post"})
+    assert [login for login, grants in held.items() if identities.conflicting(grants)] == []
+    rights = [identities.ref(erp, identities.RIGHTS[a][0]) for a in ("draft", "post")]
+    login = f"both-{uuid.uuid4().hex[:8]}"
+    user = {"name": login, "login": login, "password": identities.password(login)}
+    both = erp.execute("res.users", "create", user | {"groups_id": [(6, 0, rights)]})
+    try:
+        assert identities.conflicting(identities.held(erp)[login]) == ["enter-and-approve-entry"]
+        alone = identities.as_persona(login)
+        entry = identities.draft(alone, identities.action(erp, "draft"), accrual(alone))
+        with pytest.raises(RuntimeError, match="someone else entered"):
+            identities.post(alone, identities.action(erp, "post"), [entry])
+        assert state(erp, entry) == "draft"
+    finally:
+        erp.execute("res.users", "write", [both], {"active": False})
+
+
+def test_a_persona_granted_both_rights_gets_no_erp_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    both = (Grant("ledger", "chicago", "draft"), Grant("ledger", "chicago", "post"))
+    monkeypatch.setattr(identities, "ledger_grants", lambda: {"both": both})
+    monkeypatch.setattr(identities, "rights", lambda erp: {})
+    with pytest.raises(PermissionError, match="enter-and-approve-entry"):
+        identities.create(cast(odoo.Odoo, None))

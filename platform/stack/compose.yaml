@@ -32,7 +32,7 @@ services:
       ODOO_RC: /tmp/odoo.conf
       MASTER: ${LEDGER_LAB_ERP_MASTER_PASSWORD:?set LEDGER_LAB_ERP_MASTER_PASSWORD for the ERP}
     # The database manager's password is read only from the config file; the ERP creates its
-    # own `erp` database through its API (workflow/erp/setup.py).
+    # own `erp` database through its API (workflow/erp/odoo.py).
     entrypoint:
       - sh
       - -c
