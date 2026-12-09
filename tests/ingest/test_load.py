@@ -367,8 +367,7 @@ def test_an_interrupted_load_releases_the_lock() -> None:
     assert not locked(fs)
 
 
-def test_a_lock_the_load_cannot_release_is_reported_with_how_to_delete_it() -> None:
-    bq, fs = Bq(), bucket_holding(*LANDED)
+def refusing_the_lock(fs: MemoryFileSystem) -> None:
     remove = fs.rm_file
 
     def refuse_the_lock(path: str, *args: Any, **kwargs: Any) -> Any:
@@ -377,6 +376,11 @@ def test_a_lock_the_load_cannot_release_is_reported_with_how_to_delete_it() -> N
         return remove(path, *args, **kwargs)
 
     fs.rm_file = refuse_the_lock  # type: ignore[method-assign]
+
+
+def test_a_lock_the_load_cannot_release_is_reported_with_how_to_delete_it() -> None:
+    bq, fs = Bq(), bucket_holding(*LANDED)
+    refusing_the_lock(fs)
     with pytest.raises(LoadError, match=f"delete {re.escape(LOCK)} by hand once nothing runs$"):
         load(LANDED, ENV, bq, fs)
     assert bq.verbs().count("load") == 2
@@ -1758,3 +1762,36 @@ def test_no_name_the_landing_hashes_is_in_clear_in_the_warehouse(name: str) -> N
     assert found["in_clear"] == 0, f"{found['in_clear']} hashed names also in clear"
     hashed, clear = found["hashed"], found["clear"]
     print(f"{table_name(name)}.{column}: {hashed} hashed, {clear} clear, none a hash")
+
+
+def interrupt() -> None:
+    raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize(
+    ("fail_on", "during_load", "raised", "message"),
+    [("load", None, LoadError, "^cannot load"), (None, interrupt, KeyboardInterrupt, None)],
+)
+def test_a_failed_load_keeps_its_error_when_the_lock_cannot_be_released(
+    fail_on: str | None,
+    during_load: Callable[[], None] | None,
+    raised: type[BaseException],
+    message: str | None,
+) -> None:
+    bq, fs = Bq(), bucket_holding(*LANDED)
+    bq.fail_on, bq.during_load = fail_on, during_load
+    refusing_the_lock(fs)
+    with pytest.raises(raised, match=message) as caught:
+        load(LANDED, ENV, bq, fs)
+    assert f"delete {LOCK} by hand once nothing runs" in "".join(caught.value.__notes__)
+    assert locked(fs)
+
+
+def test_main_prints_a_failed_load_and_the_lock_it_left(capsys: pytest.CaptureFixture[str]) -> None:
+    bq, fs = Bq(), bucket_holding(*LANDED)
+    bq.fail_on = "load"
+    refusing_the_lock(fs)
+    assert main(list(LANDED), ENV, bq, fs) == 1
+    err = capsys.readouterr().err
+    assert "load: cannot load" in err
+    assert f"delete {LOCK} by hand once nothing runs" in err

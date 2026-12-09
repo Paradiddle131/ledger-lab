@@ -226,6 +226,7 @@ def load(
         landing.lock()
     except BucketError as error:
         raise LoadError(str(error)) from None
+    failed: BaseException | None = None
     try:
         held = landing.names() - {LOCK}
         missing = [name for name in names if name not in held]
@@ -252,12 +253,19 @@ def load(
                 )
         return tables
     except BucketError as error:
-        raise LoadError(str(error)) from None
+        failed = LoadError(str(error))
+        raise failed from None
+    except BaseException as error:
+        failed = error
+        raise
     finally:
         try:
             landing.unlock()
         except BucketError as error:
-            raise LoadError(f"{error}; delete {LOCK} by hand once nothing runs") from None
+            stuck = f"{error}; delete {LOCK} by hand once nothing runs"
+            if failed is None:
+                raise LoadError(stuck) from None
+            failed.add_note(stuck)
 
 
 def _query(project: str, where: str, sql: str, run: Runner) -> list[dict[str, Any]]:
@@ -440,7 +448,7 @@ def main(
     try:
         tables = load(argv, env, run, fs)
     except LoadError as error:
-        print(f"load: {error}", file=sys.stderr)
+        print("\n".join([f"load: {error}", *getattr(error, "__notes__", [])]), file=sys.stderr)
         return 1
     for t in tables:
         print(f"{t.table}: {t.rows} rows, {t.bytes} bytes, {len(t.columns)} columns, from {t.name}")
