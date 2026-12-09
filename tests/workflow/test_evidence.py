@@ -5,12 +5,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.evidence import rebuild
+
+AUDITOR = Ed25519PrivateKey.generate()
 
 
 @pytest.fixture
@@ -20,7 +23,8 @@ def ledger() -> Ledger:
 
 @pytest.fixture
 def workflow(ledger: Ledger, tmp_path: Path) -> Workflow:
-    return Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
+    approvers = APPROVERS | {"auditor": AUDITOR.public_key()}
+    return Workflow(ledger, InMemorySaver(), approvers, evidence(tmp_path))
 
 
 def test_an_approval_rebuilds_from_its_record_alone(workflow: Workflow, ledger: Ledger) -> None:
@@ -34,6 +38,9 @@ def test_an_approval_rebuilds_from_its_record_alone(workflow: Workflow, ledger: 
         ("approval", ledger.posted[0]),
     ]
     assert rebuild(log, APPROVERS, 1) == (ACCRUAL, approval)
+    for position in (0, -1, 2):
+        with pytest.raises(Refused, match="no approval"):
+            rebuild(log, APPROVERS, position)
 
 
 def test_a_run_whose_record_is_not_written_does_not_post(
@@ -50,15 +57,18 @@ def test_a_run_whose_record_is_not_written_does_not_post(
     assert (workflow.status(run), ledger.posted) == ("waiting", [])
 
 
-@pytest.mark.parametrize(("approved", "status"), [(True, "posted"), (False, None)])
-def test_a_run_stopped_after_its_record_keeps_that_decision(
-    workflow: Workflow, approved: bool, status: str | None
-) -> None:
+@pytest.mark.parametrize("then", ["same", "rejected", "other-approver"])
+def test_a_run_stopped_after_its_record_keeps_that_decision(workflow: Workflow, then: str) -> None:
     run = workflow.propose(ACCRUAL)
     state = workflow.graph.get_state(workflow._config(run)).values
     approval = sign(KEY, "approver", ACCRUAL)
     workflow.evidence.decided(state["evidence"], ACCRUAL, approval, state["draft"])
-    decision = approval if approved else Decision("approver", False)
+    decision = {
+        "same": approval,
+        "rejected": Decision("approver", False),
+        "other-approver": sign(AUDITOR, "auditor", ACCRUAL),
+    }[then]
+    status = "posted" if then == "same" else None
     if status is None:
         with pytest.raises(Refused, match="already recorded"):
             workflow.decide(run, decision)

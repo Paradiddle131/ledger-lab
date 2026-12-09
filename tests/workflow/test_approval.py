@@ -33,8 +33,17 @@ def workflow(ledger: Ledger, tmp_path: Path) -> Workflow:
         (sign(REQUESTER, "approver", ACCRUAL), "signature"),
         (sign(KEY, "approver", ACCRUAL | {"amount": "1.00"}), "proposal changed"),
         (sign(REQUESTER, ACCRUAL["requester"]["persona"], ACCRUAL), "requester"),
+        (Decision(ACCRUAL["requester"]["persona"], False), "requester"),
+        (Decision("someone", False), "not a named approver"),
     ],
-    ids=["unnamed", "forged", "proposal-changed", "requester"],
+    ids=[
+        "unnamed",
+        "forged",
+        "proposal-changed",
+        "requester",
+        "requester-rejects",
+        "unnamed-rejects",
+    ],
 )
 def test_a_bad_approval_is_refused_and_nothing_posts(
     workflow: Workflow, ledger: Ledger, approval: Decision, reason: str

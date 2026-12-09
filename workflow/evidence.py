@@ -45,22 +45,27 @@ class Evidence:
     ) -> None:
         """Records the decision, once: a run stopped after its record keeps that decision."""
         outcome = "approved" if decision.approved else "rejected"
-        for record in self.log.records():
-            if record["kind"] == "approval" and record["proposal"]["seq"] == proposed["seq"]:
-                if record["decision"] != outcome:
-                    raise Refused(f"this run's decision is already recorded: {record['decision']}")
+        with self.log.turn(proposed["digest"]):
+            recorded = [
+                (r["decision"], r["approver"])
+                for r in self.log.records()
+                if r["kind"] == "approval" and r["proposal"]["seq"] == proposed["seq"]
+            ]
+            if recorded:
+                if recorded != [(outcome, decision.approver)]:
+                    raise Refused("this run's decision is already recorded")
                 return
-        body = {
-            "kind": "approval",
-            "at": decision.at or now(),
-            "proposal": {"seq": proposed["seq"], "digest": proposed["digest"]},
-            "approver": decision.approver,
-            "seen": seal(proposed["salt"], dict(proposal)),
-            "decision": outcome,
-        }
-        if decision.approved:
-            body |= {"posting": draft, "signature": decision.signature}
-        self.log.append(body, {"seen": (proposed["salt"], dict(proposal))})
+            body = {
+                "kind": "approval",
+                "at": decision.at or now(),
+                "proposal": {"seq": proposed["seq"], "digest": proposed["digest"]},
+                "approver": decision.approver,
+                "seen": seal(proposed["salt"], dict(proposal)),
+                "decision": outcome,
+            }
+            if decision.approved:
+                body |= {"posting": draft, "signature": decision.signature}
+            self.log.append(body, {"seen": (proposed["salt"], dict(proposal))})
 
 
 def rebuild(
@@ -69,6 +74,8 @@ def rebuild(
     """The proposal the approval at `seq` approved, and the approval, both checked."""
     records = log.records()
     verify_links(records)
+    if not 0 <= seq < len(records) or records[seq].get("decision") != "approved":
+        raise Refused(f"no approval at position {seq}")
     record = records[seq]
     salt, proposal = json.loads((log.kept / f"{record['proposal']['seq']}.json").read_bytes())[
         "draft"

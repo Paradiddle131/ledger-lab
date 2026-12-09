@@ -100,12 +100,11 @@ class Workflow:
         return run
 
     def decide(self, run: str, decision: Decision) -> Status:
-        """Resumes a waiting run once its decision is recorded; an approval also verified."""
+        """Resumes a waiting run once its decision is verified and recorded."""
         if self.status(run) != "waiting":
             raise ValueError(f"run {run} is not waiting for a decision")
         state = self.graph.get_state(self._config(run)).values
-        if decision.approved:
-            verify(self.approvers, decision, state["proposal"])
+        verify(self.approvers, decision, state["proposal"])
         self.evidence.decided(state["evidence"], state["proposal"], decision, state["draft"])
         self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
         return self.status(run)

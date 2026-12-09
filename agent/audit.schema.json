@@ -255,7 +255,7 @@
         "approver": {"$ref": "#/$defs/persona"},
         "seen": {"$ref": "#/$defs/sealed"},
         "decision": {"enum": ["approved", "rejected"]},
-        "posting": {"description": "The ERP's reference to the posted entry.", "$ref": "#/$defs/token"},
+        "posting": {"description": "The ERP's reference to the entry the approval posts, recorded before it posts.", "$ref": "#/$defs/token"},
         "signature": {
           "description": "The approver's Ed25519 signature over approver, at and the SHA-256 of the proposal (workflow/approval.py); only on an approval.",
           "type": "string",

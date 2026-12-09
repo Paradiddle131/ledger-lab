@@ -50,8 +50,14 @@ def sign(key: Ed25519PrivateKey, approver: str, proposal: Mapping[str, Any]) -> 
 def verify(
     approvers: Mapping[str, Ed25519PublicKey], decision: Decision, proposal: Mapping[str, Any]
 ) -> None:
+    """Refuses an unnamed approver or the requester; an approval also needs its signature over
+    this proposal. A rejection is unsigned."""
     if decision.approver not in approvers:
         raise Refused(f"{decision.approver!r} is not a named approver")
+    if decision.approver == proposal["requester"]["persona"]:
+        raise Refused("the requester cannot decide their own proposal")
+    if not decision.approved:
+        return
     try:
         approvers[decision.approver].verify(
             bytes.fromhex(decision.signature),
@@ -61,5 +67,3 @@ def verify(
         raise Refused("the approval's signature does not match") from None
     if decision.seen != seen(proposal):
         raise Refused("the proposal changed after it was approved")
-    if decision.approver == proposal["requester"]["persona"]:
-        raise Refused("the requester cannot approve their own proposal")
