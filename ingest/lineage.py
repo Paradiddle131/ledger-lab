@@ -1,7 +1,8 @@
 """Sends OpenLineage events where the environment says, so the backend is configuration.
 
 `OPENLINEAGE_URL` names a server (Marquez, a catalog); `OPENLINEAGE__TRANSPORT__TYPE=file` with
-`..._LOG_FILE_PATH` and `..._APPEND=true` appends JSON lines. Only these variables count: with
+`..._LOG_FILE_PATH` and `..._APPEND=true` appends JSON lines; events name the project, so keep
+the file out of the tree or under the ignored `logs/`. Only these variables count: with
 none set, nothing is sent. dbt sends its own when run as `dbt-ol`, from the same variables.
 """
 
@@ -19,11 +20,7 @@ PRODUCER = "urn:ledger-lab:ingest"
 
 def configured() -> bool:
     return any(
-        value
-        and (
-            key in ("OPENLINEAGE_URL", "OPENLINEAGE_CONFIG")
-            or key.startswith("OPENLINEAGE__TRANSPORT")
-        )
+        value and (key == "OPENLINEAGE_URL" or key.startswith("OPENLINEAGE__TRANSPORT"))
         for key, value in os.environ.items()
     )
 

@@ -53,15 +53,19 @@ def test_a_lineage_transport_that_fails_stops_no_load(
     assert capsys.readouterr().err.count("lineage: not sent") == 2
 
 
-def test_with_no_transport_set_a_load_makes_no_client(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("empty", [None, ""])
+def test_with_no_transport_set_a_load_makes_no_client(
+    monkeypatch: pytest.MonkeyPatch, empty: str | None
+) -> None:
     for key in [k for k in os.environ if k.startswith("OPENLINEAGE")]:
         monkeypatch.delenv(key)
-
-    def refused() -> None:
-        raise AssertionError("a client was made with no transport set")
-
-    monkeypatch.setattr(lineage, "OpenLineageClient", refused)
+    if empty is not None:
+        monkeypatch.setenv("OPENLINEAGE_URL", empty)
+        monkeypatch.setenv("OPENLINEAGE__TRANSPORT__TYPE", empty)
+    made: list[None] = []
+    monkeypatch.setattr(lineage, "OpenLineageClient", lambda: made.append(None))
     load(LANDED, ENV, Bq(), bucket_holding(*LANDED))
+    assert made == []
 
 
 def test_dbt_ol_traces_a_mart_to_the_models_it_is_built_from(
