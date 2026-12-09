@@ -1785,3 +1785,13 @@ def test_a_failed_load_keeps_its_error_when_the_lock_cannot_be_released(
         load(LANDED, ENV, bq, fs)
     assert f"delete {LOCK} by hand once nothing runs" in "".join(caught.value.__notes__)
     assert locked(fs)
+
+
+def test_main_prints_a_failed_load_and_the_lock_it_left(capsys: pytest.CaptureFixture[str]) -> None:
+    bq, fs = Bq(), bucket_holding(*LANDED)
+    bq.fail_on = "load"
+    refusing_the_lock(fs)
+    assert main(list(LANDED), ENV, bq, fs) == 1
+    err = capsys.readouterr().err
+    assert "load: cannot load" in err
+    assert f"delete {LOCK} by hand once nothing runs" in err

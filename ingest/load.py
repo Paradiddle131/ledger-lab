@@ -448,7 +448,7 @@ def main(
     try:
         tables = load(argv, env, run, fs)
     except LoadError as error:
-        print(f"load: {error}", file=sys.stderr)
+        print("\n".join([f"load: {error}", *getattr(error, "__notes__", [])]), file=sys.stderr)
         return 1
     for t in tables:
         print(f"{t.table}: {t.rows} rows, {t.bytes} bytes, {len(t.columns)} columns, from {t.name}")
