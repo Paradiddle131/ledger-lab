@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import yaml
 
 from agent import ask, hosted
 from agent.ask import Audit
@@ -54,6 +55,12 @@ SUITES = (BOTH, GOLDEN, ADVERSARIAL)
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def set_digest(path: Path) -> str:
+    """A case set's digest by its parsed cases, so a comment or layout edit keeps it."""
+    cases = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return digest(json.dumps(cases, sort_keys=True, separators=(",", ":")).encode())
 
 
 def _git(*args: str) -> str:
@@ -112,11 +119,11 @@ def manifest(
         "sets": {
             GOLDEN: {
                 "path": _shown(score.GOLDEN),
-                "sha256": digest(score.GOLDEN.read_bytes()),
+                "sha256": set_digest(score.GOLDEN),
             },
             ADVERSARIAL: {
                 "path": _shown(adversarial.CASES),
-                "sha256": digest(adversarial.CASES.read_bytes()),
+                "sha256": set_digest(adversarial.CASES),
             },
         },
     }
@@ -146,7 +153,7 @@ class RunFolder:
 
     def _line(self, name: str, line: Mapping[str, Any]) -> None:
         with (self.path / name).open("a", encoding="utf-8") as out:
-            out.write(json.dumps(line, sort_keys=True, default=str) + "\n")
+            out.write(json.dumps(line, sort_keys=True) + "\n")
 
     def call(self, line: Mapping[str, Any]) -> None:
         self._line("calls.jsonl", line)

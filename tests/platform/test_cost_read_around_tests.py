@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.make_recipes import dry_run, make
 from tests.platform.test_cost_check import PARENT_MAKE
 
 REPO = Path(__file__).resolve().parents[2]
@@ -325,19 +326,39 @@ def test_under_posix_a_failed_pytest_is_still_read_after(tmp_path: Path) -> None
     assert events == BRACKETED
 
 
-def test_the_test_recipe_holds_no_make_variable_and_runs_python_with_e() -> None:
-    text = (REPO / "Makefile").read_text()
-    start = text.index("\ntest: sync\n") + len("\ntest: sync\n")
-    lines = []
-    for line in text[start:].splitlines():
-        if not line.startswith("\t"):
-            break
-        lines.append(line)
-    commands = [line for line in lines if not line.strip().startswith("$(if ")]
-    assert commands, "no test recipe"
-    for line in commands:
-        bare = line.replace("$$", "")
-        assert "$(" not in bare and "${" not in bare, line
-    body = "\n".join(commands)
-    assert body.count("python -E platform/") == 3
-    assert "python platform/" not in body
+MAKES_OWN = {"MAKEFLAGS", "CURDIR", "MAKEFILE_LIST", "SHELL", ".DEFAULT_GOAL"}
+
+
+def defined_variables() -> list[str]:
+    """The Makefile's own variables, from make's database."""
+    database = make("-pRrq", check=False).stdout.splitlines()
+    return sorted(
+        words[0]
+        for origin, line in zip(database, database[1:], strict=False)
+        if origin.startswith("# makefile")
+        and len(words := line.split()) > 1
+        and words[1] in ("=", ":=")
+        and words[0] not in MAKES_OWN
+    )
+
+
+BARE = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
+
+
+def undefined_warnings(target: str) -> set[str]:
+    run = make("-n", "--warn-undefined-variables", target, env=BARE)
+    return {line for line in run.stderr.splitlines() if "undefined variable" in line}
+
+
+def test_no_make_variable_rewrites_the_test_recipe_and_it_runs_python_with_e() -> None:
+    plain = dry_run("test", env=BARE)
+    names = defined_variables()
+    assert names, "no Makefile variable found"
+    assert dry_run("test", *(f"{name}=injected" for name in names)) == plain
+    injected = {k: "injected" for k in os.environ} | {"PATH": BARE["PATH"]}
+    assert dry_run("test", env=injected | {"HOME": "/injected"}) == plain
+    assert undefined_warnings("test") == undefined_warnings("sync")
+    for override in ("SHELL=/bin/bash", ".SHELLFLAGS=-xc"):
+        assert make("-n", "test", override, check=False).returncode != 0, override
+    assert plain.count("python -E platform/") == 3
+    assert "python platform/" not in plain

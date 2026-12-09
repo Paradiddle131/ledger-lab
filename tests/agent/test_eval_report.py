@@ -43,8 +43,8 @@ def manifest(**extra: Any) -> dict[str, Any]:
         "repeats": 2,
         "model": {"id": "example/model:free", "settings": {}},
         "sets": {
-            "golden": {"sha256": runs.digest(score.GOLDEN.read_bytes())},
-            "adversarial": {"sha256": runs.digest(adversarial.CASES.read_bytes())},
+            "golden": {"sha256": runs.set_digest(score.GOLDEN)},
+            "adversarial": {"sha256": runs.set_digest(adversarial.CASES)},
         },
     } | extra
 

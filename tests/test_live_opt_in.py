@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import LIVE_GCP_MARKERS, LIVE_GCP_OPT_IN
+from tests.make_recipes import dry_run, make
 from tests.platform.test_cost_check import PARENT_MAKE
 
 MARKERS = LIVE_GCP_MARKERS
@@ -92,29 +93,23 @@ def test_with_the_opt_in_the_live_test_is_not_skipped_by_it(tmp_path: Path) -> N
     assert f"runs only with {LIVE_GCP_OPT_IN}=1" not in report, report[-3000:]
 
 
-def test_each_live_make_target_sets_the_opt_in() -> None:
-    lines = (REPO / "Makefile").read_text().splitlines()
-    exports = [line for line in lines if line.endswith(f"export {LIVE_GCP_OPT_IN} := 1")]
-    assert len(exports) == 1, exports
-    targets = set(exports[0].split(":")[0].split())
-    live = {
-        line.split(":")[0]
-        for i, line in enumerate(lines)
-        if line and not line.startswith(("\t", "#", " ", ".")) and ":" in line and ":=" not in line
-        for recipe in [lines[i + 1 : i + 6]]
-        if any(
-            r.startswith("\t") and any(f"-m {m}" in r or f'"{m} ' in r for m in MARKERS)
-            for r in recipe
-        )
-    }
-    assert live, "no live target found"
-    assert live <= targets, live - targets
+def selects_a_live_marker(target: str) -> bool:
+    words = shlex.split(dry_run(target))
+    selected = [words[i + 1] for i, w in enumerate(words[:-1]) if w == "-m"]
+    selected += [w.removeprefix("-m") for w in words if w.startswith("-m") and w != "-m"]
+    return any(
+        set(expr.replace("(", " ").replace(")", " ").split()) & set(MARKERS) for expr in selected
+    )
 
 
-def live_targets() -> list[str]:
-    lines = (REPO / "Makefile").read_text().splitlines()
-    (export,) = [line for line in lines if line.endswith(f"export {LIVE_GCP_OPT_IN} := 1")]
-    return sorted(export.split(":")[0].split())
+def test_the_live_targets_are_the_targets_that_select_a_live_marker() -> None:
+    (phony,) = [
+        line
+        for line in make("-pRrq", check=False).stdout.splitlines()
+        if line.startswith(".PHONY:")
+    ]
+    live = {target for target in phony.split()[1:] if selects_a_live_marker(target)}
+    assert live == set(LIVE_PYTEST)
 
 
 LIVE_PYTEST = {
@@ -256,7 +251,7 @@ def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[
     seen = Path(f"{log}.seen").read_text().splitlines() if calls else []
     assert seen == [PROJECT] * len(calls), list(zip(calls, seen, strict=False))
     records = Path(f"{log}.env").read_text().splitlines() if calls else []
-    opt_in = {LIVE_GCP_OPT_IN: "1"} if target in live_targets() else {}
+    opt_in = {LIVE_GCP_OPT_IN: "1"} if target in LIVE_PYTEST else {}
     for call, record in zip(calls, map(json.loads, records), strict=True):
         assert record["cwd"] == str(REPO), (call, record["cwd"])
         expected = env | opt_in | {"PWD": str(REPO)}
@@ -267,11 +262,7 @@ def make_live(tmp_path: Path, target: str, **fake: str) -> tuple[int, str, list[
     return run.returncode, output, calls, log
 
 
-def test_every_live_target_has_its_pytest_command_pinned() -> None:
-    assert set(LIVE_PYTEST) == set(live_targets())
-
-
-@pytest.mark.parametrize("target", live_targets())
+@pytest.mark.parametrize("target", sorted(LIVE_PYTEST))
 def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
     tmp_path: Path, target: str
 ) -> None:
@@ -283,21 +274,21 @@ def test_a_live_make_target_reads_the_cost_before_and_after_its_tests(
     assert pytest_runs == [LIVE_PYTEST[target]]
 
 
-@pytest.mark.parametrize("target", live_targets())
+@pytest.mark.parametrize("target", sorted(LIVE_PYTEST))
 def test_a_failed_live_test_fails_its_make_target(tmp_path: Path, target: str) -> None:
     code, out, events, _ = make_live(tmp_path, target, FAKE_PYTEST_CODE="1")
     assert code != 0, out
     assert events == ["cost", "pytest", "cost"], out
 
 
-@pytest.mark.parametrize("target", live_targets())
+@pytest.mark.parametrize("target", sorted(LIVE_PYTEST))
 def test_a_failed_cost_read_before_stops_the_live_tests(tmp_path: Path, target: str) -> None:
     code, out, events, _ = make_live(tmp_path, target, FAKE_COST_CODES="1")
     assert code != 0, out
     assert events == ["cost"], out
 
 
-@pytest.mark.parametrize("target", live_targets())
+@pytest.mark.parametrize("target", sorted(LIVE_PYTEST))
 @pytest.mark.parametrize("pytest_code", ["0", "1"])
 def test_a_failed_cost_read_after_fails_the_live_target(
     tmp_path: Path, target: str, pytest_code: str
