@@ -29,6 +29,12 @@ controls:
       - tests/access/test_review.py::test_a_planted_conflict_fails_the_duty_check
       - tests/access/test_review.py::test_no_persona_holds_a_conflicting_pair
     status: implemented
+  - id: approvals-are-signed
+    layer: Identity and delegation
+    owner: approver
+    asserts: "An entry posts only on an approval signed with a named approver's own key over exactly what they saw; a forged, altered or requester's approval posts nothing."
+    proven_by: [tests/workflow/test_approval.py::test_a_bad_approval_is_refused_and_nothing_posts]
+    status: implemented
   - id: warehouse-enforces-visibility
     layer: Data access
     owner: group-controller
