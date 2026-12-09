@@ -251,6 +251,8 @@ def fetch(name: str, landing: Path | Bucket) -> Path | str:
     sources = load_sources(SOURCES)
     if name not in sources:
         raise SourcesError(f"no source named {name!r} in {SOURCES}")
+    if any(name.startswith(f"{s}-") for s in SET_STEPS):
+        raise SourcesError(f"{name} is a member of a set: fetch the set, whose step it needs")
     entry = sources[name]
     step = STEPS.get(name)
     if entry["names_people"] and step is None:

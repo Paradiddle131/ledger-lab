@@ -25,6 +25,8 @@
         "additionalProperties": false,
         "required": ["sha256", "licence", "publisher", "names_people"],
         "oneOf": [{"required": ["url"]}, {"required": ["query"]}],
+        "if": {"properties": {"names_people": {"const": false}}},
+        "then": {"required": ["no_people"]},
         "properties": {
           "url": {
             "$ref": "#/$defs/link",
@@ -54,6 +56,10 @@
           "names_people": {
             "description": "Whether the source names individuals; one that does lands only through its step, never as published.",
             "type": "boolean"
+          },
+          "no_people": {
+            "$ref": "#/$defs/text",
+            "description": "For a source that names no individuals: why its landed columns hold none, for a reviewer to check."
           }
         }
       }
