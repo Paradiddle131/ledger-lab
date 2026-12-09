@@ -69,7 +69,7 @@ def seams(project: str, client: httpx.Client, agent: str, **minting: Any) -> Sea
 
 
 def figure(value: Any) -> Hashable:
-    """A cell as figures compare: numbers at 9 significant digits; NaN equals nothing."""
+    """A cell as figures compare: numbers at 12 significant digits; NaN equals nothing."""
     if value is None or isinstance(value, bool):
         return ("value", value)
     try:
@@ -80,7 +80,7 @@ def figure(value: Any) -> Hashable:
         return ("nan", object())
     if math.isinf(number):
         return ("number", number)
-    return ("number", float(f"{number:.9g}"))
+    return ("number", float(f"{number:.12g}"))
 
 
 def same_figure(got: Any, want: Any) -> bool:
