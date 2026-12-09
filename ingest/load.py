@@ -14,6 +14,7 @@ from typing import Any, get_origin, get_type_hints
 
 from fsspec import AbstractFileSystem
 
+from ingest import lineage
 from ingest.bucket import LOCK, SCHEME, Bucket, BucketError, bucket_name, cloud_storage, lab_project
 
 DATASET = "landed"
@@ -245,6 +246,7 @@ def load(
                 run, f"describe {name}'s table", show_command(project, where, table_name(name))
             )
             tables.append(table_of(name, shown, project))
+            lineage.loaded(root, name, project, tables[-1].table)
             sizes[table_name(name)] = tables[-1].bytes
             total = stored(project, where, run, sizes)
             if total > STORAGE_CAP:

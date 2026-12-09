@@ -45,6 +45,7 @@ dev = [
   "langgraph==1.3.0",
   "langgraph-checkpoint-postgres==3.2.1",
   "cryptography==50.0.2",
+  "openlineage-dbt==1.55.0",
 ]
 
 [tool.uv]

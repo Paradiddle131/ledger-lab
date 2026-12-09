@@ -2,7 +2,7 @@
 
 ledger-lab turns real public spending records into governed data products, and puts an AI data agent in front of them that answers only what the asker may see.
 This page is the map: what the parts are, how data moves between them, and the few rules that shape everything else.
-Code and its tests are the detail; decisions and their history live on the tracker and in pull requests.
+Decisions and their history live on the tracker and in pull requests.
 
 ## Data flow
 
@@ -13,11 +13,13 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
                                                  access/ decides who sees which rows and columns
 ```
 
-1. **Ingest.** `ingest/fetch.py` downloads each source listed in `ingest/sources.yaml`, checks its SHA-256 against the pinned value, runs the source's own step (reshape, hash people's names) and lands the result as a file.
-2. **Load.** Landed files sit in a local folder or a Cloud Storage bucket; `ingest/load.py` loads each into the warehouse's `landed` dataset.
+1. **Ingest.** `ingest/fetch.py` downloads each source in `ingest/sources.yaml`, checks its pinned SHA-256, runs its step (reshape, hash people's names) and lands a file.
+2. **Load.** Landed files sit locally or in a Cloud Storage bucket; `ingest/load.py` loads each into the warehouse's `landed` dataset.
 3. **Model.** A dbt project in `models/` builds staging, intermediate, reference and mart layers. Marts are the data products: `payments`, `group_totals` and `budget_against_outturn`.
 4. **Govern.** `semantics/` defines the finance metrics (MetricFlow), a glossary and verified queries. `access/` compiles who may read what.
 5. **Answer.** `agent/` takes a question from a persona, runs governed metric queries as that persona, and returns an answer whose every figure is cited.
+
+Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points: a file now, a server by configuration (`ingest/lineage.py`).
 
 ## Sources
 
