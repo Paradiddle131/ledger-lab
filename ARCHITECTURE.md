@@ -76,7 +76,7 @@ Evals in `agent/evals/` play a golden set and adversarial cases through the same
 
 ## Rules that shape the design
 
-- **Zero cost.** Only free-tier GCP services in free-tier regions, and only free models. `platform/cost_check.py` reads the month's cost before and after every GCP step and fails above zero; the budget, quotas and a kill switch are in `platform/gcp/`.
+- **Zero cost.** Only free-tier GCP services in free-tier regions, and only free models. `platform/cost_check.py` reads the month's cost before and after every GCP step and fails on any cost but zero; the budget, quotas and a kill switch are in `platform/gcp/`.
 - **The lab's own project only.** `platform/gcp_project.py` is the single place that names the GCP project, from `LEDGER_LAB_GCP_PROJECT`. A session that also carries `GCP_PROJECT` belongs to someone else, and nothing calls GCP there.
 - **Public repository.** No data, secret or identifier is committed; configuration comes from the environment. `make scan` and `make fresh-clone` check it.
 - **People are hashed.** A payee who may be a person is replaced by a keyed hash before anything is written.

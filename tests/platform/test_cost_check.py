@@ -829,11 +829,12 @@ def test_a_query_the_dry_run_puts_above_the_cap_is_not_run() -> None:
     assert [c for c in gcp.calls if c[0] == "bq" and "--dry_run" not in c] == []
 
 
-def test_any_cost_above_zero_fails() -> None:
-    code, out = check(ENV, FakeGCP(cost="0.01"))
+@pytest.mark.parametrize(("cost", "side"), [("0.01", "above"), ("-0.01", "below")])
+def test_any_cost_but_zero_fails(cost: str, side: str) -> None:
+    code, out = check(ENV, FakeGCP(cost=cost))
     assert code != 0
-    assert "0.01 EUR" in out
-    assert "above 0.00 EUR" in out
+    assert f"{cost} EUR" in out
+    assert f"{side} 0.00 EUR" in out
     assert out.splitlines()[-1].startswith("cost-check: failed")
 
 
