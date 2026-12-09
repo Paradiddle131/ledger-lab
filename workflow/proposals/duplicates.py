@@ -1,0 +1,92 @@
+"""Likely duplicate payments, each a proposal to hold the later one for review.
+
+`flags` pairs a vendor's payments that one rule or more matches: `same_reference` (one voucher)
+or `same_amount_close_dates` (one amount, paid within `CLOSE_DAYS`). Rows the warehouse marks
+`is_repeat` are left out: it already counts them once. `proposal` turns a flag into a workflow
+proposal."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import duckdb
+
+CLOSE_DAYS = 30
+RULES = ("same_reference", "same_amount_close_dates")
+PAIRS = """
+with payments as (
+    select payment_key, vendor_name, amount, payment_date, document_number
+    from int_chicago__payments
+    where not is_repeat
+),
+pairs as (
+    select
+        first.payment_key as first_key,
+        later.payment_key as later_key,
+        later.vendor_name,
+        later.amount,
+        later.payment_date,
+        coalesce(
+            first.document_number = later.document_number
+            and later.document_number <> 'Multiple', false
+        ) as same_reference,
+        coalesce(
+            first.amount = later.amount
+            and date_diff('day', first.payment_date, later.payment_date) <= ?, false
+        ) as same_amount_close_dates
+    from payments as first
+    join payments as later
+        on first.vendor_name = later.vendor_name
+        and (first.payment_date, first.payment_key) < (later.payment_date, later.payment_key)
+)
+select * from pairs
+where same_reference or same_amount_close_dates
+order by payment_date, later_key, first_key
+"""
+
+
+@dataclass(frozen=True)
+class Flag:
+    payment: str
+    earlier: tuple[str, ...]
+    vendor: str
+    amount: str
+    paid_on: str
+    rules: tuple[str, ...]
+
+
+def flags(warehouse: Path) -> list[Flag]:
+    """One flag per payment: every earlier payment it matches, and every rule that matched."""
+    with duckdb.connect(str(warehouse), read_only=True) as db:
+        rows = db.execute(PAIRS, [CLOSE_DAYS]).fetchall()
+    found: dict[str, Flag] = {}
+    for first, later, vendor, amount, paid_on, *hits in rows:
+        rules = {rule for rule, hit in zip(RULES, hits, strict=True) if hit}
+        if flag := found.get(later):
+            rules |= set(flag.rules)
+            earlier = (*flag.earlier, first)
+        else:
+            earlier = (first,)
+        found[later] = Flag(
+            later,
+            earlier,
+            vendor,
+            format(amount.normalize(), "f"),
+            paid_on.isoformat(),
+            tuple(rule for rule in RULES if rule in rules),
+        )
+    return list(found.values())
+
+
+def proposal(flag: Flag, requester: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "kind": "hold_duplicate_payment",
+        "requester": dict(requester),
+        "payment": flag.payment,
+        "earlier": list(flag.earlier),
+        "vendor": flag.vendor,
+        "amount": flag.amount,
+        "paid_on": flag.paid_on,
+        "rules": list(flag.rules),
+    }
