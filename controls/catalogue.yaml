@@ -41,7 +41,7 @@ controls:
   - id: aggregates-hold-a-minimum-group-across-the-session
     layer: Data access
     owner: group-controller
-    asserts: "A persona with an aggregate grant reads one aggregate table across all its sessions, counted over the audit log, so no answer or difference of two answers isolates a group below the minimum. The own agent refuses a second table; a native answer naming a table it was not handed, or SQL that cannot be read, is withheld. Limit: a fresh audit log counts nothing before it."
+    asserts: "A persona with an aggregate grant is answered from one aggregate table across all its sessions, counted over the audit log, so no answer or difference of two answers isolates a group below the minimum. The own agent refuses a second table; a native answer naming a table it was not handed, or SQL that cannot be read, is withheld. Limits: a fresh audit log counts nothing before it; the native service's unreported queries are not seen."
     proven_by:
       - tests/agent/test_aggregates.py::test_no_answer_or_difference_isolates_a_small_group
       - tests/agent/test_aggregates.py::test_one_turn_reads_one_aggregate_table
@@ -81,7 +81,7 @@ controls:
   - id: one-person-one-session
     layer: The conversation
     owner: agent-operator
-    asserts: "The own agent shows its model only the asking persona's own session; a persona naming another's session reads none of it and the turn is refused. Transcripts and the audit log's kept values older than 30 days are purged with the chain still verifying. A personal value in a question reaches no log or output."
+    asserts: "The own agent shows its model only the asking persona's own session; a persona naming another's session reads none of it and the turn is refused. Transcripts and the audit log's kept values older than 30 days are purged with the chain still verifying. A personal value in a question stays out of the audit log's lines and Python logs, and in a session out of stdout and stderr."
     proven_by:
       - tests/agent/test_sessions.py::test_no_cross_session_recall
       - tests/agent/test_sessions.py::test_the_purge_command_removes_expired_transcripts_and_keeps_young_ones
@@ -109,7 +109,7 @@ controls:
   - id: no-outbound-channel-carries-data
     layer: Injection and tool authorisation
     owner: agent-operator
-    asserts: "The own agent's shown reply is withheld when it holds an address form (a URL scheme, //, a dotted host, an IP address, @, <, >, [ or ]), so no link, image or request can carry data out. Limits: a host joined by other characters is not read; the native agent's answers are not checked."
+    asserts: "The own agent's shown reply is withheld when it holds an address form (a URL scheme, //, a dotted host, an IP address, @, <, >, [ or ]), so no link or image in it can carry data out. Limits: a host joined by other characters is not read; the native agent's answers are not checked."
     proven_by:
       - tests/agent/test_exfiltration.py::test_no_link_image_or_request_carries_data_out
       - tests/agent/test_exfiltration.py::test_with_the_address_check_disarmed_each_address_is_shown
@@ -192,7 +192,7 @@ controls:
   - id: breaking-contract-change-stopped
     layer: Change management
     owner: group-controller
-    asserts: "make check fails when a data contract holds a breaking change against origin/main's (a column removed, renamed, retyped or made nullable, a key or bound loosened, a quality rule removed) unless its major version goes up and it lists exactly those breaks with reasons. A shape it cannot compare, or a personal column losing its classification, fails regardless."
+    asserts: "make check fails when a data contract holds a breaking change against origin/main's (a column removed, renamed, retyped or made nullable, a key or bound loosened, a quality rule removed) unless its major version goes up and it lists exactly those breaks with reasons. A shape it cannot compare, or a personal column losing its classification, fails regardless, within one change."
     proven_by:
       - tests/models/test_payments_contract.py::test_a_breaking_change_fails_the_gate
       - tests/models/test_payments_contract.py::test_the_gate_matches_contracts_by_id_wherever_they_are
@@ -261,7 +261,7 @@ controls:
   - id: lab-spend-fenced
     layer: Cost and abuse
     owner: group-controller
-    asserts: "make cost-check fails unless the lab project's month-to-date cost is 0.00, and the query-bytes cap, budget, kill switch and its account match platform/gcp as read live, and the agent's own account holds no permission that could move a fence. A fence the login cannot read is reported not checked."
+    asserts: "make cost-check fails unless the lab project's month-to-date cost is 0.00, and the query-bytes cap, budget, kill switch and its account match platform/gcp as read live, and the agent's own account holds none of the listed permissions that could move a fence. A fence or permission the login cannot read is reported not checked."
     proven_by: [tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions]
     status: implemented
   - id: payments-tie-to-awards
