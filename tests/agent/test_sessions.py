@@ -5,20 +5,14 @@ Store tests run on the stack in a per-test schema (`make stack-test`); the purge
 tests need no database."""
 
 import logging
-import os
-import shutil
-import subprocess
-import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import duckdb
-import psycopg
 import pytest
 import yaml
-from psycopg import sql
 
 from agent import ask as ask_module
 from agent import sessions as sessions_module
@@ -33,6 +27,7 @@ from agent.audit import (
 )
 from agent.model import Exchange, Reply, ToolCall, Turn, model_from_config
 from agent.sessions import RETENTION, Conversation, ForeignSession, Sessions
+from tests.stack import stack_database
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 REPO = Path(__file__).resolve().parents[2]
@@ -60,38 +55,10 @@ class Recorder:
         return self._model.step(turn)
 
 
-def compose(*args: str) -> str:
-    docker = shutil.which("docker")
-    assert docker is not None, "the live session tests need the Docker CLI"
-    done = subprocess.run(
-        [docker, "compose", *args], capture_output=True, text=True, check=False, env=os.environ
-    )
-    assert done.returncode == 0, done.stderr
-    return done.stdout.strip()
-
-
 @pytest.fixture
 def libpq(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    if "COMPOSE_PROJECT_NAME" not in os.environ:
-        pytest.fail("run the live session tests through `make stack-test`")
-    environment = yaml.safe_load(compose("config", "--format", "json"))["services"]["db"]
-    host, _, port = compose("port", "db", "5432").rpartition(":")
-    schema = f"test_{uuid.uuid4().hex}"
-    for name, value in {
-        "PGHOST": host,
-        "PGPORT": port,
-        "PGUSER": environment["environment"]["POSTGRES_USER"],
-        "PGPASSWORD": environment["environment"]["POSTGRES_PASSWORD"],
-        "PGDATABASE": "agent_sessions",
-    }.items():
-        monkeypatch.setenv(name, value)
-    with psycopg.connect(autocommit=True) as admin:
-        admin.execute(sql.SQL("create schema {}").format(sql.Identifier(schema)))
-        monkeypatch.setenv("PGOPTIONS", f"-c search_path={schema}")
-        try:
-            yield schema
-        finally:
-            admin.execute(sql.SQL("drop schema {} cascade").format(sql.Identifier(schema)))
+    with stack_database(monkeypatch, "agent_sessions") as schema:
+        yield schema
 
 
 @pytest.fixture

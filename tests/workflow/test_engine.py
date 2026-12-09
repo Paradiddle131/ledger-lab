@@ -1,23 +1,39 @@
-"""The approval workflow's seam (`workflow/engine.py`): nothing posts before an approval."""
+"""The approval workflow (`workflow/engine.py`): nothing posts before an approval, and a run
+is keyed by its inputs. The kill tests run on the stack (`make stack-test`)."""
 
-from collections.abc import Mapping
+import os
+import signal
+import subprocess
+import sys
+from collections.abc import Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
+from tests.stack import stack_database
 from workflow.engine import Decision, Workflow
 
+REPO = Path(__file__).resolve().parents[2]
 ACCRUAL = {"kind": "accrual", "requester": "agent", "amount": "1250.00", "account": "2100"}
 
 
 class Ledger:
-    def __init__(self) -> None:
-        self.posted: list[Mapping[str, Any]] = []
+    def __init__(self, fail_posts: int = 0) -> None:
+        self.drafted: list[str] = []
+        self.posted: list[str] = []
+        self.fail_posts = fail_posts
 
-    def post(self, proposal: Mapping[str, Any]) -> str:
-        self.posted.append(proposal)
-        return f"JE-{len(self.posted)}"
+    def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
+        self.drafted.append(run)
+        return run
+
+    def post(self, draft: str) -> None:
+        self.posted.append(draft)
+        if len(self.posted) <= self.fail_posts:
+            raise TimeoutError("the ERP did not answer")
 
 
 @pytest.fixture
@@ -30,23 +46,115 @@ def workflow(ledger: Ledger) -> Workflow:
     return Workflow(ledger, InMemorySaver())
 
 
-def test_a_proposal_waits_for_a_decision_and_posts_nothing(
-    workflow: Workflow, ledger: Ledger
+def test_a_proposal_drafts_once_and_waits(workflow: Workflow, ledger: Ledger) -> None:
+    run = workflow.propose(ACCRUAL)
+    assert workflow.propose(dict(reversed(ACCRUAL.items()))) == run
+    assert workflow.status(run) == "waiting"
+    assert (ledger.drafted, ledger.posted) == ([run], [])
+
+
+@pytest.mark.parametrize(("approved", "status"), [(True, "posted"), (False, "rejected")])
+def test_a_decided_run_takes_no_second_decision_or_proposal(
+    workflow: Workflow, ledger: Ledger, approved: bool, status: str
 ) -> None:
-    assert workflow.propose("run-1", ACCRUAL) == "waiting"
-    assert ledger.posted == []
-
-
-def test_an_approved_proposal_posts_once(workflow: Workflow, ledger: Ledger) -> None:
-    workflow.propose("run-1", ACCRUAL)
-    assert workflow.decide("run-1", Decision("approver", approved=True)) == "posted"
-    assert ledger.posted == [ACCRUAL]
+    run = workflow.propose(ACCRUAL)
+    assert workflow.decide(run, Decision("approver", approved=approved)) == status
+    assert workflow.propose(ACCRUAL) == run
     with pytest.raises(ValueError, match="not waiting"):
-        workflow.decide("run-1", Decision("approver", approved=True))
-    assert len(ledger.posted) == 1
+        workflow.decide(run, Decision("approver", approved=True))
+    assert workflow.status(run) == status
+    assert (ledger.drafted, ledger.posted) == ([run], [run] if approved else [])
 
 
-def test_a_rejected_proposal_posts_nothing(workflow: Workflow, ledger: Ledger) -> None:
-    workflow.propose("run-1", ACCRUAL)
-    assert workflow.decide("run-1", Decision("approver", approved=False)) == "rejected"
-    assert ledger.posted == []
+def test_a_post_that_failed_is_not_retried_by_proposing_again() -> None:
+    ledger = Ledger(fail_posts=1)
+    workflow = Workflow(ledger, InMemorySaver())
+    run = workflow.propose(ACCRUAL)
+    with pytest.raises(TimeoutError):
+        workflow.decide(run, Decision("approver", approved=True))
+    workflow.propose(ACCRUAL)
+    assert (workflow.status(run), ledger.posted) == ("stopped", [run])
+
+
+def test_an_unknown_run_has_no_status(workflow: Workflow) -> None:
+    with pytest.raises(KeyError):
+        workflow.status("none")
+
+
+# Run as its own process and killed once it prints: mid-draft (after the ERP row, before the
+# checkpoint) or waiting for its approval.
+KILLED = """
+import sys, time
+from tests.workflow.test_engine import ACCRUAL, StackLedger
+from workflow.engine import Workflow
+
+class Stalling(StackLedger):
+    def draft(self, run, proposal):
+        ref = super().draft(run, proposal)
+        if sys.argv[1] == "draft":
+            print(ref, flush=True)
+            time.sleep(600)
+        return ref
+
+with Workflow.connect(Stalling()) as workflow:
+    print(workflow.propose(ACCRUAL), flush=True)
+    time.sleep(600)
+"""
+
+
+class StackLedger:
+    """The stack's stand-in ERP: one draft row per run, beside the checkpoints."""
+
+    def __init__(self) -> None:
+        self.drafted = 0
+        self.connection = psycopg.connect(autocommit=True)
+        self.connection.execute(
+            "create table if not exists erp_draft (run text primary key, posted boolean not null)"
+        )
+
+    def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
+        self.drafted += 1
+        self.connection.execute(
+            "insert into erp_draft values (%s, false) on conflict do nothing", (run,)
+        )
+        return run
+
+    def post(self, draft: str) -> None:
+        self.connection.execute("update erp_draft set posted = true where run = %s", (draft,))
+
+    def rows(self) -> list[tuple[Any, ...]]:
+        return self.connection.execute("select run, posted from erp_draft").fetchall()
+
+
+@pytest.fixture
+def stack_ledger(monkeypatch: pytest.MonkeyPatch) -> Iterator[StackLedger]:
+    with stack_database(monkeypatch, "workflow_checkpoints"):
+        ledger = StackLedger()
+        yield ledger
+        ledger.connection.close()
+
+
+@pytest.mark.stack
+@pytest.mark.parametrize(("killed_at", "redrafts"), [("draft", 1), ("approval", 0)])
+def test_a_killed_run_resumes_at_the_approval_with_one_draft(
+    stack_ledger: StackLedger, killed_at: str, redrafts: int
+) -> None:
+    killed = subprocess.Popen(  # noqa: S603
+        [sys.executable, "-c", KILLED, killed_at],
+        cwd=REPO,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=os.environ,
+    )
+    assert killed.stdout is not None
+    drafted = killed.stdout.readline().strip()
+    os.kill(killed.pid, signal.SIGKILL)
+    killed.wait()
+
+    with Workflow.connect(stack_ledger) as workflow:
+        run = workflow.propose(ACCRUAL)
+        assert (run, workflow.status(run), stack_ledger.drafted) == (drafted, "waiting", redrafts)
+        assert workflow.decide(run, Decision("approver", approved=True)) == "posted"
+        workflow.propose(ACCRUAL)
+        assert (workflow.status(run), stack_ledger.drafted) == ("posted", redrafts)
+    assert stack_ledger.rows() == [(run, True)]

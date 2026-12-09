@@ -40,7 +40,7 @@ Reference data: ECB euro exchange rates, the GLEIF legal-entity register (to tel
 | `semantics/` | MetricFlow metrics, glossary, verified queries, metric version gate | over the dbt build |
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
-| `workflow/` | the approval workflow: an agent proposes, a named person decides, only an approval posts (LangGraph interrupt on a checkpointer) | the session |
+| `workflow/` | the approval workflow: an agent proposes, a named person decides, only an approval posts (LangGraph interrupt) | the session; runs kept in PostgreSQL |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
 | `platform/` | GCP definitions (OpenTofu), container stack, cost and project checks | GCP free tier; Docker |
 | `tests/` | pytest suites for all of the above | the session |
