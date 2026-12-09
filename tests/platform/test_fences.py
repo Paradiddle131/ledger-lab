@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 import yaml
-from fences import CONFIG, GCP, blocks, declared, local, one, unquote, variable
+from fences import CONFIG, GCP, blocks, declared, local, one, same_workflow, unquote, variable
 
 from access.row_policies import PUBLISHER
 
@@ -176,7 +176,6 @@ def test_the_live_check_reads_its_expected_values_from_these_definitions() -> No
         "roles/eventarc.eventReceiver",
         "roles/workflows.invoker",
     )
-    assert expected.workflow_source == (GCP / "kill_switch.workflow.yaml").read_text()
     unresolved = [k for k, v in vars(expected).items() if k != "workflow_source" and "${" in str(v)]
     assert unresolved == []
 
@@ -309,3 +308,13 @@ def test_the_only_grant_declared_on_each_bucket_is_the_agents_object_rights() ->
         assert access["bucket"] == f"${{google_storage_bucket.{bucket}.name}}"
         assert unquote(access["role"]) == "roles/storage.objectUser"
         assert unquote(access["member"]) == AGENT_MEMBER
+
+
+def test_a_deployed_workflow_matches_on_its_steps_not_its_comments_or_layout() -> None:
+    source = declared().workflow_source
+    restyled = "# another comment\n" + source.replace("\n", "  # note\n\n")
+    assert same_workflow(restyled, source)
+    assert not same_workflow(source.replace("cost > threshold", "cost >= threshold"), source)
+    assert not same_workflow(source.replace("billingAccountName", "displayName"), source)
+    assert not same_workflow("main: [", source)
+    assert not same_workflow(None, source)

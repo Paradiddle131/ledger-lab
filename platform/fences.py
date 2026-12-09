@@ -6,9 +6,20 @@ from pathlib import Path
 from typing import Any
 
 import hcl2
+import yaml
 
 GCP = Path(__file__).resolve().parent / "gcp"
 WORKFLOW_SOURCE = GCP / "kill_switch.workflow.yaml"
+
+
+def same_workflow(deployed: object, declared: str) -> bool:
+    """Whether two workflow sources parse to the same program: comments and layout do not count."""
+    if not isinstance(deployed, str):
+        return False
+    try:
+        return yaml.safe_load(deployed) == yaml.safe_load(declared)
+    except yaml.YAMLError:
+        return False
 
 
 def unquote(value: Any) -> Any:
