@@ -65,6 +65,7 @@ def test_only_an_approved_accrual_posts_with_its_reversal_next_month(
     rejected = proposal(requester, "2024-06", Decimal("1250.00"), "audit fieldwork")
     run = workflow.propose(rejected)
     assert workflow.propose(rejected) == run
+    accruals.draft(run, rejected)  # a rerun drafts nothing more: `entries` reads one move per ref
     unposted = [("2024-06-30", "draft", booked), ("2024-07-01", "draft", reversal)]
     assert entries(erp, run) == unposted
     assert workflow.decide(run, Decision("approver", False)) == "rejected"
