@@ -546,7 +546,7 @@ def test_a_download_that_may_name_people_never_touches_the_disk(
         fetch.fetch("payees", landing)
 
 
-def test_a_streamed_set_step_reads_its_downloads_as_files(
+def test_a_streamed_step_reads_its_downloads_as_files(
     site: Site,
     landing: Path,
     write_sources: Callable[..., Path],
@@ -555,9 +555,16 @@ def test_a_streamed_set_step_reads_its_downloads_as_files(
     monkeypatch.setitem(
         fetch.SET_STEPS, "spend", lambda files: b"".join(f.read() for f in files.values())
     )
-    monkeypatch.setattr(fetch, "STREAMED", frozenset({"spend"}))
-    write_sources(**{"spend-1": entry(f"{site.base}/file.csv", sha256(FILE))})
+    monkeypatch.setitem(fetch.STEPS, "payees", lambda file: file.read().upper())
+    monkeypatch.setattr(fetch, "STREAMED", frozenset({"spend", "payees"}))
+    write_sources(
+        **{
+            "spend-1": entry(f"{site.base}/file.csv", sha256(FILE)),
+            "payees": entry(f"{site.base}/file.csv", sha256(FILE), names_people=True),
+        }
+    )
     assert fetch.fetch_set("spend", landing)[0].read_bytes() == FILE
+    assert fetch.fetch("payees", landing).read_bytes() == FILE.upper()
 
 
 def test_a_slow_drip_server_fails_at_the_deadline(
