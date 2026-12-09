@@ -452,6 +452,16 @@ def test_a_source_that_names_people_without_a_step_is_refused_before_any_request
     assert everything_under(landing) == []
 
 
+def test_a_set_member_alone_is_refused_before_any_request(
+    site: Site, landing: Path, write_sources: Callable[..., Path]
+) -> None:
+    member = f"{next(iter(fetch.SET_STEPS))}-member"
+    write_sources(**{member: entry(f"{site.base}/file.csv", sha256(FILE))})
+    with pytest.raises(fetch.SourcesError, match="is a member of a set"):
+        fetch.fetch(member, landing)
+    assert site.requests == []
+
+
 def test_a_source_that_names_people_lands_only_its_step_output(
     site: Site,
     landing: Path,
