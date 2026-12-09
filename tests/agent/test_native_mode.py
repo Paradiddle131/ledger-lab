@@ -204,12 +204,11 @@ def test_past_the_free_window_nothing_is_minted_or_sent(fake: Fake, day: date) -
 
 def test_the_call_carries_the_personas_own_token_minted_through_the_agent(fake: Fake) -> None:
     fake.ask()
-    assert fake.mints == [
-        [
-            f"{AGENT_ID}@{PROJECT}.iam.gserviceaccount.com",
-            f"{CHICAGO}@{PROJECT}.iam.gserviceaccount.com",
-        ]
+    chain = [
+        f"{AGENT_ID}@{PROJECT}.iam.gserviceaccount.com",
+        f"{CHICAGO}@{PROJECT}.iam.gserviceaccount.com",
     ]
+    assert fake.mints == [chain, chain]
     (request,) = fake.requests
     assert (
         request.headers["authorization"]
@@ -221,7 +220,7 @@ def test_the_call_carries_the_personas_own_token_minted_through_the_agent(fake: 
 def test_each_call_mints_its_own_token(fake: Fake) -> None:
     fake.ask()
     fake.ask()
-    assert len(fake.mints) == 2
+    assert len(fake.mints) == 4
 
 
 def test_a_persona_the_catalogue_lacks_is_refused_before_the_mint(fake: Fake) -> None:
@@ -1161,7 +1160,10 @@ def test_a_dry_run_reports_what_bigquery_resolved() -> None:
             session.dry_run("SELECT 1", max_bytes_billed=MAX_BYTES_BILLED + 1)
 
 
-def test_the_native_agent_is_minted_the_one_scope_its_chat_api_documents() -> None:
+def test_the_native_chat_gets_cloud_platform_and_the_personas_jobs_bigquery_alone() -> None:
     fake = Fake()
     fake.ask()
-    assert fake.scopes == [["https://www.googleapis.com/auth/cloud-platform"]]
+    assert fake.scopes == [
+        ["https://www.googleapis.com/auth/cloud-platform"],
+        ["https://www.googleapis.com/auth/bigquery"],
+    ]

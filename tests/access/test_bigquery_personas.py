@@ -388,6 +388,7 @@ def test_the_mint_asks_iam_for_the_last_accounts_token_through_the_others_scoped
         (httpx.Response(200, json={"accessToken": "two words"}), "printed no single token"),
         (httpx.Response(200, text="not json"), "printed no single token"),
         (httpx.Response(200, json={"accessToken": None}), "printed no single token"),
+        (httpx.Response(200, json={"accessToken": 12345}), "printed no single token"),
         (httpx.ConnectError(f"cannot reach IAM for {PERSONA}"), "could not reach IAM"),
     ],
 )
@@ -399,6 +400,8 @@ def test_a_mint_iam_refuses_or_answers_oddly_names_no_account(
     with pytest.raises(PersonaQueryError) as refused:
         mint([PERSONA], client, run)
     assert str(refused.value) == f"minting the persona's token {words}"
+    assert refused.value.__cause__ is None
+    assert refused.value.__context__ is None or refused.value.__suppress_context__
 
 
 def test_a_failed_mint_reports_its_status_only() -> None:
@@ -424,7 +427,8 @@ def test_a_mint_that_times_out_or_cannot_run_names_no_account(
     with pytest.raises(PersonaQueryError) as refused:
         mint([PERSONA], NO_IAM, run)
     assert str(refused.value) == f"minting the persona's token {words}"
-    assert refused.value.__cause__ is None and refused.value.__suppress_context__
+    assert refused.value.__cause__ is None
+    assert refused.value.__context__ is None or refused.value.__suppress_context__
 
 
 @pytest.mark.parametrize("stdout", ["", "\n", "two tokens\n"])

@@ -355,19 +355,16 @@ def ask_native(
     body = chat_body(
         question, project, places, cap, system_instruction() if instruction is None else instruction
     )
-    token = mint(
-        chain(account, project, os.environ if env is None else env),
-        client,
-        run,
-        CLOUD_PLATFORM_SCOPE,
-    )
+    accounts = chain(account, project, os.environ if env is None else env)
     # httpx.Headers masks the Authorization value in its repr, which a traceback's locals show.
-    headers = httpx.Headers({"Authorization": f"Bearer {token}"})
+    # Only the chat API needs cloud-platform; the persona's own BigQuery jobs get BigQuery's scope.
+    headers = httpx.Headers(
+        {"Authorization": f"Bearer {mint(accounts, client, run, CLOUD_PLATFORM_SCOPE)}"}
+    )
     # Behind a proxy that swaps the token, the chat would run as another identity.
     connection = BigQueryConnection(
-        persona, project, PersonaSession(project, token, client), places
+        persona, project, PersonaSession(project, mint(accounts, client, run), client), places
     )
-    del token
     tagged = job_labels(NATIVE_AGENT, "none", 1) if labels is None else labels
     verify(connection, persona, known.access, tagged, ceilings, 0)
     url = ENDPOINT.format(project=quote(project, safe=""))

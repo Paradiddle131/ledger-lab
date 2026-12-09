@@ -80,11 +80,12 @@ def mint(
         raise PersonaQueryError("minting the persona's token could not run gcloud") from None
     if done.returncode != 0:
         raise PersonaQueryError(f"minting the persona's token failed with status {done.returncode}")
-    if not single_token(done.stdout.strip()):
-        raise PersonaQueryError("minting the persona's token printed no single token")
     # The caller's token is broader than the persona's: kept out of the frame's plain locals.
+    printed = single_token(done.stdout.strip())
     headers = httpx.Headers({"Authorization": f"Bearer {done.stdout.strip()}"})
     del done
+    if not printed:
+        raise PersonaQueryError("minting the persona's token printed no single token")
     body = {
         "delegates": [f"projects/-/serviceAccounts/{a}" for a in accounts[:-1]],
         "scope": [scope],
@@ -103,6 +104,7 @@ def mint(
     except (ValueError, KeyError, TypeError):
         token = None
     if not isinstance(token, str) or not single_token(token):
+        token = None
         raise PersonaQueryError("minting the persona's token printed no single token")
     return token
 
