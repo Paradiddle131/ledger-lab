@@ -1,8 +1,9 @@
 """The approval workflow: an agent proposes, a named person decides, and only an approval posts.
 
-`propose` drafts the entry and waits; `decide` resumes the run, an approval only once
-`workflow/approval.py` verifies it. A run is a LangGraph thread keyed by the hash of its inputs;
-`Workflow.connect` keeps runs in PostgreSQL, so a run killed before its approval continues."""
+`propose` drafts the entry and waits; `decide` resumes it once `workflow/approval.py`
+verifies the decision and `workflow/evidence.py` records the decision. A run is a LangGraph thread
+keyed by the hash of its inputs; `Workflow.connect` keeps runs in PostgreSQL, so a run killed
+before its approval continues."""
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -18,6 +19,7 @@ from langgraph.types import Command, interrupt
 from psycopg.rows import DictRow, dict_row
 
 from workflow.approval import Decision, seen, verify
+from workflow.evidence import Evidence
 
 Status = Literal["waiting", "rejected", "posted", "stopped"]
 
@@ -34,6 +36,7 @@ class Run(TypedDict):
     run: str
     proposal: dict[str, Any]
     draft: str
+    evidence: dict[str, Any]
     decision: NotRequired[dict[str, Any]]
     posted: NotRequired[bool]
 
@@ -44,11 +47,14 @@ class Workflow:
         ledger: Ledger,
         checkpointer: BaseCheckpointSaver,
         approvers: Mapping[str, Ed25519PublicKey],
+        evidence: Evidence,
     ) -> None:
         self.approvers = approvers
+        self.evidence = evidence
 
         def draft(state: Run) -> dict[str, Any]:
-            return {"draft": ledger.draft(state["run"], state["proposal"])}
+            draft = ledger.draft(state["run"], state["proposal"])
+            return {"draft": draft, "evidence": evidence.proposed(state["proposal"])}
 
         def wait(state: Run) -> dict[str, Any]:
             return {"decision": interrupt(state["proposal"])}
@@ -72,13 +78,13 @@ class Workflow:
     @classmethod
     @contextmanager
     def connect(
-        cls, ledger: Ledger, approvers: Mapping[str, Ed25519PublicKey]
+        cls, ledger: Ledger, approvers: Mapping[str, Ed25519PublicKey], evidence: Evidence
     ) -> Iterator["Workflow"]:
         """Runs kept in the PostgreSQL database libpq's environment variables name."""
         with psycopg.Connection[DictRow].connect(autocommit=True, row_factory=dict_row) as db:
             saver = PostgresSaver(db)
             saver.setup()
-            yield cls(ledger, saver, approvers)
+            yield cls(ledger, saver, approvers, evidence)
 
     def propose(self, proposal: Mapping[str, Any]) -> str:
         """Starts the run for these inputs, or continues theirs if it stopped before its approval.
@@ -96,10 +102,9 @@ class Workflow:
     def decide(self, run: str, decision: Decision) -> Status:
         if self.status(run) != "waiting":
             raise ValueError(f"run {run} is not waiting for a decision")
-        if decision.approved:
-            verify(
-                self.approvers, decision, self.graph.get_state(self._config(run)).values["proposal"]
-            )
+        state = self.graph.get_state(self._config(run)).values
+        verify(self.approvers, decision, state["proposal"])
+        self.evidence.decided(state["evidence"], state["proposal"], decision, state["draft"])
         self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
         return self.status(run)
 

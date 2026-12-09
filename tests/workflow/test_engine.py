@@ -14,14 +14,26 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agent.audit import FileLog
 from tests.stack import stack_database
 from workflow.approval import Decision, sign
 from workflow.engine import Workflow
+from workflow.evidence import Evidence
 
 REPO = Path(__file__).resolve().parents[2]
 KEY = Ed25519PrivateKey.generate()
 APPROVERS = {"approver": KEY.public_key()}
-ACCRUAL = {"kind": "accrual", "requester": "agent", "amount": "1250.00", "account": "2100"}
+RELEASE = "c" * 40
+ACCRUAL = {
+    "kind": "accrual",
+    "requester": {"persona": "accountant-chicago", "session": "example-session", "turn": 1},
+    "amount": "1250.00",
+    "account": "2100",
+}
+
+
+def evidence(folder: Path) -> Evidence:
+    return Evidence(FileLog(folder / "audit.log", folder / "kept"), RELEASE)
 
 
 class Ledger:
@@ -46,8 +58,8 @@ def ledger() -> Ledger:
 
 
 @pytest.fixture
-def workflow(ledger: Ledger) -> Workflow:
-    return Workflow(ledger, InMemorySaver(), APPROVERS)
+def workflow(ledger: Ledger, tmp_path: Path) -> Workflow:
+    return Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
 
 
 def test_a_proposal_drafts_once_and_waits(workflow: Workflow, ledger: Ledger) -> None:
@@ -75,9 +87,9 @@ def test_a_decided_run_takes_no_second_decision_or_proposal(
     assert (ledger.drafted, ledger.posted) == ([run], [run] if approved else [])
 
 
-def test_a_post_that_failed_is_not_retried_by_proposing_again() -> None:
+def test_a_post_that_failed_is_not_retried_by_proposing_again(tmp_path: Path) -> None:
     ledger = Ledger(fail_posts=1)
-    workflow = Workflow(ledger, InMemorySaver(), APPROVERS)
+    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
     run = workflow.propose(ACCRUAL)
     with pytest.raises(TimeoutError):
         workflow.decide(run, sign(KEY, "approver", ACCRUAL))
@@ -94,7 +106,8 @@ def test_an_unknown_run_has_no_status(workflow: Workflow) -> None:
 # checkpoint) or waiting for its approval.
 KILLED = """
 import sys, time
-from tests.workflow.test_engine import ACCRUAL, StackLedger
+from pathlib import Path
+from tests.workflow.test_engine import ACCRUAL, StackLedger, evidence
 from workflow.engine import Workflow
 
 class Stalling(StackLedger):
@@ -105,7 +118,7 @@ class Stalling(StackLedger):
             time.sleep(600)
         return ref
 
-with Workflow.connect(Stalling(), {}) as workflow:
+with Workflow.connect(Stalling(), {}, evidence(Path(sys.argv[2]))) as workflow:
     print(workflow.propose(ACCRUAL), flush=True)
     time.sleep(600)
 """
@@ -146,10 +159,10 @@ def stack_ledger(monkeypatch: pytest.MonkeyPatch) -> Iterator[StackLedger]:
 @pytest.mark.stack
 @pytest.mark.parametrize(("killed_at", "redrafts"), [("draft", 1), ("approval", 0)])
 def test_a_killed_run_resumes_at_the_approval_with_one_draft(
-    stack_ledger: StackLedger, killed_at: str, redrafts: int
+    stack_ledger: StackLedger, killed_at: str, redrafts: int, tmp_path: Path
 ) -> None:
     killed = subprocess.Popen(  # noqa: S603
-        [sys.executable, "-c", KILLED, killed_at],
+        [sys.executable, "-c", KILLED, killed_at, str(tmp_path)],
         cwd=REPO,
         stdout=subprocess.PIPE,
         text=True,
@@ -160,7 +173,7 @@ def test_a_killed_run_resumes_at_the_approval_with_one_draft(
     os.kill(killed.pid, signal.SIGKILL)
     killed.wait()
 
-    with Workflow.connect(stack_ledger, APPROVERS) as workflow:
+    with Workflow.connect(stack_ledger, APPROVERS, evidence(tmp_path)) as workflow:
         run = workflow.propose(ACCRUAL)
         assert (run, workflow.status(run), stack_ledger.drafted) == (drafted, "waiting", redrafts)
         assert workflow.decide(run, sign(KEY, "approver", ACCRUAL)) == "posted"
