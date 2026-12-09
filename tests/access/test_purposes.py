@@ -971,23 +971,40 @@ def landed_warehouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 # Each purpose table's rows follow the entity grants; the Dutch government's has none.
-CHICAGO = {"chicago": 475609}
+CHICAGO = {"chicago": 475150}
 UK = {"uk-transport": 31103}
 SPANS = {"chicago": 93, "uk-transport": 12, "nl-government": 3}
 LEFT_OUT = {"chicago": 12, "nl-government": 1}
+CONTRACTS = {"chicago": 90524}
 LANDED_READ = {
-    "accountant-chicago": {"payment_review.payments": (17, CHICAGO)},
-    "accountant-uk-transport": {"payment_review.payments": (17, UK)},
-    "accountant-nl-government": {"payment_review.payments": (17, {})},
+    "accountant-chicago": {
+        "payment_review.payments": (17, CHICAGO),
+        "payment_review.chicago_contract_reconciliation": (22, CONTRACTS),
+    },
+    "accountant-uk-transport": {
+        "payment_review.payments": (17, UK),
+        "payment_review.chicago_contract_reconciliation": (22, {}),
+    },
+    "accountant-nl-government": {
+        "payment_review.payments": (17, {}),
+        "payment_review.chicago_contract_reconciliation": (22, {}),
+    },
     "group-controller": {
         "group_close.payments": (9, {**CHICAGO, **UK}),
         "group_close.group_totals": (15, SPANS),
         "group_close.group_totals_left_out": (8, LEFT_OUT),
     },
-    "payables-clerk": {"payment_review.payments": (17, CHICAGO)},
-    "approver": {"payment_review.payments": (17, CHICAGO)},
+    "payables-clerk": {
+        "payment_review.payments": (17, CHICAGO),
+        "payment_review.chicago_contract_reconciliation": (22, CONTRACTS),
+    },
+    "approver": {
+        "payment_review.payments": (17, CHICAGO),
+        "payment_review.chicago_contract_reconciliation": (22, CONTRACTS),
+    },
     "auditor": {
         "audit.payments": (17, {**CHICAGO, **UK}),
+        "audit.chicago_contract_reconciliation": (22, CONTRACTS),
         "audit.group_totals": (15, SPANS),
         "audit.group_totals_left_out": (8, LEFT_OUT),
     },

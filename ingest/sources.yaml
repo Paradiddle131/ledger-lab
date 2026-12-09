@@ -7,7 +7,7 @@ sources:
       url: https://data.cityofchicago.org/resource/rsxa-ify5.csv?$limit=500000
       order: {$order: "purchase_order_contract_number, revision_number, specification_number, contract_type, start_date, end_date, approval_date, department, vendor_name, vendor_id, address_1, address_2, city, state, zip, award_amount, procurement_type, contract_pdf, purchase_order_description"}
       cut_off: {$where: "approval_date <= '2026-10-31T23:59:59'"}
-    sha256: c17c32c54203ce30b5f67464da2eb59af5cd5a5cdfb3c2d6bac1fd9d34d11e4a  # pragma: allowlist secret
+    sha256: 0f260091cc68fb339387006945cdbdd4ff6597c6b0080c570cc41f273077af59  # pragma: allowlist secret
     licence: https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html
     publisher: City of Chicago
     names_people: true
@@ -17,7 +17,7 @@ sources:
       url: https://data.cityofchicago.org/resource/s4vu-giwb.csv?$limit=1000000
       order: {$order: "voucher_number, check_date, amount, contract_number, vendor_name, department_name"}
       cut_off: {$where: ":created_at <= '2026-10-31T23:59:59'"}
-    sha256: 840db59a961f62cc2ce514d9359acee13abdd6b16043f3b559d4a962405d8a53  # pragma: allowlist secret
+    sha256: e8dc5e12c5630a9cc867647fba8f49bf1fc8bcf1e5257076ffb8f8559ca51b09  # pragma: allowlist secret
     licence: https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html
     publisher: City of Chicago
     names_people: true

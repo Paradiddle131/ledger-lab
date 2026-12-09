@@ -456,36 +456,36 @@ def test_the_contract_metrics_over_invented_contracts(build: Build, tmp_path: Pa
 
 
 LANDED = {
-    "spend_against_award": "0.570307",
-    "remaining_commitment": "71379226730.41",
-    "paid_over_award": "3454795094.89",
+    "spend_against_award": "0.570275",
+    "remaining_commitment": "71384178386.00",
+    "paid_over_award": "3454795094.74",
     "fixed_award": "158076545794.10",
-    "paid_against_fixed_award": "90152114158.58",
-    "duplicate_payment_rate": "0.029106",
-    "duplicate_payment_amount_rate": "0.058861",
-    "chicago_payment_rows": "475609",
-    "chicago_repeat_rows": "13843",
-    "chicago_payment_amount": "119497897723.29",
-    "chicago_repeat_amount": "7033758721.22",
+    "paid_against_fixed_award": "90147162502.84",
+    "duplicate_payment_rate": "0.029130",
+    "duplicate_payment_amount_rate": "0.058871",
+    "chicago_payment_rows": "475150",
+    "chicago_repeat_rows": "13841",
+    "chicago_payment_amount": "119477035648.77",
+    "chicago_repeat_amount": "7033713412.89",
 }
 LANDED_FIXED_CONTRACTS = 86_218
 LANDED_BY_CLASS = {
     "paid_before_fixed_award": ("355512087.25", "0.00"),
-    "paid_in_full": ("53.43", "70.40"),
+    "paid_in_full": ("53.28", "70.40"),
     "paid_under_two_names": ("720778722.70", "0.00"),
     "reduced_after_payment": ("2327908.21", "0.00"),
     "unexplained": ("2376176323.30", "0.00"),
-    "unpaid": ("0.00", "19780804494.40"),
-    "unspent": ("0.00", "51598422165.61"),
+    "unpaid": ("0.00", "19785685306.90"),
+    "unspent": ("0.00", "51598493008.70"),
 }
-LANDED_LIVE = "28601363714.34"
+LANDED_LIVE = "28604179760.3"
 LANDED_NO_END = "10980642673.62"
 LANDED_BY_BASIS = {
     "cash-outturn": "1157995830000.0",
-    "contract-payments": "9117744901.34",
-    "direct-vouchers": "14642299522.77",
+    "contract-payments": "9114455464.37",
+    "direct-vouchers": "14628240140.12",
     "payments-over-25k": "51450165212.22",
-    "payments-year-rollup": "9200083450.73",
+    "payments-year-rollup": "9199814369.72",
 }
 LANDED_BY_ENTITY = {
     "chicago": None,
