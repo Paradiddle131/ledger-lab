@@ -13,7 +13,7 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
                                                  access/ decides who sees which rows and columns
 ```
 
-1. **Ingest.** `ingest/fetch.py` downloads each source in `ingest/sources.yaml`, checks its pinned SHA-256, runs its step (reshape, hash people's names) and lands a file.
+1. **Ingest.** `ingest/fetch.py` downloads each `ingest/sources.yaml` source, checks its pinned SHA-256, runs its step (reshape, hash people's names) and lands a file.
 2. **Load.** Landed files sit locally or in a Cloud Storage bucket; `ingest/load.py` loads each into the warehouse's `landed` dataset.
 3. **Model.** A dbt project in `models/` builds staging, intermediate, reference and mart layers. Marts are the data products: `payments`, `group_totals` and `budget_against_outturn`.
 4. **Govern.** `semantics/` defines the finance metrics (MetricFlow), a glossary and verified queries. `access/` compiles who may read what.
@@ -42,7 +42,7 @@ Reference data: ECB euro exchange rates, the GLEIF legal-entity register (to tel
 | `semantics/` | MetricFlow metrics, glossary, verified queries, metric version gate | over the dbt build |
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
-| `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt) | the session and audit log; PostgreSQL and the ERP (Odoo) in the stack |
+| `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK tool confirmation survives a kill but records no approver and takes the requester's yes) | the session and audit log; PostgreSQL and the ERP (Odoo) in the stack |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
 | `platform/` | GCP definitions (OpenTofu), container stack, cost and project checks | GCP free tier; Docker |
 | `tests/` | pytest suites for all of the above | the session |
@@ -79,8 +79,8 @@ Evals in `agent/evals/` play a golden set and adversarial cases through the same
 
 ## Rules that shape the design
 
-- **Zero cost.** Only free-tier GCP services in free-tier regions, and only free models. `platform/cost_check.py` reads the month's cost before and after every GCP step and fails on any cost but zero; the budget, quotas and a kill switch are in `platform/gcp/`.
-- **The lab's own project only.** `platform/gcp_project.py` is the single place that names the GCP project, from `LEDGER_LAB_GCP_PROJECT`. A session that also carries `GCP_PROJECT` belongs to someone else, and nothing calls GCP there.
+- **Zero cost.** Only free-tier GCP services in free-tier regions, and only free models. `platform/cost_check.py` reads the cost around every GCP step and fails on any; budget, quotas and kill switch are in `platform/gcp/`.
+- **The lab's own project only.** `platform/gcp_project.py` alone names the GCP project, from `LEDGER_LAB_GCP_PROJECT`. A session that also carries `GCP_PROJECT` is someone else's: nothing calls GCP there.
 - **Public repository.** No data, secret or identifier is committed; configuration comes from the environment. `make scan` and `make fresh-clone` check it.
 - **People are hashed.** A payee who may be a person is replaced by a keyed hash before anything is written.
 - **Verified, licensed sources.** A source lands only if its checksum matches the pin, and each source names its licence.
