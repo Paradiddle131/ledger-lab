@@ -342,17 +342,23 @@ def defined_variables() -> list[str]:
     )
 
 
+BARE = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
+
+
 def undefined_warnings(target: str) -> set[str]:
-    run = make("-n", "--warn-undefined-variables", target)
+    run = make("-n", "--warn-undefined-variables", target, env=BARE)
     return {line for line in run.stderr.splitlines() if "undefined variable" in line}
 
 
 def test_no_make_variable_rewrites_the_test_recipe_and_it_runs_python_with_e() -> None:
-    plain = dry_run("test")
+    plain = dry_run("test", env=BARE)
     names = defined_variables()
     assert names, "no Makefile variable found"
     assert dry_run("test", *(f"{name}=injected" for name in names)) == plain
+    injected = {k: "injected" for k in os.environ} | {"PATH": BARE["PATH"]}
+    assert dry_run("test", env=injected | {"HOME": "/injected"}) == plain
     assert undefined_warnings("test") == undefined_warnings("sync")
-    assert make("-n", "test", "SHELL=/bin/bash", check=False).returncode != 0
+    for override in ("SHELL=/bin/bash", ".SHELLFLAGS=-xc"):
+        assert make("-n", "test", override, check=False).returncode != 0, override
     assert plain.count("python -E platform/") == 3
     assert "python platform/" not in plain

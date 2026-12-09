@@ -8,7 +8,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 
 
-def make(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+def make(
+    *args: str, check: bool = True, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """`make` in the repo with `sync` taken as done, so nothing is installed."""
     tool = shutil.which("make")
     assert tool is not None
@@ -17,14 +19,15 @@ def make(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         cwd=REPO,
+        env=env,
         check=check,
         timeout=60,
     )
 
 
-def dry_run(target: str, *overrides: str) -> str:
+def dry_run(target: str, *overrides: str, env: dict[str, str] | None = None) -> str:
     """The shell lines `make <target>` would run, continuations joined."""
-    return make("-n", target, *overrides).stdout.replace("\\\n", " ")
+    return make("-n", target, *overrides, env=env).stdout.replace("\\\n", " ")
 
 
 def live_pytest_arguments(target: str) -> list[str]:

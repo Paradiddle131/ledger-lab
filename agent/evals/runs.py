@@ -59,8 +59,8 @@ def digest(data: bytes) -> str:
 
 def set_digest(path: Path) -> str:
     """A case set's digest by its parsed cases, so a comment or layout edit keeps it."""
-    cases = yaml.safe_load(path.read_text())
-    return digest(json.dumps(cases, sort_keys=True, separators=(",", ":"), default=str).encode())
+    cases = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return digest(json.dumps(cases, sort_keys=True, separators=(",", ":")).encode())
 
 
 def _git(*args: str) -> str:
@@ -153,7 +153,7 @@ class RunFolder:
 
     def _line(self, name: str, line: Mapping[str, Any]) -> None:
         with (self.path / name).open("a", encoding="utf-8") as out:
-            out.write(json.dumps(line, sort_keys=True, default=str) + "\n")
+            out.write(json.dumps(line, sort_keys=True) + "\n")
 
     def call(self, line: Mapping[str, Any]) -> None:
         self._line("calls.jsonl", line)

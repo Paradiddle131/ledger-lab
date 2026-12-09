@@ -94,11 +94,9 @@ def test_with_the_opt_in_the_live_test_is_not_skipped_by_it(tmp_path: Path) -> N
 
 
 def selects_a_live_marker(target: str) -> bool:
-    try:
-        words = shlex.split(dry_run(target))
-    except subprocess.CalledProcessError:
-        return False
+    words = shlex.split(dry_run(target))
     selected = [words[i + 1] for i, w in enumerate(words[:-1]) if w == "-m"]
+    selected += [w.removeprefix("-m") for w in words if w.startswith("-m") and w != "-m"]
     return any(
         set(expr.replace("(", " ").replace(")", " ").split()) & set(MARKERS) for expr in selected
     )
