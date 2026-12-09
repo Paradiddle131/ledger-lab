@@ -49,7 +49,7 @@ order by payment_date, later_key, first_key
 @dataclass(frozen=True)
 class Flag:
     payment: str
-    first: str
+    earlier: tuple[str, ...]
     vendor: str
     amount: str
     paid_on: str
@@ -57,19 +57,26 @@ class Flag:
 
 
 def flags(warehouse: Path) -> list[Flag]:
+    """One flag per payment: every earlier payment it matches, and every rule that matched."""
     with duckdb.connect(str(warehouse), read_only=True) as db:
         rows = db.execute(PAIRS, [CLOSE_DAYS]).fetchall()
-    return [
-        Flag(
+    found: dict[str, Flag] = {}
+    for first, later, vendor, amount, paid_on, *hits in rows:
+        rules = {rule for rule, hit in zip(RULES, hits, strict=True) if hit}
+        if flag := found.get(later):
+            rules |= set(flag.rules)
+            earlier = (*flag.earlier, first)
+        else:
+            earlier = (first,)
+        found[later] = Flag(
             later,
-            first,
+            earlier,
             vendor,
             format(amount.normalize(), "f"),
             paid_on.isoformat(),
-            tuple(rule for rule, hit in zip(RULES, hits, strict=True) if hit),
+            tuple(rule for rule in RULES if rule in rules),
         )
-        for first, later, vendor, amount, paid_on, *hits in rows
-    ]
+    return list(found.values())
 
 
 def proposal(flag: Flag, requester: Mapping[str, Any]) -> dict[str, Any]:
@@ -77,7 +84,7 @@ def proposal(flag: Flag, requester: Mapping[str, Any]) -> dict[str, Any]:
         "kind": "hold_duplicate_payment",
         "requester": dict(requester),
         "payment": flag.payment,
-        "first": flag.first,
+        "earlier": list(flag.earlier),
         "vendor": flag.vendor,
         "amount": flag.amount,
         "paid_on": flag.paid_on,

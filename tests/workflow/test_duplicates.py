@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import duckdb
 from langgraph.checkpoint.memory import InMemorySaver
 
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
@@ -18,6 +19,32 @@ def test_flags_name_the_rule_that_matched(warehouse: Path) -> None:
         (PERSON, "280000", "2026-06-30", ("same_amount_close_dates",)),
         (PERSON, "280000", "2026-07-30", ("same_amount_close_dates",)),
         (PERSON, "280000", "2026-08-24", ("same_amount_close_dates",)),
+    ]
+    assert proposal(flags(warehouse)[0], ACCRUAL["requester"]) == {
+        "kind": "hold_duplicate_payment",
+        "requester": ACCRUAL["requester"],
+        "payment": "79ed7d5166e6494004ce5629378188ba",
+        "earlier": ["34402781e34b75daee6dd025d8b871a2"],
+        "vendor": "UNITED AIRLINES INC",
+        "amount": "565883.46",
+        "paid_on": "2025-01-03",
+        "rules": ["same_reference"],
+    }
+
+
+def test_a_payment_matching_several_earlier_ones_is_flagged_once(tmp_path: Path) -> None:
+    warehouse = tmp_path / "payments.duckdb"
+    with duckdb.connect(str(warehouse)) as db:
+        db.execute(
+            "create table int_chicago__payments as select * from (values"
+            " ('a', 'V', 100.0, date '2026-01-01', 'D1', false),"
+            " ('b', 'V', 100.0, date '2026-01-10', 'D2', false),"
+            " ('c', 'V', 100.0, date '2026-01-20', 'D2', false))"
+            " as t(payment_key, vendor_name, amount, payment_date, document_number, is_repeat)"
+        )
+    assert [(f.payment, f.earlier, f.rules) for f in flags(warehouse)] == [
+        ("b", ("a",), ("same_amount_close_dates",)),
+        ("c", ("a", "b"), ("same_reference", "same_amount_close_dates")),
     ]
 
 
