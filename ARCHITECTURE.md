@@ -1,7 +1,7 @@
 # Architecture
 
 ledger-lab turns real public spending records into governed data products, and puts an AI data agent in front of them that answers only what the asker may see.
-This page is the map: what the parts are, how data moves between them, and the few rules that shape everything else.
+This page maps the parts, how data moves between them, and the rules that shape everything.
 Decisions and their history live on the tracker and in pull requests.
 
 ## Data flow
@@ -31,7 +31,7 @@ Three public bodies give three currencies and three fiscal calendars to translat
 | UK Department for Transport | monthly spending over £25,000 | GBP |
 | Dutch central government | budget against outturn | EUR |
 
-Reference data: ECB euro exchange rates, the GLEIF legal-entity register (to tell organisations from people), and SEC financial statement data sets.
+Reference data: ECB euro rates, the GLEIF register (to tell organisations from people), and SEC financial statements.
 
 ## Components
 
@@ -42,7 +42,8 @@ Reference data: ECB euro exchange rates, the GLEIF legal-entity register (to tel
 | `semantics/` | MetricFlow metrics, glossary, verified queries, metric version gate | over the dbt build |
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
-| `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK tool confirmation survives a kill but records no approver and takes the requester's yes) | the session and audit log; PostgreSQL and the ERP (Odoo) in the stack |
+| `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation records no approver and takes the requester's yes) | the session and audit log; PostgreSQL and the ERP (Odoo) in the stack |
+| `operations/` | the release manifest: prompts, model, tools, metrics | data and a check |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
 | `platform/` | GCP definitions (OpenTofu), container stack, cost and project checks | GCP free tier; Docker |
 | `tests/` | pytest suites for all of the above | the session |
@@ -79,7 +80,7 @@ Evals in `agent/evals/` play a golden set and adversarial cases through the same
 
 ## Rules that shape the design
 
-- **Zero cost.** Only free-tier GCP services in free-tier regions, and only free models. `platform/cost_check.py` reads the cost around every GCP step and fails on any; budget, quotas and kill switch are in `platform/gcp/`.
+- **Zero cost.** Free-tier GCP services and regions, free models only. `platform/cost_check.py` reads the cost around every GCP step and fails on any; budget, quotas and kill switch are in `platform/gcp/`.
 - **The lab's own project only.** `platform/gcp_project.py` alone names the GCP project, from `LEDGER_LAB_GCP_PROJECT`. A session that also carries `GCP_PROJECT` is someone else's: nothing calls GCP there.
 - **Public repository.** No data, secret or identifier is committed; configuration comes from the environment. `make scan` and `make fresh-clone` check it.
 - **People are hashed.** A payee who may be a person is replaced by a keyed hash before anything is written.
