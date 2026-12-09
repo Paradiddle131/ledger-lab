@@ -1,8 +1,8 @@
 """The ERP users of the personas that hold a ledger grant, with the ERP rights their grants map to.
 
 `create` makes them (`python -m workflow.erp.odoo` runs it), refusing a persona whose grants
-conflict; `held` reads the rights back as grants for the conflicting-pair check. `draft` and
-`post` are the proposer's and the approver's only ways to change the books."""
+conflict; `held` reads the rights back as grants for the conflicting-pair check. `draft` is the
+proposer's only way to change the books; `post` and `merge` are the approver's."""
 
 import hashlib
 import hmac
@@ -34,10 +34,28 @@ if records.filtered(lambda m: m.create_uid == env.user or m.move_type != 'entry'
     raise UserError('An approver posts journal entries someone else entered.')
 records.sudo().action_post()
 """
-# access: (group, action, its code)
+MERGE_CODE = """\
+vendors = records.sudo().with_context(active_test=False).sorted('id')
+bills = [('move_type', '=', 'in_invoice'), ('partner_id', 'in', vendors.ids)]
+billed = env['account.move'].sudo().search(bills).partner_id
+companies = env['res.company'].sudo().with_context(active_test=False).search([]).partner_id
+if not 2 <= len(vendors) <= 3 or vendors - billed or vendors & companies \\
+        or vendors.filtered(lambda p: not p.active or p.user_ids or p.create_uid == env.user) \\
+        or len(set(vendors.bank_ids.mapped('acc_number'))) > 1:
+    raise UserError('A merge takes two or three active vendors with bills, none a user, a '
+                    'company or entered by the caller, with one bank account at most.')
+env['base.partner.merge.automatic.wizard'].sudo()._merge(vendors.ids, vendors[0])
+"""
+# access: (group, {action: (model, its code)})
 RIGHTS = {
-    "draft": (f"{MODULE}.draft_entries", f"{MODULE}.draft_entry", DRAFT_CODE),
-    "post": (f"{MODULE}.post_entries", f"{MODULE}.post_entries_action", POST_CODE),
+    "draft": (f"{MODULE}.draft_entries", {f"{MODULE}.draft_entry": ("account.move", DRAFT_CODE)}),
+    "post": (
+        f"{MODULE}.post_entries",
+        {
+            f"{MODULE}.post_entries_action": ("account.move", POST_CODE),
+            f"{MODULE}.merge_vendors_action": ("res.partner", MERGE_CODE),
+        },
+    ),
 }
 
 
@@ -55,9 +73,9 @@ def ref(erp: Odoo, xmlid: str) -> int:
     return erp.execute("ir.model.data", "check_object_reference", *xmlid.split("."))[1]
 
 
-def action(admin: Odoo, access: str) -> int:
-    """The id of the draft or post action, which its own users cannot read."""
-    return ref(admin, RIGHTS[access][1])
+def action(admin: Odoo, xmlid: str) -> int:
+    """The id of an action, which its own users cannot read."""
+    return ref(admin, f"{MODULE}.{xmlid}")
 
 
 def draft(proposer: Odoo, action: int, entry: Mapping[str, Any]) -> int:
@@ -68,6 +86,12 @@ def draft(proposer: Odoo, action: int, entry: Mapping[str, Any]) -> int:
 
 def post(approver: Odoo, action: int, moves: list[int]) -> None:
     context = {"active_model": "account.move", "active_ids": moves}
+    approver.execute("ir.actions.server", "run", [action], context=context)
+
+
+def merge(approver: Odoo, action: int, vendors: list[int]) -> None:
+    """Merges the vendors into the oldest, their bills and payments included."""
+    context = {"active_model": "res.partner", "active_ids": vendors}
     approver.execute("ir.actions.server", "run", [action], context=context)
 
 
@@ -96,13 +120,15 @@ def ensure(erp: Odoo, xmlid: str, model: str, values: dict[str, Any]) -> int:
 def rights(erp: Odoo) -> dict[str, int]:
     """The ERP group each ledger access maps to; the draft and post groups only run an action."""
     mapped = {"read": ref(erp, READ)}
-    [move] = erp.execute("ir.model", "search", [("model", "=", "account.move")])
-    for access, (group, run, code) in RIGHTS.items():
+    for access, (group, actions) in RIGHTS.items():
         name = f"Ledger lab: {access} entries"
         values = {"name": name, "implied_ids": [(4, mapped["read"])]}
         mapped[access] = ensure(erp, group, "res.groups", values)
-        values = {"name": name, "model_id": move, "state": "code", "code": code}
-        ensure(erp, run, "ir.actions.server", values | {"groups_id": [(6, 0, [mapped[access]])]})
+        for run, (model, code) in actions.items():
+            [model_id] = erp.execute("ir.model", "search", [("model", "=", model)])
+            values = {"name": run, "model_id": model_id, "state": "code", "code": code}
+            values |= {"groups_id": [(6, 0, [mapped[access]])]}
+            ensure(erp, run, "ir.actions.server", values)
     return mapped
 
 

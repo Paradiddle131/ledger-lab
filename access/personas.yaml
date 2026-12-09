@@ -60,7 +60,7 @@ personas:
   - id: approver
     name: Approver
     kind: human
-    duties: Approves and posts entries the agent drafts, never ones they prompted.
+    duties: Approves and posts entries the agent drafts and merges vendors it proposes, never ones they prompted.
   - id: auditor
     name: Auditor
     kind: human
