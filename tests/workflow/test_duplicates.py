@@ -23,8 +23,8 @@ def test_flags_name_the_rule_that_matched(warehouse: Path) -> None:
     assert proposal(flags(warehouse)[0], ACCRUAL["requester"]) == {
         "kind": "hold_duplicate_payment",
         "requester": ACCRUAL["requester"],
-        "payment": "79ed7d5166e6494004ce5629378188ba",
-        "earlier": ["34402781e34b75daee6dd025d8b871a2"],
+        "payment": "79ed7d5166e6494004ce5629378188ba",  # pragma: allowlist secret
+        "earlier": ["34402781e34b75daee6dd025d8b871a2"],  # pragma: allowlist secret
         "vendor": "UNITED AIRLINES INC",
         "amount": "565883.46",
         "paid_on": "2025-01-03",
