@@ -452,16 +452,6 @@ def test_a_source_that_names_people_without_a_step_is_refused_before_any_request
     assert everything_under(landing) == []
 
 
-def test_a_set_member_alone_is_refused_before_any_request(
-    site: Site, landing: Path, write_sources: Callable[..., Path]
-) -> None:
-    member = f"{next(iter(fetch.SET_STEPS))}-member"
-    write_sources(**{member: entry(f"{site.base}/file.csv", sha256(FILE))})
-    with pytest.raises(fetch.SourcesError, match="is a member of a set"):
-        fetch.fetch(member, landing)
-    assert site.requests == []
-
-
 def test_a_source_that_names_people_lands_only_its_step_output(
     site: Site,
     landing: Path,
@@ -824,10 +814,10 @@ def test_the_command_lands_a_set_by_its_name(
 ) -> None:
     monkeypatch.setenv("LEDGER_LAB_LANDING", str(landing))
     monkeypatch.setitem(fetch.SET_STEPS, "spend", lambda files: b"".join(files.values()))
-    write_sources(**{"spend-1": entry(f"{site.base}/file.csv", sha256(FILE), names_people=True)})
+    write_sources(**{"spend-1": entry(f"{site.base}/file.csv", sha256(FILE))})
     assert fetch.main(["spend"]) == 0
     assert (landing / "spend").read_bytes() == FILE
-    with pytest.raises(fetch.SourcesError, match="spend-1 names people but has no step"):
+    with pytest.raises(fetch.SourcesError, match="spend-1 is a member of a set"):
         fetch.fetch("spend-1", landing)
 
 
