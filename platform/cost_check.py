@@ -78,8 +78,9 @@ KILL_SWITCH_ACCOUNT_PERMISSIONS = (
 
 Runner = Callable[[Sequence[str]], str]
 
-# In a cloud session the proxy adds the credential; gcloud holds only a placeholder.
+# Behind an HTTPS proxy this holds a placeholder the proxy replaces; without one, a real token.
 INJECTED_VARIABLE = "CLOUDSDK_AUTH_ACCESS_TOKEN"
+PROXY_VARIABLES = ("HTTPS_PROXY", "https_proxy")
 LOGIN_TOKEN_COMMAND = ("gcloud", "auth", "print-access-token")
 
 
@@ -162,10 +163,12 @@ def error_reason(error: dict[str, Any]) -> str | None:
 
 
 class Credential:
-    """The curl auth header: none when injected, else a login-token file only this user reads."""
+    """The curl auth header: none when injected, else a token file only this user reads."""
 
     def __init__(self, env: Mapping[str, str], run: Runner) -> None:
-        self.injected = bool(env.get(INJECTED_VARIABLE, "").strip())
+        token = env.get(INJECTED_VARIABLE, "").strip()
+        self.injected = bool(token) and any(env.get(v, "").strip() for v in PROXY_VARIABLES)
+        self.exported = None if self.injected else token
         self.run = run
         self.folder: str | None = None
         self.header: str | None = None
@@ -182,7 +185,7 @@ class Credential:
 
     def write_header(self) -> tuple[str | None, ReadError | None]:
         try:
-            token = self.run(LOGIN_TOKEN_COMMAND).strip()
+            token = self.exported or self.run(LOGIN_TOKEN_COMMAND).strip()
         except (OSError, subprocess.SubprocessError) as failed:
             return None, ReadError(f"no login token (gcloud {tool_failure(failed)})")
         if not token or any(c.isspace() or not c.isprintable() for c in token):
