@@ -2,6 +2,7 @@
 
 import uuid
 from pathlib import Path
+from typing import cast
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
@@ -23,7 +24,6 @@ def test_names_matched_to_one_lei_are_a_match_with_their_evidence(warehouse: Pat
 
 
 def vendors(admin: odoo.Odoo, names: list[str]) -> list[int]:
-    """Each a vendor the admin entered, with one bill."""
     created = []
     for name in names:
         vendor = admin.execute("res.partner", "create", {"name": name})
@@ -35,7 +35,6 @@ def vendors(admin: odoo.Odoo, names: list[str]) -> list[int]:
 
 
 def histories(admin: odoo.Odoo, names: list[str]) -> dict[str, int]:
-    """Each named vendor's bills."""
     found = admin.execute("res.partner", "search_read", [("name", "in", names)], fields=["name"])
     return {
         v["name"]: admin.execute("account.move", "search_count", [("partner_id", "=", v["id"])])
@@ -68,7 +67,7 @@ def test_only_an_approved_merge_leaves_one_vendor_with_both_histories(
 
 
 @pytest.mark.stack
-@pytest.mark.parametrize("other", ["approver's own", "company's", "system's", "archived", "none"])
+@pytest.mark.parametrize("other", ["approver's own", "company's", "archived", "unbilled"])
 def test_the_approver_merges_only_active_vendors_with_bills(
     erp: odoo.Odoo,  # noqa: F811
     other: str,
@@ -82,11 +81,10 @@ def test_the_approver_merges_only_active_vendors_with_bills(
     partners = {
         "approver's own": [me["partner_id"][0]],
         "company's": [company["partner_id"][0]],
-        "system's": [identities.ref(erp, "base.partner_root")],
         "archived": [archived],
-        "none": [],
+        "unbilled": [erp.execute("res.partner", "create", {"name": "unbilled"})],
     }[other]
-    for partner in partners:  # each billed, so its own check refuses it
+    for partner in partners if other != "unbilled" else []:  # billed: its own check refuses it
         line = {"name": "services", "quantity": 1, "price_unit": 1}
         bill = {"move_type": "in_invoice", "partner_id": partner, "invoice_date": "2026-01-15"}
         erp.execute("account.move", "create", bill | {"invoice_line_ids": [(0, 0, line)]})
@@ -94,3 +92,21 @@ def test_the_approver_merges_only_active_vendors_with_bills(
         identities.merge(
             approver, identities.action(erp, "merge_vendors_action"), [vendor, *partners]
         )
+
+
+def test_a_merge_for_another_entitys_books_is_refused() -> None:
+    other = proposal(Match("uk-transport", LEI, ()), ACCRUAL["requester"])
+    with pytest.raises(ValueError, match="chicago's books"):
+        Merges(cast(odoo.Odoo, None), cast(odoo.Odoo, None), 0).draft("run", other)
+
+
+@pytest.mark.stack
+def test_a_name_that_is_not_exactly_one_vendor_is_refused(erp: odoo.Odoo) -> None:  # noqa: F811
+    twice = f"twice {uuid.uuid4().hex[:8]}"
+    vendors(erp, [twice, twice])
+    erp.execute("res.partner", "create", {"name": "no bills"})
+    merges = Merges(identities.as_persona("proposer"), cast(odoo.Odoo, None), 0)
+    for name in (twice, "no bills"):
+        named = proposal(Match("chicago", LEI, ((name, "exact", 1.0),)), ACCRUAL["requester"])
+        with pytest.raises(LookupError, match="ERP vendors named"):
+            merges.draft("run", named)
