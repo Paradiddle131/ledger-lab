@@ -37,6 +37,7 @@ The agent has no command line of its own yet; `agent/ask.py`'s `ask()` is its en
 | `uv run python -m ingest.fetch <source>` | download, verify and land one source from `ingest/sources.yaml` |
 | `make evals` | play the agent's golden set and adversarial cases; `make eval-report RUN=<id>` shows a run |
 | `make stack-up [PROFILE=erp]`, `make stack-down` | start or stop the container stack (Docker), with the ERP set up |
+| `uv run python -m workflow.erp.post --entity chicago --year <y>` | post a built year of Chicago's payments to the ERP as paid vendor bills; reruns create nothing |
 | `make cost-check` | print this month's GCP cost and spend fences |
 
 Targets named `bigquery-*`, `ingest-live`, `warehouse-parity` and `fences-live` call GCP and run only in the lab's own environment (below).
