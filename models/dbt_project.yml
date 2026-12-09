@@ -31,9 +31,15 @@ models:
       +materialized: table
     reference:
       +materialized: table
+    # The ERP's lines are landed locally only: no load job brings them to BigQuery yet.
+    staging:
+      erp:
+        +enabled: "{{ target.type != 'bigquery' }}"
     marts:
       +materialized: table
       group_totals:
         +schema: group_totals
+      ledger:
+        +enabled: "{{ target.type != 'bigquery' }}"
     reconciliations:
       +materialized: table

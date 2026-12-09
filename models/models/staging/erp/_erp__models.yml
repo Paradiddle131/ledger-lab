@@ -1,0 +1,22 @@
+models:
+  - name: stg_erp__journal_lines
+    description: >
+      The ERP's posted journal lines for vendor bills and their payments, each keyed by the
+      `payment_key` of the source row it was posted from.
+
+seeds:
+  - name: erp_journal_lines_sample
+    description: >
+      The lines `python -m ingest.erp.extract` lands for the sample build's fiscal 2026 payments,
+      posted by `workflow/erp/post.py`; a stack test extracts them again and holds this file to it.
+    config:
+      column_types:
+        entity_id: string
+        journal_entry: string
+        journal_line: bigint
+        posting_date: date
+        account: string
+        debit: decimal(18, 2)
+        credit: decimal(18, 2)
+        currency: string
+        source_document_id: string

@@ -18,6 +18,8 @@ sources:
         identifier: uk_transport_spend_2025
       - name: gleif-legal-entities
         identifier: gleif_legal_entities
+      - name: erp-journal-lines
+        identifier: erp_journal_lines
 
 seeds:
   - name: vendor_contracts_sample
