@@ -100,12 +100,14 @@ class Workflow:
         return run
 
     def decide(self, run: str, decision: Decision) -> Status:
-        if self.status(run) != "waiting":
-            raise ValueError(f"run {run} is not waiting for a decision")
-        state = self.graph.get_state(self._config(run)).values
-        verify(self.approvers, decision, state["proposal"])
-        self.evidence.decided(state["evidence"], state["proposal"], decision, state["draft"])
-        self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
+        """One decision at a time per run: a second waits, then finds the run decided."""
+        with self.evidence.log.turn(f"run {run}"):
+            if self.status(run) != "waiting":
+                raise ValueError(f"run {run} is not waiting for a decision")
+            state = self.graph.get_state(self._config(run)).values
+            verify(self.approvers, decision, state["proposal"])
+            self.evidence.decided(state["evidence"], state["proposal"], decision, state["draft"])
+            self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
         return self.status(run)
 
     def status(self, run: str) -> Status:
