@@ -44,7 +44,10 @@ def stack_env(**extra: str) -> dict[str, str]:
 
 def resolved(*profiles: str) -> dict[str, Any]:
     # Made per run, so no credential is written down.
-    env = stack_env(LEDGER_LAB_DB_PASSWORD=secrets.token_hex(16))
+    env = stack_env(
+        LEDGER_LAB_DB_PASSWORD=secrets.token_hex(16),
+        LEDGER_LAB_ERP_MASTER_PASSWORD=secrets.token_hex(16),
+    )
     flags = [arg for p in profiles for arg in ("--profile", p)]
     result = compose("-f", str(COMPOSE), *flags, "config", "--format", "json", env=env)
     assert result.returncode == 0, result.stderr

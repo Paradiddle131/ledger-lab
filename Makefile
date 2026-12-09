@@ -125,18 +125,23 @@ stack-up stack-test: export COMPOSE_FILE := $(CURDIR)/platform/stack/compose.yam
 stack-up stack-test: export COMPOSE_ENV_FILES := $(STACK_ENV)
 
 $(STACK_ENV):
-	@umask 077 && printf 'LEDGER_LAB_DB_PASSWORD=%s\n' "$$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" > $@
+	@umask 077 && for name in DB_PASSWORD ERP_MASTER_PASSWORD ERP_ADMIN_PASSWORD; do \
+		printf 'LEDGER_LAB_%s=%s\n' "$$name" "$$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; \
+	done > $@
 
 stack-up: $(STACK_ENV)
 	docker compose $(if $(PROFILE),--profile $(PROFILE)) up -d --wait
 	@echo "stack-up: project $$COMPOSE_PROJECT_NAME, database at $$(docker compose port db 5432)"
+	$(if $(filter erp,$(PROFILE)),LEDGER_LAB_ERP_URL=http://$$(docker compose port erp 8069) \
+		uv run --no-sync --env-file $(STACK_ENV) python -m workflow.erp.odoo)
 
 stack-down:
-	docker compose down --volumes --remove-orphans
+	docker compose --profile '*' down --volumes --remove-orphans
 	rm -f $(STACK_ENV)
 
+stack-test: PROFILE = erp
 stack-test: sync stack-up
-	uv run pytest -m stack
+	uv run --env-file $(STACK_ENV) pytest -m stack
 
 # The lab's month-to-date GCP cost and spend fences; $0.00 with no call when the lab is unset.
 cost-check:
