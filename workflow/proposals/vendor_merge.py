@@ -1,9 +1,8 @@
 """Vendor records matched to one legal entity (LEI), each a proposal to merge them in the ERP.
 
-`matches` reads the warehouse's `vendor_entity` matches with their rule and score; an LEI with
-more than three names is left out, since the ERP merges three at most. `proposal` turns a match
-into a workflow proposal. `Merges` is its ledger: drafting only reads, and posting merges the
-named vendors as the approver."""
+`matches` reads `vendor_entity` matches with their rule and score, leaving out an LEI with over
+three names (the ERP merges three at most). `Merges` is the proposals' ledger: drafting only
+reads; posting merges as the approver."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
