@@ -267,7 +267,7 @@ controls:
   - id: payments-tie-to-awards
     layer: Data integrity
     owner: accountant-chicago
-    asserts: "Every Chicago contract has one row and one class in the contract reconciliation, every contract paid over its award is a break, and each class's count, dollars and contracts equal a reviewed baseline, so a new or moved break fails until a person re-pins it. make check proves it on the committed cut; make reconcile-landed runs it over a full landing."
+    asserts: "Every Chicago contract has one row and one class in the contract reconciliation, every contract paid over its award is a break, and each class's count, dollars and contracts equal a reviewed baseline, so a new or moved break fails until a person re-pins it. make check proves it on the committed cut; make landed runs it over a full landing."
     proven_by:
       - tests/models/test_contract_reconciliation.py::test_the_reconciliation_control_fails_on_a_planted_break
     status: implemented

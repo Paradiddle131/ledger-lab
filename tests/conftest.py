@@ -48,6 +48,10 @@ def load_checked(data: Path, schema: Path) -> dict[str, Any]:
     return doc
 
 
+# Set by `make landed`: a landed test that skips fails instead.
+LANDED_GATE = "LEDGER_LAB_LANDED_GATE"
+
+
 def landed_file(name: str) -> Path:
     """Path of a landed file; skips the test when it is not landed."""
     from ingest.fetch import landing_path
@@ -311,6 +315,9 @@ def pytest_runtest_makereport(
 ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
     """One line for a persona-token failure: a traceback's locals name the project and token."""
     report = yield
+    if report.skipped and os.environ.get(LANDED_GATE) == "1" and item.get_closest_marker("landed"):
+        report.outcome = "failed"
+        report.longrepr = f"skipped in the landed gate, which needs every source: {report.longrepr}"
     if holds_a_persona_token(item) and report.failed and call.excinfo:
         error = call.excinfo.value
         said = (

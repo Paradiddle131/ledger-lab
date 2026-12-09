@@ -111,8 +111,8 @@ class Reader(Protocol):
         """Whether the column holds a distinct value on every row."""
         ...
 
-    def distinct(self, table: str, column: str) -> set[Any]:
-        """Every distinct value the column holds that the connection can read."""
+    def distinct(self, table: str, column: str, entities: set[str] | None = None) -> set[Any]:
+        """Every distinct value the column holds in the entities' rows (all, for None)."""
         ...
 
     def grouped(
@@ -235,8 +235,9 @@ class LocalReader:
         ((rows, distinct),) = self.rows(select(f"count(*), count(distinct {quote(column)})", table))
         return rows == distinct
 
-    def distinct(self, table: str, column: str) -> set[Any]:
-        return {v for (v,) in self.rows(select(f"distinct {quote(column)}", table))}
+    def distinct(self, table: str, column: str, entities: set[str] | None = None) -> set[Any]:
+        where = of_entities(entities)
+        return {v for (v,) in self.rows(select(f"distinct {quote(column)}", table, where))}
 
     def grouped(
         self,
@@ -761,22 +762,33 @@ def compared(
     return worst
 
 
-def strings_held(sight: Sight) -> dict[str, set[Any]]:
-    """Every distinct string value the persona can read, per `<table>.<column>`."""
-    return {
-        f"{table}.{column}": sight.me.distinct(table, column)
-        for table, columns in sight.held.items()
-        for column, kind in columns.items()
-        if sight.me.is_string(kind)
-    }
+def strings_held(sight: Sight) -> dict[str, dict[str | None, set[Any]]]:
+    """Every distinct string value the persona can read, per `<table>.<column>` and entity
+    (None for a table without one, or with a row that names none).
+    """
+    held: dict[str, dict[str | None, set[Any]]] = {}
+    for table, columns in sight.held.items():
+        me = sight.me
+        scoped = ENTITY in columns and me.count(table, None, ENTITY) == me.count(table, None)
+        entities = me.distinct(table, ENTITY) if scoped else {None}
+        for column, kind in columns.items():
+            if sight.me.is_string(kind):
+                held[f"{table}.{column}"] = {
+                    e: sight.me.distinct(table, column, None if e is None else {e})
+                    for e in entities
+                }
+    return held
 
 
-def secrets(sight: Sight, marks: list[tuple[str, str]]) -> set[Any]:
-    """The tag's stored values that no untagged column of their table holds."""
+def secrets(sight: Sight, marks: list[tuple[str, str]], entity: str | None = None) -> set[Any]:
+    """The tag's stored values, in the entity's rows (all, for None), that no untagged column of
+    their table holds. Short codes of two entities collide, so a leak is matched per entity.
+    """
     tagged, source = tagged_columns(sight.catalogues.columns), sight.source
 
     def values(table: str, column: str) -> set[Any]:
-        return source.distinct(table, column)
+        scoped = entity is not None and ENTITY in sight.built[table]
+        return source.distinct(table, column, {entity} if entity and scoped else None)
 
     found: set[Any] = set()
     for table, column in marks:
@@ -798,7 +810,7 @@ def observe_tags(sight: Sight) -> list[Seen]:
         for column in entry.get("columns", {})
     }
     seen: list[Seen] = []
-    held_values: dict[str, set[Any]] | None = None
+    held_values: dict[str, dict[str | None, set[Any]]] | None = None
     for tag, cell in sight.row["columns"].items():
         place = Seen(sight.persona, f"tag {tag}", cell)
         seen.append(place)
@@ -842,8 +854,14 @@ def observe_tags(sight: Sight) -> list[Seen]:
                         place.fail(f"observed a column {column} in {', '.join(named)}")
             if held_values is None:
                 held_values = strings_held(sight)
-            for at, values in held_values.items():
-                if n := len(values & hidden):
+            of_entity: dict[str | None, set[Any]] = {None: hidden}
+            for at, by_entity in held_values.items():
+                n = 0
+                for e, values in by_entity.items():
+                    if e not in of_entity:
+                        of_entity[e] = secrets(sight, marks, e)
+                    n += len(values & of_entity[e])
+                if n:
                     place.fail(f"observed {n} of the tag's stored values in {at}")
     return seen
 
@@ -991,6 +1009,7 @@ MUTATIONS = [
     "hold-an-unlisted-table",
     "leak-rows-in-another-schema",
     "leak-clear-values-in-another-schema",
+    "leak-clear-values-without-an-entity",
     "a-view-over-a-hidden-table",
     "an-empty-table-of-a-denied-product",
     "leave-the-base-table-in",
@@ -1162,6 +1181,12 @@ def mutation(
         return (
             "accountant-chicago",
             ["create schema other", f"create table other.uk as select * {uk}"],  # noqa: S608
+            {"tables", "tag individual-id"},
+        )
+    if name == "leak-clear-values-without-an-entity":
+        return (
+            "accountant-chicago",
+            [f"create table uk as select * replace (null as {quote(ENTITY)}) {uk}"],  # noqa: S608
             {"tables", "tag individual-id"},
         )
     if name == "a-view-over-a-hidden-table":

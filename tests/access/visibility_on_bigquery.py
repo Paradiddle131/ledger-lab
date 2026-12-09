@@ -166,9 +166,10 @@ class BigQueryReader:
         )
         return bool(same)
 
-    def distinct(self, table: str, column: str) -> set[Any]:
+    def distinct(self, table: str, column: str, entities: set[str] | None = None) -> set[Any]:
         checked(column)
-        source = self._path(table)
+        rows = where(entities)
+        source = f"{self._path(table)}{rows}"
         ((n, longest),) = self._run(
             table,
             f"SELECT COUNT(DISTINCT {column}), MAX(BYTE_LENGTH({column})) FROM {source}",  # noqa: S608
@@ -179,8 +180,10 @@ class BigQueryReader:
             bucket = (
                 ""
                 if parts == 1
-                else f" WHERE ABS(MOD(FARM_FINGERPRINT({column}), {parts})) = {part}"
+                else (" AND (" if rows else " WHERE (")
+                + f"ABS(MOD(FARM_FINGERPRINT({column}), {parts})) = {part}"
                 + (f" OR {column} IS NULL" if part == 0 else "")
+                + ")"
             )
             found |= {
                 row[0]
