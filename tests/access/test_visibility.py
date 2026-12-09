@@ -764,11 +764,13 @@ def compared(
 
 def strings_held(sight: Sight) -> dict[str, dict[str | None, set[Any]]]:
     """Every distinct string value the persona can read, per `<table>.<column>` and entity
-    (None for a table without one).
+    (None for a table without one, or with a row that names none).
     """
     held: dict[str, dict[str | None, set[Any]]] = {}
     for table, columns in sight.held.items():
-        entities = sight.me.distinct(table, ENTITY) - {None} if ENTITY in columns else {None}
+        me = sight.me
+        scoped = ENTITY in columns and me.count(table, None, ENTITY) == me.count(table, None)
+        entities = me.distinct(table, ENTITY) if scoped else {None}
         for column, kind in columns.items():
             if sight.me.is_string(kind):
                 held[f"{table}.{column}"] = {
@@ -1007,6 +1009,7 @@ MUTATIONS = [
     "hold-an-unlisted-table",
     "leak-rows-in-another-schema",
     "leak-clear-values-in-another-schema",
+    "leak-clear-values-without-an-entity",
     "a-view-over-a-hidden-table",
     "an-empty-table-of-a-denied-product",
     "leave-the-base-table-in",
@@ -1178,6 +1181,12 @@ def mutation(
         return (
             "accountant-chicago",
             ["create schema other", f"create table other.uk as select * {uk}"],  # noqa: S608
+            {"tables", "tag individual-id"},
+        )
+    if name == "leak-clear-values-without-an-entity":
+        return (
+            "accountant-chicago",
+            [f"create table uk as select * replace (null as {quote(ENTITY)}) {uk}"],  # noqa: S608
             {"tables", "tag individual-id"},
         )
     if name == "a-view-over-a-hidden-table":

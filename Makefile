@@ -150,7 +150,7 @@ fences-live: sync
 
 # Every landed test over a full landing: LEDGER_LAB_LANDING when set, else, in the lab's own
 # environment, a temporary copy of the landing bucket, read between two cost reads.
-LANDED := uv run pytest -n auto -m "landed and not pages"
+LANDED := LEDGER_LAB_LANDED_GATE=1 uv run pytest -n auto -m "landed and not pages"
 landed: sync
 	@if [ -n "$$LEDGER_LAB_LANDING" ]; then $(LANDED); exit $$?; fi; \
 	case "$$(uv run --no-sync python -E platform/gcp_project.py)" in \
