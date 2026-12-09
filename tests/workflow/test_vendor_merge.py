@@ -102,11 +102,11 @@ def test_a_merge_for_another_entitys_books_is_refused() -> None:
 
 @pytest.mark.stack
 def test_a_name_that_is_not_exactly_one_vendor_is_refused(erp: odoo.Odoo) -> None:  # noqa: F811
-    twice = f"twice {uuid.uuid4().hex[:8]}"
+    twice, unbilled = (f"{name} {uuid.uuid4().hex[:8]}" for name in ("twice", "no bills"))
     vendors(erp, [twice, twice])
-    erp.execute("res.partner", "create", {"name": "no bills"})
+    erp.execute("res.partner", "create", {"name": unbilled})
     merges = Merges(identities.as_persona("proposer"), cast(odoo.Odoo, None), 0)
-    for name in (twice, "no bills"):
+    for name in (twice, unbilled):
         named = proposal(Match("chicago", LEI, ((name, "exact", 1.0),)), ACCRUAL["requester"])
         with pytest.raises(LookupError, match="ERP vendors named"):
             merges.draft("run", named)
