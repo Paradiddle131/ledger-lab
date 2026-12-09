@@ -40,8 +40,9 @@ ENV = {
     "LEDGER_LAB_GCP_PROJECT": PROJECT,
     "LEDGER_LAB_BILLING_EXPORT": "billing.export_v1",
     "CLOUDSDK_AUTH_ACCESS_TOKEN": "proxy-injected",
+    "HTTPS_PROXY": "http://127.0.0.1:3128",
 }
-OFF_PROXY = {k: v for k, v in ENV.items() if k != "CLOUDSDK_AUTH_ACCESS_TOKEN"}
+OFF_PROXY = {k: v for k, v in ENV.items() if k not in ("CLOUDSDK_AUTH_ACCESS_TOKEN", "HTTPS_PROXY")}
 LOGIN_CREDENTIAL = "the-logins-fake-credential"
 D = declared()
 P = f"projects/{PROJECT}"
@@ -1514,6 +1515,15 @@ def test_off_the_proxy_a_loose_trigger_fails_though_its_subscription_is_refused(
     code, out = check(OFF_PROXY, FakeGCP(changes={"trigger": loose, "subscription": DENIED}))
     assert code != 0, out
     assert line_for(out, "kill switch trigger").startswith("cost-check: FAIL "), out
+
+
+def test_off_the_proxy_an_exported_token_is_sent_from_the_file_and_gcloud_is_not_asked() -> None:
+    gcp = FakeGCP()
+    code, out = check(OFF_PROXY | {"CLOUDSDK_AUTH_ACCESS_TOKEN": "an-exported-token"}, gcp)
+    assert code == 0, out
+    assert set(gcp.headers) == {"Authorization: Bearer an-exported-token\n"}
+    assert [c for c in gcp.calls if c[0] == "gcloud"] == []
+    assert not any("an-exported-token" in " ".join(c) for c in gcp.calls)
 
 
 @pytest.mark.parametrize("value", ["", "  "])
