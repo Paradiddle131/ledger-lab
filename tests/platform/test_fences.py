@@ -318,3 +318,6 @@ def test_a_deployed_workflow_matches_on_its_steps_not_its_comments_or_layout() -
     assert not same_workflow(source.replace("billingAccountName", "displayName"), source)
     assert not same_workflow("main: [", source)
     assert not same_workflow(None, source)
+    assert not same_workflow("", "")
+    assert not same_workflow('a: ""\na: "x"\n', 'a: "x"\n')
+    assert not same_workflow("a: 1\n", "a: true\n")
