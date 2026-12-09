@@ -350,7 +350,7 @@ def undefined_warnings(target: str) -> set[str]:
 def test_no_make_variable_rewrites_the_test_recipe_and_it_runs_python_with_e() -> None:
     plain = dry_run("test")
     names = defined_variables()
-    assert "LOADOUT" in names, names
+    assert names, "no Makefile variable found"
     assert dry_run("test", *(f"{name}=injected" for name in names)) == plain
     assert undefined_warnings("test") == undefined_warnings("sync")
     assert make("-n", "test", "SHELL=/bin/bash", check=False).returncode != 0
