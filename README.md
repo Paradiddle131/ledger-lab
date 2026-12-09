@@ -7,7 +7,7 @@ Read [`ARCHITECTURE.md`](ARCHITECTURE.md) for how the parts fit together.
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/), GNU make and git. Two checks (`make ids`, `make portable`) also need a clone of the shared agent rules collection; pass it as `LOADOUT=<path>` if the Makefile does not find it.
+You need Linux with [uv](https://docs.astral.sh/uv/), GNU make and git. Three checks (`make ids`, `make portable`, `make words`) also need a clone of the shared agent rules collection; pass it as `LOADOUT=<path>` if the Makefile does not find it.
 
 ```bash
 uv sync           # pinned Python and tools
