@@ -1,7 +1,8 @@
 """The ERP users of the personas that hold a ledger grant, with the ERP rights their grants map to.
 
-`create` makes them (`workflow.erp.odoo.setup` calls it) and refuses a persona whose grants
-conflict; `held` reads the rights back as grants, for the access review's conflicting-pair check."""
+`create` makes the rights and users (`python -m workflow.erp.odoo` runs it) and refuses a persona
+whose grants conflict; `held` reads the rights back as grants, for the conflicting-pair check;
+`post` is how an approver posts an entry someone else entered."""
 
 import hashlib
 import hmac
@@ -12,12 +13,22 @@ from access.review import Grant, conflicts, load_catalogues
 from workflow.erp.odoo import Odoo
 
 ENTITY = "chicago"
-DRAFTER = "Ledger lab: draft entries"
-READER, POSTER = "account.group_account_readonly", "account.group_account_invoice"
-# Posting is a method, but a user who may edit drafts could also write the state itself.
-REFUSE_POSTING = f"""\
-if records.filtered(lambda m: m.state == 'posted') and not env.user.has_group('{POSTER}'):
-    raise UserError('Only an approver posts an entry.')
+MODULE = "ledger_lab"
+READ = "account.group_account_readonly"
+DRAFT, POST = f"{MODULE}.draft_entries", f"{MODULE}.post_entries"
+POSTING_ACTION = f"{MODULE}.post_approved"
+# Odoo lets anyone who may post also enter entries and pay vendors, so the approver gets no
+# Odoo posting group: it runs this action, which posts as the system.
+POSTING = """\
+if records.filtered(lambda m: m.create_uid == env.user):
+    raise UserError('An entry is posted by someone other than who entered it.')
+records.sudo().action_post()
+"""
+# Covers a write of the state and a draft set to post itself by the scheduler.
+OUT_OF_DRAFT = f"""\
+if records.filtered(lambda m: m.state != 'draft' or m.auto_post != 'no') \\
+        and not env.user.has_group('{POST}'):
+    raise UserError('Only the posting action takes an entry out of draft.')
 """
 
 
@@ -29,6 +40,16 @@ def password(login: str) -> str:
 
 def as_persona(persona: str) -> Odoo:
     return Odoo(persona, password(persona))
+
+
+def ref(erp: Odoo, xmlid: str) -> int:
+    return erp.execute("ir.model.data", "check_object_reference", *xmlid.split("."))[1]
+
+
+def post(approver: Odoo, action: int, moves: list[int]) -> None:
+    """Runs the posting action, whose id (`ref(admin, POSTING_ACTION)`) the approver cannot read."""
+    context = {"active_model": "account.move", "active_ids": moves}
+    approver.execute("ir.actions.server", "run", [action], context=context)
 
 
 def ledger_grants() -> dict[str, tuple[Grant, ...]]:
@@ -43,46 +64,65 @@ def conflicting(grants: tuple[Grant, ...]) -> list[str]:
     return [c.rule for c in conflicts(grants, load_catalogues()["review"]["conflicts"])]
 
 
-def xmlid(erp: Odoo, ref: str) -> int:
-    module, name = ref.split(".")
-    domain = [("module", "=", module), ("name", "=", name)]
-    [row] = erp.execute("ir.model.data", "search_read", domain, fields=["res_id"])
-    return row["res_id"]
+def ensure(erp: Odoo, name: str, model: str, values: dict[str, Any]) -> int:
+    domain = [("module", "=", MODULE), ("name", "=", name)]
+    if found := erp.execute("ir.model.data", "search_read", domain, fields=["res_id"]):
+        return found[0]["res_id"]
+    record = erp.execute(model, "create", values)
+    named = {"module": MODULE, "name": name, "model": model, "res_id": record}
+    erp.execute("ir.model.data", "create", named)
+    return record
 
 
-def groups(erp: Odoo) -> dict[str, int]:
-    """The ERP group each ledger access maps to; the draft-only one is made here."""
-    found = {"read": xmlid(erp, READER), "post": xmlid(erp, POSTER)}
-    if drafter := erp.execute("res.groups", "search", [("name", "=", DRAFTER)]):
-        return found | {"draft": drafter[0]}
+def rights(erp: Odoo) -> dict[str, int]:
+    """The ERP group each ledger access maps to, with the rules that hold drafts and posting."""
     automation = [("name", "=", "base_automation"), ("state", "!=", "installed")]
     if modules := erp.execute("ir.module.module", "search", automation):
         erp.execute("ir.module.module", "button_immediate_install", modules)
+    read = ref(erp, READ)
     [move] = erp.execute("ir.model", "search", [("model", "=", "account.move")])
     [line] = erp.execute("ir.model", "search", [("model", "=", "account.move.line")])
-    state = erp.execute(
-        "ir.model.fields", "search", [("model_id", "=", move), ("name", "=", "state")]
+    edit = {"perm_read": True, "perm_write": True, "perm_create": True, "perm_unlink": False}
+    access = [(0, 0, {"name": DRAFT, "model_id": m, **edit}) for m in (move, line)]
+    draft = ensure(
+        erp,
+        "draft_entries",
+        "res.groups",
+        {"name": "Ledger lab: draft entries", "implied_ids": [(4, read)], "model_access": access},
     )
-    rights = {"perm_read": True, "perm_write": True, "perm_create": True, "perm_unlink": False}
-    group = {
-        "name": DRAFTER,
-        "implied_ids": [(4, found["read"])],
-        "model_access": [(0, 0, {"name": DRAFTER, "model_id": m, **rights}) for m in (move, line)],
+    approve = ensure(
+        erp,
+        "post_entries",
+        "res.groups",
+        {"name": "Ledger lab: post entries", "implied_ids": [(4, read)]},
+    )
+    drafts = {
+        "name": "drafts only",
+        "domain_force": "[('state', '=', 'draft')]",
+        "perm_read": False,
     }
-    refuse = {"name": "refuse posting", "model_id": move, "state": "code", "code": REFUSE_POSTING}
-    automation_rule: dict[str, Any] = {
-        "name": "Only an approver posts an entry",
-        "model_id": move,
-        "trigger": "on_create_or_write",
-        "trigger_field_ids": [(6, 0, state)],
-        "action_server_ids": [(0, 0, refuse)],
-    }
-    erp.execute("base.automation", "create", automation_rule)
-    return found | {"draft": erp.execute("res.groups", "create", group)}
+    ensure(erp, "drafts_only", "ir.rule", drafts | {"model_id": move, "groups": [(6, 0, [draft])]})
+    fields = [("model_id", "=", move), ("name", "in", ["state", "auto_post"])]
+    guard = {"name": "out of draft", "model_id": move, "state": "code", "code": OUT_OF_DRAFT}
+    ensure(
+        erp,
+        "out_of_draft",
+        "base.automation",
+        {
+            "name": "Only the posting action takes an entry out of draft",
+            "model_id": move,
+            "trigger": "on_create_or_write",
+            "trigger_field_ids": [(6, 0, erp.execute("ir.model.fields", "search", fields))],
+            "action_server_ids": [(0, 0, guard)],
+        },
+    )
+    posting = {"name": "Post approved entries", "model_id": move, "state": "code", "code": POSTING}
+    ensure(erp, "post_approved", "ir.actions.server", posting | {"groups_id": [(6, 0, [approve])]})
+    return {"read": read, "draft": draft, "post": approve}
 
 
 def create(erp: Odoo) -> None:
-    mapped = groups(erp)
+    mapped = rights(erp)
     for persona, grants in ledger_grants().items():
         if clash := conflicting(grants):
             raise PermissionError(f"{persona} would hold conflicting duties: {clash}")
@@ -98,16 +138,13 @@ def create(erp: Odoo) -> None:
 
 
 def held(erp: Odoo) -> dict[str, tuple[Grant, ...]]:
-    """Each ERP user's ledger rights as grants, the ones its groups imply included."""
-    mapped = groups(erp)
-    users = erp.execute("res.users", "search_read", [("share", "=", False)], fields=["login"])
-    found = {}
-    for user in users:
-        member = [("id", "=", user["id"])]
-        rights = [
-            a
-            for a, g in mapped.items()
-            if erp.execute("res.users", "search_count", [*member, ("groups_id", "in", g)])
-        ]
-        found[user["login"]] = tuple(Grant("ledger", ENTITY, a) for a in rights)
-    return found
+    """Each ERP user's ledger rights as grants, implied groups included."""
+    mapped = {"read": ref(erp, READ), "draft": ref(erp, DRAFT), "post": ref(erp, POST)}
+    domain = [("share", "=", False)]
+    users = erp.execute("res.users", "search_read", domain, fields=["login", "groups_id"])
+    return {
+        u["login"]: tuple(
+            Grant("ledger", ENTITY, a) for a, g in mapped.items() if g in u["groups_id"]
+        )
+        for u in users
+    }
