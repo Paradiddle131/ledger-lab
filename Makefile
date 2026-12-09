@@ -3,7 +3,7 @@
 LOADOUT ?= $(or $(shell sed -n 's/^The collection .* is cloned at `\([^`]*\)`.*/\1/p' $(HOME)/.claude/CLAUDE.md 2>/dev/null),../loadout)
 GUARDS := $(LOADOUT)/cloud/githooks
 
-.PHONY: check sync evals eval-report lint typecheck test ids portable words scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live fresh-clone reconcile-landed reconcile-accept tofu fences-validate
+.PHONY: check sync evals eval-report lint typecheck test ids portable words scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live fresh-clone landed reconcile-accept tofu fences-validate
 
 check: lint typecheck test ids portable words scan contract metric-versions
 	@echo "make check: all passed"
@@ -148,9 +148,19 @@ fences-live: sync
 	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m fences -rA --runxfail tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
-# Chicago payments reconciled to contract awards over the landed files (LEDGER_LAB_LANDING).
-reconcile-landed: sync
-	uv run pytest -m landed tests/models/test_contract_reconciliation.py tests/semantics/test_metrics.py
+# Every landed test over a full landing: LEDGER_LAB_LANDING when set, else, in the lab's own
+# environment, a temporary copy of the landing bucket, read between two cost reads.
+LANDED := uv run pytest -n auto -m "landed and not pages"
+landed: sync
+	@if [ -n "$$LEDGER_LAB_LANDING" ]; then $(LANDED); exit $$?; fi; \
+	case "$$(uv run --no-sync python -E platform/gcp_project.py)" in \
+	own) uv run --no-sync python -E platform/cost_check.py || exit 1; \
+		copy=$$(mktemp -d) || exit 1; trap 'rm -r -- "$${copy:?}"' EXIT; status=0; \
+		gcloud storage cp -q "gs://$$LEDGER_LAB_GCP_PROJECT-landing/*" "$$copy" \
+			&& LEDGER_LAB_LANDING="$$copy" $(LANDED) || status=$$?; \
+		uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status ;; \
+	*) echo "landed: set LEDGER_LAB_LANDING to a full landing, or run in the lab's own environment" >&2; exit 1 ;; \
+	esac
 
 # Writes today's reconciliation beside the landing and prints the values to pin.
 reconcile-accept: sync

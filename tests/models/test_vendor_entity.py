@@ -111,8 +111,11 @@ def model_keys(build: Build, names: list[str]) -> list[str]:
     assert result.returncode == 0, result.stdout + result.stderr
     sql = json.loads(result.stdout)["compiled"]
     con = duckdb.connect()
-    con.execute("create table names (i bigint, n varchar)")
-    con.executemany("insert into names values (?, ?)", list(enumerate(names)))
+    # One statement, not executemany: a row-by-row insert of the register took minutes.
+    con.execute(
+        "create table names as select generate_subscripts($1, 1) as i, unnest($1) as n",
+        [names],
+    )
     return [str(k) for (k,) in con.execute(sql).fetchall()]
 
 
