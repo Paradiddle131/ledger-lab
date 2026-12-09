@@ -28,6 +28,7 @@ sources:
     licence: https://creativecommons.org/publicdomain/zero/1.0/
     publisher: Ministerie van Financiën
     names_people: false
+    no_people: budget lines by ministry and article; no payee column
   # CSV with no generated timestamp, so a re-fetch serves the same bytes.
   ecb-rates:
     url: https://data-api.ecb.europa.eu/service/data/EXR/D.GBP+USD.EUR.SP00.A?startPeriod=2023-01-01&endPeriod=2026-10-31&format=csvdata&detail=dataonly
@@ -35,6 +36,7 @@ sources:
     licence: https://www.ecb.europa.eu/home/disclaimer/html/index.en.html
     publisher: European Central Bank
     names_people: false
+    no_people: exchange rates by currency and day
   # Downloads are held in memory: past the cap, stream the step rather than raise the cap.
   gleif-legal-entities:
     url: https://goldencopy.gleif.org/storage/golden-copy-files/2026/11/01/1295525/20261101-0000-gleif-goldencopy-lei2-golden-copy.csv.zip
@@ -123,21 +125,25 @@ sources:
     licence: https://www.sec.gov/privacy
     publisher: U.S. Securities and Exchange Commission
     names_people: false
+    no_people: the set's step lands only company numbers, forms, dates and figures; no name column
   sec-annual-filings-2024q1:
     url: https://www.sec.gov/files/dera/data/financial-statement-data-sets/2024q1.zip
     sha256: 94c7894b00903f8ff7186c4250ba1c1daa1bde8b3a0b26fae68f72608b2ffc9b  # pragma: allowlist secret
     licence: https://www.sec.gov/privacy
     publisher: U.S. Securities and Exchange Commission
     names_people: false
+    no_people: the set's step lands only company numbers, forms, dates and figures; no name column
   sec-annual-filings-2025q1:
     url: https://www.sec.gov/files/dera/data/financial-statement-data-sets/2025q1.zip
     sha256: 4386e7057cc216b6fc729d8f957998acb831d29be7b16f6d8ed0f6b1ab74eba5  # pragma: allowlist secret
     licence: https://www.sec.gov/privacy
     publisher: U.S. Securities and Exchange Commission
     names_people: false
+    no_people: the set's step lands only company numbers, forms, dates and figures; no name column
   sec-annual-filings-2026q1:
     url: https://www.sec.gov/files/dera/data/financial-statement-data-sets/2026q1.zip
     sha256: d18c01c615da8f5cd46273b0dacaeee5b1163f4089171da0f84153a5f3c362f6  # pragma: allowlist secret
     licence: https://www.sec.gov/privacy
     publisher: U.S. Securities and Exchange Commission
     names_people: false
+    no_people: the set's step lands only company numbers, forms, dates and figures; no name column

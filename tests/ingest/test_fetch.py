@@ -154,6 +154,7 @@ def entry(url: str, digest: str, **extra: Any) -> dict[str, Any]:
         "licence": LICENCE,
         "publisher": "Example",
         "names_people": False,
+        "no_people": "a test file",
         **extra,
     }
 
@@ -343,6 +344,7 @@ def pinned_query(site: Site, digest: str) -> dict[str, Any]:
         "licence": LICENCE,
         "publisher": "Example",
         "names_people": False,
+        "no_people": "a test table",
     }
 
 
@@ -461,13 +463,14 @@ def test_a_source_that_names_people_lands_only_its_step_output(
     assert fetch.fetch("payees", landing).read_bytes() == FILE.upper()
 
 
-def test_an_entry_must_say_whether_it_names_people(
-    site: Site, landing: Path, write_sources: Callable[..., Path]
+@pytest.mark.parametrize("unsaid_key", ["names_people", "no_people"])
+def test_an_entry_must_say_whether_it_names_people_and_if_not_why(
+    site: Site, landing: Path, write_sources: Callable[..., Path], unsaid_key: str
 ) -> None:
     unsaid = entry(f"{site.base}/file.csv", sha256(FILE))
-    del unsaid["names_people"]
+    del unsaid[unsaid_key]
     write_sources(payments=unsaid)
-    with pytest.raises(fetch.SourcesError, match="names_people"):
+    with pytest.raises(fetch.SourcesError, match=unsaid_key):
         fetch.fetch("payments", landing)
     assert site.requests == []
 
