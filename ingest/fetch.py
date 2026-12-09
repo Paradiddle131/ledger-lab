@@ -4,15 +4,17 @@ Bytes are hashed undecoded, as served; nothing lands before the checksum matches
 """
 
 import hashlib
+import io
 import json
 import os
 import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Any, overload
+from typing import Any, BinaryIO, overload
 
 import httpx
 import yaml
@@ -38,7 +40,9 @@ CLIENT_NAME = "ledger-lab research-bot"
 TIMEOUT = httpx.Timeout(60.0)
 # Checked per chunk: a silent server is noticed after one more read timeout.
 DEADLINE = 1800.0
-MAX_BYTES = 512 * 1024 * 1024
+# A download that may name people stays in memory, never on disk (AGENTS.md, individuals hashed).
+MAX_IN_MEMORY = 512 * 1024 * 1024
+MAX_ON_DISK = 4 * 1024 * 1024 * 1024
 # Portals close long responses early; a rerun completes.
 ATTEMPTS = 3
 BACKOFF = 5.0
@@ -50,11 +54,13 @@ STEPS: dict[str, Callable[[bytes], bytes]] = {
     "gleif-legal-entities": legal_entities.step,
     "nl-government-budget": budget.step,
 }
-SET_STEPS: dict[str, Callable[[dict[str, bytes]], bytes | dict[str, bytes]]] = {
+SET_STEPS: dict[str, Callable[[dict[str, Any]], bytes | dict[str, bytes]]] = {
     spend.SET: spend.step,
     together.SET: together.step,
     facts.SET: facts.step,
 }
+# Steps that read an open file rather than bytes.
+STREAMED = frozenset({facts.SET})
 # Sets whose steps read the landed register; refused while it is not landed.
 READS_THE_REGISTER = frozenset({spend.SET, together.SET})
 
@@ -124,13 +130,16 @@ def request_url(entry: dict[str, Any]) -> httpx.URL:
     return httpx.URL(query["url"]).copy_merge_params({**query["order"], **query["cut_off"]})
 
 
-def download(entry: dict[str, Any]) -> bytes:
+def download(entry: dict[str, Any], out: BinaryIO, cap: int) -> str:
+    """Writes the served bytes to `out`, at most `cap` of them, and returns their SHA-256."""
     url = request_url(entry)
     ends = time.monotonic() + DEADLINE
     attempt = 1
     while True:
         try:
-            return _download_once(url, ends)
+            out.seek(0)
+            out.truncate()
+            return _download_once(url, ends, out, cap)
         except DROPPED as error:
             wait = BACKOFF * attempt
             if attempt == ATTEMPTS:
@@ -143,25 +152,42 @@ def download(entry: dict[str, Any]) -> bytes:
             raise FetchError(f"{url}: {error}") from error
 
 
-def _download_once(url: httpx.URL, ends: float) -> bytes:
+def _download_once(url: httpx.URL, ends: float, out: BinaryIO, cap: int) -> str:
     headers = {"User-Agent": CLIENT_NAME, "Accept-Encoding": "identity"}
-    body = bytearray()
+    digest, size = hashlib.sha256(), 0
     with (
         httpx.Client(headers=headers, follow_redirects=True, timeout=TIMEOUT) as client,
         client.stream("GET", url) as response,
     ):
         response.raise_for_status()
         for chunk in response.iter_raw():
-            body += chunk
-            if len(body) > MAX_BYTES:
-                raise FetchError(f"{url}: response is more than {MAX_BYTES} bytes")
+            size += len(chunk)
+            if size > cap:
+                raise FetchError(f"{url}: response is more than {cap} bytes")
+            digest.update(chunk)
+            out.write(chunk)
             if time.monotonic() > ends:
                 raise FetchError(f"{url}: still arriving at the {DEADLINE:g} s deadline")
-    return bytes(body)
+    return digest.hexdigest()
 
 
-def verify(name: str, entry: dict[str, Any], raw: bytes) -> None:
-    digest = hashlib.sha256(raw).hexdigest()
+@contextmanager
+def downloaded(step_name: str, name: str, entry: dict[str, Any]) -> Iterator[bytes | BinaryIO]:
+    """The verified download as `step_name`'s step reads it: a file if streamed, else bytes."""
+    with ExitStack() as stack:
+        if entry["names_people"]:
+            out: BinaryIO = stack.enter_context(io.BytesIO())
+            verify(name, entry, download(entry, out, MAX_IN_MEMORY))
+        else:
+            out = stack.enter_context(tempfile.TemporaryFile(dir=work_folder()))
+            verify(name, entry, download(entry, out, MAX_ON_DISK))
+            if step_name not in STREAMED and out.tell() > MAX_IN_MEMORY:
+                raise FetchError(f"{name}: over {MAX_IN_MEMORY} bytes for a step that reads bytes")
+        out.seek(0)
+        yield out if step_name in STREAMED else out.read()
+
+
+def verify(name: str, entry: dict[str, Any], digest: str) -> None:
     if digest != entry["sha256"]:
         raise ChecksumMismatchError(
             f"{name}: SHA-256 {digest} does not match the recorded {entry['sha256']}; "
@@ -257,9 +283,11 @@ def fetch(name: str, landing: Path | Bucket) -> Path | str:
     step = STEPS.get(name)
     if entry["names_people"] and step is None:
         raise SourcesError(f"{name} names people but has no step to hash them before landing")
-    raw = download(entry)
-    verify(name, entry, raw)
-    return land_files(name, landing, {name: run_step(name, step, raw) if step else raw})[0]
+    with downloaded(name, name, entry) as raw:
+        if not isinstance(raw, bytes):
+            raise FetchError(f"{name}: only a set's step reads a streamed download")
+        out = run_step(name, step, raw) if step else raw
+    return land_files(name, landing, {name: out})[0]
 
 
 @overload
@@ -279,12 +307,14 @@ def fetch_set(name: str, landing: Path | Bucket) -> list[Path] | list[str]:
         urls[url] = member
     if name in READS_THE_REGISTER and not landed(landing, REGISTER):
         raise SourcesError(f"{name} keeps in clear what {REGISTER} vouches for: land it first")
-    files = {}
-    for member in members:
-        raw = download(sources[member])
-        verify(member, sources[member], raw)
-        files[str(request_url(sources[member]))] = raw
-    out = run_step(name, SET_STEPS[name], files)
+    with ExitStack() as stack:
+        files = {
+            str(request_url(sources[member])): stack.enter_context(
+                downloaded(name, member, sources[member])
+            )
+            for member in members
+        }
+        out = run_step(name, SET_STEPS[name], files)
     if isinstance(out, bytes):
         return land_files(name, landing, {name: out})
     if not set(out) <= set(members):

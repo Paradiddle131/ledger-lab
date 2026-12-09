@@ -599,9 +599,9 @@ def real() -> Iterator[tuple[dict[str, bytes], list[dict[str, Any]]]]:
     files = {}
     for name, entry in sources.items():
         if name.startswith(f"{SET}-"):
-            raw = fetch.download(entry)
-            fetch.verify(name, entry, raw)
-            files[entry["url"]] = raw
+            with fetch.downloaded(SET, name, entry) as raw:
+                assert isinstance(raw, bytes)
+                files[entry["url"]] = raw
     yield files, rows(path)
 
 
