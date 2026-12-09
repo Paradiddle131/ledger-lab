@@ -1,5 +1,6 @@
-"""Vendor merges (`workflow/proposals/vendor_merge.py`): two names matched to one LEI."""
+"""Vendor merges (`workflow/proposals/vendor_merge.py`): names matched to one LEI."""
 
+import uuid
 from pathlib import Path
 
 import pytest
@@ -12,21 +13,33 @@ from workflow.engine import Workflow
 from workflow.erp import identities, odoo
 from workflow.proposals.vendor_merge import Match, Merges, matches, proposal
 
-DELOITTE = Match("213800GFW5ZLF5G5OH34", ("DELOITTE LLP", "Deloitte LLP"))
+LEI = "213800GFW5ZLF5G5OH34"
 
 
-def test_names_matched_to_one_lei_are_a_match(warehouse: Path) -> None:
-    assert matches(warehouse, "uk-transport") == [DELOITTE]
+def test_names_matched_to_one_lei_are_a_match_with_their_evidence(warehouse: Path) -> None:
+    deloitte = [("DELOITTE LLP", "exact", 1.0), ("Deloitte LLP", "exact", 1.0)]
+    assert matches(warehouse, "uk-transport") == [Match("uk-transport", LEI, tuple(deloitte))]
     assert matches(warehouse, "chicago") == []
 
 
-def histories(admin: odoo.Odoo) -> dict[str, int]:
+def vendors(admin: odoo.Odoo, names: list[str]) -> list[int]:
+    """Each a vendor the admin entered, with one bill."""
+    created = []
+    for name in names:
+        vendor = admin.execute("res.partner", "create", {"name": name})
+        line = {"name": "services", "quantity": 1, "price_unit": 100}
+        bill = {"move_type": "in_invoice", "partner_id": vendor, "invoice_date": "2026-01-15"}
+        admin.execute("account.move", "create", bill | {"invoice_line_ids": [(0, 0, line)]})
+        created.append(vendor)
+    return created
+
+
+def histories(admin: odoo.Odoo, names: list[str]) -> dict[str, int]:
     """Each named vendor's bills."""
-    domain = [("name", "in", list(DELOITTE.names))]
-    vendors = admin.execute("res.partner", "search_read", domain, fields=["name"])
+    found = admin.execute("res.partner", "search_read", [("name", "in", names)], fields=["name"])
     return {
         v["name"]: admin.execute("account.move", "search_count", [("partner_id", "=", v["id"])])
-        for v in vendors
+        for v in found
     }
 
 
@@ -35,19 +48,41 @@ def test_only_an_approved_merge_leaves_one_vendor_with_both_histories(
     erp: odoo.Odoo,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    for name in DELOITTE.names:
-        vendor = erp.execute("res.partner", "create", {"name": name})
-        line = {"name": "services", "quantity": 1, "price_unit": 100}
-        bill = {"move_type": "in_invoice", "partner_id": vendor, "invoice_date": "2026-01-15"}
-        erp.execute("account.move", "create", bill | {"invoice_line_ids": [(0, 0, line)]})
-    approver = identities.as_persona("approver")
-    merges = Merges(approver, identities.action(erp, "merge_vendors_action"))
+    # The sample's one real pair is UK Transport's; the ERP keeps Chicago's books, so the pair
+    # enters it here as Chicago vendors, made unique per run.
+    run = uuid.uuid4().hex[:8]
+    names = [f"DELOITTE LLP {run}", f"Deloitte LLP {run}"]
+    vendors(erp, names)
+    match = Match("chicago", LEI, tuple((n, "exact", 1.0) for n in names))
+    proposer, approver = identities.as_persona("proposer"), identities.as_persona("approver")
+    merges = Merges(proposer, approver, identities.action(erp, "merge_vendors_action"))
     workflow = Workflow(merges, InMemorySaver(), APPROVERS, evidence(tmp_path))
 
-    rejected = proposal(DELOITTE, ACCRUAL["requester"])
+    rejected = proposal(match, ACCRUAL["requester"])
     workflow.decide(workflow.propose(rejected), Decision("approver", False))
-    assert histories(erp) == {"DELOITTE LLP": 1, "Deloitte LLP": 1}
+    assert histories(erp, names) == dict.fromkeys(names, 1)
 
-    approved = proposal(DELOITTE, ACCRUAL["requester"] | {"turn": 2})
+    approved = proposal(match, ACCRUAL["requester"] | {"turn": 2})
     assert workflow.decide(workflow.propose(approved), sign(KEY, "approver", approved)) == "posted"
-    assert histories(erp) == {"DELOITTE LLP": 2}
+    assert histories(erp, names) == {names[0]: 2}
+
+
+@pytest.mark.stack
+@pytest.mark.parametrize("other", ["approver's own", "company's", "none"])
+def test_the_approver_merges_only_vendors_and_never_alone(
+    erp: odoo.Odoo,  # noqa: F811
+    other: str,
+) -> None:
+    approver = identities.as_persona("approver")
+    [vendor] = vendors(erp, [f"vendor {uuid.uuid4().hex[:8]}"])
+    [me] = erp.execute("res.users", "search_read", [("login", "=", "approver")], ["partner_id"])
+    [company] = erp.execute("res.company", "read", [1], ["partner_id"])
+    partners = {
+        "approver's own": [me["partner_id"][0]],
+        "company's": [company["partner_id"][0]],
+        "none": [],
+    }[other]
+    with pytest.raises(RuntimeError, match="A merge takes"):
+        identities.merge(
+            approver, identities.action(erp, "merge_vendors_action"), [vendor, *partners]
+        )

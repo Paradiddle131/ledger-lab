@@ -35,9 +35,13 @@ if records.filtered(lambda m: m.create_uid == env.user or m.move_type != 'entry'
 records.sudo().action_post()
 """
 MERGE_CODE = """\
-if len(records) < 2:
-    raise UserError('A merge takes two vendors or more.')
 vendors = records.sudo().sorted('id')
+companies = env['res.company'].sudo().search([]).partner_id
+if not 2 <= len(vendors) <= 3 \\
+        or vendors.filtered(lambda p: p.create_uid == env.user or p.user_ids or p in companies) \\
+        or len(set(vendors.bank_ids.mapped('acc_number'))) > 1:
+    raise UserError('A merge takes two or three vendors someone else entered, '
+                    'none a user or company, with one bank account at most.')
 env['base.partner.merge.automatic.wizard'].sudo()._merge(vendors.ids, vendors[0])
 """
 # access: (group, {action: (model, its code)})
