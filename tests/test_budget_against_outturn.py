@@ -123,7 +123,7 @@ def test_a_moment_not_served_is_null_and_a_served_zero_is_zero(sample: Build) ->
     )
     assert rows == [
         ("nl-government-2024-U-IX-10-1", 387279000, 0, 0, 0, "StandO2", False),
-        ("nl-government-2026-U-I-1-1", None, None, None, 12571000, "StandSBS", False),
+        ("nl-government-2026-U-I-1-1", None, 12571000, None, 12571000, "StandO2", False),
     ]
 
 
@@ -169,7 +169,7 @@ ANOMALIES = {
     "lines with a doubtful zero, per year": (
         "select fiscal_year, count(*) from budget_against_outturn where has_doubtful_zero"
         " group by 1 order by 1",
-        [(2023, 29), (2024, 78), (2025, 23), (2026, 21)],
+        [(2023, 29), (2024, 78), (2025, 23), (2026, 19)],
     ),
     "lines with a first supplementary figure about three times too high, per year": (
         "select fiscal_year, count(*) from budget_against_outturn"
@@ -227,13 +227,13 @@ def test_every_rule_holds_over_the_whole_landed_file(landed: Build) -> None:
         for moment, figure in zip(COLUMNS, figures, strict=True)
         if figure == 0
     }
-    assert not_served == {(2026, "StandO1"), (2026, "StandO2"), (2026, "Realisatie")}
+    assert not_served == {(2026, "StandO1"), (2026, "Realisatie")}
     lines, served_rows, two_rows = query(
         landed,
         "select count(*), sum(served_rows), count(*) filter (where served_rows = 2)"
         " from budget_against_outturn",
     )[0]
-    assert (lines, served_rows, two_rows) == (2239, 2287, 48)
+    assert (lines, served_rows, two_rows) == (2241, 2289, 48)
 
 
 @pytest.mark.landed

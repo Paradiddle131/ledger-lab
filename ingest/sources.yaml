@@ -21,10 +21,10 @@ sources:
     licence: https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html
     publisher: City of Chicago
     names_people: true
-  # Amounts in thousands of euros; one file for every year.
+  # Amounts in thousands of euros; one file for every year, rewritten at each budget moment.
   nl-government-budget:
     url: https://www.rijksfinancien.nl/sites/default/files/bestanden/open_data/Begrotingsstaten_2013-2027.csv
-    sha256: f22c12d1cb04787b4e43d575759d35cb3cbe4826c11e78852f54cc66c32cbd84  # pragma: allowlist secret
+    sha256: 3a3bd560e73f7c2ec8f93f18652f2caf4af2cd38d3688e5462be76383001a302  # pragma: allowlist secret
     licence: https://creativecommons.org/publicdomain/zero/1.0/
     publisher: Ministerie van Financiën
     names_people: false
