@@ -373,7 +373,7 @@ def answer_at(persona: str | None, at: datetime, reason: str | None = None) -> d
         ([answer_at(OTHER, datetime(2026, 1, 2, 0, 0, tzinfo=UTC))], 1),
         ([answer_at(OTHER, datetime(2026, 1, 1, 0, 0, tzinfo=UTC))], 1),
         ([answer_at(OTHER, datetime(2025, 12, 31, 23, 59, tzinfo=UTC))], 0),
-        ([answer_at(OTHER, datetime(2026, 1, 2, 0, 1, tzinfo=UTC))], 0),
+        ([answer_at(OTHER, datetime(2026, 1, 2, 0, 1, tzinfo=UTC))], 1),
         ([answer_at(READER, datetime(2026, 1, 1, 12, 0, tzinfo=UTC))], 0),
         ([answer_at(None, datetime(2026, 1, 1, 12, 0, tzinfo=UTC))], 0),
         ([answer_at(OTHER, datetime(2026, 1, 1, 12, 0, tzinfo=UTC), TURN_CAP)], 0),
@@ -381,7 +381,7 @@ def answer_at(persona: str | None, at: datetime, reason: str | None = None) -> d
         ([{**answer_at(OTHER, datetime(2026, 1, 1, 12, 0, tzinfo=UTC)), "kind": "proposal"}], 0),
     ],
 )
-def test_turns_are_counted_over_the_24_hours_before_the_turn(
+def test_turns_are_counted_from_24_hours_before_the_turn_on(
     records: Sequence[dict[str, Any]], counted: int
 ) -> None:
     at = datetime(2026, 1, 2, 0, 0, tzinfo=UTC)

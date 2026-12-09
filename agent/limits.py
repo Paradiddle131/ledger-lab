@@ -120,7 +120,10 @@ def run_capped(
 
 
 def turns_today(records: Sequence[Mapping[str, Any]], persona: str, at: datetime) -> int:
-    """Turns `persona` asked in the 24 hours before `at`, not counting turn-cap stops."""
+    """Turns `persona` asked since 24 hours before `at`, not counting turn-cap stops.
+
+    A record dated after `at` counts too, so a backward clock step cannot lift the cap.
+    """
     since = at - DAY
     return sum(
         1
@@ -128,5 +131,5 @@ def turns_today(records: Sequence[Mapping[str, Any]], persona: str, at: datetime
         if record.get("kind") == "answer"
         and (record.get("asker") or {}).get("persona") == persona
         and record.get("reason") != TURN_CAP
-        and since <= instant(record.get("at")) <= at
+        and since <= instant(record.get("at"))
     )
