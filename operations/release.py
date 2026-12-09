@@ -1,8 +1,9 @@
-"""The release unit: the agent's prompts, its model, its tools with their policy, and the metric
-definitions, shipped together as one manifest of digests (`operations/release.yaml`).
+"""The release unit: the agent's prompts, model, tools with their policy, and metric definitions,
+shipped as one manifest of digests (`operations/release.yaml`).
 
-A digest is over what each part means, not its bytes: prompt strings, parsed queries, the Cedar
-policy as JSON, metrics without their prose. `python -m operations.release` prints the tree's."""
+Digests cover what ships, not bytes: prompts with the glossary they send, queries and the Cedar
+schema as words, the policy as JSON, metrics without prose. `python -m operations.release` prints
+the tree's."""
 
 import hashlib
 import json
@@ -33,24 +34,33 @@ def without_prose(value: Any) -> Any:
     return value
 
 
+def words(text: str) -> list[str]:
+    """Text as its words, without `//` comments: layout and comments are not what ships."""
+    return [w for line in text.splitlines() for w in line.split("//", 1)[0].split()]
+
+
 def components(repo: Path = REPO) -> dict[str, str]:
-    queries = yaml.safe_load((repo / "semantics" / "verified_queries.yaml").read_text())
+    semantics = repo / "semantics"
+    queries = yaml.safe_load((semantics / "verified_queries.yaml").read_text())
+    for query in queries["verified_queries"]:
+        query["sql"] = words(query["sql"])
     policy = (repo / POLICIES.relative_to(REPO)).read_text()
-    metrics = {
-        m["name"]: without_prose(m)
-        for path in sorted((repo / "semantics" / "metricflow").glob("*.yml"))
-        for m in yaml.safe_load(path.read_text()).get("metrics", [])
-    }
+    metricflow = [
+        without_prose(yaml.safe_load(path.read_text()))
+        for path in sorted((semantics / "metricflow").glob("*.yml"))
+    ]
+    glossary = yaml.safe_load((semantics / "glossary.yaml").read_text())
+    prompts = {"system": hosted.SYSTEM, "plan": hosted.PLAN, "step": hosted.STEP}
     return {
-        "prompts": digest({"system": hosted.SYSTEM, "plan": hosted.PLAN, "step": hosted.STEP}),
+        "prompts": digest(prompts | {"glossary": glossary}),
         "tools": digest(
             {
                 "queries": queries,
                 "policy": json.loads(cedarpy.policies_to_json_str(policy)),
-                "schema": (repo / SCHEMA.relative_to(REPO)).read_text().split(),
+                "schema": words((repo / SCHEMA.relative_to(REPO)).read_text()),
             }
         ),
-        "metrics": digest(metrics),
+        "metrics": digest(metricflow),
     }
 
 

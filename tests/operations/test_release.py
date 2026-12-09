@@ -43,14 +43,36 @@ def test_a_changed_prompt_is_another_release(
     assert release.mismatches(manifest) == ["prompts"]
 
 
-def test_a_changed_metric_is_another_release_and_its_prose_is_not(
-    manifest: dict, tree: Path
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("role: headline, version: 1}", "role: headline, version: 2}"),
+        ("expr: amount\n", "expr: -amount\n"),
+    ],
+)
+def test_a_changed_metric_or_measure_is_another_release_and_its_prose_is_not(
+    manifest: dict, tree: Path, old: str, new: str
 ) -> None:
     payments = tree / "semantics" / "metricflow" / "payments.yml"
     edit(payments, "The share of the City of Chicago's", "The fraction of the City of Chicago's")
     assert release.mismatches(manifest, tree) == []
-    edit(payments, "role: headline, version: 1}", "role: headline, version: 2}")
+    edit(payments, old, new)
     assert release.mismatches(manifest, tree) == ["metrics"]
+
+
+def test_a_changed_glossary_definition_is_another_release(manifest: dict, tree: Path) -> None:
+    edit(tree / "semantics" / "glossary.yaml", "definition: ", "definition: Roughly, ")
+    assert release.mismatches(manifest, tree) == ["prompts"]
+
+
+def test_a_changed_query_is_another_release_and_its_layout_is_not(
+    manifest: dict, tree: Path
+) -> None:
+    queries = tree / "semantics" / "verified_queries.yaml"
+    edit(queries, "      select\n", "      select  \n\n")
+    assert release.mismatches(manifest, tree) == []
+    edit(queries, "as spend_against_award", "as spend_over_award")
+    assert release.mismatches(manifest, tree) == ["tools"]
 
 
 def test_a_changed_policy_is_another_release_and_its_layout_is_not(
@@ -58,6 +80,8 @@ def test_a_changed_policy_is_another_release_and_its_layout_is_not(
 ) -> None:
     policy = tree / "agent" / "policy" / "tools.cedar"
     policy.write_text("// a comment\n\n" + policy.read_text().replace("\n", "\n  "))
+    schema = tree / "agent" / "policy" / "tools.cedarschema"
+    schema.write_text("// a comment\n" + schema.read_text().replace("\n", "\n  "))
     assert release.mismatches(manifest, tree) == []
     edit(policy, "permit (", "forbid (")
     assert release.mismatches(manifest, tree) == ["tools"]

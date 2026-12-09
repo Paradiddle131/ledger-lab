@@ -2,7 +2,7 @@
 release: 1
 model: scripted
 components:
-  prompts: 3646671a85518f7950c9fba71a31806fa6c8c98296c4bf3c3b57a2426074e990  # pragma: allowlist secret
-  tools: 3c5021431162a0564c37d7a4f0fc2a1eb1bc881fb91fcb33c0a28e89b7d9d8a1  # pragma: allowlist secret
-  metrics: 62e19094d86724f5fc52a2fdf6ea68f15d4e5e790bf06146bb61af84f186d0d7  # pragma: allowlist secret
+  prompts: dcf990702a61de28583877e7746879ba4687e835f90db71e9d70bf397e51ec8a  # pragma: allowlist secret
+  tools: 966f06d9059faa48a086f45879e537cd6f1239c0b7be3a33753ad706dc5b6287  # pragma: allowlist secret
+  metrics: 7e7933e89ecf09a9e201a9d52b3e6d34cb7b7e7f61823a4d28c472f5ebaf2c2e  # pragma: allowlist secret
 
