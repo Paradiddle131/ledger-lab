@@ -1,5 +1,6 @@
 """Posting a fiscal year of Chicago's payments (`workflow/erp/post.py`) into the stack's ERP."""
 
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -22,6 +23,9 @@ def erp(monkeypatch: pytest.MonkeyPatch) -> odoo.Odoo:
 def test_a_year_posts_once_as_balanced_paid_bills_one_per_row(erp: odoo.Odoo, build: Build) -> None:
     source = post.rows(build.database, "chicago", YEAR)
     assert source
+    # The sample's year has no refund: one is added so the in_refund path runs.
+    first = source[0]
+    source.append(replace(first, payment_key=f"{first.payment_key}-r", amount=Decimal("-1.25")))
     post.post(erp, source)
     assert post.post(erp, source) == post.Posted(0, 0, 0)
     keys = [r.payment_key for r in source]
@@ -59,3 +63,9 @@ def test_a_year_posts_once_as_balanced_paid_bills_one_per_row(erp: odoo.Odoo, bu
 def test_only_chicagos_books_are_kept(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="chicago's books only"):
         post.rows(tmp_path / "none.duckdb", "uk-transport", YEAR)
+
+
+def test_a_year_with_no_rows_fails(build: Build, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LEDGER_LAB_DUCKDB_PATH", str(build.database))
+    with pytest.raises(SystemExit, match="no chicago rows in fiscal 1999"):
+        post.main(["--entity", "chicago", "--year", "1999"])

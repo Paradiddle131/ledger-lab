@@ -1,8 +1,8 @@
-"""Posts one fiscal year of Chicago's payments through the ERP as vendor bills and their payments.
+"""Posts one fiscal year of Chicago's payments to the ERP as paid vendor bills.
 
-`python -m workflow.erp.post --entity chicago --year <y>` reads `int_chicago__payments` from the
-built warehouse (`LEDGER_LAB_DUCKDB_PATH`) and runs as the ERP's admin. Each row's `payment_key`
-is its bill's payment reference, so a second run creates nothing; its voucher is the bill's ref.
+`python -m workflow.erp.post --entity chicago --year <y>` reads `LEDGER_LAB_DUCKDB_PATH`. A row's
+`payment_key` is its bill's only identity, so a rerun creates nothing, but a rebuild under another
+hash key, a vendor merge or two runs at once post again.
 """
 
 import argparse
@@ -22,11 +22,12 @@ from workflow.erp import odoo
 ENTITY = "chicago"
 BATCH = 500
 BILL_TYPES = ["in_invoice", "in_refund"]
-# Repeats are one payment served under a second name; rolled-up rows have no day or voucher.
+# Repeats are one payment served under a second name; rolled-up rows have no day or voucher;
+# a zero row moves no money and Odoo marks its bill paid with no payment.
 ROWS = """
 select payment_key, document_number, contract_number, vendor_name, payment_date, amount
 from main.int_chicago__payments
-where entity_id = ? and fiscal_year = ? and not is_repeat and not is_rolled_up
+where entity_id = ? and fiscal_year = ? and not is_repeat and not is_rolled_up and amount <> 0
 order by payment_date, payment_key
 """
 
@@ -150,6 +151,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     warehouse = Path(os.environ.get("LEDGER_LAB_DUCKDB_PATH", "models/target/ledger_lab.duckdb"))
     source = rows(warehouse, args.entity, args.year)
+    if not source:
+        raise SystemExit(f"post: no {args.entity} rows in fiscal {args.year}")
     done = post(odoo.admin(), source)
     print(
         f"post: {len(source)} rows of {args.year}; created {done.vendors} vendors,"
