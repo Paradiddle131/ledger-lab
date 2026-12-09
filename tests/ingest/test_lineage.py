@@ -5,13 +5,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from ingest import lineage
+from ingest.fetch import SOURCES, landing_path, load_sources, location, request_url
 from ingest.load import load
 from tests.ingest.test_load import BUCKET, ENV, LANDED, PROJECT, Bq, bucket_holding
 from tests.models.dbt_build import PROJECT as DBT_PROJECT
-from tests.models.dbt_build import Build
+from tests.models.dbt_build import Build, built
 
 
 def to_file(monkeypatch: pytest.MonkeyPatch, path: Path) -> dict[str, str]:
@@ -111,3 +113,64 @@ def test_dbt_ol_traces_a_mart_to_the_models_it_is_built_from(
         "ledger_lab.main.stg_chicago__payments",
         "ledger_lab.main.stg_uk_transport__spend",
     } <= reached
+
+
+def walk(events: list[dict[str, Any]], start: set[str]) -> set[tuple[str, str]]:
+    """The source downloads (URL path, SHA-256) reached from `start`, through the models, the
+    landed tables and the fetch that landed them."""
+    inputs: dict[str, set[str]] = {}
+    fetched: dict[str, set[tuple[str, str]]] = {}
+    for event in events:
+        for output in event.get("outputs", []):
+            inputs.setdefault(output["name"], set()).update(i["name"] for i in event["inputs"])
+            for symlink in output.get("facets", {}).get("symlinks", {}).get("identifiers", []):
+                fetched.setdefault(symlink["name"], set()).update(
+                    (i["name"], i["facets"]["checksum"]["sha256"]) for i in event["inputs"]
+                )
+    reached: set[tuple[str, str]] = set()
+    seen, todo = set(), list(start)
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        todo.extend(inputs.get(name, ()))
+        reached |= fetched.get(name.split(".", 1)[-1], set())
+    return reached
+
+
+@pytest.mark.landed
+def test_a_payments_figure_traces_to_its_source_file_and_checksum(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    landing = landing_path().resolve()
+    sources = load_sources(SOURCES)
+    for name in ("chicago-contracts", "chicago-payments", "uk-transport-spend-2025"):
+        if not (landing / name).exists():
+            pytest.skip(f"{name} is not landed")
+    (tmp_path / "build").mkdir()
+    build = built(tmp_path / "build", "landed", landing)
+    path = tmp_path / "events.jsonl"
+    env = build.env | to_file(monkeypatch, path)
+    project = ["--project-dir", str(DBT_PROJECT), "--profiles-dir", str(DBT_PROJECT)]
+    target = ["--target", "local", "--target-path", str(build.cwd / "target")]
+    dbt_ol = Path(sys.executable).with_name("dbt-ol")
+    subprocess.run(
+        [dbt_ol, "send-events", *project, *target],
+        env=env,
+        cwd=build.cwd,
+        check=True,
+        capture_output=True,
+    )
+    members = ("chicago-contracts", "chicago-payments")
+    downloads = {str(request_url(sources[m])): sources[m]["sha256"] for m in members}
+    lineage.fetched("chicago", downloads, location(landing), members)
+    sent = events(path)
+    [mart] = [
+        o for e in sent for o in e.get("outputs", []) if o["name"].endswith(".main.payments")
+    ][-1:]
+    amount = mart["facets"]["columnLineage"]["fields"]["amount"]["inputFields"]
+    reached = walk(sent, {field["name"] for field in amount})
+    payments = sources["chicago-payments"]
+    assert (httpx.URL(payments["query"]["url"]).path, payments["sha256"]) in reached
+    print("payments.amount reaches:", sorted(reached))

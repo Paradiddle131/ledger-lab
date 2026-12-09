@@ -7,10 +7,15 @@ ignored `logs/`. `dbt-ol` reads the same variables.
 
 import os
 import sys
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 
+import attr
+import httpx
 from openlineage.client import OpenLineageClient
 from openlineage.client.event_v2 import InputDataset, Job, OutputDataset, Run, RunEvent, RunState
+from openlineage.client.facet_v2 import symlinks_dataset
+from openlineage.client.generated.base import DatasetFacet
 from openlineage.client.uuid import generate_new_uuid
 
 NAMESPACE = "ledger-lab"
@@ -24,14 +29,78 @@ def configured() -> bool:
     )
 
 
-def loaded(bucket: str, file: str, project: str, table: str) -> None:
-    """One load job: a landed file in, its warehouse table out, named as dbt-ol names BigQuery."""
+@attr.define
+class Checksum(DatasetFacet):
+    """The SHA-256 a source's bytes matched before anything landed (`ingest/sources.yaml`)."""
+
+    sha256: str
+
+    @staticmethod
+    def _get_schema() -> str:
+        return "urn:ledger-lab:facet:checksum"
+
+
+def send(event: RunEvent, what: str) -> None:
     if not configured():
         return
     try:
-        OpenLineageClient().emit(event(bucket, file, project, table))
-    except Exception as error:  # noqa: BLE001 - lineage is a side channel: a load never fails on it
-        print(f"lineage: not sent for {table}: {error}", file=sys.stderr)
+        OpenLineageClient().emit(event)
+    except Exception as error:  # noqa: BLE001 - lineage is a side channel: no step fails on it
+        print(f"lineage: not sent for {what}: {error}", file=sys.stderr)
+
+
+def table(file: str) -> str:
+    """The table the models read a landed file as, without the warehouse's own database name."""
+    return f"landed.{file.replace('-', '_')}"
+
+
+def fetched(name: str, downloads: Mapping[str, str], place: str, files: Iterable[str]) -> None:
+    """One fetch: each verified download (URL: SHA-256) in, each landed file out. `place` is
+    `file://<folder>` or `gs://<bucket>`; a file's symlink is the table the models read it as."""
+    send(fetch_event(name, downloads, place, files), name)
+
+
+def fetch_event(
+    name: str, downloads: Mapping[str, str], place: str, files: Iterable[str]
+) -> RunEvent:
+    inputs = [
+        InputDataset(
+            namespace=f"{url.scheme}://{url.host}",
+            name=url.path,
+            facets={"checksum": Checksum(sha256)},
+        )
+        for url, sha256 in ((httpx.URL(u), h) for u, h in downloads.items())
+    ]
+    outputs = [
+        OutputDataset(
+            namespace=place,
+            name=file,
+            facets={
+                "symlinks": symlinks_dataset.SymlinksDatasetFacet(
+                    identifiers=[
+                        symlinks_dataset.Identifier(
+                            NAMESPACE, f"landed.{file.replace('-', '_')}", "TABLE"
+                        )
+                    ]
+                )
+            },
+        )
+        for file in files
+    ]
+    return RunEvent(
+        eventType=RunState.COMPLETE,
+        eventTime=datetime.now(UTC).isoformat(),
+        run=Run(runId=str(generate_new_uuid())),
+        job=Job(namespace=NAMESPACE, name=f"fetch.{name}"),
+        producer=PRODUCER,
+        inputs=inputs,
+        outputs=outputs,
+    )
+
+
+def loaded(bucket: str, file: str, project: str, table: str) -> None:
+    """One load job: a landed file in, its warehouse table out, named as dbt-ol names BigQuery."""
+    send(event(bucket, file, project, table), table)
 
 
 def event(bucket: str, file: str, project: str, table: str) -> RunEvent:

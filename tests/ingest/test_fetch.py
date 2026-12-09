@@ -656,6 +656,43 @@ def test_a_set_step_may_land_one_file_per_member(
     assert everything_under(landing) == landed
 
 
+def test_a_set_fetch_sends_each_verified_download_in_and_each_landed_file_out(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    site.files["/second.csv"] = FILE.upper()
+    monkeypatch.setitem(
+        fetch.SET_STEPS, "spend", lambda files: {"spend-1": b"one", "spend-2": b"two"}
+    )
+    write_sources(
+        **{
+            "spend-1": entry(f"{site.base}/file.csv", sha256(FILE), names_people=True),
+            "spend-2": entry(f"{site.base}/second.csv", sha256(FILE.upper()), names_people=True),
+        }
+    )
+    events = tmp_path / "lineage.jsonl"
+    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__TYPE", "file")
+    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__LOG_FILE_PATH", str(events))
+    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__APPEND", "true")
+    fetch.fetch_set("spend", landing)
+    [sent] = [json.loads(line) for line in events.read_text().splitlines()]
+    assert sent["job"]["name"] == "fetch.spend"
+    assert [(i["name"], i["facets"]["checksum"]["sha256"]) for i in sent["inputs"]] == [
+        ("/file.csv", sha256(FILE)),
+        ("/second.csv", sha256(FILE.upper())),
+    ]
+    assert [
+        (o["namespace"], o["name"], o["facets"]["symlinks"]["identifiers"][0]["name"])
+        for o in sent["outputs"]
+    ] == [
+        (landing.resolve().as_uri(), "spend-1", "landed.spend_1"),
+        (landing.resolve().as_uri(), "spend-2", "landed.spend_2"),
+    ]
+
+
 @pytest.mark.parametrize("failing", ["first", "second"])
 def test_files_that_fail_to_land_together_leave_the_old_ones_as_they_were(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
