@@ -47,6 +47,9 @@ def resolved(*profiles: str) -> dict[str, Any]:
     env = stack_env(
         LEDGER_LAB_DB_PASSWORD=secrets.token_hex(16),
         LEDGER_LAB_ERP_MASTER_PASSWORD=secrets.token_hex(16),
+        LEDGER_LAB_TRACING_SECRET=secrets.token_hex(32),
+        LEDGER_LAB_TRACING_PUBLIC_KEY=secrets.token_hex(32),
+        LEDGER_LAB_TRACING_SECRET_KEY=secrets.token_hex(32),
     )
     flags = [arg for p in profiles for arg in ("--profile", p)]
     result = compose("-f", str(COMPOSE), *flags, "config", "--format", "json", env=env)
@@ -62,11 +65,12 @@ def test_the_shared_database_is_the_only_service_without_a_profile() -> None:
     assert list(resolved()["services"]) == ["db"]
 
 
-def test_every_other_service_starts_only_under_its_own_profile() -> None:
+def test_every_other_service_starts_only_under_the_profile_its_name_begins_with() -> None:
     services = resolved("*")["services"]
     for name, service in services.items():
         if name != "db":
-            assert service.get("profiles") == [name], name
+            (profile,) = service.get("profiles", [None])
+            assert name == profile or name.startswith(f"{profile}-"), name
 
 
 def test_the_database_is_health_checked_over_tcp_and_bound_to_loopback() -> None:

@@ -118,7 +118,7 @@ bigquery-native: sync
 	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona -rA tests/agent/test_native_mode.py::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
-# The container stack: the database, plus one service per PROFILE=<name>.
+# The container stack: the database, plus the services of each PROFILE="<name> ...".
 # Each checkout is its own Compose project; the password is generated on first start.
 STACK_ENV := $(CURDIR)/platform/stack/.env.generated
 stack-up stack-down stack-test: export COMPOSE_PROJECT_NAME := ledger-lab-$(shell printf '%s' '$(CURDIR)' | cksum | cut -d' ' -f1)
@@ -126,12 +126,13 @@ stack-up stack-test: export COMPOSE_FILE := $(CURDIR)/platform/stack/compose.yam
 stack-up stack-test: export COMPOSE_ENV_FILES := $(STACK_ENV)
 
 $(STACK_ENV):
-	@umask 077 && for name in DB_PASSWORD ERP_MASTER_PASSWORD ERP_ADMIN_PASSWORD; do \
-		printf 'LEDGER_LAB_%s=%s\n' "$$name" "$$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; \
+	@umask 077 && for name in DB_PASSWORD ERP_MASTER_PASSWORD ERP_ADMIN_PASSWORD TRACING_SECRET \
+		TRACING_PUBLIC_KEY TRACING_SECRET_KEY; do \
+		printf 'LEDGER_LAB_%s=%s\n' "$$name" "$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"; \
 	done > $@
 
 stack-up: $(STACK_ENV)
-	docker compose $(if $(PROFILE),--profile $(PROFILE)) up -d --wait
+	docker compose $(foreach p,$(PROFILE),--profile $(p)) up -d --wait
 	@echo "stack-up: project $$COMPOSE_PROJECT_NAME, database at $$(docker compose port db 5432)"
 	$(if $(filter erp,$(PROFILE)),LEDGER_LAB_ERP_URL=http://$$(docker compose port erp 8069) \
 		uv run --no-sync --env-file $(STACK_ENV) python -m workflow.erp.odoo)
@@ -140,7 +141,7 @@ stack-down:
 	docker compose --profile '*' down --volumes --remove-orphans
 	rm -f $(STACK_ENV)
 
-stack-test: PROFILE = erp
+stack-test: PROFILE = erp tracing
 stack-test: sync stack-up
 	uv run --env-file $(STACK_ENV) pytest -m stack
 

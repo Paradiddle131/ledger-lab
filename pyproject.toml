@@ -46,6 +46,8 @@ dev = [
   "langgraph-checkpoint-postgres==3.2.1",
   "cryptography==50.0.2",
   "openlineage-dbt==1.55.0",
+  "opentelemetry-sdk==1.46.1",
+  "opentelemetry-exporter-otlp-proto-http==1.46.1",
 ]
 
 [tool.uv]
