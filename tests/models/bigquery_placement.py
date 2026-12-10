@@ -22,11 +22,9 @@ ACCESS = Path(__file__).resolve().parents[2] / "access"
 
 def catalogued(catalogue: Mapping[str, Any], columns: Mapping[str, Any]) -> dict[str, set[str]]:
     """Each product's dataset and the tables it may hold: its own, or their governed copies."""
-    found = {}
-    for product in catalogue["data_products"]:
-        found[product["id"].replace("-", "_")] = (
-            set() if product["scope"] == "entity" else set(product.get("tables", []))
-        )
+    found = {
+        p["id"].replace("-", "_"): set(p.get("tables", [])) for p in catalogue["data_products"]
+    }
     for copy in copies(catalogue, columns):
         found[copy.dataset].add(copy.table)
     return found
