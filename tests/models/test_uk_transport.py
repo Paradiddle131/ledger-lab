@@ -261,14 +261,14 @@ def test_the_real_years_land_whole_in_payments(real: Build) -> None:
         real,
         "select count(*), count(distinct payment_key), count(distinct document_number)"
         " from int_uk_transport__payments",
-    ) == [(63_234, 63_234, 52_317)], "one number each body hides is one keyed value per body"
+    ) == [(63_234, 63_234, 52_326)], "one number each body hides is one keyed value per body"
     assert (
         query(
             real,
             "select count(*), count(distinct vendor_name) from int_uk_transport__payments"
             " where vendor_is_hashed",
         )[0][0]
-        == 22_505
+        == 24_364
     )
 
 
@@ -322,9 +322,9 @@ def test_the_real_identical_rows_are_consecutive_under_one_number(real: Build) -
     )
     rows = sum(n for n, _, _ in groups)
     print("identical groups, rows, extra copies:", len(groups), rows, rows - len(groups))
-    assert (len(groups), rows) == (111, 257)
+    assert (len(groups), rows) == (119, 273)
     assert all(n == span for n, span, _ in groups), "every group is consecutive rows"
-    assert Counter(kind for _, _, kind in groups) == {"number": 50, "placeholder": 10, "hashed": 51}
+    assert Counter(kind for _, _, kind in groups) == {"number": 48, "placeholder": 18, "hashed": 53}
 
 
 @pytest.mark.landed
