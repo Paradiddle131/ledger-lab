@@ -50,6 +50,8 @@ SEEDS = {
     "models/seeds/staging/chicago/chicago_contracts_sample.csv",
     "models/seeds/staging/chicago/chicago_payments_sample.csv",
     "models/seeds/staging/erp/erp_journal_lines_sample.csv",
+    "models/seeds/staging/sec/sec_annual_filings_sample.csv",
+    "models/seeds/staging/sec/sec_revenue_frames_sample.csv",
     "models/seeds/intermediate/vendors/vendor_contracts_sample.csv",
     "models/seeds/intermediate/vendors/vendor_legal_entities_sample.csv",
     "models/seeds/intermediate/vendors/vendor_payments_sample.csv",

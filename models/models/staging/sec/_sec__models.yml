@@ -1,0 +1,41 @@
+models:
+  - name: stg_sec__filed_revenue
+    description: >
+      The listed companies' annual revenue facts as each annual report filed them, so a period
+      reported again by a later report appears once per report.
+  - name: stg_sec__revenue_frames
+    description: >
+      The regulator's own annual revenue figure per listed company and calendar year, from the
+      latest filing that reports it.
+
+seeds:
+  - name: sec_annual_filings_sample
+    description: >
+      The filings set's annual facts for four listed companies, as `python -m ingest.fetch
+      sec-annual-filings` lands them.
+    config:
+      column_types:
+        cik: string
+        accession_number: string
+        form: string
+        is_amendment: string
+        filing_date: string
+        report_period: string
+        concept: string
+        period_end: string
+        quarters: string
+        unit: string
+        value: string
+  - name: sec_revenue_frames_sample
+    description: >
+      The regulator's revenue frames for the same four companies, as `python -m ingest.fetch
+      sec-revenue-frames` lands them.
+    config:
+      column_types:
+        cik: string
+        concept: string
+        calendar_year: string
+        period_start: string
+        period_end: string
+        value: string
+        accession_number: string

@@ -25,7 +25,7 @@ from ingest.bucket import Bucket, BucketError, is_bucket
 from ingest.chicago import together
 from ingest.ecb import rates
 from ingest.entities import REGISTER
-from ingest.filings import facts
+from ingest.filings import facts, frames
 from ingest.gleif import legal_entities
 from ingest.nl_government import budget
 from ingest.uk_transport import spend
@@ -58,6 +58,7 @@ SET_STEPS: dict[str, Callable[[dict[str, Any]], bytes | dict[str, bytes]]] = {
     spend.SET: spend.step,
     together.SET: together.step,
     facts.SET: facts.step,
+    frames.SET: frames.step,
 }
 # Steps that read an open file rather than bytes.
 STREAMED = frozenset({"gleif-legal-entities", facts.SET})

@@ -25,6 +25,8 @@ landing/
 !/models/seeds/staging/uk_transport/uk_transport_spend_sample.csv
 # The ERP's journal lines for the Chicago sample's 2026 rows: accounts, amounts and payment keys only.
 !/models/seeds/staging/erp/erp_journal_lines_sample.csv
+!/models/seeds/staging/sec/sec_annual_filings_sample.csv
+!/models/seeds/staging/sec/sec_revenue_frames_sample.csv
 *.tsv
 *.xlsx
 *.xls
