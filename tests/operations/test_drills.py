@@ -1,5 +1,6 @@
 """The audit sink drill (`operations/drills/audit_sink.py`) over the sample build."""
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -38,3 +39,11 @@ def test_the_drill_fails_when_an_answer_outlives_its_record(
     monkeypatch.setattr(audit_sink, "ask", careless)
     failed = audit_sink.drill(build.database, tmp_path, lambda _: None)
     assert failed == ["an answer was given while its record could not be written"]
+
+
+def test_the_drill_fails_when_a_failed_write_is_not_undone(
+    build: Build, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "ftruncate", lambda *_: None)
+    failed = audit_sink.drill(build.database, tmp_path, lambda _: None)
+    assert "the failed turn changed the log" in failed
