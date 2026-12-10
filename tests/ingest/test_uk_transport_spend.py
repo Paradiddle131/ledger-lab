@@ -200,11 +200,11 @@ def test_a_month_served_as_utf8_behind_a_byte_order_mark_lands_as_served(tmp_pat
     assert rows(land(tmp_path, {"2025-04": utf8}), "2025-04") == one_month(tmp_path, GRANT)
 
 
-def test_the_family_spelled_another_way_and_spaced_bodies_land_as_the_department_spells_them(
+def test_the_family_spelled_another_way_lands_as_the_department_spells_it(
     tmp_path: Path,
 ) -> None:
     row, _ = one_month(
-        tmp_path, person_row(family="Department For Transport ", entity="DVSA "), GRANT
+        tmp_path, person_row(family="Department For Transport ", entity="DVSA"), GRANT
     )
     assert (row["department_family"], row["entity"]) == ("Department for Transport", "DVSA")
 
@@ -356,6 +356,7 @@ def test_a_placeholder_stays_as_served_on_every_row(tmp_path: Path, placeholder:
         "Jane-Example settlement",
         "JaneExample settlement",
         "Jane Examples Group fees",
+        "ExampleJane fees",
     ],
 )
 def test_a_hashed_name_in_another_months_free_text_blanks_that_cell(
@@ -408,12 +409,14 @@ def test_free_text_that_only_shares_a_word_with_a_hashed_name_stays(tmp_path: Pa
     assert other["item_text"] == "Example route 7"
 
 
-def test_a_short_hashed_name_blanks_free_text_only_as_whole_words(tmp_path: Path) -> None:
+def test_a_short_name_hashed_in_another_year_blanks_free_text_only_as_whole_words(
+    tmp_path: Path,
+) -> None:
     files = {
-        "2025-04": served(person_row(supplier="JO LI")),
+        "2024-05": served(person_row(date="15/05/2024", supplier="JO LI")),
         "2025-05": served(
             person_row(
-                date="20/05/2025", supplier="CENTREBUS LTD", item="Jolie route", area="Jo Li"
+                date="20/05/2025", supplier="CENTREBUS LTD", item="Jolie route", area="JoLi refund"
             )
         ),
     }
@@ -675,7 +678,7 @@ def test_no_hashed_supplier_is_named_anywhere_in_the_landed_set(real: tuple) -> 
         served_rows = list(csv.reader(io.StringIO(decoded(pinned, raw), newline="")))[1:]
         for position, cells in enumerate(served_rows, 1):
             row = by_position[(pinned.rsplit("/", 1)[1], position)]
-            body, supplier, reference = cells[1].strip(), cells[5], cells[6]
+            body, supplier, reference = cells[1], cells[5], cells[6]
             if row["supplier"] != supplier:
                 assert row["supplier"].startswith("person:"), "a supplier changes only to a hash"
                 hashed_names.add(supplier)

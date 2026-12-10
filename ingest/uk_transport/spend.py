@@ -181,7 +181,6 @@ def read_month(source: str, raw: bytes) -> tuple[str, list[dict[str, str]]]:
         if row["department_family"].casefold() != FAMILY.casefold():
             raise SpendError(f"{where}: a paying body the step does not know")
         row["department_family"] = FAMILY
-        row["entity"] = row["entity"].strip()
         if row["entity"] not in BODIES:
             raise SpendError(f"{where}: a paying body the step does not know")
         day = DATE.fullmatch(row["date"])
