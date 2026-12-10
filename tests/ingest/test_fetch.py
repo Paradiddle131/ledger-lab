@@ -1056,3 +1056,17 @@ def test_a_fetch_sends_its_verified_download_in_and_its_landed_file_out(
     assert [
         (o["name"], o["facets"]["symlinks"]["identifiers"][0]["name"]) for o in sent["outputs"]
     ] == [("payments", "landed.payments")]
+
+
+def test_a_lineage_transport_that_fails_stops_no_fetch(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    events: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
+    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__LOG_FILE_PATH", str(events.parent / "no" / "x"))
+    assert fetch.fetch("payments", landing).read_bytes() == FILE
+    assert "lineage: not sent" in capsys.readouterr().err
