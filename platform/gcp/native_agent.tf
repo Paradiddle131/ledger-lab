@@ -2,9 +2,9 @@
 # The owner applies this, with the month's cost read before and after.
 
 resource "google_project_service" "native_agent" {
-  for_each = toset(["geminidataanalytics.googleapis.com", "cloudaicompanion.googleapis.com"])
-  project  = var.project
-  service  = each.value
+  for_each           = toset(["geminidataanalytics.googleapis.com", "cloudaicompanion.googleapis.com"])
+  project            = var.project
+  service            = each.value
   disable_on_destroy = false
 }
 

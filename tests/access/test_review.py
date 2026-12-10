@@ -178,6 +178,7 @@ def test_the_agent_account_shows_its_roles_its_reach_and_the_conflict_it_holds(
         ("roles/storage.objectUser", "the eval runs bucket"),
         ("roles/storage.objectCreator", "the audit heads bucket"),
         ("roles/storage.objectViewer", "the audit heads bucket"),
+        ("Publishes the lab's metric glossary (custom role)", "the metric glossary"),
         *{(TOKENS, f"account {p}") for p in [*personas, "publisher"]},
         ("Reads one Pub/Sub topic (custom role)", "Pub/Sub topic budget"),
         ("Reads one service account (custom role)", "account kill-switch"),

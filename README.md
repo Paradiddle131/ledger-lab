@@ -43,7 +43,7 @@ The agent has no command line of its own yet; `agent/ask.py`'s `ask()` is its en
 | `uv run python -m ingest.erp.extract --year <y>` | land a year's ERP bill and payment lines for the `ledger` mart |
 | `make cost-check` | print this month's GCP cost and spend fences |
 
-Targets named `bigquery-*`, `ingest-live`, `warehouse-parity`, `fences-live` and `heads-live` call GCP and run only in the lab's own environment (below).
+Targets named `bigquery-*`, `ingest-live`, `warehouse-parity`, `fences-live`, `heads-live` and `catalog-publish` call GCP and run only in the lab's own environment (below).
 
 ## Configuration
 

@@ -3,7 +3,7 @@
 LOADOUT ?= $(or $(shell sed -n 's/^The collection .* is cloned at `\([^`]*\)`.*/\1/p' $(HOME)/.claude/CLAUDE.md 2>/dev/null),../loadout)
 GUARDS := $(LOADOUT)/cloud/githooks
 
-.PHONY: check sync evals eval-report lint typecheck test ids portable words scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live heads-live fresh-clone landed reconcile-accept tofu fences-validate
+.PHONY: check sync evals eval-report lint typecheck test ids portable words scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live heads-live catalog-publish fresh-clone landed reconcile-accept tofu fences-validate
 
 check: lint typecheck test ids portable words scan contract metric-versions
 	@echo "make check: all passed"
@@ -75,7 +75,7 @@ warehouse-parity: sync
 
 # Live GCP targets opt in to the GCP tests, read the cost before and after, and clear
 # PYTEST_ADDOPTS and PYTEST_PLUGINS so nothing from the environment leaves a test unrun.
-bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native ingest-live fences-live heads-live: export LEDGER_LAB_LIVE_GCP_TESTS := 1
+bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native ingest-live fences-live heads-live catalog-publish: export LEDGER_LAB_LIVE_GCP_TESTS := 1
 
 ingest-live: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
@@ -163,6 +163,12 @@ fences-live: sync
 heads-live: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
 	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m heads -rA tests/agent/test_anchor.py || status=$$?; \
+	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
+
+# Publishes the metric context to the catalog glossary and reads every term back.
+catalog-publish: sync
+	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m catalog -rA tests/semantics/test_catalog.py || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # Every landed test over a full landing: LEDGER_LAB_LANDING when set, else, in the lab's own

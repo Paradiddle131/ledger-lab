@@ -126,8 +126,8 @@ def test_a_marker_whose_name_holds_or_is_named(tmp_path: Path) -> None:
     for old, new in (
         ("markers = [\n", 'markers = [\n  "x: a probe",\n  "x or bigquery_persona: a probe",\n'),
         (
-            ' and not heads",',
-            ' and not heads and not x and not x or bigquery_persona",',
+            ' and not catalog",',
+            ' and not catalog and not x and not x or bigquery_persona",',
         ),
     ):
         assert text.count(old) == 1, f"pyproject.toml no longer holds {old!r} once"
