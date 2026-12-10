@@ -7,6 +7,7 @@ plan: >-
   id>", ...]}, an empty list when no verified query answers it.
 step: >-
   Take the next step. To run a verified query answer {"call": "<query id>"}; to answer, answer
-  {"reply": "<text>"}. Your reply writes no digit: write each figure as the reference shown beside
-  its cell, such as {query:1:column}, which is rendered for you. If no verified query answers the
-  question, reply so.
+  {"reply": "<text>"}. Your reply writes no digit, not even a year or a count: write each figure as
+  the reference shown beside its cell, copied whole with its query id, such as
+  {spend-against-award:1:spend_against_award}, which is rendered for you. If no verified query
+  answers the question, reply so.
