@@ -160,6 +160,8 @@ def rebuild(
     need(rendered.text is not None, "the model's reply does not render from the re-run cells")
     shown = NO_ROWS if holds_no_figure(rendered.references, results) else rendered.text
     need(seal(opened["answer"][0], shown) == record["answer"], "the answer does not match")
+    outcome = "abstained" if shown == NO_ROWS else "answered"
+    need(record["outcome"] == outcome, "the outcome does not match")
     return rerun
 
 
@@ -286,6 +288,8 @@ def wrong(case: str, log: Path, kept: Path) -> None:
         rewrite(log, reseal(kept, 2, "answer", "Every payment repeats."), rechain=True)
     elif case == "the question with its seal":
         rewrite(log, reseal(kept, 2, "question", UNANSWERED), rechain=True)
+    elif case == "the outcome":
+        rewrite(log, lambda r: put(r[2], "outcome", "abstained"), rechain=True)
     elif case == "the build's commit":
         rewrite(log, lambda r: put(r[2], "data/build/commit", "c" * 40), rechain=True)
     elif case == "a listed file's digest":
@@ -307,6 +311,7 @@ def wrong(case: str, log: Path, kept: Path) -> None:
         ("a kept value with its seal", NotRebuilt, "result does not match"),
         ("the answer with its seal", NotRebuilt, "answer does not match"),
         ("the question with its seal", NotRebuilt, "the record lists a run the model does not"),
+        ("the outcome", NotRebuilt, "outcome does not match"),
         ("the build's commit", NotRebuilt, "build's commit"),
         ("a listed file's digest", NotRebuilt, "not the file the build read"),
     ],
