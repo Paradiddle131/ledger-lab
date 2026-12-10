@@ -43,6 +43,7 @@ ALLOWED = {
 }
 ACCOUNT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 AGENT_MEMBER = "serviceAccount:${data.google_service_account.agent.email}"
+MINTER = "${google_project_iam_custom_role.token_minter.name}"
 
 
 def test_only_allowlisted_resources_are_declared() -> None:
@@ -245,14 +246,16 @@ def test_only_the_agent_mints_tokens_and_only_for_persona_accounts_and_the_publi
     publisher = grants["agent_mints_publisher_token"]
     assert attributes(publisher) == {"service_account_id", "role", "member"}
     assert publisher["service_account_id"] == "${google_service_account.publisher.name}"
-    assert unquote(publisher["role"]) == "roles/iam.serviceAccountTokenCreator"
+    assert unquote(publisher["role"]) == MINTER
     assert unquote(publisher["member"]) == AGENT_MEMBER
     grant = grants["agent_mints_persona_tokens"]
     assert attributes(grant) == {"for_each", "service_account_id", "role", "member"}
     assert grant["for_each"] == "${google_service_account.persona}"
     assert grant["service_account_id"] == "${each.value.name}"
-    assert unquote(grant["role"]) == "roles/iam.serviceAccountTokenCreator"
+    assert unquote(grant["role"]) == MINTER
     assert unquote(grant["member"]) == AGENT_MEMBER
+    minter = blocks("resource")[("google_project_iam_custom_role", "token_minter")]
+    assert [unquote(p) for p in minter["permissions"]] == ["iam.serviceAccounts.getAccessToken"]
 
 
 def test_no_project_level_role_reaches_anyone_but_the_kill_switch_and_the_query_roles() -> None:

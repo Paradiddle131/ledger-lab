@@ -13,11 +13,19 @@ resource "google_service_account" "persona" {
   display_name = each.value
 }
 
+# The token creator role also signs blobs and JWTs and mints ID tokens; minting is all it needs.
+resource "google_project_iam_custom_role" "token_minter" {
+  role_id     = "labTokenMinter"
+  title       = "Mints access tokens"
+  description = "Granted per service account: mints its access tokens, nothing else."
+  permissions = ["iam.serviceAccounts.getAccessToken"]
+}
+
 # Token creation on each account alone, never on the project: the agent acts as nobody else.
 resource "google_service_account_iam_member" "agent_mints_persona_tokens" {
   for_each           = google_service_account.persona
   service_account_id = each.value.name
-  role               = "roles/iam.serviceAccountTokenCreator"
+  role               = google_project_iam_custom_role.token_minter.name
   member             = "serviceAccount:${data.google_service_account.agent.email}"
 }
 
@@ -28,6 +36,6 @@ resource "google_service_account" "publisher" {
 
 resource "google_service_account_iam_member" "agent_mints_publisher_token" {
   service_account_id = google_service_account.publisher.name
-  role               = "roles/iam.serviceAccountTokenCreator"
+  role               = google_project_iam_custom_role.token_minter.name
   member             = "serviceAccount:${data.google_service_account.agent.email}"
 }

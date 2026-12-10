@@ -140,10 +140,23 @@ resource "google_bigquery_dataset_access" "persona_reads_product" {
   user_by_email = google_service_account.persona[each.value.persona].email
 }
 
+# Data viewer also exports, snapshots and reads access policies; a view reader needs none of it.
+resource "google_project_iam_custom_role" "view_reader" {
+  role_id     = "labViewsReader"
+  title       = "Reads a dataset's views"
+  description = "Granted per view dataset: lists and reads its views, nothing else."
+  permissions = [
+    "bigquery.datasets.get",
+    "bigquery.tables.get",
+    "bigquery.tables.getData",
+    "bigquery.tables.list",
+  ]
+}
+
 resource "google_bigquery_dataset_access" "persona_reads_aggregates" {
   for_each      = local.aggregate_grants
   dataset_id    = google_bigquery_dataset.warehouse[each.value.dataset].dataset_id
-  role          = local.basic_roles["roles/bigquery.dataViewer"]
+  role          = google_project_iam_custom_role.view_reader.name
   user_by_email = google_service_account.persona[each.value.persona].email
 }
 
@@ -162,7 +175,7 @@ resource "google_bigquery_dataset_access" "aggregates_read_source" {
 resource "google_bigquery_dataset_access" "persona_reads_purposes" {
   for_each      = local.purpose_grants
   dataset_id    = google_bigquery_dataset.warehouse[each.value.dataset].dataset_id
-  role          = local.basic_roles["roles/bigquery.dataViewer"]
+  role          = google_project_iam_custom_role.view_reader.name
   user_by_email = google_service_account.persona[each.value.persona].email
 }
 

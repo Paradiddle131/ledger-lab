@@ -38,6 +38,7 @@ VIEWER = "roles/datacatalog.viewer"
 BUILDER = "${google_project_iam_custom_role.warehouse_builder.name}"
 QUERY_RUNNER = "${google_project_iam_custom_role.query_runner.name}"
 ROW_PUBLISHER = "${google_project_iam_custom_role.row_publisher.name}"
+VIEW_READER = "${google_project_iam_custom_role.view_reader.name}"
 # Who reads every tag in clear; pinned here, so widening it is a reviewed change.
 CLEAR_READERS = {"payables-clerk", "auditor"}
 # Who reads every tag masked; the metric owner and the agent operator hold no tag role.
@@ -350,13 +351,13 @@ DATASET_ACCESS = {
     "persona_reads_aggregates": (
         "${local.aggregate_grants}",
         DATASET.format("each.value.dataset"),
-        VIEWER_BASIC,
+        VIEW_READER,
         "${google_service_account.persona[each.value.persona].email}",
     ),
     "persona_reads_purposes": (
         "${local.purpose_grants}",
         DATASET.format("each.value.dataset"),
-        VIEWER_BASIC,
+        VIEW_READER,
         "${google_service_account.persona[each.value.persona].email}",
     ),
     "publisher_writes_governed_copies": (
@@ -508,6 +509,17 @@ def test_only_the_query_builder_row_publisher_and_fence_item_reader_roles_are_cu
         "account_reader",
         "native_chat",
         "glossary_publisher",
+        "token_minter",
+        "view_reader",
+    }
+
+
+def test_a_view_reader_reads_and_lists_views_and_nothing_else() -> None:
+    assert custom_role("view_reader") == {
+        "bigquery.datasets.get",
+        "bigquery.tables.get",
+        "bigquery.tables.getData",
+        "bigquery.tables.list",
     }
 
 

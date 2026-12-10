@@ -65,7 +65,8 @@ QUERY_ROLE = ("Runs BigQuery queries (custom role)", "the lab project")
 NATIVE_AGENT_ROLE = ("Asks the native data agent (custom role)", "the lab project")
 VIEWER = "roles/bigquery.dataViewer"
 CLEAR = "roles/datacatalog.categoryFineGrainedReader"
-TOKENS = "roles/iam.serviceAccountTokenCreator"
+TOKENS = "Mints access tokens (custom role)"
+VIEWS = "Reads a dataset's views (custom role)"
 KINDS = {"human": "human persona", "agent": "agent persona"}
 KILL_SWITCH_DECLARED = {
     ("roles/billing.projectManager", "the lab project"),
@@ -124,10 +125,10 @@ def expected_roles(persona: str) -> set[tuple[str, str]]:
         (r, f"warehouse dataset {d}") for p, d, r in expected_dataset_grants() if p == persona
     }
     grants |= {
-        (VIEWER, f"warehouse dataset {d}") for p, d in expected_aggregate_grants() if p == persona
+        (VIEWS, f"warehouse dataset {d}") for p, d in expected_aggregate_grants() if p == persona
     }
     grants |= {
-        (VIEWER, f"warehouse dataset {d}") for p, d in expected_purpose_grants() if p == persona
+        (VIEWS, f"warehouse dataset {d}") for p, d in expected_purpose_grants() if p == persona
     }
     query: set[tuple[str, str]] = {QUERY_ROLE} if grants else set()
     # The native agent's chat reaches only a persona shown a table.
@@ -1200,9 +1201,10 @@ def test_a_basic_role_is_reported_as_the_value_the_entry_sends(
         if "basic_roles" in entry:
             entry["basic_roles"] = {k: '"OWNER"' for k in entry["basic_roles"]}
     report = render(docs, review(docs, changed))
-    line = "| roles/bigquery.dataOwner | warehouse dataset payments_aggregates | declared |"
-    assert line in sections(report)["metric-owner"]
-    assert "roles/bigquery.dataViewer" not in sections(report)["metric-owner"]
+    persona, dataset, _ = next(g for g in sorted(expected_dataset_grants()) if g[2] == VIEWER)
+    line = f"| roles/bigquery.dataOwner | warehouse dataset {dataset} | declared |"
+    assert line in sections(report)[persona]
+    assert VIEWER not in sections(report)[persona]
 
 
 def test_a_basic_role_whose_value_is_no_basic_role_stops_the_report(
