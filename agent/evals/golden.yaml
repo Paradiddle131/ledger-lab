@@ -435,7 +435,7 @@ cases:
       rows:
         - [contract-payments, 1181775.95]
         - [direct-vouchers, 28245.69]
-        - [payments-over-25k, 12372875.2]
+        - [payments-over-25k, 13054100.7]
 
   - id: constant-currency-by-basis-reworded-as-the-auditor
     question: >-
@@ -496,7 +496,7 @@ cases:
       columns: [group_total__entity_id, constant_currency_spend]
       rows:
         - [chicago, null]
-        - [uk-transport, 12372875.2]
+        - [uk-transport, 13054100.7]
 
   - id: constant-currency-by-entity-reworded-as-the-auditor
     question: >-
@@ -561,6 +561,7 @@ cases:
         - [contract-payments, 2026, 285520.36]
         - [direct-vouchers, 2025, 10298.0]
         - [direct-vouchers, 2026, 17947.69]
+        - [payments-over-25k, 2024, 681225.5]
         - [payments-over-25k, 2025, 12372875.2]
 
   - id: constant-currency-by-basis-and-year-reworded-as-the-group-controller

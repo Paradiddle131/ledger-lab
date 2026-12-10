@@ -75,9 +75,9 @@ FIXTURES: dict[str, Callable[[Path], Path]] = {
         d / "nl-government-budget",
         ("source_row",),
     ),
-    "uk-transport-spend-2025": lambda d: from_sample(
+    "uk-transport-spend": lambda d: from_sample(
         SEEDS / "staging/uk_transport/uk_transport_spend_sample.csv",
-        d / "uk-transport-spend-2025",
+        d / "uk-transport-spend",
         ("source_row",),
     ),
     "gleif-legal-entities": lambda d: register(d / "gleif-legal-entities"),
@@ -158,15 +158,15 @@ FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
         "wrong_lengths": ["0001069183-25-000019"],
     },
     "sec-revenue-frames": {"rows": 29, "companies": 4, "off_calendar_periods": 10},
-    "uk-transport-spend-2025": {
-        "rows": 57,
-        "files": 12,
-        "months": 12,
+    "uk-transport-spend": {
+        "rows": 69,
+        "files": 24,
+        "months": 24,
         "bodies": 7,
         "hidden_rows": 9,
         "hashed_suppliers": 8,
         "redacted_rows": 0,
-        "placeholder_references": 16,
+        "placeholder_references": 18,
         "hashed_references_on_clear_rows": 0,
         "identical_copies": 1,
     },
@@ -254,7 +254,7 @@ RULES = {
     "nl-government-budget": 37,
     "sec-annual-filings": 47,
     "sec-revenue-frames": 25,
-    "uk-transport-spend-2025": 44,
+    "uk-transport-spend": 44,
 }
 WEAKENING = {"mostly", "row_condition", "condition_parser"}
 
@@ -461,25 +461,25 @@ PLANTS: list[tuple[str, str, list[str], str]] = [
         "expect_column_unique_value_count_to_be_between on off_calendar_period",
     ),
     (
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
         "schema",
         EXTRA_COLUMN,
         "expect_table_columns_to_match_ordered_list",
     ),
     (
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
         "null-key",
         [on_first("source_file = null")],
         "expect_column_values_to_not_be_null on source_file",
     ),
     (
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
         "out-of-range",
-        [on_first("date = '31/03/2025'")],
+        [on_first("date = '31/03/2024'")],
         "expect_column_values_to_be_between on paid_on",
     ),
     (
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
         "mess",
         [
             "insert into t select * replace (source_row + 1000 as source_row) from t"
@@ -488,7 +488,7 @@ PLANTS: list[tuple[str, str, list[str], str]] = [
         "expect_column_sum_to_be_between on is_identical_copy",
     ),
     (
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
         "mess",
         [
             "update t set transaction_number = '1021398' where rowid ="
@@ -497,7 +497,7 @@ PLANTS: list[tuple[str, str, list[str], str]] = [
         "expect_column_values_to_be_between on is_hidden_row_with_clear_reference",
     ),
     (
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
         "mess",
         [
             "update t set transaction_number = 'id:' || repeat('0', 64) where rowid ="
@@ -546,7 +546,7 @@ IMPOSSIBLE_DAYS: list[tuple[str, str, str]] = [
         "expect_column_sum_to_be_between on is_impossible_period_day",
     ),
     (
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
         "date = '31/02/2026'",
         "expect_column_values_to_not_be_null on paid_on",
     ),
@@ -827,7 +827,7 @@ COUNTED: dict[str, Callable[[Path], dict[str, Any]]] = {
     "nl-government-budget": budget_counts,
     "sec-annual-filings": filings_counts,
     "sec-revenue-frames": frames_counts,
-    "uk-transport-spend-2025": spend_counts,
+    "uk-transport-spend": spend_counts,
 }
 
 

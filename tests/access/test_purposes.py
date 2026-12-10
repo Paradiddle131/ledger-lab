@@ -972,8 +972,8 @@ def landed_warehouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 # Each purpose table's rows follow the entity grants; the Dutch government's has none.
 CHICAGO = {"chicago": 475150}
-UK = {"uk-transport": 31103}
-SPANS = {"chicago": 93, "uk-transport": 12, "nl-government": 3}
+UK = {"uk-transport": 63234}
+SPANS = {"chicago": 93, "uk-transport": 24, "nl-government": 3}
 LEFT_OUT = {"chicago": 12, "nl-government": 1}
 CONTRACTS = {"chicago": 90524}
 LANDED_READ = {

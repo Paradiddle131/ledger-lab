@@ -484,13 +484,13 @@ LANDED_BY_BASIS = {
     "cash-outturn": "1157995830000.0",
     "contract-payments": "9114455464.37",
     "direct-vouchers": "14628240140.12",
-    "payments-over-25k": "51450165212.22",
+    "payments-over-25k": "103211533034.92",
     "payments-year-rollup": "9199814369.72",
 }
 LANDED_BY_ENTITY = {
     "chicago": None,
     "nl-government": "1157995830000.0",
-    "uk-transport": "51450165212.22",
+    "uk-transport": "103211533034.92",
 }
 
 
@@ -501,7 +501,7 @@ def test_the_metrics_over_the_landed_files(tmp_path: Path) -> None:
         "chicago-contracts",
         "chicago-payments",
         "gleif-legal-entities",
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
         "ecb-rates",
         "nl-government-budget",
     ):

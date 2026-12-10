@@ -65,7 +65,7 @@ For the UK department no row is flagged: its rows identical as landed are consec
 {% enddocs %}
 
 {% docs payment_source_table %}
-The landed table the row comes from (`chicago-payments`, `uk-transport-spend-2025`).
+The landed table the row comes from (`chicago-payments`, `uk-transport-spend`).
 {% enddocs %}
 
 {% docs payment_vendor_organisation_name %}

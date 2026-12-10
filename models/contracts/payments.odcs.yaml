@@ -129,7 +129,7 @@ schema:
         physicalType: VARCHAR
         required: true
         description: |-
-          The landed table the row comes from (`chicago-payments`, `uk-transport-spend-2025`).
+          The landed table the row comes from (`chicago-payments`, `uk-transport-spend`).
       - name: is_repeat
         logicalType: boolean
         physicalType: BOOLEAN

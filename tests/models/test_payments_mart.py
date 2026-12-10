@@ -389,7 +389,7 @@ def test_the_real_landing_builds_the_payments_mart(tmp_path: Path) -> None:
         "chicago-contracts",
         "chicago-payments",
         "gleif-legal-entities",
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
     ):
         if not (landing / name).exists():
             pytest.skip(f"{name} is not landed")

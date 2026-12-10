@@ -214,6 +214,7 @@ def test_the_sample_mart_is_worked_out_to_the_cent(build: Build) -> None:
         ("chicago", 2025, 1, "direct-vouchers"),
         ("chicago", 2026, 3, "contract-payments"),
         ("chicago", 2026, 3, "direct-vouchers"),
+        ("uk-transport", 2024, 10, "payments-over-25k"),
         ("uk-transport", 2025, 12, "payments-over-25k"),
     ]
     assert {rule for (_, year, _, rule) in left_out if year is not None} == {
@@ -230,7 +231,7 @@ def test_the_real_landing_builds_the_group_totals(tmp_path: Path) -> None:
         "chicago-contracts",
         "chicago-payments",
         "gleif-legal-entities",
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
         "ecb-rates",
         "nl-government-budget",
     ):
@@ -347,6 +348,12 @@ TOTALS: dict[tuple[str, int, str], tuple[int, str, str, str]] = {
     ),
     ("chicago", 2023, "contract-payments"): (62, "5084332.16", "4711997.18", "4601205.57"),
     ("chicago", 2024, "contract-payments"): (59, "12361950.59", "11360576.63", "11187285.63"),
+    ("uk-transport", 2024, "payments-over-25k"): (
+        32131,
+        "44983216706.47",
+        "53522058659.72",
+        "51761367822.70",
+    ),
     ("uk-transport", 2025, "payments-over-25k"): (
         31103,
         "44712766076.80",

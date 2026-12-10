@@ -12,7 +12,7 @@ with vendors as (
     group by vendor_name
     union all
     select 'uk-transport', 'GB', supplier, count(*)
-    from {{ landed_or_sample('landing', 'uk-transport-spend-2025', 'vendor_suppliers_sample') }}
+    from {{ landed_or_sample('landing', 'uk-transport-spend', 'vendor_suppliers_sample') }}
     where supplier is not null
     group by supplier
 ),

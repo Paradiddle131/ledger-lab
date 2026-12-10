@@ -18,7 +18,7 @@ from ingest.individuals import is_organisation
 from ingest.uk_transport.spend import BODIES
 from tests.models.dbt_build import HASHED, SAMPLE, SEEDS, Build, built, dbt, query
 
-SOURCES = ("chicago-contracts", "chicago-payments", "uk-transport-spend-2025")
+SOURCES = ("chicago-contracts", "chicago-payments", "uk-transport-spend")
 # The match floor sits just under what the rules reach, so a regression turns the test red.
 RECALL = 0.93
 

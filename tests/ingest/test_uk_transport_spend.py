@@ -5,6 +5,7 @@ Organisation rows are real rows of the Department's files (Contains public secto
 licensed under the Open Government Licence v3.0); every person's name is invented."""
 
 import calendar
+import codecs
 import csv
 import hashlib
 import io
@@ -26,9 +27,11 @@ from ingest.uk_transport.spend import (
     BODIES,
     COLUMNS,
     LAYOUTS,
+    MONTHS,
     PLACEHOLDERS,
     SET,
     SpendError,
+    decoded,
     profile,
     step,
     transaction_hasher,
@@ -96,16 +99,13 @@ def url(name: str) -> str:
     return f"https://assets.publishing.service.gov.uk/media/0123/{name}"
 
 
-YEAR = [f"2025-{m:02d}" for m in range(4, 13)] + [f"2026-{m:02d}" for m in range(1, 4)]
-
-
 def filler(month: str) -> bytes:
     year, number = month.split("-")
     return served(GRANT.replace("30/04/2025", f"15/{number}/{year}"))
 
 
 def year_files(months: dict[str, bytes], drop: tuple[str, ...] = ()) -> dict[str, bytes]:
-    return {url(f"{m}.csv"): months.get(m) or filler(m) for m in YEAR if m not in drop}
+    return {url(f"{m}.csv"): months.get(m) or filler(m) for m in MONTHS if m not in drop}
 
 
 def land(tmp_path: Path, months: dict[str, bytes]) -> Path:
@@ -195,6 +195,20 @@ def test_a_file_in_another_encoding_is_refused() -> None:
     assert refused(utf8) == "2025-04.csv: an unknown layout"
 
 
+def test_a_month_served_as_utf8_behind_a_byte_order_mark_lands_as_served(tmp_path: Path) -> None:
+    utf8 = codecs.BOM_UTF8 + served(GRANT).decode("cp1252").encode("utf-8")
+    assert rows(land(tmp_path, {"2025-04": utf8}), "2025-04") == one_month(tmp_path, GRANT)
+
+
+def test_the_family_spelled_another_way_and_spaced_bodies_land_as_the_department_spells_them(
+    tmp_path: Path,
+) -> None:
+    row, _ = one_month(
+        tmp_path, person_row(family="Department For Transport ", entity="DVSA "), GRANT
+    )
+    assert (row["department_family"], row["entity"]) == ("Department for Transport", "DVSA")
+
+
 @pytest.mark.parametrize("date", ["2025-04-15", "15/4/2025", "31/04/2025", ""])
 def test_a_date_in_an_unknown_shape_is_refused(date: str) -> None:
     assert refused(served(person_row(date=date))) == (
@@ -217,14 +231,14 @@ def test_a_row_with_a_missing_field_is_refused() -> None:
 
 
 def test_a_year_missing_a_month_is_refused() -> None:
-    with pytest.raises(SpendError, match="11 months, not the twelve of one April-to-March year"):
+    with pytest.raises(SpendError, match="23 months, not the 24 of fiscal 2024 to 2025"):
         step(year_files({}, drop=("2025-09",)), ENV, NONE)
 
 
-def test_twelve_months_that_do_not_open_in_april_are_refused() -> None:
-    files = year_files({}, drop=("2025-04",))
+def test_months_that_do_not_open_in_april_are_refused() -> None:
+    files = year_files({}, drop=("2024-04",))
     files[url("2026-04.csv")] = filler("2026-04")
-    with pytest.raises(SpendError, match="12 months, not the twelve of one April-to-March year"):
+    with pytest.raises(SpendError, match="24 months, not the 24 of fiscal 2024 to 2025"):
         step(files, ENV, NONE)
 
 
@@ -241,15 +255,16 @@ def test_a_paying_body_the_step_does_not_know_is_refused(column: str, body: str)
 def test_every_month_lands_once_with_its_own_file_name_on_each_row(tmp_path: Path) -> None:
     months = {"2025-04": served(GRANT, SMALL), "2025-05": served(BUS, header=DEPARTMENTAL_FAMILY)}
     landed = rows(land(tmp_path, months))
-    assert [(r["source_file"], r["source_row"]) for r in landed[:3]] == [
+    april = [r["source_file"] for r in landed].index("2025-04.csv")
+    assert [(r["source_file"], r["source_row"]) for r in landed[april : april + 3]] == [
         ("2025-04.csv", 1),
         ("2025-04.csv", 2),
         ("2025-05.csv", 1),
     ]
     counts = profile(tmp_path / SET)
-    assert list(counts["months"]) == YEAR
+    assert list(counts["months"]) == MONTHS
     assert (counts["months"]["2025-04"], counts["months"]["2025-05"]) == (2, 1)
-    assert counts["files"] == 12
+    assert counts["files"] == 24
 
 
 def test_a_person_is_hashed_and_nothing_on_their_row_names_or_locates_them(
@@ -283,21 +298,21 @@ def test_a_number_a_hashed_row_carries_is_hashed_on_every_row_of_its_body(
 ) -> None:
     files = {
         "2025-04": served(person_row(number="4400123 ")),
-        "2026-01": served(
+        "2024-07": served(
             person_row(
-                date="20/01/2026", supplier="CENTREBUS LTD", item="Bus grant", number="4400123"
+                date="20/07/2024", supplier="CENTREBUS LTD", item="Bus grant", number="4400123"
             ),
-            person_row(date="21/01/2026", supplier="CENTREBUS LTD", number="4400999"),
+            person_row(date="21/07/2024", supplier="CENTREBUS LTD", number="4400999"),
             person_row(
-                date="22/01/2026", entity="DVSA", supplier="CENTREBUS LTD", number="4400123"
+                date="22/07/2024", entity="DVSA", supplier="CENTREBUS LTD", number="4400123"
             ),
         ),
     }
     path = land(tmp_path, files)
     (person,) = rows(path, "2025-04")
-    shared, other, elsewhere = rows(path, "2026-01")
+    shared, other, elsewhere = rows(path, "2024-07")
     assert str(person["transaction_number"]).startswith("id:")
-    assert shared["transaction_number"] == person["transaction_number"], "one hash, every line"
+    assert shared["transaction_number"] == person["transaction_number"], "one hash, every year"
     assert (shared["supplier"], shared["item_text"], shared["postal_code"]) == (
         "CENTREBUS LTD",
         "Bus grant",
@@ -339,6 +354,8 @@ def test_a_placeholder_stays_as_served_on_every_row(tmp_path: Path, placeholder:
         "EXAMPLE, JANE",
         "example jane",
         "Jane-Example settlement",
+        "JaneExample settlement",
+        "Jane Examples Group fees",
     ],
 )
 def test_a_hashed_name_in_another_months_free_text_blanks_that_cell(
@@ -389,6 +406,19 @@ def test_free_text_that_only_shares_a_word_with_a_hashed_name_stays(tmp_path: Pa
     }
     (other,) = rows(land(tmp_path, files), "2025-05")
     assert other["item_text"] == "Example route 7"
+
+
+def test_a_short_hashed_name_blanks_free_text_only_as_whole_words(tmp_path: Path) -> None:
+    files = {
+        "2025-04": served(person_row(supplier="JO LI")),
+        "2025-05": served(
+            person_row(
+                date="20/05/2025", supplier="CENTREBUS LTD", item="Jolie route", area="Jo Li"
+            )
+        ),
+    }
+    (other,) = rows(land(tmp_path, files), "2025-05")
+    assert (other["item_text"], other["expense_area"]) == ("Jolie route", None)
 
 
 def description(tmp_path: Path, item: str) -> str | None:
@@ -547,7 +577,7 @@ def test_the_profile_counts_hashed_suppliers_and_rows(tmp_path: Path) -> None:
         "2025-05": served(person_row(date="01/05/2025", supplier="Sam Testperson")),
     }
     counts = profile(land(tmp_path, files))
-    assert counts["rows"] == 4 + 10
+    assert counts["rows"] == 4 + 22
     assert counts["suppliers_hashed"] == 2
     assert counts["rows_hashed"] == 3
 
@@ -556,7 +586,7 @@ def test_the_fetch_kit_lands_the_year_only_as_a_set_through_this_step() -> None:
     assert fetch.SET_STEPS[SET] is step
     sources = fetch.load_sources(fetch.SOURCES)
     members = [name for name in sources if name.startswith(f"{SET}-")]
-    assert len(members) == 12
+    assert len(members) == 24
     assert all(sources[name]["names_people"] for name in members)
     assert not set(members) & set(fetch.STEPS), "no month lands alone, past the set's scrub"
 
@@ -609,9 +639,9 @@ def real() -> Iterator[tuple[dict[str, bytes], list[dict[str, Any]]]]:
 def test_every_served_row_of_the_year_is_landed_once(real: tuple) -> None:
     files, landed = real
     served_rows = sum(
-        len(list(csv.reader(io.StringIO(raw.decode("cp1252"))))) for raw in files.values()
+        len(list(csv.reader(io.StringIO(decoded(url, raw))))) for url, raw in files.items()
     )
-    assert len(files) == 12
+    assert len(files) == 24
     assert len(landed) == served_rows - len(files), "every served row lands, headers aside"
 
 
@@ -622,7 +652,7 @@ def test_no_pinned_month_has_been_revised_on_gov_uk() -> None:
         if not name.startswith(f"{SET}-"):
             continue
         month = list(calendar.month_abbr).index(name.rsplit("-", 1)[1].title())
-        year = int(SET.rsplit("-", 1)[1]) + (month < 4)
+        year = int(name.split("-")[-2]) + (month < 4)
         pinned = entry["url"]
         page = httpx.get(
             f"{CONTENT_API}{calendar.month_name[month].lower()}-{year}",
@@ -642,10 +672,10 @@ def test_no_hashed_supplier_is_named_anywhere_in_the_landed_set(real: tuple) -> 
     by_position = {(r["source_file"], r["source_row"]): r for r in landed}
     hashed_names, hashed_refs = set(), set()
     for pinned, raw in files.items():
-        served_rows = list(csv.reader(io.StringIO(raw.decode("cp1252"), newline="")))[1:]
+        served_rows = list(csv.reader(io.StringIO(decoded(pinned, raw), newline="")))[1:]
         for position, cells in enumerate(served_rows, 1):
             row = by_position[(pinned.rsplit("/", 1)[1], position)]
-            body, supplier, reference = cells[1], cells[5], cells[6]
+            body, supplier, reference = cells[1].strip(), cells[5], cells[6]
             if row["supplier"] != supplier:
                 assert row["supplier"].startswith("person:"), "a supplier changes only to a hash"
                 hashed_names.add(supplier)
@@ -726,12 +756,12 @@ def test_no_clear_transaction_number_is_one_a_hashed_row_carries(real: tuple) ->
     }
     print("UK transaction numbers:", counts)
     assert counts == {
-        "clear": 17_349,
-        "keyed": 11_219,
-        "keyed on organisation rows": 0,
-        "placeholder": 2_535,
-        "placeholder on hidden rows": 790,
+        "clear": 34_835,
+        "keyed": 23_353,
+        "keyed on organisation rows": 425,
+        "placeholder": 5_046,
+        "placeholder on hidden rows": 1_553,
         "clear numbers a hidden row of their body carries": 0,
-        "clear numbers another body's hidden row carries": 89,
+        "clear numbers another body's hidden row carries": 332,
         "hidden rows with a clear number": 0,
     }

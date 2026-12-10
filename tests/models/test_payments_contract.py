@@ -442,7 +442,7 @@ def test_the_real_landing_keeps_the_contract(tmp_path: Path) -> None:
         "chicago-contracts",
         "chicago-payments",
         "gleif-legal-entities",
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
     ):
         if not (landing / name).exists():
             pytest.skip(f"{name} is not landed")
@@ -453,19 +453,19 @@ def test_the_real_landing_keeps_the_contract(tmp_path: Path) -> None:
     assert len(checks) == CHECKS
     rows = dict(query(build, "select entity_id, count(*) from payments group by 1"))
     print("mart rows by entity:", rows)
-    assert rows == {"chicago": 475_150, "uk-transport": 31_103}
+    assert rows == {"chicago": 475_150, "uk-transport": 63_234}
     hashed = dict(
         query(build, "select entity_id, count(*) from payments where vendor_is_hashed group by 1")
     )
     print("hashed payees by entity:", hashed)
-    assert hashed == {"chicago": 350_362, "uk-transport": 12_008}
+    assert hashed == {"chicago": 350_362, "uk-transport": 24_364}
     keyed = query(
         build,
         "select count(*) from payments where entity_id = 'uk-transport'"
         " and document_number like 'id:%'",
     )
     print("UK rows whose document number is a keyed hash:", keyed[0][0])
-    assert keyed == [(11_219,)]
+    assert keyed == [(23_353,)]
     split_payees_and_documents(build, landing)
 
 
@@ -503,7 +503,7 @@ def uk_shared_transactions(landing: Path) -> dict[str, int]:
         duckdb.connect()
         .execute(
             "select entity, supplier, transaction_number from read_parquet($uk)",
-            {"uk": str(landing / "uk-transport-spend-2025")},
+            {"uk": str(landing / "uk-transport-spend")},
         )
         .fetchall()
     )
@@ -522,13 +522,13 @@ def uk_shared_transactions(landing: Path) -> dict[str, int]:
 def split_payees_and_documents(build: Build, landing: Path) -> None:
     files = {
         "chicago": str(landing / "chicago-payments"),
-        "uk": str(landing / "uk-transport-spend-2025"),
+        "uk": str(landing / "uk-transport-spend"),
     }
     served = {e: rest for e, *rest in duckdb.connect().execute(LANDED_SPLIT, files).fetchall()}
     print("landed hashed, clear, clear-reference and amount-and-date-pinned rows:", served)
     assert served == {
         "chicago": [350_362, 124_788, 84_670, 247_091],
-        "uk-transport": [12_008, 19_095, 0, 11_845],
+        "uk-transport": [24_364, 38_870, 0, 24_114],
     }
     shared = uk_shared_transactions(landing)
     print("UK transactions shown in clear beside a hashed line:", shared)
