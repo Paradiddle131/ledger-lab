@@ -1,4 +1,4 @@
-# The lab's stack: `make stack-up [PROFILE=<service>]`; only the database starts by default.
+# The lab's stack: `make stack-up [PROFILE="<profile> ..."]`; only the database starts by default.
 
 services:
   db:
@@ -6,7 +6,8 @@ services:
     environment:
       POSTGRES_USER: ${LEDGER_LAB_DB_USER:-ledger_lab}
       POSTGRES_PASSWORD: ${LEDGER_LAB_DB_PASSWORD:?set LEDGER_LAB_DB_PASSWORD for the stack's database}
-      LEDGER_LAB_DATABASES: lineage orchestrator agent_sessions workflow_checkpoints
+      LEDGER_LAB_DATABASES: lineage orchestrator agent_sessions workflow_checkpoints tracing
+      LEDGER_LAB_TRACING_DB_PASSWORD: ${LEDGER_LAB_TRACING_DB_PASSWORD:?set LEDGER_LAB_TRACING_DB_PASSWORD for tracing}
     ports:
       - "127.0.0.1:${LEDGER_LAB_DB_PORT:-}:5432"
     volumes:
@@ -45,5 +46,113 @@ services:
       timeout: 3s
       retries: 40
 
+  # Langfuse, self-hosted: the web app holds the API, the worker writes events to ClickHouse.
+  # Each credential has one duty; the database role owns only the `tracing` database.
+  tracing:
+    image: docker.langfuse.com/langfuse/langfuse:4.95.0@sha256:13e20ea705bd54449f8c43535618495a1ff6ad41dab0056ebda89485cbd7e32a
+    profiles: [tracing]
+    depends_on: &tracing-depends-on
+      db:
+        condition: service_healthy
+      tracing-clickhouse:
+        condition: service_healthy
+      tracing-valkey:
+        condition: service_healthy
+      tracing-minio:
+        condition: service_healthy
+    environment: &tracing-env
+      DATABASE_URL: postgresql://tracing:${LEDGER_LAB_TRACING_DB_PASSWORD}@db:5432/tracing
+      # The web server listens on the address HOSTNAME names: the container's own name otherwise.
+      HOSTNAME: 0.0.0.0
+      NEXTAUTH_URL: http://localhost:3000
+      NEXTAUTH_SECRET: ${LEDGER_LAB_TRACING_AUTH_SECRET:?set LEDGER_LAB_TRACING_AUTH_SECRET for tracing}
+      SALT: ${LEDGER_LAB_TRACING_SALT:?set LEDGER_LAB_TRACING_SALT for tracing}
+      ENCRYPTION_KEY: ${LEDGER_LAB_TRACING_ENCRYPTION_KEY:?set LEDGER_LAB_TRACING_ENCRYPTION_KEY for tracing}
+      TELEMETRY_ENABLED: "false"
+      AUTH_DISABLE_SIGNUP: "true"
+      CLICKHOUSE_MIGRATION_URL: clickhouse://tracing-clickhouse:9000
+      CLICKHOUSE_URL: http://tracing-clickhouse:8123
+      CLICKHOUSE_USER: tracing
+      CLICKHOUSE_PASSWORD: ${LEDGER_LAB_TRACING_CLICKHOUSE_PASSWORD:?set LEDGER_LAB_TRACING_CLICKHOUSE_PASSWORD for tracing}
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      REDIS_HOST: tracing-valkey
+      REDIS_AUTH: ${LEDGER_LAB_TRACING_VALKEY_PASSWORD:?set LEDGER_LAB_TRACING_VALKEY_PASSWORD for tracing}
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: tracing
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LEDGER_LAB_TRACING_MINIO_PASSWORD:?set LEDGER_LAB_TRACING_MINIO_PASSWORD for tracing}
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://tracing-minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      # The project and its keys exist from the first start; no user account is made.
+      LANGFUSE_INIT_ORG_ID: ledger-lab
+      LANGFUSE_INIT_PROJECT_ID: ledger-lab
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LEDGER_LAB_TRACING_PUBLIC_KEY:?set LEDGER_LAB_TRACING_PUBLIC_KEY for tracing}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LEDGER_LAB_TRACING_SECRET_KEY:?set LEDGER_LAB_TRACING_SECRET_KEY for tracing}
+    ports:
+      - "127.0.0.1:${LEDGER_LAB_TRACING_PORT:-}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/public/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+
+  tracing-worker:
+    image: docker.langfuse.com/langfuse/langfuse-worker:4.95.0@sha256:9ef1e278d51ba2d348fea78965cb8bd7d13c078bff63026a2fe4a2644acd2dc1
+    profiles: [tracing]
+    depends_on: *tracing-depends-on
+    environment: *tracing-env
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3030/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+
+  tracing-clickhouse:
+    image: clickhouse/clickhouse-server:26.3.62.3@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
+    profiles: [tracing]
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: tracing
+      CLICKHOUSE_PASSWORD: ${LEDGER_LAB_TRACING_CLICKHOUSE_PASSWORD}
+    volumes:
+      - tracing-clickhouse:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8123/ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # Valkey, the BSD-licensed Redis fork Langfuse supports.
+  tracing-valkey:
+    image: valkey/valkey:8@sha256:d7fbb828d41b0d6859be1f33d53f65b5f7c3f07a4052e6b83b3b3664d2f147cd
+    profiles: [tracing]
+    environment:
+      VALKEYCLI_AUTH: ${LEDGER_LAB_TRACING_VALKEY_PASSWORD}
+    command: ["sh", "-c", "exec valkey-server --requirepass \"$$VALKEYCLI_AUTH\" --maxmemory-policy noeviction"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  tracing-minio:
+    image: cgr.dev/chainguard/minio@sha256:f0c756e741c11dc1f85618403c28c39915cd5618ce41437aac80dfdfc4579d6d
+    profiles: [tracing]
+    entrypoint: sh
+    command: ["-c", "mkdir -p /data/langfuse && exec minio server --address :9000 /data"]
+    environment:
+      MINIO_ROOT_USER: tracing
+      MINIO_ROOT_PASSWORD: ${LEDGER_LAB_TRACING_MINIO_PASSWORD}
+    volumes:
+      - tracing-minio:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
 volumes:
   db-data:
+  tracing-clickhouse:
+  tracing-minio:

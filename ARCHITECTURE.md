@@ -1,8 +1,8 @@
 # Architecture
 
 ledger-lab turns real public spending records into governed data products, and puts an AI data agent in front of them that answers only what the asker may see.
-This page maps the parts, how data moves between them, and the rules that shape everything.
-Decisions and their history live on the tracker and in pull requests.
+This page maps the parts, the data flow and the design rules.
+Decisions live on the tracker and in pull requests.
 
 ## Data flow
 
@@ -19,7 +19,7 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
 4. **Govern.** `semantics/` defines the finance metrics (MetricFlow), a glossary and verified queries. `access/` compiles who may read what.
 5. **Answer.** `agent/` takes a question from a persona, runs governed metric queries as that persona, and returns an answer whose every figure is cited.
 
-Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points: a file now, a server by configuration (`ingest/lineage.py`).
+Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`). Agent turns and eval scores send traces to Langfuse in the stack (`agent/tracing.py`).
 
 ## Sources
 
@@ -41,7 +41,7 @@ Reference data: ECB euro rates, the GLEIF register (to tell organisations from p
 | `models/` | dbt models, seeds, tests, data contracts (`models/contracts/`) | DuckDB locally, BigQuery in the lab project |
 | `semantics/` | MetricFlow metrics, glossary, verified queries, metric version gate | over the dbt build |
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
-| `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
+| `agent/` | the data agent, its audit log, sessions, tool policy, evals, traces | the session; BigQuery; a free hosted model; Langfuse |
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation records no approver and takes the requester's yes) | the session and audit log; PostgreSQL and the ERP (Odoo) in the stack |
 | `operations/` | release manifest and eval gate, incident drills, evidence pack | data and a check |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
