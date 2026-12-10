@@ -1,12 +1,8 @@
-"""Anchor an eval run's audit log heads in the lab's heads bucket, and check a run against them.
+"""Anchor an eval run's audit log heads where the agent may only create and read; check a run.
 
 `anchor(folder, env)` runs at each close of a run; `python -m agent.anchor <run folder>` checks
-the folder's logs against every anchor of its run. Only in the lab's own environment.
-
-The agent may only create and read objects in that bucket, so an anchor is never replaced. An
-anchor holds each log's last seq and digest and is named from the run and its record count, so a
-resumed run anchors anew. A rewrite after an anchor fails the check; one before any anchor
-does not."""
+it against every anchor of its run. An anchor is named from the run and its record count, so a
+resumed run anchors anew. A rewrite before the first anchor passes."""
 
 import argparse
 import contextlib
