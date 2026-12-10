@@ -27,8 +27,10 @@ models:
         data_tests: [not_null]
       - name: debit
         description: The line's debit, in `currency`.
+        data_tests: [not_null]
       - name: credit
         description: The line's credit, in `currency`.
+        data_tests: [not_null]
       - name: currency
         description: The company currency.
         data_tests:

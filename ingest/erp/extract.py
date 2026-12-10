@@ -1,6 +1,6 @@
 """Lands a year of the ERP's posted journal lines from source rows, as `erp-journal-lines`.
 
-`python -m ingest.erp.extract --year <y>` reads, as admin, the year's posted bills keyed by a
+`python -m ingest.erp.extract --year <y>` reads, as the auditor, the year's posted bills keyed by a
 `payment_key` (`workflow/erp/post.py`) and the payments referencing that key. It lands their lines
 as Parquet in `LEDGER_LAB_LANDING`, replacing the year landed before."""
 
@@ -17,6 +17,8 @@ from workflow.erp import identities, odoo
 from workflow.erp.post import BILL_TYPES, chunks
 
 NAME = "erp-journal-lines"
+# Reads through a persona that holds ledger read only, never the admin.
+READER = "auditor"
 COLUMNS = (
     "entity_id varchar, journal_entry varchar, journal_line bigint, posting_date date,"
     " account varchar, debit decimal(18, 2), credit decimal(18, 2), currency varchar,"
@@ -68,7 +70,7 @@ def lines(erp: odoo.Odoo, kept: dict[int, tuple[str, str]]) -> list[tuple[Any, .
                     key,
                 )
             )
-    return sorted(found, key=lambda row: row[2])
+    return found
 
 
 def parquet(rows: Sequence[tuple[Any, ...]]) -> bytes:
@@ -84,7 +86,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m ingest.erp.extract")
     parser.add_argument("--year", required=True, type=int)
     year = parser.parse_args(argv).year
-    erp = odoo.admin()
+    erp = identities.as_persona(READER)
     found = lines(erp, moves(erp, year))
     if not found:
         raise SystemExit(f"extract: no posted bills from source rows in {year}")

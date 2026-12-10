@@ -2,11 +2,11 @@
 select
     entity_id,
     journal_entry,
-    cast(journal_line as bigint) as journal_line,
-    cast(posting_date as date) as posting_date,
+    journal_line,
+    posting_date,
     account,
-    cast(debit as {{ dbt.type_numeric() }}) as debit,
-    cast(credit as {{ dbt.type_numeric() }}) as credit,
+    debit,
+    credit,
     currency,
     source_document_id
 from {{ landed_or_sample('landing', 'erp-journal-lines', 'erp_journal_lines_sample') }}
