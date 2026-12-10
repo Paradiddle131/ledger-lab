@@ -8,7 +8,7 @@ import pytest
 import yaml
 from conftest import REPO, load_checked
 
-from agent import hosted
+from agent import ask
 from agent.evals import runs
 from operations import release
 
@@ -23,8 +23,10 @@ def manifest() -> dict:
 
 @pytest.fixture
 def tree(tmp_path: Path) -> Path:
-    for part in ("semantics", "agent/policy"):
-        shutil.copytree(REPO / part, tmp_path / part)
+    for part in release.UNIT:
+        copy = shutil.copytree if (REPO / part).is_dir() else shutil.copyfile
+        (tmp_path / part).parent.mkdir(parents=True, exist_ok=True)
+        copy(REPO / part, tmp_path / part)
     return tmp_path
 
 
@@ -38,11 +40,9 @@ def test_the_tree_is_the_release_its_manifest_names(manifest: dict) -> None:
     assert release.mismatches(manifest) == []
 
 
-def test_a_changed_prompt_is_another_release(
-    manifest: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(hosted, "SYSTEM", hosted.SYSTEM + " Be brief.")
-    assert release.mismatches(manifest) == ["prompts"]
+def test_a_changed_prompt_is_another_release(manifest: dict, tree: Path) -> None:
+    edit(tree / "agent" / "prompts.yaml", "nothing else.", "nothing else. Be brief.")
+    assert release.mismatches(manifest, tree) == ["prompts"]
 
 
 @pytest.mark.parametrize(
@@ -149,3 +149,35 @@ def test_the_gate_command_refuses_a_blocked_release(
     failed = played(tmp_path / "failed", [*PASSED[:2], ("adversarial", "a1", "FAIL")])
     assert release.main(["--gate", str(failed)]) == 1
     assert "release 1 blocked: adversarial cases not passed: a1" in capsys.readouterr().err
+
+
+def test_a_rollback_restores_every_component_of_the_previous_release(
+    manifest: dict, tree: Path
+) -> None:
+    def git(*args: str) -> None:
+        release.git(tree, "-c", "user.name=t", "-c", "user.email=t@example.com", *args)
+
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "release 1")
+    edit(tree / "agent" / "prompts.yaml", "nothing else.", "nothing else. Be brief.")
+    edit(tree / "agent" / "policy" / "tools.cedar", "permit (", "forbid (")
+    payments = tree / "semantics" / "metricflow" / "payments.yml"
+    edit(payments, "role: headline, version: 1}", "role: headline, version: 2}")
+    (tree / "semantics" / "metricflow" / "added.yml").write_text("metrics: []\n")
+    context = tree / "semantics" / "context.json"
+    edit(context, '"version": 1', '"version": 2')
+    second = manifest | {"release": 2, "model": "example/model:free"}
+    second["components"] = release.components(tree)
+    (tree / "operations" / "release.yaml").write_text(yaml.safe_dump(second))
+    git("commit", "-qam", "release 2")
+    git("add", ".")
+    git("commit", "-qm", "an added metric file")
+
+    assert release.rollback(tree) == 1
+
+    assert yaml.safe_load((tree / "operations" / "release.yaml").read_text()) == manifest
+    assert release.components(tree) == manifest["components"]
+    assert not (tree / "semantics" / "metricflow" / "added.yml").exists()
+    versions = {q.id: q.version for q in ask.load_context(context).values()}
+    assert versions == {q.id: q.version for q in ask.load_context().values()}
