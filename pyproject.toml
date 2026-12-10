@@ -71,8 +71,6 @@ include = ["tests", "platform", "access", "agent", "ingest", "models/contracts",
 extraPaths = ["platform"]
 pythonVersion = "3.13"
 typeCheckingMode = "standard"
-venvPath = "."
-venv = ".venv"
 
 [tool.pytest.ini_options]
 # A plain run leaves out every test that needs a live service; `-m <marker>` selects them, and
