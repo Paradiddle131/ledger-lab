@@ -14,6 +14,8 @@ uv sync           # pinned Python and tools
 make check        # lint, types, tests, repository checks: all offline
 ```
 
+`make check` uses every CPU. To share a machine, cap it there, not in the repo: for example, run the checks in a systemd user slice with a `CPUQuota`.
+
 Everything builds and tests locally on DuckDB. Nothing needs a cloud account until you work on the GCP parts.
 
 Build the models from the committed sample rows, then play the agent's evals with its scripted model:
@@ -36,12 +38,12 @@ The agent has no command line of its own yet; `agent/ask.py`'s `ask()` is its en
 | `make scan`, `make fresh-clone` | prove no secret, identifier or data is committed |
 | `uv run python -m ingest.fetch <source>` | download, verify and land one source from `ingest/sources.yaml` |
 | `make evals` | play the agent's golden set and adversarial cases; `make eval-report RUN=<id>` shows a run |
-| `make stack-up [PROFILE="erp tracing"]`, `make stack-down` | start or stop the container stack (Docker), with the ERP set up or Langfuse |
+| `make stack-up [PROFILE="erp tracing orchestrator"]`, `make stack-down` | start or stop the container stack (Docker), with the ERP set up, Langfuse or Airflow |
 | `uv run python -m workflow.erp.post --entity chicago --year <y>` | post a built year of Chicago's payments to the ERP as paid vendor bills; reruns create nothing |
 | `uv run python -m ingest.erp.extract --year <y>` | land a year's ERP bill and payment lines for the `ledger` mart |
 | `make cost-check` | print this month's GCP cost and spend fences |
 
-Targets named `bigquery-*`, `ingest-live`, `warehouse-parity` and `fences-live` call GCP and run only in the lab's own environment (below).
+Targets named `bigquery-*`, `ingest-live`, `warehouse-parity`, `fences-live`, `heads-live` and `catalog-publish` call GCP and run only in the lab's own environment (below).
 
 ## Configuration
 

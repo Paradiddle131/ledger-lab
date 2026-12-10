@@ -94,7 +94,7 @@ def pytest_configure(config: pytest.Config) -> None:
         config.pluginmanager.register(options_check, "tests.options_check")
 
 
-LIVE_GCP_MARKERS = ("bucket", "warehouse", "fences", "bigquery_persona")
+LIVE_GCP_MARKERS = ("bucket", "warehouse", "fences", "bigquery_persona", "heads", "catalog")
 LIVE_GCP_OPT_IN = "LEDGER_LAB_LIVE_GCP_TESTS"
 
 

@@ -46,6 +46,33 @@ services:
       timeout: 3s
       retries: 40
 
+  # Airflow on the shared database; its DAGs (platform/dags) run the repo's own commands.
+  orchestrator:
+    image: apache/airflow:3.4.0-python3.13@sha256:a8d9d19c563c768b2bc605ef26440f28a9164ea886064e99c599b057432ff572
+    profiles: [orchestrator]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${LEDGER_LAB_DB_USER:-ledger_lab}:${LEDGER_LAB_DB_PASSWORD}@db:5432/orchestrator
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/ledger-lab/platform/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      LEDGER_LAB_HASH_KEY: ${LEDGER_LAB_HASH_KEY:-}
+      LEDGER_LAB_LANDING: /opt/airflow/lab/landing
+      LEDGER_LAB_DUCKDB_PATH: /opt/airflow/lab/ledger_lab.duckdb
+      UV_PROJECT_ENVIRONMENT: /opt/airflow/lab/venv
+      DBT_TARGET_PATH: /opt/airflow/lab/dbt/target
+      DBT_LOG_PATH: /opt/airflow/lab/dbt/logs
+    command: ["bash", "-c", "pip install -q --no-cache-dir uv==0.11.32 && exec airflow standalone"]
+    volumes:
+      - ../..:/opt/ledger-lab:ro
+      - orchestrator:/opt/airflow
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:8080/api/v2/monitor/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
   # Langfuse, self-hosted: the web app holds the API, the worker writes events to ClickHouse.
   # Each credential has one duty; the database role owns only the `tracing` database.
   tracing:
@@ -154,5 +181,6 @@ services:
 
 volumes:
   db-data:
+  orchestrator:
   tracing-clickhouse:
   tracing-minio:

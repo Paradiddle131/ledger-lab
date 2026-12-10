@@ -321,6 +321,9 @@ def test_the_access_rules_grant_exactly_these_and_the_fences_their_own() -> None
         ("google_pubsub_topic_iam_member", "agent_reads_budget_topic"),
         ("google_storage_bucket_iam_member", "agent_lands_objects"),
         ("google_storage_bucket_iam_member", "agent_keeps_eval_runs"),
+        ("google_storage_bucket_iam_member", "agent_anchors_heads"),
+        ("google_storage_bucket_iam_member", "agent_reads_heads"),
+        ("google_dataplex_glossary_iam_member", "agent_publishes_glossary"),
     }
     assert set(found) == set(ACCESS_GRANTS) | fences
     for key, (for_each, role, member) in ACCESS_GRANTS.items():
@@ -487,7 +490,8 @@ def test_the_native_agent_turns_on_its_two_apis_and_keeps_them_on_a_destroy() ->
         '${toset(["geminidataanalytics.googleapis.com", "cloudaicompanion.googleapis.com"])}'
     )
     assert service["disable_on_destroy"] is False
-    assert [n for t, n in blocks("resource") if t == "google_project_service"] == ["native_agent"]
+    services = {n for t, n in blocks("resource") if t == "google_project_service"}
+    assert services == {"native_agent", "catalog"}
 
 
 def custom_role(name: str) -> set[str]:
@@ -504,6 +508,7 @@ def test_only_the_query_builder_row_publisher_and_fence_item_reader_roles_are_cu
         "topic_reader",
         "account_reader",
         "native_chat",
+        "glossary_publisher",
         "token_minter",
         "view_reader",
     }

@@ -7,11 +7,11 @@ import hashlib
 import json
 import os
 import posixpath
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,21 +30,23 @@ UNVERSIONED_META = {"version", "owner"}
 Block = dict[str, Any]
 
 
-# dbt skips `node_relation` for nodes created before the parse began, after a clock step back.
-NODE_RELATION_UNSET = re.compile(
-    r"(?<!\d)1 validation error for PydanticSemanticModel(?:\s|\\n)+node_relation(?:\s|\\n)+"
-    r"none is not an allowed value \(type=type_error\.none\.not_allowed\)"
-)
+# dbt skips the nodes it created before its parse began. A wall clock that steps back during the
+# parse makes later nodes look older, so the run fails with errors that name no clock: an unset
+# `node_relation`, an `IndexError`, or "unable to infer all dependencies".
+CLOCK_STEP = 0.1
 
 
-def node_relation_unset(output: str) -> bool:
-    return NODE_RELATION_UNSET.search(output) is not None
-
-
-def once_more[R](run: Callable[[], R], again: Callable[[R], bool]) -> tuple[R, bool]:
-    """Run `run`, and again when `again` flags its result; say if that run was the second."""
+def again_after_clock_step[R](
+    run: Callable[[], R],
+    failed: Callable[[R], bool],
+    wall: Callable[[], float] = time.time,
+    steady: Callable[[], float] = time.monotonic,
+) -> tuple[R, bool]:
+    """Run `run`, and once more if it failed while the wall clock stepped back; say if it did."""
+    wall_start, steady_start = wall(), steady()
     first = run()
-    if not again(first):
+    stepped_back = (steady() - steady_start) - (wall() - wall_start) > CLOCK_STEP
+    if not (stepped_back and failed(first)):
         return first, False
     return run(), True
 
@@ -160,9 +162,9 @@ def parse(tree: Path, work: Path, which: str) -> tuple[Block, object]:
     dbt = Path(sys.executable).parent / "dbt"
     command = [str(dbt), "parse", "--no-partial-parse", "--quiet", "--project-dir", str(project)]
     command += ["--profiles-dir", str(project), "--target", "local"]
-    done, _ = once_more(
+    done, _ = again_after_clock_step(
         lambda: subprocess.run(command, capture_output=True, text=True, env=env, cwd=work),  # noqa: S603
-        lambda done: done.returncode != 0 and node_relation_unset(done.stdout + done.stderr),
+        lambda done: done.returncode != 0,
     )
     manifest = work / "target" / "semantic_manifest.json"
     if done.returncode != 0 or not manifest.is_file():

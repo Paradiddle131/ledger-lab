@@ -69,17 +69,16 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "S"]
 [tool.pyright]
 include = ["tests", "platform", "access", "agent", "ingest", "models/contracts", "operations", "semantics", "workflow"]
 extraPaths = ["platform"]
+exclude = ["platform/dags"]  # Airflow runs them in its own image, not this environment
 pythonVersion = "3.13"
 typeCheckingMode = "standard"
-venvPath = "."
-venv = ".venv"
 
 [tool.pytest.ini_options]
 # A plain run leaves out every test that needs a live service; `-m <marker>` selects them, and
 # the GCP ones also need LEDGER_LAB_LIVE_GCP_TESTS=1, which the live make targets set.
 addopts = [
   "-q", "--strict-markers", "--strict-config", "-ra", "-m",
-  "not stack and not landed and not pages and not tofu and not bucket and not warehouse and not fences and not bigquery_persona",
+  "not stack and not landed and not pages and not tofu and not bucket and not warehouse and not fences and not bigquery_persona and not heads and not catalog",
 ]
 markers = [
   "stack: needs this checkout's running container stack (`make stack-test`)",
@@ -90,6 +89,8 @@ markers = [
   "warehouse: reads the lab's `landed` tables and compares them with the local landing, by capped queries",
   "fences: reads the lab's month-to-date cost and its applied spend fences live, through platform/cost_check.py",
   "bigquery_persona: queries BigQuery as each persona by an impersonated token, off the cloud proxy",
+  "catalog: publishes the metric context to the lab's catalog glossary and reads it back",
+  "heads: writes one anchor to the lab's audit heads bucket and tries to replace it",
 ]
 testpaths = ["tests"]
 # A parametrize given an empty list fails collection instead of skipping its test unseen.

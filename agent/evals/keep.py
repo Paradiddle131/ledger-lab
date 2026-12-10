@@ -24,14 +24,18 @@ class KeepError(Exception):
     """The message names the object, never the bucket, project or an API's words."""
 
 
-def bucket(env: Mapping[str, str]) -> str | None:
+def project(env: Mapping[str, str]) -> str | None:
     spec = importlib.util.spec_from_file_location("gcp_project", PROJECT_SEAM)
     if spec is None or spec.loader is None:
         raise KeepError(f"cannot load {PROJECT_SEAM.name}")
     seam = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(seam)
-    project = seam.lab_project_or_none(env)
-    return None if project is None else f"{project}-eval-runs"
+    return seam.lab_project_or_none(env)
+
+
+def bucket(env: Mapping[str, str]) -> str | None:
+    lab = project(env)
+    return None if lab is None else f"{lab}-eval-runs"
 
 
 def archive(folder: Path) -> bytes:

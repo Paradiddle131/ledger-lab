@@ -29,7 +29,16 @@ PERSONA = (
     "::test_each_human_persona_queries_bigquery_as_its_own_identity"
 )
 FENCES = "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions[live]"
-LIVE = {"bucket": BUCKET, "warehouse": WAREHOUSE, "fences": FENCES, "bigquery_persona": PERSONA}
+HEADS = "tests/agent/test_anchor.py::test_an_anchor_in_the_labs_bucket_cannot_be_replaced"
+CATALOG = "tests/semantics/test_catalog.py::test_the_published_glossary_reads_back_as_the_context"
+LIVE = {
+    "bucket": BUCKET,
+    "warehouse": WAREHOUSE,
+    "fences": FENCES,
+    "bigquery_persona": PERSONA,
+    "heads": HEADS,
+    "catalog": CATALOG,
+}
 
 
 def run_child(tmp_path: Path, marker: str, opt_in: str | None) -> tuple[str, bool]:
@@ -136,6 +145,8 @@ LIVE_PYTEST = {
         "run pytest -m bigquery_persona -rA tests/agent/test_native_mode.py"
         "::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows"
     ),
+    "heads-live": "run pytest -m heads -rA tests/agent/test_anchor.py",
+    "catalog-publish": "run pytest -m catalog -rA tests/semantics/test_catalog.py",
     "fences-live": (
         "run pytest -m fences -rA --runxfail "
         "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions"

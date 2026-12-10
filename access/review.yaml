@@ -8,7 +8,7 @@ accounts:
     kind: automation
     declared: data.google_service_account.agent
     duties: The sessions' credential; builds the warehouse models, lands the verified files and acts as any persona in the tests.
-    reach: The largest concentration of access in the lab; its declared builder role reads and replaces every table of every warehouse dataset; it reads every tagged column in clear, writes the landing bucket and can act as every persona, its own owner and every other owner among them, and as the publisher; by hand it holds no data role on the project and reads the billing export only through its cost view, and on the billing account it reads the budgets, spending, pricing, payment details and credits of every project the account bills, not the lab project's alone.
+    reach: The largest concentration of access in the lab; its declared builder role reads and replaces every table of every warehouse dataset; it reads every tagged column in clear, writes the landing and eval runs buckets, only creates and reads in the audit heads bucket, writes the metric glossary without deleting, and can act as every persona, its own owner and every other owner among them, and as the publisher; by hand it holds no data role on the project and reads the billing export only through its cost view, and on the billing account it reads the budgets, spending, pricing, payment details and credits of every project the account bills, not the lab project's alone.
     billing_account_roles_granted_by_hand:
       - roles/billing.viewer
     custom_roles_granted_by_hand:
@@ -40,7 +40,7 @@ accounts:
           - bigquery.tables.getData
     # Each limit is tested, except the last, which says what nothing limits.
     limits:
-      - Its declared rights reach only the warehouse datasets, the policy-tag taxonomy and its tags, the landing bucket and the persona accounts, never the project.
+      - Its declared rights reach only the warehouse datasets, the policy-tag taxonomy and its tags, the three buckets, the metric glossary and the persona accounts, never the project.
       - Its builder role sets no dataset or table access and deletes no dataset; setting a row access policy's grantees is its one access write.
       - It mints tokens on the persona accounts and the publisher only, so it acts as a persona or the publisher and as nobody else, and acting as one it holds that account's grants alone.
       - None of its declared roles holds a permission that moves a spend fence.

@@ -1,6 +1,7 @@
 """Offline checks of the lab project: fences inside the free tier, and no grant that moves one."""
 
 import ast
+import json
 import re
 from typing import Any
 
@@ -36,6 +37,9 @@ ALLOWED = {
     "google_data_catalog_taxonomy_iam_member",
     # The native agent's APIs bill per token after the free window; `agent/native.py` stops first.
     "google_project_service",
+    # The catalog bills metadata only past 1 MiB a month.
+    "google_dataplex_glossary",
+    "google_dataplex_glossary_iam_member",
 }
 ACCOUNT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 AGENT_MEMBER = "serviceAccount:${data.google_service_account.agent.email}"
@@ -266,10 +270,19 @@ def test_no_project_level_role_reaches_anyone_but_the_kill_switch_and_the_query_
     assert set(members) == {"serviceAccount:${google_service_account.kill_switch.email}"}
 
 
-BUCKETS = {"landing": "agent_lands_objects", "eval_runs": "agent_keeps_eval_runs"}
+USER = "roles/storage.objectUser"
+BUCKETS = {
+    "landing": {"agent_lands_objects": USER},
+    "eval_runs": {"agent_keeps_eval_runs": USER},
+    # Create and read only: a head can be neither overwritten nor removed.
+    "audit_heads": {
+        "agent_anchors_heads": "roles/storage.objectCreator",
+        "agent_reads_heads": "roles/storage.objectViewer",
+    },
+}
 
 
-def test_the_buckets_are_the_landing_and_eval_runs_ones() -> None:
+def test_the_buckets_are_the_landing_eval_runs_and_audit_heads_ones() -> None:
     names = {n for (t, n) in blocks("resource") if t == "google_storage_bucket"}
     assert names == set(BUCKETS)
 
@@ -279,6 +292,7 @@ def test_each_bucket_is_free_tier_standard_private_and_named_from_the_project(na
     bucket = blocks("resource")[("google_storage_bucket", name)]
     assert not {"count", "for_each"} & set(bucket)
     # Exactly these bucket settings; any other would move it off the free allowance or out of reach.
+    retained = {"retention_policy"} if name == "audit_heads" else set()
     assert attributes(bucket) == {
         "name",
         "location",
@@ -286,6 +300,7 @@ def test_each_bucket_is_free_tier_standard_private_and_named_from_the_project(na
         "uniform_bucket_level_access",
         "public_access_prevention",
         "soft_delete_policy",
+        *retained,
     }
     (soft_delete,) = bucket["soft_delete_policy"]
     assert attributes(soft_delete) == {"retention_duration_seconds"}
@@ -298,17 +313,48 @@ def test_each_bucket_is_free_tier_standard_private_and_named_from_the_project(na
     assert soft_delete["retention_duration_seconds"] == 0
 
 
-def test_the_only_grant_declared_on_each_bucket_is_the_agents_object_rights() -> None:
+def test_the_heads_retention_policy_is_unlocked() -> None:
+    (policy,) = blocks("resource")[("google_storage_bucket", "audit_heads")]["retention_policy"]
+    assert attributes(policy) == {"retention_period", "is_locked"}
+    # A locked policy can never be shortened or removed, the bucket never deleted before it ends.
+    assert policy["is_locked"] is False
+
+
+def test_the_only_grants_on_each_bucket_are_the_agents_object_rights() -> None:
     grants = {
         n: b for (t, n), b in blocks("resource").items() if t == "google_storage_bucket_iam_member"
     }
-    assert set(grants) == set(BUCKETS.values())
-    for bucket, grant in BUCKETS.items():
-        access = grants[grant]
-        assert attributes(access) == {"bucket", "role", "member"}
-        assert access["bucket"] == f"${{google_storage_bucket.{bucket}.name}}"
-        assert unquote(access["role"]) == "roles/storage.objectUser"
-        assert unquote(access["member"]) == AGENT_MEMBER
+    assert set(grants) == {grant for roles in BUCKETS.values() for grant in roles}
+    for bucket, roles in BUCKETS.items():
+        for grant, role in roles.items():
+            access = grants[grant]
+            assert attributes(access) == {"bucket", "role", "member"}
+            assert access["bucket"] == f"${{google_storage_bucket.{bucket}.name}}"
+            assert unquote(access["role"]) == role
+            assert unquote(access["member"]) == AGENT_MEMBER
+
+
+def test_the_heads_grants_hold_no_right_to_overwrite_or_delete() -> None:
+    recorded = json.loads((REPO / "tests/platform/predefined_roles.json").read_text())["roles"]
+    for role in BUCKETS["audit_heads"].values():
+        assert recorded[role], role
+        # Replacing an object takes storage.objects.delete as well as create.
+        assert not {"storage.objects.delete", "storage.objects.update"} & set(recorded[role])
+
+
+def test_the_glossary_role_holds_only_the_term_calls_and_is_granted_on_the_glossary_alone() -> None:
+    role = blocks("resource")[("google_project_iam_custom_role", "glossary_publisher")]
+    permissions = {unquote(p) for p in role["permissions"]}
+    # One permission per call `semantics/catalog.py` makes: list, create and patch terms.
+    assert permissions == {
+        "dataplex.glossaryTerms.list",
+        "dataplex.glossaryTerms.create",
+        "dataplex.glossaryTerms.update",
+    }
+    grants = [b for (t, _), b in blocks("resource").items() if t.startswith("google_dataplex_")]
+    (grant,) = [g for g in grants if "member" in g]
+    assert grant["glossary_id"] == "${google_dataplex_glossary.metrics.glossary_id}"
+    assert unquote(grant["member"]) == AGENT_MEMBER
 
 
 def test_a_deployed_workflow_matches_on_its_steps_not_its_comments_or_layout() -> None:

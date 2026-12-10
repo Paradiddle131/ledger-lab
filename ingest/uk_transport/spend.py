@@ -18,12 +18,13 @@ from urllib.parse import urlsplit
 import duckdb
 
 from ingest import StepError
-from ingest.entities import Register
+from ingest.entities import Register, carries_person_evidence
 from ingest.individuals import (
     hash_key,
     identifier_hasher,
     introduces_a_person,
     is_organisation,
+    marks_a_person,
     normalise,
     person_hasher,
 )
@@ -144,6 +145,7 @@ class Spellings:
             found |= {squashed(" ".join(parts))[0], squashed(" ".join(reversed(parts)))[0]}
         found.discard("")
         self.short = {f for f in found if len(f) < 5}
+        self.found = found
         long = sorted(found - self.short, key=len, reverse=True)
         self.long = re.compile("|".join(map(re.escape, long))) if long else None
 
@@ -154,6 +156,11 @@ class Spellings:
         return any(
             text.startswith(f, at) and at + len(f) in ends for f in self.short for at in starts
         )
+
+    def as_words(self, cell: str) -> bool:
+        """Whether a hashed name stands as whole words in `cell`, whatever its length."""
+        text, starts, ends = squashed(cell)
+        return any(text[at:end] in self.found for at in starts for end in ends)
 
 
 def decoded(source: str, raw: bytes) -> str:
@@ -208,13 +215,37 @@ def transaction_hasher(env: Mapping[str, str] | None = None) -> Callable[[str, s
     return lambda body, number: as_id(f"{body}\0{number.strip()}")
 
 
+def leading(names: set[str], firms: set[str]) -> set[str]:
+    """Names that lead a clear firm as whole words (`Deloitte` of `Deloitte LLP`), so name the same
+    organisation, unless a word marks a person."""
+    heads = [(text, ends) for text, _, ends in map(squashed, firms)]
+    return {
+        n
+        for n in names
+        if (bare := squashed(n)[0])
+        and not marks_a_person(normalise(n))
+        and not carries_person_evidence(n)
+        and any(text.startswith(bare) and len(bare) in ends for text, ends in heads)
+    }
+
+
 def scrub(rows: list[dict[str, str]], register: Register, env: Mapping[str, str] | None) -> None:
     """Hashes people and hidden transactions in place; blanks free text naming them."""
     as_person, as_id = person_hasher(env), transaction_hasher(env)
     introduced = {m["name"] for row in rows for m in INITIALLED.finditer(row["item_text"])}
     suppliers = {row["supplier"] for row in rows}
     known = (*BODIES, *register.vouched(suppliers))
-    clear = {s for s in suppliers if is_organisation(s, known)}
+    firms = {s for s in suppliers if is_organisation(s, known)}
+    named: set[str] = set()
+    # A firm holding a hashed name as whole words would show it: it is hashed too, and so are the
+    # names it alone let through.
+    while True:
+        clear = firms | leading(suppliers - firms - named, firms)
+        within = Spellings({s for s in suppliers - clear if normalise(s) != REDACTED})
+        if not (holding := {s for s in firms - set(BODIES) if within.as_words(s)}):
+            break
+        firms -= holding
+        named |= holding
     hashed: set[str] = set()
     hidden: set[tuple[str, str]] = set()
     for row in rows:
@@ -225,6 +256,7 @@ def scrub(rows: list[dict[str, str]], register: Register, env: Mapping[str, str]
                 hashed.add(row["supplier"])
                 row["supplier"] = as_person(row["supplier"])
             hidden.add((row["entity"], row["transaction_number"].strip()))
+        if redacted or (supplier and row["supplier"] not in firms):  # a bare name keeps no details
             for column in PERSONAL:
                 row[column] = ""
     for row in rows:

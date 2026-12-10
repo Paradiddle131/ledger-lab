@@ -1,7 +1,6 @@
 # Architecture
 
 ledger-lab turns real public spending records into governed data products, and puts an AI data agent in front of them that answers only what the asker may see.
-This page maps the parts, the data flow and the design rules.
 Decisions live on the tracker and in pull requests.
 
 ## Data flow
@@ -39,16 +38,14 @@ Reference data: ECB euro rates, the GLEIF register (to tell organisations from p
 |---|---|---|
 | `ingest/` | fetch kit, per-source steps, person hashing, bucket landing and BigQuery loads | the session; Cloud Storage |
 | `models/` | dbt models, seeds, tests, data contracts (`models/contracts/`) | DuckDB locally, BigQuery in the lab project |
-| `semantics/` | MetricFlow metrics, glossary, verified queries, metric version gate | over the dbt build |
+| `semantics/` | MetricFlow metrics, glossary and verified queries, metric version gate | over the dbt build; the catalog glossary |
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals, traces | the session; BigQuery; a free hosted model; Langfuse |
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation records no approver and takes the requester's yes) | the session and audit log; PostgreSQL and the ERP (Odoo) in the stack |
 | `operations/` | release manifest and eval gate, incident drills, evidence pack | data and a check |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
-| `platform/` | GCP definitions (OpenTofu), container stack, cost and project checks | GCP free tier; Docker |
+| `platform/` | GCP definitions (OpenTofu), container stack with its Airflow DAGs (`platform/dags/`), cost and project checks | GCP free tier; Docker |
 | `tests/` | pytest suites for the above | the session |
-
-Planned and not built: the orchestrator (Airflow).
 
 ## Two engines, one model
 
@@ -76,7 +73,7 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 
 The model is scripted for tests, or a free hosted model; `agent/model.py` refuses anything else.
 A native mode asks BigQuery's own data agent on the persona's token, as the comparison.
-Evals in `agent/evals/` play a golden set and adversarial cases through the same path and keep each run for reports.
+Evals in `agent/evals/` play a golden set and adversarial cases through the same path; each run is kept, its log heads anchored where the agent can only create (`agent/anchor.py`).
 
 ## Rules that shape the design
 
