@@ -1,0 +1,52 @@
+"""The evidence pack (`operations/evidence.py`): the whole population, a verified chain, and an
+approval rebuilt from the pack alone."""
+
+import json
+from pathlib import Path
+
+import pytest
+from langgraph.checkpoint.memory import InMemorySaver
+
+from agent.ask import AsPersona, Audit, ask
+from agent.audit import ChainBroken, FileLog
+from operations import evidence
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RELEASE, Ledger
+from workflow.approval import sign
+from workflow.engine import Workflow
+from workflow.evidence import Evidence, rebuild
+
+QUESTIONS = ["Which vendor was paid the most?", "What share of Chicago's payments were duplicates?"]
+
+
+def test_the_pack_holds_every_record_and_rebuilds_an_approval(
+    as_persona: AsPersona, audit: Audit, tmp_path: Path
+) -> None:
+    assert isinstance(audit.log, FileLog)
+    for question in QUESTIONS:
+        ask("accountant-chicago", question, as_persona=as_persona, audit=audit)
+    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, Evidence(audit.log, RELEASE))
+    approval = sign(KEY, "approver", ACCRUAL)
+    assert workflow.decide(workflow.propose(ACCRUAL), approval) == "posted"
+
+    population = evidence.pack(audit.log, tmp_path / "pack", APPROVERS)
+
+    assert population["by_kind"] == {"answer": len(QUESTIONS), "approval": 1, "proposal": 1}
+    packed = FileLog(tmp_path / "pack" / "log.jsonl", tmp_path / "pack" / "kept")
+    records = packed.records()
+    assert population["records"] == len(records) == len(QUESTIONS) + 2
+    assert json.loads((tmp_path / "pack" / "population.json").read_text()) == population
+    approvers = evidence.approvers_from(tmp_path / "pack" / "approvers.json")
+    assert rebuild(packed, approvers, len(records) - 1) == (ACCRUAL, approval)
+    for name in ("release.yaml", "access-review.md"):
+        assert (tmp_path / "pack" / name).read_text()
+
+
+def test_a_log_whose_chain_does_not_verify_makes_no_pack(audit: Audit, tmp_path: Path) -> None:
+    assert isinstance(audit.log, FileLog)
+    for _ in range(2):
+        Evidence(audit.log, RELEASE).proposed(ACCRUAL)
+    first, second = audit.log.path.read_text().splitlines(keepends=True)
+    audit.log.path.write_text(second + first)
+    with pytest.raises(ChainBroken):
+        evidence.pack(audit.log, tmp_path / "pack", APPROVERS)
+    assert not (tmp_path / "pack").exists()

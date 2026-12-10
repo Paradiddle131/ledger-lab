@@ -43,10 +43,10 @@ Reference data: ECB euro rates, the GLEIF register (to tell organisations from p
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation records no approver and takes the requester's yes) | the session and audit log; PostgreSQL and the ERP (Odoo) in the stack |
-| `operations/` | the release manifest, its eval gate, incident drills | data and a check |
+| `operations/` | release manifest and eval gate, incident drills, evidence pack | data and a check |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
 | `platform/` | GCP definitions (OpenTofu), container stack, cost and project checks | GCP free tier; Docker |
-| `tests/` | pytest suites for all of the above | the session |
+| `tests/` | pytest suites for the above | the session |
 
 Planned and not built: the orchestrator (Airflow).
 
