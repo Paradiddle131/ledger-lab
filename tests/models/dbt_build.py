@@ -16,7 +16,7 @@ from typing import Any
 
 import duckdb
 
-from semantics.versions import node_relation_unset, once_more
+from semantics.versions import again_after_clock_step
 
 PROJECT = Path(__file__).resolve().parents[2] / "models"
 DBT = Path(sys.executable).with_name("dbt")
@@ -36,24 +36,20 @@ class Build:
 
 
 SECOND_RUN = (
-    "[dbt was run a second time: its first run failed leaving a semantic model's node_relation"
-    " unset; the output below is the second run's]\n"
+    "[dbt was run a second time: its first run failed while the wall clock stepped back;"
+    " the output below is the second run's]\n"
 )
 
 
-def failed_on_unset_node_relation(result: subprocess.CompletedProcess[str]) -> bool:
-    return result.returncode != 0 and node_relation_unset(result.stdout + result.stderr)
-
-
 def run_dbt(command: list[str], env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    """Runs a dbt command again if it fails on a semantic model's unset `node_relation`."""
+    """Runs a dbt command again if it fails while the wall clock steps back."""
 
     def run() -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             command, capture_output=True, text=True, check=False, env=env, cwd=cwd
         )
 
-    result, second = once_more(run, failed_on_unset_node_relation)
+    result, second = again_after_clock_step(run, lambda done: done.returncode != 0)
     if second and result.returncode != 0:
         result.stdout = SECOND_RUN + result.stdout
     return result
