@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import duckdb
+import httpx
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -69,3 +70,51 @@ def test_a_turn_is_one_span_holding_its_audit_records_clear_fields(
     )
     for value in (PLANTED, QUESTION, answer.text, *map(str, answer.citations[0].rows[0])):
         assert value not in shown
+
+
+def test_a_turn_with_some_settings_is_answered_and_warns(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    as_persona: Callable[[str], duckdb.DuckDBPyConnection],
+    audit: Audit,
+) -> None:
+    monkeypatch.setenv(tracing.PUBLIC_KEY, "public")
+    monkeypatch.setenv(tracing.SECRET_KEY, "secret")
+    answer = ask("accountant-chicago", QUESTION, as_persona=as_persona, audit=audit)
+    assert answer.citations
+    assert "turn not traced" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "url", ["http://example.org", "http://user:pass@127.0.0.1:3000", "https://u:p@example.org"]
+)
+def test_a_url_off_this_machine_over_http_or_with_credentials_is_refused(url: str) -> None:
+    with pytest.raises(ValueError, match="holds no credentials"):
+        tracing.provider(SETTINGS | {tracing.URL: url})
+
+
+def test_an_eval_runs_golden_share_is_scored_on_its_own_trace(
+    spans: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    posted: list[dict[str, Any]] = []
+
+    def post(url: str, json: dict[str, Any], auth: tuple[str, str]) -> httpx.Response:
+        posted.append({"url": url, "auth": auth, **json})
+        return httpx.Response(200, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(tracing.httpx, "post", post)
+    trace = tracing.golden_score("run-1", 3, 4)
+    (span,) = spans.get_finished_spans()
+    assert span.context is not None
+    assert trace == format(span.context.trace_id, "032x")
+    assert dict(span.attributes or {}) == {"ledger_lab.eval_run": "run-1"}
+    assert posted == [
+        {
+            "url": "http://127.0.0.1:1/api/public/scores",
+            "auth": ("public", "secret"),
+            "traceId": trace,
+            "name": "golden",
+            "value": 0.75,
+            "dataType": "NUMERIC",
+        }
+    ]

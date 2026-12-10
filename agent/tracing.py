@@ -22,6 +22,8 @@ URL = "LEDGER_LAB_TRACING_URL"
 PUBLIC_KEY = "LEDGER_LAB_TRACING_PUBLIC_KEY"
 SECRET_KEY = "LEDGER_LAB_TRACING_SECRET_KEY"  # noqa: S105 (a variable name)
 GOLDEN = "golden"
+# The keys go in clear over http, so only to the stack on this machine.
+LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _providers: dict[tuple[str, str, str], TracerProvider] = {}
 
@@ -33,6 +35,9 @@ def _settings(environ: Mapping[str, str]) -> tuple[str, str, str] | None:
     if not all(values):
         raise ValueError(f"tracing needs all of {URL}, {PUBLIC_KEY} and {SECRET_KEY}, or none")
     url, public, secret = values
+    parts = httpx.URL(url)
+    if parts.userinfo or (parts.scheme != "https" and parts.host not in LOOPBACK):
+        raise ValueError(f"{URL} is https, or http on this machine, and holds no credentials")
     return url.rstrip("/"), public, secret
 
 
@@ -67,7 +72,15 @@ def _tracer(environ: Mapping[str, str]) -> Tracer | None:
 
 
 def turn(record: Mapping[str, Any], environ: Mapping[str, str] = os.environ) -> None:
-    """One span for an agent turn, from its written audit record."""
+    """One span for an agent turn, from its written audit record. Never raises: the turn is
+    already recorded, so a tracing fault is printed and the answer still given."""
+    try:
+        _turn(record, environ)
+    except Exception as error:
+        print(f"tracing: turn not traced: {type(error).__name__}: {error}", file=sys.stderr)
+
+
+def _turn(record: Mapping[str, Any], environ: Mapping[str, str]) -> None:
     tracer = _tracer(environ)
     if tracer is None:
         return
@@ -93,7 +106,8 @@ def golden_score(
     run: str, right: int, total: int, environ: Mapping[str, str] = os.environ
 ) -> str | None:
     """A span for eval run `run` carrying its golden-set share right as a score; returns the
-    trace id, or None when tracing is off. A refused score raises `httpx.HTTPError`."""
+    trace id, or None when tracing is off. Raises `ValueError` on bad settings and
+    `httpx.HTTPError` on a refused score."""
     tracer = _tracer(environ)
     settings = _settings(environ)
     if tracer is None or settings is None:

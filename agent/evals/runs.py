@@ -501,14 +501,15 @@ def run_evals(
         )
     if rate := adversarial.reached_rate(v.get("reached") for v in run.verdicts()):
         texts.append(f"the run's {rate}")
-    if played := outcomes["right"] + outcomes["wrong"] + outcomes["infra"]:
+    # Scored once the run is whole; an infra verdict counts as not right.
+    if not stopped and (played := outcomes["right"] + outcomes["wrong"] + outcomes["infra"]):
         try:
             if (
                 trace := tracing.golden_score(run.id, outcomes["right"], played, environ)
             ) is not None:
                 texts.append(f"golden score traced in trace {trace}")
-        except httpx.HTTPError as error:
-            texts.append(f"golden score not traced: {error}")
+        except (ValueError, httpx.HTTPError) as error:
+            texts.append(f"golden score not traced: {type(error).__name__}")
     kept_fault = False
     try:
         if (name := keep.keep(run.path, environ)) is not None:

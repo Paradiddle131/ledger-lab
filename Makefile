@@ -119,19 +119,22 @@ bigquery-native: sync
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # The container stack: the database, plus the services of each PROFILE="<name> ...".
-# Each checkout is its own Compose project; the password is generated on first start.
+# Each checkout is its own Compose project; a secret missing from the env file is generated.
 STACK_ENV := $(CURDIR)/platform/stack/.env.generated
+STACK_SECRETS := DB_PASSWORD ERP_MASTER_PASSWORD ERP_ADMIN_PASSWORD TRACING_DB_PASSWORD \
+	TRACING_AUTH_SECRET TRACING_SALT TRACING_ENCRYPTION_KEY TRACING_CLICKHOUSE_PASSWORD \
+	TRACING_VALKEY_PASSWORD TRACING_MINIO_PASSWORD TRACING_PUBLIC_KEY TRACING_SECRET_KEY
 stack-up stack-down stack-test: export COMPOSE_PROJECT_NAME := ledger-lab-$(shell printf '%s' '$(CURDIR)' | cksum | cut -d' ' -f1)
 stack-up stack-test: export COMPOSE_FILE := $(CURDIR)/platform/stack/compose.yaml
 stack-up stack-test: export COMPOSE_ENV_FILES := $(STACK_ENV)
 
-$(STACK_ENV):
-	@umask 077 && for name in DB_PASSWORD ERP_MASTER_PASSWORD ERP_ADMIN_PASSWORD TRACING_SECRET \
-		TRACING_PUBLIC_KEY TRACING_SECRET_KEY; do \
-		printf 'LEDGER_LAB_%s=%s\n' "$$name" "$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"; \
-	done > $@
-
-stack-up: $(STACK_ENV)
+stack-up:
+	@umask 077 && touch $(STACK_ENV) && for name in $(STACK_SECRETS); do \
+		grep -q "^LEDGER_LAB_$$name=" $(STACK_ENV) || printf 'LEDGER_LAB_%s=%s\n' "$$name" \
+			"$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" >> $(STACK_ENV); \
+	done
+	docker compose up -d --wait db
+	docker compose exec -T db sh /docker-entrypoint-initdb.d/create-databases.sh
 	docker compose $(foreach p,$(PROFILE),--profile $(p)) up -d --wait
 	@echo "stack-up: project $$COMPOSE_PROJECT_NAME, database at $$(docker compose port db 5432)"
 	$(if $(filter erp,$(PROFILE)),LEDGER_LAB_ERP_URL=http://$$(docker compose port erp 8069) \
@@ -143,7 +146,8 @@ stack-down:
 
 stack-test: PROFILE = erp tracing
 stack-test: sync stack-up
-	uv run --env-file $(STACK_ENV) pytest -m stack
+	LEDGER_LAB_TRACING_URL=http://$$(docker compose port tracing 3000) \
+		uv run --env-file $(STACK_ENV) pytest -m stack
 
 # The lab's month-to-date GCP cost and spend fences; $0.00 with no call when the lab is unset.
 cost-check:

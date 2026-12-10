@@ -14,6 +14,17 @@ import pytest
 
 COMPOSE = Path(__file__).resolve().parents[2] / "platform/stack/compose.yaml"
 DOCKER = shutil.which("docker")
+TRACING_SECRETS = (
+    "DB_PASSWORD",
+    "AUTH_SECRET",
+    "SALT",
+    "ENCRYPTION_KEY",
+    "CLICKHOUSE_PASSWORD",
+    "VALKEY_PASSWORD",
+    "MINIO_PASSWORD",
+    "PUBLIC_KEY",
+    "SECRET_KEY",
+)
 
 
 def compose_available() -> bool:
@@ -47,10 +58,7 @@ def resolved(*profiles: str) -> dict[str, Any]:
     env = stack_env(
         LEDGER_LAB_DB_PASSWORD=secrets.token_hex(16),
         LEDGER_LAB_ERP_MASTER_PASSWORD=secrets.token_hex(16),
-        LEDGER_LAB_TRACING_SECRET=secrets.token_hex(32),
-        LEDGER_LAB_TRACING_PUBLIC_KEY=secrets.token_hex(32),
-        LEDGER_LAB_TRACING_SECRET_KEY=secrets.token_hex(32),
-    )
+    ) | {f"LEDGER_LAB_TRACING_{name}": secrets.token_hex(32) for name in TRACING_SECRETS}
     flags = [arg for p in profiles for arg in ("--profile", p)]
     result = compose("-f", str(COMPOSE), *flags, "config", "--format", "json", env=env)
     assert result.returncode == 0, result.stderr
@@ -71,6 +79,12 @@ def test_every_other_service_starts_only_under_the_profile_its_name_begins_with(
         if name != "db":
             (profile,) = service.get("profiles", [None])
             assert name == profile or name.startswith(f"{profile}-"), name
+
+
+def test_every_published_port_is_bound_to_loopback() -> None:
+    published = [p for s in resolved("*")["services"].values() for p in s.get("ports", [])]
+    assert published
+    assert all(port["host_ip"] == "127.0.0.1" for port in published)
 
 
 def test_the_database_is_health_checked_over_tcp_and_bound_to_loopback() -> None:
