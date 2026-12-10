@@ -64,7 +64,7 @@ TARGETS = {
     "google_bigquery_dataset": ("warehouse dataset", "dataset_id"),
     "google_data_catalog_policy_tag": ("policy tag", "policy_tag"),
     "google_data_catalog_taxonomy": ("policy-tag taxonomy", None),
-    "google_storage_bucket": ("landing bucket", None),
+    "google_storage_bucket": ("bucket", "bucket"),
     "google_service_account": ("account", "service_account_id"),
     "google_pubsub_topic": ("Pub/Sub topic", "topic"),
 }
@@ -355,6 +355,9 @@ def target(rtype: str, body: Mapping[str, Any], every: bool, addresses: Mapping[
     named = re.fullmatch(r"\$\{google_pubsub_topic\.([a-z_]+)\.(?:name|id)\}", expression)
     if rtype == "google_pubsub_topic" and named:
         return f"{noun} {named[1]}"
+    named = re.fullmatch(r"\$\{google_storage_bucket\.([a-z_]+)\.name\}", expression)
+    if rtype == "google_storage_bucket" and named:
+        return f"the {named[1].replace('_', ' ')} {noun}"
     key = keyed(rtype, expression)
     if key is None:
         raise ValueError(f"cannot tell which {noun} {expression} names")

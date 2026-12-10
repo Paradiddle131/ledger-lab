@@ -10,6 +10,7 @@ import pytest
 from fences import blocks, unquote
 from fsspec.implementations.memory import MemoryFileSystem
 
+from agent import anchor
 from agent.evals import keep, runs, score
 from ingest.bucket import BucketError
 from tests.agent.test_eval_runs import GOLDEN_CASE, Down
@@ -39,6 +40,7 @@ def memory(monkeypatch: pytest.MonkeyPatch) -> Iterator[MemoryFileSystem]:
     fs = MemoryFileSystem()
     emptied(fs)
     monkeypatch.setattr(keep, "cloud_storage", lambda: fs)
+    monkeypatch.setattr(anchor, "cloud_storage", lambda: fs)
     yield fs
     emptied(fs)
 
@@ -194,6 +196,8 @@ def test_a_run_in_the_labs_own_environment_is_kept_and_says_so(
     run, text, code = runs.run_evals(tmp_path, warehouse, LAB, GOLDEN_CASE)
     assert code == 0
     assert f"kept in the eval runs bucket as {run.id}.tar.gz" in text
+    assert f"audit heads anchored as {run.id}/" in text
+    assert anchor.verify(run.path, LAB)
     back = keep.fetch(run.id, tmp_path / "back", LAB)
     assert (back / "verdicts.jsonl").read_text() == (run.path / "verdicts.jsonl").read_text()
 
@@ -202,6 +206,7 @@ def test_a_refused_copy_is_reported_and_exits_two(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(keep, "cloud_storage", Refuses)
+    monkeypatch.setattr(anchor, "cloud_storage", MemoryFileSystem)
     _, text, code = runs.run_evals(tmp_path, warehouse, LAB, GOLDEN_CASE)
     assert code == 2
     assert "not kept in the eval runs bucket: cannot upload" in text
@@ -214,6 +219,8 @@ def test_a_run_stopped_at_a_spent_quota_is_kept_and_still_exits_three(
     run, text, code = runs.run_evals(tmp_path, warehouse, LAB, GOLDEN_CASE)
     assert code == 3
     assert f"kept in the eval runs bucket as {run.id}.tar.gz" in text
+    assert f"audit heads anchored as {run.id}/" in text
+    assert anchor.verify(run.path, LAB)
     monkeypatch.setattr(keep, "cloud_storage", Refuses)
     resumed, text, code = runs.run_evals(tmp_path, warehouse, LAB, resume=run.id)
     assert code == 3

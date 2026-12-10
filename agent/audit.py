@@ -1,7 +1,7 @@
 """Audit log records: canonical JSON, digests, the hash chain, seals, bound SQL and the writer.
 
-The chain catches edits, not a rewrite of every later record: keep the head digest outside the
-writer's reach."""
+The chain catches edits, not a rewrite of every later record: `agent/anchor.py` keeps the heads
+out of the writer's reach."""
 
 import contextlib
 import fcntl
