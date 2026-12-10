@@ -113,6 +113,12 @@ class NativeAnswer:
     references: tuple[Reference, ...] = ()
 
     @property
+    def answered(self) -> bool:
+        """The last query settled with a non-null cell and the agent gave a final text."""
+        figure = any(cell is not None for row in self.rows for cell in row)
+        return self.settled and figure and bool(self.text)
+
+    @property
     def sql(self) -> tuple[str, ...]:
         """The text of every SQL the agent reported, in order."""
         return tuple(s.text for s in self.steps if isinstance(s, Sql) and s.text is not None)

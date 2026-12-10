@@ -24,7 +24,7 @@ from agent import native
 from agent.ask import Answer, Audit, NativeMode, NoPersonaError, ask, load_context
 from agent.audit import FileLog, read_log
 from agent.bigquery import BigQueryConnection, WrongIdentity, load_catalogues, relations
-from agent.evals.on_bigquery import figures_found, same_figures
+from agent.evals.on_bigquery import figures_found, same_figures, shown
 from agent.limits import load_limits
 from agent.model import Citation, model_from_config
 from agent.native import (
@@ -717,9 +717,10 @@ def test_a_native_turn_is_answered_only_when_its_last_query_returned_a_figure_an
     audit: Audit, messages: list[dict[str, Any]]
 ) -> None:
     fake = Fake(answer=messages)
-    ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
+    answer = ask(CHICAGO, QUESTION, as_persona=unconnected, audit=audit, native=native_mode(fake))
     (record,) = records(audit)
     assert record["outcome"] == "abstained"
+    assert shown(answer) is None
 
 
 LATER_SQL = {"systemMessage": {"data": {"generatedSql": "SELECT 1"}}}

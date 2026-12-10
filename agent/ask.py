@@ -496,10 +496,7 @@ def _ask_native(
         "columns": list(answered.columns),
         "rows": [[cell_text(v) for v in row] for row in answered.rows],
     }
-    # Answered only when the agent's last query returned a figure and it gave a final text.
-    figures = any(cell is not None for row in answered.rows for cell in row)
-    answered_ok = answered.settled and figures and answered.text
-    outcome = ("answered", None) if answered_ok else ("abstained", None)
+    outcome = ("answered", None) if answered.answered else ("abstained", None)
     named = minimum_group.native_named(answered.steps, mine)
     outside = minimum_group.native_outside(answered.steps, answered.references)
     text = answered.text
