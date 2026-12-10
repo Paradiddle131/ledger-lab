@@ -1,0 +1,238 @@
+{
+  "name": "sec-revenue-frames",
+  "meta": {
+    "pinned": {
+      "rows": 181,
+      "companies": 20,
+      "off_calendar_periods": 12
+    },
+    "names": []
+  },
+  "expectations": [
+    {
+      "type": "expect_table_columns_to_match_ordered_list",
+      "kwargs": {
+        "column_list": [
+          "cik",
+          "concept",
+          "calendar_year",
+          "period_start",
+          "period_end",
+          "value",
+          "accession_number",
+          "value_number",
+          "is_impossible_period_day",
+          "period_days",
+          "off_calendar_period"
+        ]
+      },
+      "notes": "Schema: the step's columns, then the typed ones the suite reads."
+    },
+    {
+      "type": "expect_column_values_to_be_of_type",
+      "kwargs": {
+        "column": "cik",
+        "type_": "str"
+      },
+      "notes": "Schema: the landing keeps the publisher's text."
+    },
+    {
+      "type": "expect_column_values_to_be_of_type",
+      "kwargs": {
+        "column": "concept",
+        "type_": "str"
+      },
+      "notes": "Schema: the landing keeps the publisher's text."
+    },
+    {
+      "type": "expect_column_values_to_be_of_type",
+      "kwargs": {
+        "column": "calendar_year",
+        "type_": "str"
+      },
+      "notes": "Schema: the landing keeps the publisher's text."
+    },
+    {
+      "type": "expect_column_values_to_be_of_type",
+      "kwargs": {
+        "column": "period_start",
+        "type_": "str"
+      },
+      "notes": "Schema: the landing keeps the publisher's text."
+    },
+    {
+      "type": "expect_column_values_to_be_of_type",
+      "kwargs": {
+        "column": "period_end",
+        "type_": "str"
+      },
+      "notes": "Schema: the landing keeps the publisher's text."
+    },
+    {
+      "type": "expect_column_values_to_be_of_type",
+      "kwargs": {
+        "column": "value",
+        "type_": "str"
+      },
+      "notes": "Schema: the landing keeps the publisher's text."
+    },
+    {
+      "type": "expect_column_values_to_be_of_type",
+      "kwargs": {
+        "column": "accession_number",
+        "type_": "str"
+      },
+      "notes": "Schema: the landing keeps the publisher's text."
+    },
+    {
+      "type": "expect_column_values_to_not_be_null",
+      "kwargs": {
+        "column": "cik"
+      },
+      "notes": "Key: the filer."
+    },
+    {
+      "type": "expect_column_values_to_not_be_null",
+      "kwargs": {
+        "column": "concept"
+      },
+      "notes": "Key: the figure's concept."
+    },
+    {
+      "type": "expect_column_values_to_not_be_null",
+      "kwargs": {
+        "column": "calendar_year"
+      },
+      "notes": "Key: the frame's year."
+    },
+    {
+      "type": "expect_column_values_to_not_be_null",
+      "kwargs": {
+        "column": "period_end"
+      },
+      "notes": "Every figure has its period."
+    },
+    {
+      "type": "expect_column_values_to_not_be_null",
+      "kwargs": {
+        "column": "value"
+      },
+      "notes": "Every figure has its value."
+    },
+    {
+      "type": "expect_column_values_to_not_be_null",
+      "kwargs": {
+        "column": "accession_number"
+      },
+      "notes": "Every figure names the filing it comes from."
+    },
+    {
+      "type": "expect_compound_columns_to_be_unique",
+      "kwargs": {
+        "column_list": [
+          "cik",
+          "concept",
+          "calendar_year"
+        ]
+      },
+      "notes": "Key: one figure per company, concept and year."
+    },
+    {
+      "type": "expect_column_values_to_match_regex",
+      "kwargs": {
+        "column": "cik",
+        "regex": "^[1-9]\\d*$"
+      },
+      "notes": "A CIK is digits without leading zeros."
+    },
+    {
+      "type": "expect_column_values_to_match_regex",
+      "kwargs": {
+        "column": "accession_number",
+        "regex": "^\\d{10}-\\d{2}-\\d{6}$"
+      },
+      "notes": "An accession number as the SEC writes it."
+    },
+    {
+      "type": "expect_column_values_to_match_regex",
+      "kwargs": {
+        "column": "value",
+        "regex": "^-?\\d+$"
+      },
+      "notes": "A value as the frame serves it, whole dollars."
+    },
+    {
+      "type": "expect_column_sum_to_be_between",
+      "kwargs": {
+        "column": "is_impossible_period_day",
+        "min_value": 0,
+        "max_value": 0
+      },
+      "notes": "Every period start and end is a day the calendar has."
+    },
+    {
+      "type": "expect_column_values_to_be_between",
+      "kwargs": {
+        "column": "period_days",
+        "min_value": 350,
+        "max_value": 380
+      },
+      "notes": "Range: an annual frame holds a year's figures, 52 or 53 weeks included."
+    },
+    {
+      "type": "expect_column_distinct_values_to_equal_set",
+      "kwargs": {
+        "column": "concept",
+        "value_set": [
+          "RevenueFromContractWithCustomerExcludingAssessedTax",
+          "Revenues"
+        ]
+      },
+      "notes": "The two revenue concepts the filings set keeps."
+    },
+    {
+      "type": "expect_column_values_to_be_between",
+      "kwargs": {
+        "column": "value_number",
+        "min_value": 1,
+        "max_value": 1000000000000
+      },
+      "notes": "Range: positive revenue below a trillion dollars."
+    },
+    {
+      "type": "expect_table_row_count_to_equal",
+      "kwargs": {
+        "value": {
+          "$PARAMETER": "rows"
+        }
+      },
+      "notes": "Pinned: one row per company, concept and year."
+    },
+    {
+      "type": "expect_column_unique_value_count_to_be_between",
+      "kwargs": {
+        "column": "cik",
+        "min_value": {
+          "$PARAMETER": "companies"
+        },
+        "max_value": {
+          "$PARAMETER": "companies"
+        }
+      },
+      "notes": "Pinned: the companies the frames report."
+    },
+    {
+      "type": "expect_column_unique_value_count_to_be_between",
+      "kwargs": {
+        "column": "off_calendar_period",
+        "min_value": {
+          "$PARAMETER": "off_calendar_periods"
+        },
+        "max_value": {
+          "$PARAMETER": "off_calendar_periods"
+        }
+      },
+      "notes": "Pinned mess: years that end off December 31 (52- or 53-week and January years), which the filings set writes as the nearest month end."
+    }
+  ]
+}

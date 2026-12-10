@@ -82,6 +82,9 @@ FIXTURES: dict[str, Callable[[Path], Path]] = {
     ),
     "gleif-legal-entities": lambda d: register(d / "gleif-legal-entities"),
     "sec-annual-filings": lambda d: filings(d / "sec-annual-filings"),
+    "sec-revenue-frames": lambda d: from_sample(
+        SEEDS / "staging/sec/sec_revenue_frames_sample.csv", d / "sec-revenue-frames"
+    ),
 }
 
 FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
@@ -154,6 +157,7 @@ FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
         "company_reports": ["1069183 2023 2024, 78814 2023 2024 2025 2025/A"],
         "wrong_lengths": ["0001069183-25-000019"],
     },
+    "sec-revenue-frames": {"rows": 34, "companies": 4, "off_calendar_periods": 12},
     "uk-transport-spend-2025": {
         "rows": 57,
         "files": 12,
@@ -249,6 +253,7 @@ RULES = {
     "gleif-legal-entities": 70,
     "nl-government-budget": 37,
     "sec-annual-filings": 47,
+    "sec-revenue-frames": 25,
     "uk-transport-spend-2025": 44,
 }
 WEAKENING = {"mostly", "row_condition", "condition_parser"}
@@ -435,6 +440,25 @@ PLANTS: list[tuple[str, str, list[str], str]] = [
             " and period_end = report_period"
         ],
         "expect_column_most_common_value_to_be_in_set on wrong_lengths",
+    ),
+    ("sec-revenue-frames", "schema", EXTRA_COLUMN, "expect_table_columns_to_match_ordered_list"),
+    (
+        "sec-revenue-frames",
+        "null-key",
+        [on_first("cik = null")],
+        "expect_column_values_to_not_be_null on cik",
+    ),
+    (
+        "sec-revenue-frames",
+        "out-of-range",
+        [on_first("period_start = '2019-07-01'")],
+        "expect_column_values_to_be_between on period_days",
+    ),
+    (
+        "sec-revenue-frames",
+        "mess",
+        ["update t set period_end = '2021-12-31' where period_end = '2022-01-29'"],
+        "expect_column_unique_value_count_to_be_between on off_calendar_period",
     ),
     (
         "uk-transport-spend-2025",
@@ -724,6 +748,16 @@ def filings_counts(path: Path) -> dict[str, Any]:
     }
 
 
+def frames_counts(path: Path) -> dict[str, Any]:
+    with duckdb.connect() as con:
+        [counted] = con.execute(
+            "select count(*), count(distinct cik), count(*) filter (where period_end not like"
+            " '%-12-31') from read_parquet(?)",
+            [str(path)],
+        ).fetchall()
+    return dict(zip(("rows", "companies", "off_calendar_periods"), counted, strict=True))
+
+
 def contracts_counts(path: Path) -> dict[str, Any]:
     c = contracts.profile(path)
     same = ("rows", "contracts", "contracts_with_several_rows", "most_rows_for_one_contract")
@@ -787,6 +821,7 @@ COUNTED: dict[str, Callable[[Path], dict[str, Any]]] = {
     "gleif-legal-entities": register_counts,
     "nl-government-budget": budget_counts,
     "sec-annual-filings": filings_counts,
+    "sec-revenue-frames": frames_counts,
     "uk-transport-spend-2025": spend_counts,
 }
 

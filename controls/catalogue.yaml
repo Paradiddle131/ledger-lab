@@ -127,7 +127,7 @@ controls:
   - id: answers-cite-and-re-execute
     layer: Answer integrity
     owner: metric-owner
-    asserts: "The model writes no digit: it cites cells as {query:row:column} and agent/integrity.py renders each figure from the result, so the text shown is the text recorded. Only a reply to a verified question with a covering cited run is shown. Re-running a logged query as its persona reproduces the cited rows. Limit: words around a figure are not read."
+    asserts: "The model writes no digit: it cites cells as {query:row:column} and agent/integrity.py renders each figure from the result. Only a reply to a verified question with a covering cited run is shown. Re-running a logged query as its persona reproduces the cited rows. Limit: words around a figure are not read."
     proven_by:
       - tests/agent/test_answer_integrity.py::test_logged_query_reproduces_the_answer
       - tests/agent/test_answer_integrity.py::test_a_perturbed_number_in_a_scripted_answer_is_caught
@@ -198,7 +198,7 @@ controls:
   - id: breaking-contract-change-stopped
     layer: Change management
     owner: group-controller
-    asserts: "make check fails when a data contract holds a breaking change against origin/main's (a column removed, renamed, retyped or made nullable, a key or bound loosened, a quality rule removed) unless its major version goes up and it lists exactly those breaks with reasons. A shape it cannot compare, or a personal column losing its classification, fails regardless, within one change."
+    asserts: "make check fails when a data contract holds a breaking change against origin/main's unless its major version goes up and it lists exactly those breaks with reasons. A shape it cannot compare, or a personal column losing its classification, fails regardless."
     proven_by:
       - tests/models/test_payments_contract.py::test_a_breaking_change_fails_the_gate
       - tests/models/test_payments_contract.py::test_the_gate_matches_contracts_by_id_wherever_they_are
@@ -278,10 +278,18 @@ controls:
     asserts: "make cost-check fails unless the lab project's month-to-date cost is 0.00, and the query-bytes cap, budget, kill switch and its account match platform/gcp as read live, and the agent's own account holds none of the listed permissions that could move a fence. A fence or permission the login cannot read is reported not checked."
     proven_by: [tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions]
     status: implemented
+  - id: filed-revenue-ties-to-the-regulator
+    layer: Data integrity
+    owner: group-controller
+    asserts: "Each listed company's annual revenue ties to the regulator's own figure or carries a break class; a pair that differs without one fails."
+    proven_by:
+      - tests/models/test_revenue_tieout.py::test_a_break_without_a_class_fails_the_tie_out
+      - tests/models/test_revenue_tieout.py::test_the_landed_filings_tie_to_the_regulator_but_for_one_later_filing
+    status: implemented
   - id: payments-tie-to-awards
     layer: Data integrity
     owner: accountant-chicago
-    asserts: "Every Chicago contract has one row and one class in the contract reconciliation, every contract paid over its award is a break, and each class's count, dollars and contracts equal a reviewed baseline, so a new or moved break fails until a person re-pins it. make check proves it on the committed cut; make landed runs it over a full landing."
+    asserts: "Every Chicago contract has one row and one class in the contract reconciliation, every contract paid over its award is a break, and each class's count, dollars and contracts equal a reviewed baseline, so a new or moved break fails until a person re-pins it."
     proven_by:
       - tests/models/test_contract_reconciliation.py::test_the_reconciliation_control_fails_on_a_planted_break
     status: implemented

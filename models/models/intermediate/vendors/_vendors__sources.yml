@@ -20,6 +20,10 @@ sources:
         identifier: gleif_legal_entities
       - name: erp-journal-lines
         identifier: erp_journal_lines
+      - name: sec-annual-filings
+        identifier: sec_annual_filings
+      - name: sec-revenue-frames
+        identifier: sec_revenue_frames
 
 seeds:
   - name: vendor_contracts_sample

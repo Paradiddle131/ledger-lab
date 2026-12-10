@@ -157,6 +157,24 @@ models:
         data_tests:
           - not_null
 
+  - name: listed_company_revenue_tieout
+    description: >
+      The listed companies' annual revenue tied out against the securities regulator's own
+      figure: one row per company (`cik`), revenue concept, unit and annual period the filings set
+      reports, with the figure first filed (`original_value`), the latest the set holds
+      (`platform_value`), the regulator's figure for that period from the latest filing that
+      reports it (`regulator_value`) and the difference. A pair ties when the two are equal;
+      otherwise `break_class` says why: `filed_outside_the_set` when the regulator's figure comes
+      from a filing the set does not hold (the set keeps first-quarter filings only),
+      `no_regulator_figure`, or `unit_mismatch`. `is_restated` marks a period a later report
+      filed again with another figure. Source: U.S. Securities and Exchange Commission.
+    columns:
+      - name: break_class
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [filed_outside_the_set, no_regulator_figure, unit_mismatch]
+
 unit_tests:
   - name: each_contract_takes_the_first_class_that_holds
     description: >
