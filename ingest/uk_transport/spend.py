@@ -256,6 +256,7 @@ def scrub(rows: list[dict[str, str]], register: Register, env: Mapping[str, str]
                 hashed.add(row["supplier"])
                 row["supplier"] = as_person(row["supplier"])
             hidden.add((row["entity"], row["transaction_number"].strip()))
+        if redacted or (supplier and row["supplier"] not in firms):  # a bare name keeps no details
             for column in PERSONAL:
                 row[column] = ""
     for row in rows:

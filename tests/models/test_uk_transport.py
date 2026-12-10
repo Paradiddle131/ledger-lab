@@ -322,9 +322,9 @@ def test_the_real_identical_rows_are_consecutive_under_one_number(real: Build) -
     )
     rows = sum(n for n, _, _ in groups)
     print("identical groups, rows, extra copies:", len(groups), rows, rows - len(groups))
-    assert (len(groups), rows) == (111, 257)
+    assert (len(groups), rows) == (119, 273)
     assert all(n == span for n, span, _ in groups), "every group is consecutive rows"
-    assert Counter(kind for _, _, kind in groups) == {"number": 50, "placeholder": 10, "hashed": 51}
+    assert Counter(kind for _, _, kind in groups) == {"number": 50, "placeholder": 18, "hashed": 51}
 
 
 @pytest.mark.landed

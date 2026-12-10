@@ -586,6 +586,18 @@ def test_a_name_is_clear_beside_its_firm_and_a_firm_holding_a_hashed_name_is_has
     assert tuple(suppliers(tmp_path, *names)) == landed
 
 
+def test_a_bare_name_clear_beside_its_firm_keeps_no_postcode_or_item_text(tmp_path: Path) -> None:
+    rows_in = [
+        person_row(supplier=n, number=str(4400 + k), item="Survey work")
+        for k, n in enumerate(("Example Rail", "EXAMPLE RAIL LTD"))
+    ]
+    landed = rows(land(tmp_path, {"2025-04": served(*rows_in)}), "2025-04")
+    assert [(r["supplier"], r["postal_code"], r["item_text"]) for r in landed] == [
+        ("Example Rail", None, None),
+        ("EXAMPLE RAIL LTD", "ZZ1 1ZZ", "Survey work"),
+    ]
+
+
 def test_a_supplier_the_register_vouches_for_lands_in_clear_and_a_person_stays_hashed(
     tmp_path: Path,
 ) -> None:

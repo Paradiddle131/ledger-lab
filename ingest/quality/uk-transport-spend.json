@@ -11,7 +11,7 @@
       "redacted_rows": 117,
       "placeholder_references": 5046,
       "hashed_references_on_clear_rows": 464,
-      "identical_copies": 146
+      "identical_copies": 154
     },
     "names": [
       "expense_type",
