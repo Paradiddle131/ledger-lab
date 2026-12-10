@@ -157,7 +157,7 @@ FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
         "company_reports": ["1069183 2023 2024, 78814 2023 2024 2025 2025/A"],
         "wrong_lengths": ["0001069183-25-000019"],
     },
-    "sec-revenue-frames": {"rows": 34, "companies": 4, "off_calendar_periods": 12},
+    "sec-revenue-frames": {"rows": 29, "companies": 4, "off_calendar_periods": 10},
     "uk-transport-spend-2025": {
         "rows": 57,
         "files": 12,
@@ -538,6 +538,11 @@ IMPOSSIBLE_DAYS: list[tuple[str, str, str]] = [
     (
         "sec-annual-filings",
         "period_end = '20240231'",
+        "expect_column_sum_to_be_between on is_impossible_period_day",
+    ),
+    (
+        "sec-revenue-frames",
+        "period_end = '2024-02-30'",
         "expect_column_sum_to_be_between on is_impossible_period_day",
     ),
     (

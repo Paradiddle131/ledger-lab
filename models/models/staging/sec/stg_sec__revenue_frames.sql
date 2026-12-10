@@ -3,7 +3,6 @@
 select
     cik,
     concept,
-    cast(period_end as date) as period_end_served,
     cast(
         last_day(cast(period_end as date) - interval 15 day) as date
     ) as period_end,

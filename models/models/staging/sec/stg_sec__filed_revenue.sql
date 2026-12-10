@@ -4,7 +4,6 @@ select
     cik,
     concept,
     accession_number,
-    form,
     cast(is_amendment as boolean) as is_amendment,
     cast(strptime(cast(filing_date as varchar), '%Y%m%d') as date) as filing_date,
     cast(strptime(cast(period_end as varchar), '%Y%m%d') as date) as period_end,

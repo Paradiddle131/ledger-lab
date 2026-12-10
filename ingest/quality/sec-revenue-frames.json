@@ -2,9 +2,9 @@
   "name": "sec-revenue-frames",
   "meta": {
     "pinned": {
-      "rows": 181,
+      "rows": 154,
       "companies": 20,
-      "off_calendar_periods": 12
+      "off_calendar_periods": 10
     },
     "names": []
   },

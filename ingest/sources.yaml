@@ -149,13 +149,6 @@ sources:
     no_people: the set's step lands only company numbers, forms, dates and figures; no name column
   # The regulator's own figure per company and calendar year, for the tie-out; a frame changes when
   # a company files for its year, so a recent year is re-pinned after each filing season.
-  sec-revenue-frames-revenues-cy2019:
-    url: https://data.sec.gov/api/xbrl/frames/us-gaap/Revenues/USD/CY2019.json
-    sha256: 112eb1b4349f7fbd491900b3f92f6f4650eded0987980e35120fa21e36aff39d  # pragma: allowlist secret
-    licence: https://www.sec.gov/privacy
-    publisher: U.S. Securities and Exchange Commission
-    names_people: false
-    no_people: the set's step lands only company numbers, dates and figures; no name column
   sec-revenue-frames-revenues-cy2020:
     url: https://data.sec.gov/api/xbrl/frames/us-gaap/Revenues/USD/CY2020.json
     sha256: 5bcc9b206699f30bf380a11ecac52565eb2365b6d7b4c4af599dc58ac92a2c5b  # pragma: allowlist secret
@@ -194,13 +187,6 @@ sources:
   sec-revenue-frames-revenues-cy2025:
     url: https://data.sec.gov/api/xbrl/frames/us-gaap/Revenues/USD/CY2025.json
     sha256: 5bf695a005654eb4192cabfea73d0e15ad1a402937927740fc0728ef112ca626  # pragma: allowlist secret
-    licence: https://www.sec.gov/privacy
-    publisher: U.S. Securities and Exchange Commission
-    names_people: false
-    no_people: the set's step lands only company numbers, dates and figures; no name column
-  sec-revenue-frames-contract-revenue-cy2019:
-    url: https://data.sec.gov/api/xbrl/frames/us-gaap/RevenueFromContractWithCustomerExcludingAssessedTax/USD/CY2019.json
-    sha256: bb44dd228eb495ce4cddd28994b189ed9be98c548d9c2fc4411309b6f2086812  # pragma: allowlist secret
     licence: https://www.sec.gov/privacy
     publisher: U.S. Securities and Exchange Commission
     names_people: false

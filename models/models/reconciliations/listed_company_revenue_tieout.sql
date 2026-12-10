@@ -21,7 +21,6 @@ periods as (
         original.period_end,
         original.value as original_value,
         latest.value as platform_value,
-        latest.accession_number as platform_accession_number,
         latest.is_amendment as platform_is_amendment
     from filed as original
     inner join filed as latest
@@ -42,7 +41,6 @@ select
     case
         when frames.value = periods.platform_value then null
         when periods.unit <> 'USD' then 'unit_mismatch'
-        when frames.value is null then 'no_regulator_figure'
         when frames.accession_number not in (
             select accession_number from {{ ref('stg_sec__filed_revenue') }}
         ) then 'filed_outside_the_set'

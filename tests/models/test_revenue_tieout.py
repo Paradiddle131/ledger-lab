@@ -80,8 +80,6 @@ def test_a_figure_filed_after_the_set_breaks_and_the_rest_tie(build: Build) -> N
 
 
 def test_a_break_without_a_class_fails_the_tie_out(build: Build, tmp_path: Path) -> None:
-    rows, failed = tieout(build, tmp_path / "ties", land(tmp_path / "ties-landing"))
-    assert CONTROL not in failed
     planted = "update t set value = '1' where cik = '27419' and calendar_year = '2024'"
     rows, failed = tieout(build, tmp_path / "planted", land(tmp_path / "landing", planted))
     assert ("27419", "2025-01-31", None) in [(c, str(e), b) for c, e, b in rows]

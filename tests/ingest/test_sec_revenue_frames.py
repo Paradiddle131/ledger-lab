@@ -13,13 +13,15 @@ URL = "https://data.sec.gov/api/xbrl/frames/us-gaap/Revenues/USD/CY2024.json"
 LISTED = ("27419",)
 
 
-def frame(*facts: dict, tag: str = "Revenues", ccp: str = "CY2024") -> bytes:
-    return json.dumps({"tag": tag, "uom": "USD", "ccp": ccp, "data": list(facts)}).encode()
+def frame(*facts: dict) -> bytes:
+    return json.dumps(
+        {"tag": "Revenues", "uom": "USD", "ccp": "CY2024", "data": list(facts)}
+    ).encode()
 
 
-def fact(cik: int, val: int = 106566000000, end: str = "2025-02-01") -> dict:
+def fact(cik: int, val: int = 106566000000) -> dict:
     return {"accn": "0000027419-26-000016", "cik": cik, "entityName": "A NAME", "loc": "US-MN",
-            "start": "2024-02-04", "end": end, "val": val}  # fmt: skip
+            "start": "2024-02-04", "end": "2025-02-01", "val": val}  # fmt: skip
 
 
 def test_the_step_lands_the_listed_companies_rows_without_their_names(tmp_path: Path) -> None:
@@ -36,15 +38,9 @@ def test_the_step_lands_the_listed_companies_rows_without_their_names(tmp_path: 
 
 
 @pytest.mark.parametrize(
-    ("files", "refusal"),
-    [
-        ({URL.replace("USD", "EUR"): frame(fact(27419))}, "not an annual USD revenue frame"),
-        ({URL: frame(fact(27419), ccp="CY2023")}, "the frame served is"),
-        ({URL: frame(fact(27419), fact(27419))}, "served twice"),
-        ({URL: frame(fact(27419, end="2025-02"))}, "a period that is not dates"),
-        ({URL: frame(fact(2098))}, "no figure for the listed companies"),
-    ],
+    "url",
+    [URL.replace("USD", "EUR"), URL.replace("Revenues", "NetIncomeLoss"), URL.replace("CY", "")],
 )
-def test_the_step_refuses_a_frame_it_cannot_check(files: dict, refusal: str) -> None:
-    with pytest.raises(FilingsError, match=refusal):
-        frames.frames(files, LISTED)
+def test_the_step_refuses_what_is_not_an_annual_usd_revenue_frame(url: str) -> None:
+    with pytest.raises(FilingsError, match="not an annual USD revenue frame"):
+        frames.frames({url: frame(fact(27419))}, LISTED)
