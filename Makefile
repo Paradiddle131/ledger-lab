@@ -66,10 +66,11 @@ metric-versions: sync
 contract-test: sync
 	@uv run python models/contracts/engine.py
 
-# The payments contract on BigQuery, then BigQuery compared with a local build.
+# The payments contract on BigQuery, BigQuery compared with a local build, then nothing unrouted
+# in a product's dataset.
 warehouse-parity: sync
 	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; uv run python models/contracts/warehouse.py && uv run python -m tests.models.bigquery_parity "$${LEDGER_LAB_DUCKDB_PATH:-models/target/ledger_lab.duckdb}" || status=$$?; \
+	status=0; uv run python models/contracts/warehouse.py && uv run python -m tests.models.bigquery_parity "$${LEDGER_LAB_DUCKDB_PATH:-models/target/ledger_lab.duckdb}" && uv run python -m tests.models.bigquery_placement || status=$$?; \
 	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
 
 # Live GCP targets opt in to the GCP tests, read the cost before and after, and clear
