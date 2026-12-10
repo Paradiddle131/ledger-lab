@@ -678,7 +678,7 @@ def rendering(text: str, *citations: Citation) -> str | None:
         (2026, "2026"),
         (-5, "-5"),
         (0, "0"),
-        (None, "null"),
+        (None, "no figure"),
         (True, "true"),
         (False, "false"),
         (date(2026, 10, 1), "2026-10-01"),

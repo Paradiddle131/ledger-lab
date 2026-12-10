@@ -686,6 +686,20 @@ LATER_QUERY = "SELECT big FROM `the-lab.payment_review.payments_masked`"
         ],
         [*ANSWER[:3], {"systemMessage": {"data": {"generatedSql": "SELECT other"}}}, ANSWER[3]],
         ANSWER[:3],
+        [
+            *ANSWER[:2],
+            {
+                "systemMessage": {
+                    "data": {
+                        "result": {
+                            "schema": {"fields": [{"name": "rate", "type": "FLOAT"}]},
+                            "data": [{"rate": None}],
+                        }
+                    }
+                }
+            },
+            ANSWER[3],
+        ],
     ],
     ids=[
         "capped",
@@ -696,9 +710,10 @@ LATER_QUERY = "SELECT big FROM `the-lab.payment_review.payments_masked`"
         "columns, no rows",
         "last query without a result",
         "no final text",
+        "only null cells",
     ],
 )
-def test_a_native_turn_is_answered_only_when_its_last_query_returned_rows_and_it_replied(
+def test_a_native_turn_is_answered_only_when_its_last_query_returned_a_figure_and_it_replied(
     audit: Audit, messages: list[dict[str, Any]]
 ) -> None:
     fake = Fake(answer=messages)

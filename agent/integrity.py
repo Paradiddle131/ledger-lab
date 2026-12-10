@@ -122,7 +122,7 @@ class Unrendered(ValueError):
 def rendered(cell: Any) -> str:
     """A cell as `ask` shows it. Raises `Unrendered` when it cannot be written."""
     if cell is None:
-        return "null"
+        return "no figure"
     if isinstance(cell, bool):
         return "true" if cell else "false"
     if isinstance(cell, int):
