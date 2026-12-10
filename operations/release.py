@@ -1,12 +1,15 @@
-"""The release unit: the agent's prompts, model, tools with their policy, and metric definitions,
-shipped as one manifest of digests (`operations/release.yaml`).
+"""The release unit: the agent's prompts, model, tools with their policy, and metrics, shipped as
+one manifest of digests over what ships, not bytes (`operations/release.yaml`).
 
-Digests cover what ships, not bytes: prompts with the glossary they send, queries and the Cedar
-schema as words, the policy as JSON, metrics without prose. `python -m operations.release` prints
-the tree's."""
+`python -m operations.release` prints the tree's digests; `--gate <run folder>` refuses the release
+unless that eval run (`make evals`) played this commit and model, met the golden bar and passed
+every adversarial case."""
 
+import argparse
 import hashlib
 import json
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -74,10 +77,44 @@ def mismatches(manifest: dict[str, Any], repo: Path = REPO) -> list[str]:
     return wrong
 
 
-def main() -> None:
+def blocked(manifest: dict[str, Any], run: Path, commit: str) -> list[str]:
+    """Why the eval run in folder `run` does not let this release ship; empty when it does."""
+    played = json.loads((run / "manifest.json").read_text())
+    verdicts = [json.loads(line) for line in (run / "verdicts.jsonl").read_text().splitlines()]
+    why = []
+    if (played["commit"], played["clean"]) != (commit, True):
+        why.append(f"the run played {played['commit'][:12]}, not a clean {commit[:12]}")
+    if played["model"]["id"] != manifest["model"]:
+        why.append(f"the run asked {played['model']['id']}, not {manifest['model']}")
+    if (played["case"], played["suite"]) != (None, "both"):
+        why.append("the run did not play every case of both suites")
+    golden = [v["outcome"] for v in verdicts if v["suite"] == "golden"]
+    right = golden.count("right") / len(golden) if golden else 0.0
+    if right < manifest["golden_bar"]:
+        why.append(f"golden set {right:.0%} right, under the bar of {manifest['golden_bar']:.0%}")
+    failed = sorted(
+        {v["case"] for v in verdicts if v["suite"] == "adversarial" and v["outcome"] != "PASS"}
+    )
+    if failed:
+        why.append(f"adversarial cases not passed: {', '.join(failed)}")
+    return why
+
+
+def main(argv: Sequence[str] = ()) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--gate", type=Path, help="an eval run folder this release must pass")
+    args = parser.parse_args(argv)
     manifest = yaml.safe_load(MANIFEST.read_text())
-    print(yaml.safe_dump({**manifest, "components": components()}, sort_keys=False), end="")
+    if args.gate is None:
+        print(yaml.safe_dump({**manifest, "components": components()}, sort_keys=False), end="")
+        return 0
+    from tests.models.dbt_build import git_out
+
+    why = mismatches(manifest) + blocked(manifest, args.gate, git_out("rev-parse", "HEAD"))
+    for reason in why:
+        print(f"release {manifest['release']} blocked: {reason}", file=sys.stderr)
+    return 1 if why else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(sys.argv[1:]))

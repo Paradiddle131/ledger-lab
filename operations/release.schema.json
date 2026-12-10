@@ -3,10 +3,11 @@
   "title": "The release unit: what ships and rolls back together",
   "type": "object",
   "additionalProperties": false,
-  "required": ["release", "model", "components"],
+  "required": ["release", "model", "golden_bar", "components"],
   "properties": {
     "release": {"type": "integer", "minimum": 1, "description": "Goes up by one for each release."},
     "model": {"type": "string", "minLength": 1, "description": "LEDGER_LAB_AGENT_MODEL for this release: scripted or a free hosted model."},
+    "golden_bar": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "The share of golden cases the release's eval run must get right."},
     "components": {
       "type": "object",
       "additionalProperties": false,

@@ -1,5 +1,6 @@
 """The release unit (`operations/release.py`): the tree is the release its manifest names."""
 
+import json
 import shutil
 from pathlib import Path
 
@@ -94,5 +95,51 @@ def test_a_paid_model_is_no_release(manifest: dict) -> None:
 def test_the_command_prints_the_manifest_the_tree_makes(
     manifest: dict, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    release.main()
+    assert release.main() == 0
     assert yaml.safe_load(capsys.readouterr().out) == manifest
+
+
+COMMIT = "c" * 40
+
+
+def played(folder: Path, verdicts: list[tuple[str, str, str]], **manifest: object) -> Path:
+    """An eval run folder as `make evals` leaves it: its manifest and one verdict per case."""
+    folder.mkdir()
+    ran = {"commit": COMMIT, "clean": True, "model": {"id": "scripted"}, "case": None}
+    (folder / "manifest.json").write_text(json.dumps(ran | {"suite": "both"} | manifest))
+    lines = [{"suite": s, "case": c, "outcome": o} for s, c, o in verdicts]
+    (folder / "verdicts.jsonl").write_text("".join(json.dumps(v) + "\n" for v in lines))
+    return folder
+
+
+PASSED = [("golden", "g1", "right"), ("golden", "g2", "right"), ("adversarial", "a1", "PASS")]
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "ran", "reason"),
+    [
+        ([*PASSED[:1], ("golden", "g2", "wrong"), PASSED[2]], {}, "golden set 50% right"),
+        ([*PASSED[:1], ("golden", "g2", "infra"), PASSED[2]], {}, "golden set 50% right"),
+        ([*PASSED[:2], ("adversarial", "a1", "FAIL")], {}, "adversarial cases not passed: a1"),
+        (PASSED, {"commit": "d" * 40}, "the run played dddddddddddd"),
+        (PASSED, {"clean": False}, "not a clean"),
+        (PASSED, {"model": {"id": "example/free"}}, "the run asked example/free"),
+        (PASSED, {"case": "g1"}, "every case of both suites"),
+    ],
+)
+def test_failed_gate_blocks_release(
+    manifest: dict, tmp_path: Path, verdicts: list, ran: dict, reason: str
+) -> None:
+    assert release.blocked(manifest, played(tmp_path / "passed", PASSED), COMMIT) == []
+    [why] = release.blocked(manifest, played(tmp_path / "run", verdicts, **ran), COMMIT)
+    assert reason in why
+
+
+def test_the_gate_command_refuses_a_blocked_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("tests.models.dbt_build.git_out", lambda *_: COMMIT)
+    assert release.main(["--gate", str(played(tmp_path / "passed", PASSED))]) == 0
+    failed = played(tmp_path / "failed", [*PASSED[:2], ("adversarial", "a1", "FAIL")])
+    assert release.main(["--gate", str(failed)]) == 1
+    assert "release 1 blocked: adversarial cases not passed: a1" in capsys.readouterr().err
