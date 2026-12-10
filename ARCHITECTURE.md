@@ -52,14 +52,14 @@ Planned and not built: the orchestrator (Airflow).
 
 ## Two engines, one model
 
-Every model runs on DuckDB in-process, so the whole platform builds and tests with nothing to start.
+Every model runs on DuckDB in-process, so the platform builds and tests with nothing to start.
 The same dbt project targets BigQuery when the session is the lab's own GCP environment (`models/profiles.yml`).
-Tests compare the two builds, so local work stays a faithful stand-in.
+`make warehouse-parity` compares the two builds and fails on a product dataset table its catalogue omits.
 
 ## Access
 
 Personas (`access/personas.yaml`) are the people and agents who use the data: entity accountants, a group controller, an auditor, an approver and others.
-Grants give each persona products, entities and purposes; policy tags mask personal columns; aggregate grants allow only groups above a minimum size.
+Grants give each persona products, entities and purposes; policy tags guard personal columns, which masked readers read from a masked copy; aggregate grants allow only groups above a minimum size.
 On DuckDB, `access/compile.py` builds a database file per persona that holds only what it may read, and tests act as each persona against it.
 On BigQuery the same catalogues generate service accounts, row access policies, policy tags and views, declared in `platform/gcp/`.
 `access/visibility.yaml` states what each persona must and must not see; tests check both engines against it.
@@ -89,5 +89,5 @@ Evals in `agent/evals/` play a golden set and adversarial cases through the same
 ## Testing
 
 `make check` runs lint, types, the test suite and the repository checks, all offline.
-Tests that call GCP run only through their `make` targets in the lab's own environment.
-The sensitive areas (person hashing, access, cost and project fences) keep every test; `REVIEW.md` lists their files.
+GCP tests run only through their `make` targets in the lab's own environment.
+The sensitive areas keep every test; `REVIEW.md` lists them.

@@ -303,18 +303,21 @@ def test_a_failed_cost_read_after_fails_the_live_target(
 PARITY_STEPS = [
     "run python models/contracts/warehouse.py",
     "run python -m tests.models.bigquery_parity models/target/ledger_lab.duckdb",
+    "run python -m tests.models.bigquery_placement",
 ]
 
 
 def test_warehouse_parity_reads_the_cost_before_and_after_its_steps(tmp_path: Path) -> None:
     code, out, events, log = make_live(tmp_path, "warehouse-parity")
     assert code == 0, out
-    assert events == ["cost", "step", "step", "cost"], out
+    assert events == ["cost", "step", "step", "step", "cost"], out
     assert Path(f"{log}.steps").read_text().splitlines() == PARITY_STEPS
 
 
 @pytest.mark.parametrize(
-    ("codes", "steps"), [("1", ["step"]), ("0 1", ["step", "step"])], ids=["contract", "comparison"]
+    ("codes", "steps"),
+    [("1", ["step"]), ("0 1", ["step", "step"]), ("0 0 1", ["step", "step", "step"])],
+    ids=["contract", "comparison", "placement"],
 )
 def test_a_failed_warehouse_parity_step_fails_make_and_is_still_read_after(
     tmp_path: Path, codes: str, steps: list[str]
@@ -331,7 +334,9 @@ def test_a_failed_cost_read_before_stops_the_warehouse_parity_steps(tmp_path: Pa
 
 
 @pytest.mark.parametrize(
-    ("step_codes", "steps"), [("", ["step", "step"]), ("1", ["step"])], ids=["passed", "failed"]
+    ("step_codes", "steps"),
+    [("", ["step", "step", "step"]), ("1", ["step"])],
+    ids=["passed", "failed"],
 )
 def test_a_failed_cost_read_after_fails_warehouse_parity(
     tmp_path: Path, step_codes: str, steps: list[str]
@@ -351,6 +356,7 @@ def test_warehouse_parity_hands_the_comparison_its_duckdb_path_as_one_argument(
 ) -> None:
     code, out, events, log = make_live(tmp_path, "warehouse-parity", LEDGER_LAB_DUCKDB_PATH=path)
     assert code == 0, out
-    assert events == ["cost", "step", "step", "cost"], out
+    assert events == ["cost", "step", "step", "step", "cost"], out
     comparison = shlex.join(["run", "python", "-m", "tests.models.bigquery_parity", path])
-    assert Path(f"{log}.steps").read_text().splitlines() == [PARITY_STEPS[0], comparison]
+    steps = Path(f"{log}.steps").read_text().splitlines()
+    assert steps == [PARITY_STEPS[0], comparison, PARITY_STEPS[2]]
