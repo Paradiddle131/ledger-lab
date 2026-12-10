@@ -134,7 +134,7 @@ stack-up:
 			"$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" >> $(STACK_ENV); \
 	done
 	docker compose up -d --wait db
-	docker compose exec -T db sh /docker-entrypoint-initdb.d/create-databases.sh
+	docker compose exec -T -u postgres db sh /docker-entrypoint-initdb.d/create-databases.sh
 	docker compose $(foreach p,$(PROFILE),--profile $(p)) up -d --wait
 	@echo "stack-up: project $$COMPOSE_PROJECT_NAME, database at $$(docker compose port db 5432)"
 	$(if $(filter erp,$(PROFILE)),LEDGER_LAB_ERP_URL=http://$$(docker compose port erp 8069) \

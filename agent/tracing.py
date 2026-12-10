@@ -20,7 +20,7 @@ from opentelemetry.trace import Tracer
 
 URL = "LEDGER_LAB_TRACING_URL"
 PUBLIC_KEY = "LEDGER_LAB_TRACING_PUBLIC_KEY"
-SECRET_KEY = "LEDGER_LAB_TRACING_SECRET_KEY"  # noqa: S105 (a variable name)
+SECRET_KEY = "LEDGER_LAB_TRACING_SECRET_KEY"  # noqa: S105  # pragma: allowlist secret
 GOLDEN = "golden"
 # The keys go in clear over http, so only to the stack on this machine.
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})

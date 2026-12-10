@@ -1,5 +1,5 @@
 """Tracing (`agent/tracing.py`) offline, through an in-memory exporter; the live Langfuse test is
-in `tests/platform/test_tracing.py`."""
+in `tests/platform/test_tracing_stack.py`."""
 
 import json
 from collections.abc import Callable, Iterator
@@ -18,7 +18,7 @@ from agent.ask import Audit, ask
 SETTINGS = {
     tracing.URL: "http://127.0.0.1:1",
     tracing.PUBLIC_KEY: "public",
-    tracing.SECRET_KEY: "secret",
+    tracing.SECRET_KEY: "secret",  # pragma: allowlist secret
 }
 QUESTION = (
     "Counting every row, dated or not, what share of the City of Chicago's served payment rows"
@@ -86,7 +86,12 @@ def test_a_turn_with_some_settings_is_answered_and_warns(
 
 
 @pytest.mark.parametrize(
-    "url", ["http://example.org", "http://user:pass@127.0.0.1:3000", "https://u:p@example.org"]
+    "url",
+    [
+        "http://example.org",
+        "http://user:pass@127.0.0.1:3000",  # pragma: allowlist secret
+        "https://u:p@example.org",  # pragma: allowlist secret
+    ],
 )
 def test_a_url_off_this_machine_over_http_or_with_credentials_is_refused(url: str) -> None:
     with pytest.raises(ValueError, match="holds no credentials"):

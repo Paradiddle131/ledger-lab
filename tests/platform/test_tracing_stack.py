@@ -3,6 +3,8 @@ eval run's golden score, read back over its API."""
 
 import json
 import os
+import shutil
+import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -85,3 +87,22 @@ def test_an_ask_and_an_eval_runs_golden_score_reach_langfuse_with_no_question_or
     assert until(lambda: read(url, "/api/public/v2/metrics", scores)) == [
         {"name": tracing.GOLDEN, "max_value": 1}
     ]
+
+
+@pytest.mark.stack
+@pytest.mark.parametrize(
+    ("database", "admitted"), [("tracing", True), ("erp", False), ("postgres", False)]
+)
+def test_the_tracing_role_logs_in_to_its_own_database_alone(database: str, admitted: bool) -> None:
+    login = (
+        'PGPASSWORD="$LEDGER_LAB_TRACING_DB_PASSWORD" psql -h db -U tracing -d "$0" -Atc "select 1"'
+    )
+    docker = shutil.which("docker")
+    assert docker is not None
+    done = subprocess.run(  # noqa: S603 (fixed arguments)
+        [docker, "compose", "exec", "-T", "db", "sh", "-c", login, database],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (done.returncode == 0) is admitted, done.stderr
