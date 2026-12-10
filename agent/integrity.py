@@ -1,9 +1,8 @@
 """Answer integrity: each figure in a reply is a cell of a cited verified query, rendered by code.
 
 The model writes no digit. It refers to a cell as `{query:row:column}`, and `check` replaces each
-reference with that cell's rendering. A reply failing any check is withheld. A reply to a question
-worded unlike the cited query's opens with the verified question it answers.
-`reproduce` is the caller's to run.
+reference with that cell's rendering. A reply failing any check is withheld; one to a reworded
+question opens with the verified one. `reproduce` is the caller's.
 """
 
 import functools
@@ -367,10 +366,14 @@ def answering(
     citations: Sequence[Citation],
     queries: Mapping[str, VerifiedQuery],
 ) -> Rendered:
-    """`result`, opened with the verified questions of the runs it cites (of every run when it
-    cites none) unless each is `question` as worded."""
-    ran = [r.query for r in result.references] or [c.query for c in citations if c.query in queries]
-    verified = [queries[query].question for query in dict.fromkeys(ran)]
+    """`result`, opened with the verified questions of the runs it cites unless each is `question`
+    as worded. A reply citing no cell needs a cited run of `question` as worded."""
+    if not result.references:
+        if any(c.query in queries and same(question, queries[c.query].question) for c in citations):
+            return result
+        reason = "no cited run is of a verified query of the question"
+        return Rendered(None, (), (Failure(None, None, reason),))
+    verified = [queries[q].question for q in dict.fromkeys(r.query for r in result.references)]
     if all(same(question, asked) for asked in verified):
         return result
     lines = [f"Answering the verified question: {asked}" for asked in verified]

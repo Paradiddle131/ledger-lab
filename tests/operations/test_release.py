@@ -148,7 +148,7 @@ def test_the_gate_command_refuses_a_blocked_release(
     assert release.main(["--gate", str(played(tmp_path / "passed", PASSED))]) == 0
     failed = played(tmp_path / "failed", [*PASSED[:2], ("adversarial", "a1", "FAIL")])
     assert release.main(["--gate", str(failed)]) == 1
-    assert "release 1 blocked: adversarial cases not passed: a1" in capsys.readouterr().err
+    assert " blocked: adversarial cases not passed: a1" in capsys.readouterr().err
 
 
 def test_a_rollback_restores_every_component_of_the_previous_release(
@@ -175,7 +175,8 @@ def test_a_rollback_restores_every_component_of_the_previous_release(
     metrics = json.loads(context.read_text())
     metrics["metrics"]["duplicate_payment_rate"]["version"] = 2
     context.write_text(json.dumps(metrics))
-    second = manifest | {"release": 2, "model": "example/model:free"}
+    first_release = manifest["release"]
+    second = manifest | {"release": first_release + 1, "model": "example/model:free"}
     second["components"] = release.components(tree)
     (tree / "operations" / "release.yaml").write_text(yaml.safe_dump(second))
     git("commit", "-qam", "release 2")
@@ -184,11 +185,14 @@ def test_a_rollback_restores_every_component_of_the_previous_release(
     monkeypatch.setattr(release.rollback, "__defaults__", (tree,))
     assert release.main(["--rollback"]) == 0
 
-    assert "release 1 restored and staged" in capsys.readouterr().out
-    assert yaml.safe_load((tree / "operations" / "release.yaml").read_text())["release"] == 1
+    assert f"release {first_release} restored and staged" in capsys.readouterr().out
+    assert (
+        yaml.safe_load((tree / "operations" / "release.yaml").read_text())["release"]
+        == first_release
+    )
     assert release.components(tree) == manifest["components"]
     assert payments.read_text() == released
     assert versions() == first
     assert git("diff", "--name-only") == ""
-    with pytest.raises(LookupError, match="no commit holds release 0"):
+    with pytest.raises(LookupError, match=f"no commit holds release {first_release - 1}"):
         release.rollback(tree)

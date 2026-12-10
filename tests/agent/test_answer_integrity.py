@@ -20,6 +20,7 @@ import pytest
 
 import agent.integrity
 from access.compile import quote
+from agent import hosted
 from agent.ask import CAPPED, MAX_TOOL_CALLS, Answer, Audit, ask, load_context, load_glossary
 from agent.audit import FileLog, bind, cell_text, new_salt, read_log, seal, sealed_result
 from agent.integrity import (
@@ -288,6 +289,11 @@ def test_a_reworded_question_is_answered_under_the_verified_question_it_cites(
         answer = ask(CHICAGO, question, as_persona=as_persona, audit=audit, model=model)
         assert re.fullmatch(re.escape(opening) + r"The share is [0-9.]+\.", str(answer.text))
         assert records(audit)[-1]["outcome"] == "answered"
+
+
+def test_the_step_prompts_example_reference_names_a_verified_query() -> None:
+    examples = REFERENCE.findall(hosted.STEP)
+    assert examples and {query for query, _, _ in examples} <= set(load_context())
 
 
 @pytest.mark.parametrize(
@@ -839,7 +845,11 @@ def test_check_needs_a_verified_run_with_a_freshness_and_names_its_question() ->
     assert check("Asked?", "It is {invented:1:c0}.", both, queries).text == "It is 12.25."
     named = "Answering the verified question: Another?\n\n"
     assert check("Asked?", "It is {other:1:c0}.", both, queries).text == named + "It is 7."
-    assert check("Asked?", "It is high.", (other,), queries).text == named + "It is high."
+    result = check("Asked?", "No verified query answers it.", (other,), queries)
+    assert [f.reason for f in result.failures] == [
+        "no cited run is of a verified query of the question"
+    ]
+    assert check("Asked?", "It is high.", (asked, other), queries).text == "It is high."
     text = "It is {invented:1:c0} and {other:1:c0}."
     assert check("Asked?", text, both, queries).text == (
         "Answering the verified question: Asked?\n" + named + "It is 12.25 and 7."
