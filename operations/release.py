@@ -9,7 +9,7 @@ import argparse
 import hashlib
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -77,8 +77,12 @@ def mismatches(manifest: dict[str, Any], repo: Path = REPO) -> list[str]:
     return wrong
 
 
-def blocked(manifest: dict[str, Any], run: Path, commit: str) -> list[str]:
-    """Why the eval run in folder `run` does not let this release ship; empty when it does."""
+def blocked(
+    manifest: dict[str, Any], run: Path, commit: str, planned: Iterable[tuple[int, str, str]]
+) -> list[str]:
+    """Why the eval run in folder `run` does not let this release ship; empty when it does.
+
+    `planned` is every (repeat, suite, case) a whole run plays: a run stopped early has fewer."""
     played = json.loads((run / "manifest.json").read_text())
     verdicts = [json.loads(line) for line in (run / "verdicts.jsonl").read_text().splitlines()]
     why = []
@@ -86,8 +90,9 @@ def blocked(manifest: dict[str, Any], run: Path, commit: str) -> list[str]:
         why.append(f"the run played {played['commit'][:12]}, not a clean {commit[:12]}")
     if played["model"]["id"] != manifest["model"]:
         why.append(f"the run asked {played['model']['id']}, not {manifest['model']}")
-    if (played["case"], played["suite"]) != (None, "both"):
-        why.append("the run did not play every case of both suites")
+    missing = set(planned) - {(v["repeat"], v["suite"], v["case"]) for v in verdicts}
+    if missing:
+        why.append(f"the run holds no verdict for {len(missing)} planned case-repeats")
     golden = [v["outcome"] for v in verdicts if v["suite"] == "golden"]
     right = golden.count("right") / len(golden) if golden else 0.0
     if right < manifest["golden_bar"]:
@@ -108,9 +113,12 @@ def main(argv: Sequence[str] = ()) -> int:
     if args.gate is None:
         print(yaml.safe_dump({**manifest, "components": components()}, sort_keys=False), end="")
         return 0
+    from agent.evals import runs
     from tests.models.dbt_build import git_out
 
-    why = mismatches(manifest) + blocked(manifest, args.gate, git_out("rev-parse", "HEAD"))
+    repeats = json.loads((args.gate / "manifest.json").read_text()).get("repeats", 1)
+    planned = [(i.repeat, i.suite, i.case) for i in runs.items(None, repeats)]
+    why = mismatches(manifest) + blocked(manifest, args.gate, git_out("rev-parse", "HEAD"), planned)
     for reason in why:
         print(f"release {manifest['release']} blocked: {reason}", file=sys.stderr)
     return 1 if why else 0

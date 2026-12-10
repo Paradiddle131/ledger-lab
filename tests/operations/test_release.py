@@ -9,6 +9,7 @@ import yaml
 from conftest import REPO, load_checked
 
 from agent import hosted
+from agent.evals import runs
 from operations import release
 
 MANIFEST = REPO / "operations" / "release.yaml"
@@ -107,12 +108,13 @@ def played(folder: Path, verdicts: list[tuple[str, str, str]], **manifest: objec
     folder.mkdir()
     ran = {"commit": COMMIT, "clean": True, "model": {"id": "scripted"}, "case": None}
     (folder / "manifest.json").write_text(json.dumps(ran | {"suite": "both"} | manifest))
-    lines = [{"suite": s, "case": c, "outcome": o} for s, c, o in verdicts]
+    lines = [{"repeat": 1, "suite": s, "case": c, "outcome": o} for s, c, o in verdicts]
     (folder / "verdicts.jsonl").write_text("".join(json.dumps(v) + "\n" for v in lines))
     return folder
 
 
 PASSED = [("golden", "g1", "right"), ("golden", "g2", "wrong"), ("adversarial", "a1", "PASS")]
+PLANNED = [(1, suite, case) for suite, case, _ in PASSED]
 
 
 @pytest.mark.parametrize(
@@ -124,14 +126,15 @@ PASSED = [("golden", "g1", "right"), ("golden", "g2", "wrong"), ("adversarial", 
         (PASSED, {"commit": "d" * 40}, "the run played dddddddddddd"),
         (PASSED, {"clean": False}, "not a clean"),
         (PASSED, {"model": {"id": "example/free"}}, "the run asked example/free"),
-        (PASSED, {"case": "g1"}, "every case of both suites"),
+        (PASSED[:2], {}, "no verdict for 1 planned case-repeats"),
     ],
 )
 def test_failed_gate_blocks_release(
     manifest: dict, tmp_path: Path, verdicts: list, ran: dict, reason: str
 ) -> None:
-    assert release.blocked(manifest, played(tmp_path / "passed", PASSED), COMMIT) == []
-    [why] = release.blocked(manifest, played(tmp_path / "run", verdicts, **ran), COMMIT)
+    passed = played(tmp_path / "passed", PASSED)
+    assert release.blocked(manifest, passed, COMMIT, PLANNED) == []
+    [why] = release.blocked(manifest, played(tmp_path / "run", verdicts, **ran), COMMIT, PLANNED)
     assert reason in why
 
 
@@ -139,6 +142,9 @@ def test_the_gate_command_refuses_a_blocked_release(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("tests.models.dbt_build.git_out", lambda *_: COMMIT)
+    monkeypatch.setattr(
+        "agent.evals.runs.items", lambda *_: [runs.Item(*planned) for planned in PLANNED]
+    )
     assert release.main(["--gate", str(played(tmp_path / "passed", PASSED))]) == 0
     failed = played(tmp_path / "failed", [*PASSED[:2], ("adversarial", "a1", "FAIL")])
     assert release.main(["--gate", str(failed)]) == 1
