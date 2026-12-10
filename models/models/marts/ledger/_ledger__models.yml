@@ -1,0 +1,49 @@
+models:
+  - name: ledger
+    description: >
+      The ledger data product: the ERP's posted journal lines, one row per line as in a universal
+      journal. Every line is derived (the ERP posted it from a source row) and carries that row's
+      `payment_key` as its source document.
+    columns:
+      - name: entity_id
+        description: The entity whose books the ERP keeps.
+        data_tests: [not_null]
+      - name: fiscal_year
+        description: The entity's fiscal year of the posting date.
+        data_tests: [not_null]
+      - name: fiscal_period
+        description: The entity's fiscal period (1 to 12) of the posting date.
+        data_tests: [not_null]
+      - name: posting_date
+        description: The journal entry's accounting date.
+      - name: journal_entry
+        description: The ERP's journal entry number, such as a bill's or a payment's.
+        data_tests: [not_null]
+      - name: journal_line
+        description: The ERP's id for the line.
+        data_tests: [unique, not_null]
+      - name: account
+        description: The chart of accounts' code.
+        data_tests: [not_null]
+      - name: debit
+        description: The line's debit, in `currency`.
+        data_tests: [not_null]
+      - name: credit
+        description: The line's credit, in `currency`.
+        data_tests: [not_null]
+      - name: currency
+        description: The company currency.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [USD]
+      - name: derived
+        description: Always true; the ERP posted the line from a source row.
+      - name: source_document_id
+        description: The `payment_key` of the payment row the line's entry was posted from.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_chicago__payments')
+                field: payment_key

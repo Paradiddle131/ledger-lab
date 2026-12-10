@@ -357,7 +357,9 @@ INVENTED_YEAR = 1999
 def invent(access: Doc) -> list[str]:
     """Statements that add the invented tables and rows to a copy of a build."""
     sql = [
-        "create table ledger (entity_id varchar, entry_key varchar, account varchar, amount int)",
+        # In place of the built ledger, whose product no grant reads yet.
+        "create or replace table ledger"
+        " (entity_id varchar, entry_key varchar, account varchar, amount int)",
         "create table metric_definitions as select 'invented metric' as metric",
         "create table audit_log as select 'invented answer' as answer",
         "alter table payments add column vendor_bank_account_number varchar",

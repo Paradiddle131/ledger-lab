@@ -1,0 +1,94 @@
+"""The ERP's journal lines (`ingest/erp/extract.py`) landed from the stack's ERP."""
+
+import json
+import shutil
+from pathlib import Path
+
+import duckdb
+import pytest
+
+from ingest.erp import extract
+from tests.models.dbt_build import PROJECT, Build, dbt
+from tests.workflow.test_erp_post import (
+    YEAR,
+    erp,  # noqa: F401 - the ERP fixture
+)
+from workflow.erp import identities, odoo, post
+
+SEED = PROJECT / "seeds" / "staging" / "erp" / "erp_journal_lines_sample.csv"
+# The ERP numbers entries and lines itself, so a fresh ERP gives other numbers.
+SAME = "entity_id, posting_date, account, debit, credit, currency, source_document_id"
+
+
+@pytest.mark.stack
+def test_the_sample_seed_is_what_the_extract_lands_for_the_sample_year(
+    erp: odoo.Odoo,  # noqa: F811
+    build: Build,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = post.rows(build.database, "chicago", YEAR)
+    post.post(erp, source)
+    monkeypatch.setenv("LEDGER_LAB_LANDING", str(tmp_path))
+    extract.main(["--year", str(YEAR)])
+    keys = [r.payment_key for r in source]
+    reads = (f"read_parquet('{tmp_path / extract.NAME}')", f"read_csv('{SEED}', all_varchar=true)")
+    with duckdb.connect() as db:
+        landed, seeded = (
+            db.execute(
+                f"select {SAME} from (select columns(*)::varchar from {read})"  # noqa: S608
+                " where source_document_id in ? order by all",
+                [keys],
+            ).fetchall()
+            for read in reads
+        )
+    assert landed == seeded
+    assert len({row[-1] for row in seeded}) == len(keys)
+
+
+def test_a_year_with_no_posted_bills_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(identities, "as_persona", lambda _persona: None)
+    monkeypatch.setattr(extract, "moves", lambda _erp, _year: {})
+    monkeypatch.setattr(extract, "lines", lambda _erp, _kept: [])
+    with pytest.raises(SystemExit, match="no posted bills from source rows in 1999"):
+        extract.main(["--year", "1999"])
+
+
+def test_the_ledger_tests_fail_on_an_unbalanced_period_a_foreign_key_and_a_date_off_the_calendar(
+    build: Build, tmp_path: Path
+) -> None:
+    with duckdb.connect() as db:
+        rows = db.execute(
+            f"select * from read_csv('{SEED}', all_varchar=true) order by journal_line"  # noqa: S608
+        ).fetchall()
+    planted = [list(row) for row in rows]
+    planted[0][5] = str(float(planted[0][5]) + 1)  # one debit too many
+    planted[1][8] = "f" * 32  # no source row
+    for line in planted:  # a whole entry, so its period still balances
+        if line[1] == planted[-1][1]:
+            line[3] = "2019-06-30"  # before the calendar
+    landing = tmp_path / "landing"
+    landing.mkdir()
+    (landing / extract.NAME).write_bytes(extract.parquet([tuple(row) for row in planted]))
+    database = tmp_path / "planted.duckdb"
+    shutil.copy(build.database, database)
+    env = build.env | {
+        "LEDGER_LAB_LANDING": str(landing),
+        "LEDGER_LAB_DUCKDB_PATH": str(database),
+        "DBT_TARGET_PATH": str(tmp_path / "target"),
+    }
+    vars_ = json.dumps({"source_rows": "landed"})
+    selected = ("--select", "stg_erp__journal_lines+", "--vars", vars_)
+    assert dbt(env, tmp_path, "run", *selected).returncode == 0
+    result = dbt(env, tmp_path, "test", *selected)
+    failed = {
+        r["unique_id"].split(".")[2]
+        for r in json.loads((tmp_path / "target" / "run_results.json").read_text())["results"]
+        if r["status"] == "fail"
+    }
+    assert result.returncode != 0
+    assert {
+        "dates_in_fiscal_calendar_stg_erp__journal_lines_posting_date",
+        "the_trial_balance_nets_to_zero_each_period",
+        "relationships_ledger_source_document_id__payment_key__ref_int_chicago__payments_",
+    } <= failed

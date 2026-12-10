@@ -757,7 +757,7 @@ def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
             db.execute(f'create table "{table}" as select * from sample.main."{table}"')  # noqa: S608
         db.execute("detach sample")
         entities = [e["id"] for e in access["entities"]]
-        db.execute("create table ledger (entity_id varchar, entry varchar)")
+        db.execute("create or replace table ledger (entity_id varchar, entry varchar)")
         db.executemany("insert into ledger values (?, 'invented')", [[e] for e in entities])
         db.execute("create table metric_definitions as select 'invented' as metric")
         db.execute("create table audit_log as select 'invented' as answer")

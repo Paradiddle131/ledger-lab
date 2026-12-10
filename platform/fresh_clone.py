@@ -49,6 +49,7 @@ SEEDS = {
     "models/seeds/staging/nl_government/nl_government_budget_sample.csv",
     "models/seeds/staging/chicago/chicago_contracts_sample.csv",
     "models/seeds/staging/chicago/chicago_payments_sample.csv",
+    "models/seeds/staging/erp/erp_journal_lines_sample.csv",
     "models/seeds/intermediate/vendors/vendor_contracts_sample.csv",
     "models/seeds/intermediate/vendors/vendor_legal_entities_sample.csv",
     "models/seeds/intermediate/vendors/vendor_payments_sample.csv",
