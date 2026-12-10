@@ -1,8 +1,8 @@
-"""Anchor an eval run's audit log heads where the agent may only create and read; check a run.
+"""Anchor an eval run's audit log heads where the agent may only create and read.
 
-`anchor` runs at each close of a run; `python -m agent.anchor <run folder>` checks it against
-every anchor of its run. An anchor is named from the run and its record count, so a
-resumed run anchors anew. A rewrite before the first anchor passes."""
+`anchor` runs at each close of a run; `python -m agent.anchor <run folder>` checks the run against
+each anchor. An anchor is named from the run and its record count, so a resume anchors anew.
+A rewrite before the first anchor passes."""
 
 import argparse
 import contextlib
