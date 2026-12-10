@@ -64,7 +64,9 @@ def test_the_ledger_tests_fail_on_an_unbalanced_period_a_foreign_key_and_a_date_
     planted = [list(row) for row in rows]
     planted[0][5] = str(float(planted[0][5]) + 1)  # one debit too many
     planted[1][8] = "f" * 32  # no source row
-    planted[2][3] = "2019-06-30"  # before the calendar
+    for line in planted:  # a whole entry, so its period still balances
+        if line[1] == planted[-1][1]:
+            line[3] = "2019-06-30"  # before the calendar
     landing = tmp_path / "landing"
     landing.mkdir()
     (landing / extract.NAME).write_bytes(extract.parquet([tuple(row) for row in planted]))
