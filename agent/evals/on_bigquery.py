@@ -128,7 +128,7 @@ def figures_found(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -
 
 def shown(answer: Answer) -> Result | None:
     native = answer.native
-    if native is None or not (native.settled and native.rows and native.text):
+    if native is None or not native.answered:
         return None
     return Result(tuple(native.columns), tuple(tuple(r) for r in native.rows))
 

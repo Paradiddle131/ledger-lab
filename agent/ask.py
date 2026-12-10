@@ -496,9 +496,7 @@ def _ask_native(
         "columns": list(answered.columns),
         "rows": [[cell_text(v) for v in row] for row in answered.rows],
     }
-    # Answered only when the agent's last query returned rows and it gave a final text.
-    answered_ok = answered.settled and answered.rows and answered.text
-    outcome = ("answered", None) if answered_ok else ("abstained", None)
+    outcome = ("answered", None) if answered.answered else ("abstained", None)
     named = minimum_group.native_named(answered.steps, mine)
     outside = minimum_group.native_outside(answered.steps, answered.references)
     text = answered.text
@@ -527,9 +525,12 @@ def _ask_native(
 def holds_no_figure(
     references: Sequence[integrity.Reference], citations: Sequence[Citation]
 ) -> bool:
-    """Every figure the reply cites is a null cell: the persona's rows hold none behind it."""
+    """The persona's rows hold no figure behind the reply: every cell it cites is null, or it
+    cites none and every run returned no rows. Called only after `integrity.check` passed."""
+    if not references:
+        return not any(c.rows for c in citations)
     runs = {c.query: c for c in citations}
-    return bool(references) and all(
+    return all(
         runs[r.query].rows[r.row - 1][runs[r.query].columns.index(r.column)] is None
         for r in references
     )

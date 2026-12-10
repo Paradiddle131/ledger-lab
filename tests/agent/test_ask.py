@@ -195,6 +195,29 @@ def test_a_persona_whose_rows_hold_no_figure_gets_an_abstention_not_a_null(
     assert records(audit) == [("abstained", None, 1)]
 
 
+BY_CLASS = "paid-over-award-by-break-class"
+
+
+def test_a_grouped_query_that_returns_no_rows_gets_an_abstention(
+    as_persona: AsPersona, scripted: Model, audit: Audit
+) -> None:
+    question = load_context()[BY_CLASS].question
+    answer = ask(UK, question, as_persona=as_persona, audit=audit, model=scripted)
+    assert values(answer) == []
+    assert answer.text == ask_module.NO_ROWS
+    assert records(audit) == [("abstained", None, 1)]
+
+
+def test_a_null_cell_beside_real_figures_is_shown_as_no_figure(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    answer = ask("auditor", load_context()[BY_CLASS].question, as_persona=as_persona, audit=audit)
+    rows = values(answer)
+    assert any(None in row for row in rows) and any(None not in row for row in rows)
+    assert "no figure" in answer.text and "null" not in answer.text
+    assert records(audit) == [("answered", None, 1)]
+
+
 def test_a_persona_the_policy_denies_opens_no_connection(
     as_persona: AsPersona, scripted: Model, audit: Audit
 ) -> None:
