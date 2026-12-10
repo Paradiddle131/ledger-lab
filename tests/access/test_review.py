@@ -172,6 +172,7 @@ def test_the_agent_account_shows_its_roles_its_reach_and_the_conflict_it_holds(
             ("Builds the warehouse models (custom role)", f"warehouse dataset {d}")
             for d in expected_built()
         },
+        ("Builds the warehouse functions (custom role)", "warehouse dataset intermediate"),
         (CLEAR, "every policy tag"),
         ("roles/datacatalog.viewer", "the policy-tag taxonomy"),
         ("roles/storage.objectUser", "the landing bucket"),

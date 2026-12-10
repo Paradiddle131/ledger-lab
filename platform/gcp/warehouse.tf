@@ -101,11 +101,6 @@ resource "google_project_iam_custom_role" "warehouse_builder" {
   description = "Granted per dataset: builds tables, their row access policies and policy tags."
   permissions = [
     "bigquery.datasets.get",
-    "bigquery.routines.create",
-    "bigquery.routines.delete",
-    "bigquery.routines.get",
-    "bigquery.routines.list",
-    "bigquery.routines.update",
     "bigquery.rowAccessPolicies.create",
     "bigquery.rowAccessPolicies.delete",
     "bigquery.rowAccessPolicies.get",
@@ -135,6 +130,26 @@ resource "google_bigquery_dataset_access" "agent_builds_warehouse" {
   for_each      = local.built
   dataset_id    = google_bigquery_dataset.warehouse[each.key].dataset_id
   role          = google_project_iam_custom_role.warehouse_builder.name
+  user_by_email = data.google_service_account.agent.email
+}
+
+# The metric-versions gate refuses a function anywhere else (semantics/versions.py).
+resource "google_project_iam_custom_role" "function_builder" {
+  role_id     = "labFunctionBuilder"
+  title       = "Builds the warehouse functions"
+  description = "Granted on the intermediate dataset only: builds the models' functions."
+  permissions = [
+    "bigquery.routines.create",
+    "bigquery.routines.delete",
+    "bigquery.routines.get",
+    "bigquery.routines.list",
+    "bigquery.routines.update",
+  ]
+}
+
+resource "google_bigquery_dataset_access" "agent_builds_functions" {
+  dataset_id    = google_bigquery_dataset.warehouse["intermediate"].dataset_id
+  role          = google_project_iam_custom_role.function_builder.name
   user_by_email = data.google_service_account.agent.email
 }
 
