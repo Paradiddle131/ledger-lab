@@ -186,6 +186,15 @@ def test_an_answer_cites_the_metric_its_version_the_sql_and_the_freshness(
     )
 
 
+def test_a_persona_whose_rows_hold_no_figure_gets_an_abstention_not_a_null(
+    as_persona: AsPersona, scripted: Model, audit: Audit
+) -> None:
+    answer = ask(UK, QUESTION, as_persona=as_persona, audit=audit, model=scripted)
+    assert values(answer) == [(None,)]
+    assert answer.text == ask_module.NO_ROWS
+    assert records(audit) == [("abstained", None, 1)]
+
+
 def test_a_persona_the_policy_denies_opens_no_connection(
     as_persona: AsPersona, scripted: Model, audit: Audit
 ) -> None:
