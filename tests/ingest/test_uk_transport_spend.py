@@ -32,7 +32,6 @@ from ingest.uk_transport.spend import (
     SET,
     SpendError,
     decoded,
-    leading,
     profile,
     step,
     transaction_hasher,
@@ -542,21 +541,49 @@ def test_the_departments_own_bodies_are_known_organisations(tmp_path: Path) -> N
     assert landed[0]["item_text"] == "Maritime and Coastguard"
 
 
-def test_a_name_leading_a_clear_supplier_is_clear_and_one_inside_it_hashes_the_holder(
-    tmp_path: Path,
+def suppliers(tmp_path: Path, *names: str) -> list[str]:
+    april = served(*(person_row(supplier=n, number=str(4400 + k)) for k, n in enumerate(names)))
+    landed = rows(land(tmp_path, {"2025-04": april}), "2025-04")
+    return ["hashed" if str(r["supplier"]).startswith("person:") else r["supplier"] for r in landed]
+
+
+@pytest.mark.parametrize(
+    ("names", "landed"),
+    [
+        (("Example Rail", "EXAMPLE RAIL LTD"), ("Example Rail", "EXAMPLE RAIL LTD")),
+        (
+            ("Example Rail (UK) Limited", "EXAMPLE RAIL UK LIMITED"),
+            ("Example Rail (UK) Limited", "EXAMPLE RAIL UK LIMITED"),
+        ),
+        (
+            ("Example Rail", "Example Rail Services Ltd"),
+            ("Example Rail", "Example Rail Services Ltd"),
+        ),
+        (("JANE EXAMPLE FAMILY", "Jane Example Family Ltd"), ("hashed", "hashed")),
+        (
+            ("JANE EXAMPLE", "Ealing Jane Example Ltd", "EALING JANE EXAMPLES LTD"),
+            ("hashed", "hashed", "EALING JANE EXAMPLES LTD"),
+        ),
+        (
+            ("JANE EXAMPLE", "Ealing Jane Example Ltd", "Ealing Jane ExampleLtd Group Limited"),
+            ("hashed",) * 3,
+        ),
+        (("RAIL", "Example Rail", "EXAMPLE RAIL LTD"), ("hashed",) * 3),
+    ],
+    ids=[
+        "name-and-form",
+        "spaced-otherwise",
+        "name-and-more",
+        "person-evidence",
+        "longer-word",
+        "second-pass",
+        "holder-hashed",
+    ],
+)
+def test_a_name_is_clear_beside_its_firm_and_a_firm_holding_a_hashed_name_is_hashed(
+    tmp_path: Path, names: tuple[str, ...], landed: tuple[str, ...]
 ) -> None:
-    april = served(
-        person_row(supplier="Example Rail", number="4400121"),
-        person_row(supplier="EXAMPLE RAIL LTD", number="4400122"),
-        person_row(),
-        person_row(supplier="Ealing Jane Example Ltd", number="4400124"),
-        person_row(supplier="EALING JANE EXAMPLES LTD", number="4400125"),
-    )
-    bare, holder, person, inside, longer = rows(land(tmp_path, {"2025-04": april}), "2025-04")
-    assert (bare["supplier"], holder["supplier"]) == ("Example Rail", "EXAMPLE RAIL LTD")
-    assert str(person["supplier"]).startswith("person:")
-    assert str(inside["supplier"]).startswith("person:")
-    assert longer["supplier"] == "EALING JANE EXAMPLES LTD", "a longer word is another name"
+    assert tuple(suppliers(tmp_path, *names)) == landed
 
 
 def test_a_supplier_the_register_vouches_for_lands_in_clear_and_a_person_stays_hashed(
@@ -643,6 +670,16 @@ def named_in(cell: str, spellings: set[str], whole: bool = False) -> bool:
     return False
 
 
+def beside_a_firm(name: str, firms: set[str]) -> bool:
+    """Whether the name leads a firm's name as whole words."""
+    bare = squash(name)[0]
+    for firm in firms:
+        text, starts = squash(firm)
+        if bare and text.startswith(bare) and len(bare) in {*starts, len(text)}:
+            return True
+    return False
+
+
 @pytest.fixture(scope="module")
 def real() -> Iterator[tuple[dict[str, bytes], list[dict[str, Any]]]]:
     path = landed_file(SET)
@@ -719,8 +756,6 @@ def test_no_hashed_supplier_is_named_anywhere_in_the_landed_set(real: tuple) -> 
             cell = row[column]
             if cell is None or cell.startswith(("person:", "id:")):
                 continue
-            if column == "supplier" and cell in BODIES:
-                continue
             if named_in(cell, spellings, whole=column == "supplier"):
                 found[column] = found.get(column, 0) + 1
     print(f"{len(hashed_names)} names hashed, {len(hashed_refs)} references hashed")
@@ -734,9 +769,9 @@ def test_no_hashed_supplier_is_named_anywhere_in_the_landed_set(real: tuple) -> 
     shown -= {s for s in shown if s.startswith("person:")}
     organisations = {s for s in shown if is_organisation(s, BODIES)}
     vouched = {n for n in shown - organisations if register.vouches(n) and not person_shaped(n)}
-    led = leading(shown - organisations - vouched, organisations | vouched)
-    print(f"{len(vouched)} clear suppliers on the register's word, {len(led)} leading one")
-    assert shown - organisations - vouched - led == set()
+    rest = shown - organisations - vouched
+    print(f"{len(vouched)} clear suppliers on the register's word, {len(rest)} beside a firm")
+    assert {n for n in rest if not beside_a_firm(n, organisations | vouched)} == set()
 
 
 @pytest.mark.landed

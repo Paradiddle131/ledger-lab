@@ -8,7 +8,7 @@ import duckdb
 import pytest
 
 from ingest.erp import extract
-from tests.models.dbt_build import PROJECT, Build, dbt
+from tests.models.dbt_build import PROJECT, Build, dbt, query
 from tests.workflow.test_erp_post import (
     YEAR,
     erp,  # noqa: F401 - the ERP fixture
@@ -44,6 +44,20 @@ def test_the_sample_seed_is_what_the_extract_lands_for_the_sample_year(
         )
     assert landed == seeded
     assert len({row[-1] for row in seeded}) == len(keys)
+
+
+def test_the_seed_keeps_64_bit_line_numbers_and_cents(build: Build) -> None:
+    types = query(
+        build,
+        "select column_name, data_type from information_schema.columns"
+        " where table_name = 'erp_journal_lines_sample'"
+        " and column_name in ('journal_line', 'debit', 'credit') order by column_name",
+    )
+    assert types == [
+        ("credit", "DECIMAL(18,2)"),
+        ("debit", "DECIMAL(18,2)"),
+        ("journal_line", "BIGINT"),
+    ]
 
 
 def test_a_year_with_no_posted_bills_fails(monkeypatch: pytest.MonkeyPatch) -> None:

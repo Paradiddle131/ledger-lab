@@ -16,8 +16,9 @@ import yaml
 from ingest.entities import Register
 from ingest.fetch import landing_path
 from ingest.individuals import is_organisation, person_hasher
-from ingest.uk_transport.spend import BODIES, PLACEHOLDERS, leading, transaction_hasher
+from ingest.uk_transport.spend import BODIES, PLACEHOLDERS, transaction_hasher
 from models.contracts import engine, gate
+from tests.ingest.test_uk_transport_spend import beside_a_firm
 from tests.models.dbt_build import PROJECT, Build, built, query
 
 CONTRACT = gate.REPO / gate.CONTRACT
@@ -565,7 +566,7 @@ def split_payees_and_documents(build: Build, landing: Path) -> None:
     assert "REDACTED" in not_organisations["uk-transport"]
     not_organisations["uk-transport"].discard("REDACTED")
     uk = not_organisations["uk-transport"]
-    uk -= leading(uk, names["uk-transport"] - uk)
+    uk -= {n for n in uk if beside_a_firm(n, names["uk-transport"] - uk)}
     print("clear names, person keys by entity:", {e: (len(names[e]), len(keys[e])) for e in names})
     assert {e: len(n) for e, n in not_organisations.items()} == {"chicago": 0, "uk-transport": 0}
     as_person = person_hasher()

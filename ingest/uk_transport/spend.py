@@ -160,7 +160,7 @@ class Spellings:
     def as_words(self, cell: str) -> bool:
         """Whether a hashed name stands as whole words in `cell`, whatever its length."""
         text, starts, ends = squashed(cell)
-        return any(text[at:end] in self.found for at in starts for end in ends if end > at)
+        return any(text[at:end] in self.found for at in starts for end in ends)
 
 
 def decoded(source: str, raw: bytes) -> str:
@@ -215,18 +215,17 @@ def transaction_hasher(env: Mapping[str, str] | None = None) -> Callable[[str, s
     return lambda body, number: as_id(f"{body}\0{number.strip()}")
 
 
-def leading(names: set[str], clear: set[str]) -> set[str]:
-    """Names that lead a clear supplier as whole words (`Deloitte` of `Deloitte LLP`), so name
-    the same organisation, unless a word marks a person."""
-    heads = [(text, ends) for text, _, ends in map(squashed, clear)]
+def leading(names: set[str], firms: set[str]) -> set[str]:
+    """Names that lead a clear firm as whole words (`Deloitte` of `Deloitte LLP`), so name the same
+    organisation, unless a word marks a person."""
+    heads = [(text, ends) for text, _, ends in map(squashed, firms)]
     return {
         n
         for n in names
-        if (spelt := squashed(n)[0])
-        and normalise(n) != REDACTED
+        if (bare := squashed(n)[0])
         and not marks_a_person(normalise(n))
         and not carries_person_evidence(n)
-        and any(text.startswith(spelt) and len(spelt) in ends for text, ends in heads)
+        and any(text.startswith(bare) and len(bare) in ends for text, ends in heads)
     }
 
 
@@ -236,14 +235,17 @@ def scrub(rows: list[dict[str, str]], register: Register, env: Mapping[str, str]
     introduced = {m["name"] for row in rows for m in INITIALLED.finditer(row["item_text"])}
     suppliers = {row["supplier"] for row in rows}
     known = (*BODIES, *register.vouched(suppliers))
-    clear = {s for s in suppliers if is_organisation(s, known)}
-    clear |= leading(suppliers - clear, clear)
-    # A clear supplier holding a hashed name as whole words would show it: it is hashed too.
+    firms = {s for s in suppliers if is_organisation(s, known)}
+    named: set[str] = set()
+    # A firm holding a hashed name as whole words would show it: it is hashed too, and so are the
+    # names it alone let through.
     while True:
-        within = Spellings({s for s in suppliers - clear if normalise(s) not in ("", REDACTED)})
-        if not (named := {s for s in clear - set(BODIES) if within.as_words(s)}):
+        clear = firms | leading(suppliers - firms - named, firms)
+        within = Spellings({s for s in suppliers - clear if normalise(s) != REDACTED})
+        if not (holding := {s for s in firms - set(BODIES) if within.as_words(s)}):
             break
-        clear -= named
+        firms -= holding
+        named |= holding
     hashed: set[str] = set()
     hidden: set[tuple[str, str]] = set()
     for row in rows:

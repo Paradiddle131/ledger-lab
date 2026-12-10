@@ -15,7 +15,8 @@ import yaml
 from ingest.entities import REGISTER, Register, match_key
 from ingest.fetch import landing_path
 from ingest.individuals import is_organisation
-from ingest.uk_transport.spend import BODIES, leading
+from ingest.uk_transport.spend import BODIES
+from tests.ingest.test_uk_transport_spend import beside_a_firm
 from tests.models.dbt_build import HASHED, SAMPLE, SEEDS, Build, built, dbt, query
 
 SOURCES = ("chicago-contracts", "chicago-payments", "uk-transport-spend")
@@ -165,10 +166,10 @@ def test_the_real_landing_matches_the_sample_and_every_vouched_name(tmp_path: Pa
     organisations = {name for name, _ in shown if is_organisation(name, BODIES)}
     clear = [(name, rule) for name, rule in shown if register.vouches(name)]
     vouched = organisations | {name for name, _ in clear}
-    led = {name for name, _ in shown} - vouched
-    print("names in clear on the register's word alone:", len(clear), "leading one:", len(led))
+    rest = {name for name, _ in shown} - vouched
+    print("names in clear on the register's word alone:", len(clear), "beside a firm:", len(rest))
     assert clear, "the register vouches for some names"
-    assert leading(led, vouched) == led, "no clear name lacks evidence"
+    assert all(beside_a_firm(name, vouched) for name in rest), "no clear name lacks evidence"
     assert {rule for name, rule in clear if name not in organisations} == {"exact"}, (
         "the model finds each vouching record"
     )
