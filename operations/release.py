@@ -1,13 +1,12 @@
 """The release unit: the agent's prompts, model, tools with their policy, and metrics, shipped as
 one manifest of digests over what ships, not bytes (`operations/release.yaml`).
 
-No option prints the tree's digests; `--gate <eval run>` refuses a release that run did not pass
-(`blocked`); `--rollback` stages the previous release's files."""
+With no option it prints the tree's digests; `--gate <eval run>` refuses a release that run did
+not pass (`blocked`); `--rollback` stages the previous release's files."""
 
 import argparse
 import hashlib
 import json
-import shutil
 import subprocess
 import sys
 from collections.abc import Iterable, Sequence
@@ -118,18 +117,25 @@ def blocked(
 
 
 def git(repo: Path, *args: str) -> str:
-    done = subprocess.run(  # noqa: S603 - fixed git arguments
-        [shutil.which("git") or "git", *args], cwd=repo, capture_output=True, text=True, check=True
+    done = subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return done.stdout
 
 
 def rollback(repo: Path = REPO) -> int:
-    """Put the latest commit of the release before the tree's back into `repo`; its number."""
+    """Put the last commit of the release before the tree's back into `repo`, staged; its number."""
     to = yaml.safe_load((repo / "operations" / "release.yaml").read_text())["release"] - 1
-    for commit in git(repo, "log", "--format=%H", "--", "operations/release.yaml").split():
-        if yaml.safe_load(git(repo, "show", f"{commit}:operations/release.yaml"))["release"] == to:
+    for commit in git(repo, "log", "--format=%H").split():
+        manifest = yaml.safe_load(git(repo, "show", f"{commit}:operations/release.yaml"))
+        if manifest["release"] == to:
             git(repo, "restore", f"--source={commit}", "--staged", "--worktree", "--", *UNIT)
+            if components(repo) != manifest["components"]:
+                raise LookupError(f"{commit[:12]} does not hold release {to} whole")
             return to
     raise LookupError(f"no commit holds release {to}")
 

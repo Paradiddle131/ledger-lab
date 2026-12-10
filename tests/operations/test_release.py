@@ -152,32 +152,43 @@ def test_the_gate_command_refuses_a_blocked_release(
 
 
 def test_a_rollback_restores_every_component_of_the_previous_release(
-    manifest: dict, tree: Path
+    manifest: dict, tree: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def git(*args: str) -> None:
-        release.git(tree, "-c", "user.name=t", "-c", "user.email=t@example.com", *args)
+    def git(*args: str) -> str:
+        return release.git(tree, "-c", "user.name=t", "-c", "user.email=t@example.com", *args)
+
+    def versions() -> dict[str, int]:
+        return {q.id: q.version for q in ask.load_context(context).values()}
 
     git("init", "-q")
     git("add", ".")
     git("commit", "-qm", "release 1")
+    context = tree / "semantics" / "context.json"
+    first = versions()
+    payments = tree / "semantics" / "metricflow" / "payments.yml"
+    edit(payments, "The share of the City of Chicago's", "The fraction of the City of Chicago's")
+    git("commit", "-qam", "release 1, its prose changed after its manifest")
+    released = payments.read_text()
     edit(tree / "agent" / "prompts.yaml", "nothing else.", "nothing else. Be brief.")
     edit(tree / "agent" / "policy" / "tools.cedar", "permit (", "forbid (")
-    payments = tree / "semantics" / "metricflow" / "payments.yml"
     edit(payments, "role: headline, version: 1}", "role: headline, version: 2}")
-    (tree / "semantics" / "metricflow" / "added.yml").write_text("metrics: []\n")
-    context = tree / "semantics" / "context.json"
-    edit(context, '"version": 1', '"version": 2')
+    metrics = json.loads(context.read_text())
+    metrics["metrics"]["duplicate_payment_rate"]["version"] = 2
+    context.write_text(json.dumps(metrics))
     second = manifest | {"release": 2, "model": "example/model:free"}
     second["components"] = release.components(tree)
     (tree / "operations" / "release.yaml").write_text(yaml.safe_dump(second))
     git("commit", "-qam", "release 2")
-    git("add", ".")
-    git("commit", "-qm", "an added metric file")
+    assert versions() != first
 
-    assert release.rollback(tree) == 1
+    monkeypatch.setattr(release.rollback, "__defaults__", (tree,))
+    assert release.main(["--rollback"]) == 0
 
-    assert yaml.safe_load((tree / "operations" / "release.yaml").read_text()) == manifest
+    assert "release 1 restored and staged" in capsys.readouterr().out
+    assert yaml.safe_load((tree / "operations" / "release.yaml").read_text())["release"] == 1
     assert release.components(tree) == manifest["components"]
-    assert not (tree / "semantics" / "metricflow" / "added.yml").exists()
-    versions = {q.id: q.version for q in ask.load_context(context).values()}
-    assert versions == {q.id: q.version for q in ask.load_context().values()}
+    assert payments.read_text() == released
+    assert versions() == first
+    assert git("diff", "--name-only") == ""
+    with pytest.raises(LookupError, match="no commit holds release 0"):
+        release.rollback(tree)
