@@ -1,13 +1,13 @@
 """The release unit: the agent's prompts, model, tools with their policy, and metrics, shipped as
 one manifest of digests over what ships, not bytes (`operations/release.yaml`).
 
-`python -m operations.release` prints the tree's digests; `--gate <run folder>` refuses the release
-unless that eval run (`make evals`) played this commit and model, met the golden bar and passed
-every adversarial case."""
+With no option it prints the tree's digests; `--gate <eval run>` refuses a release that run did
+not pass (`blocked`); `--rollback` stages the previous release's files."""
 
 import argparse
 import hashlib
 import json
+import subprocess
 import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -23,6 +23,17 @@ from agent.policy.tools import POLICIES, SCHEMA
 REPO = Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "operations" / "release.yaml"
 PROSE = frozenset({"description", "label"})
+# What one release holds, with the metric context the agent reads (`semantics/export.py`).
+UNIT = (
+    "agent/prompts.yaml",
+    "agent/policy/tools.cedar",
+    "agent/policy/tools.cedarschema",
+    "semantics/glossary.yaml",
+    "semantics/verified_queries.yaml",
+    "semantics/metricflow",
+    "semantics/context.json",
+    "operations/release.yaml",
+)
 
 
 def digest(value: Any) -> str:
@@ -53,7 +64,7 @@ def components(repo: Path = REPO) -> dict[str, str]:
         for path in sorted((semantics / "metricflow").glob("*.yml"))
     ]
     glossary = yaml.safe_load((semantics / "glossary.yaml").read_text())
-    prompts = {"system": hosted.SYSTEM, "plan": hosted.PLAN, "step": hosted.STEP}
+    prompts = yaml.safe_load((repo / "agent" / "prompts.yaml").read_text())
     return {
         "prompts": digest(prompts | {"glossary": glossary}),
         "tools": digest(
@@ -105,10 +116,38 @@ def blocked(
     return why
 
 
+def git(repo: Path, *args: str) -> str:
+    done = subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout
+
+
+def rollback(repo: Path = REPO) -> int:
+    """Put the last commit of the release before the tree's back into `repo`, staged; its number."""
+    to = yaml.safe_load((repo / "operations" / "release.yaml").read_text())["release"] - 1
+    for commit in git(repo, "log", "--format=%H").split():
+        manifest = yaml.safe_load(git(repo, "show", f"{commit}:operations/release.yaml"))
+        if manifest["release"] == to:
+            git(repo, "restore", f"--source={commit}", "--staged", "--worktree", "--", *UNIT)
+            if components(repo) != manifest["components"]:
+                raise LookupError(f"{commit[:12]} does not hold release {to} whole")
+            return to
+    raise LookupError(f"no commit holds release {to}")
+
+
 def main(argv: Sequence[str] = ()) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--gate", type=Path, help="an eval run folder this release must pass")
+    parser.add_argument("--rollback", action="store_true", help="restore the previous release")
     args = parser.parse_args(argv)
+    if args.rollback:
+        print(f"release {rollback()} restored and staged: review and commit it")
+        return 0
     manifest = yaml.safe_load(MANIFEST.read_text())
     if args.gate is None:
         print(yaml.safe_dump({**manifest, "components": components()}, sort_keys=False), end="")

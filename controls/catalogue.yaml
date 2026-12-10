@@ -193,7 +193,9 @@ controls:
     layer: Change management
     owner: approver
     asserts: "Prompt, model, tools and metric definitions ship and roll back together, and a failed gate blocks the release."
-    proven_by: [tests/operations/test_release.py::test_failed_gate_blocks_release]
+    proven_by:
+      - tests/operations/test_release.py::test_failed_gate_blocks_release
+      - tests/operations/test_release.py::test_a_rollback_restores_every_component_of_the_previous_release
     status: implemented
   - id: breaking-contract-change-stopped
     layer: Change management

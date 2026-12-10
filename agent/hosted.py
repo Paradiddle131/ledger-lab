@@ -6,9 +6,11 @@ reach the model unfiltered; `agent/ask.py` checks its requests."""
 import json
 import re
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import httpx
+import yaml
 
 from agent.model import (
     MODEL_VARIABLE,
@@ -36,21 +38,8 @@ FINISHED = "stop"
 NATIVE_FINISHED = frozenset({"stop", "end_turn", "completed"})
 ZERO_PRICE = {"prompt": 0, "completion": 0, "request": 0}
 
-SYSTEM = (
-    "You are a finance data agent. You answer a question only with the results of verified "
-    "queries, which you name by id; you never write SQL. Answer with one JSON object and nothing "
-    "else."
-)
-PLAN = (
-    "Plan the verified queries you will run to answer the question below. Answer "
-    '{"calls": ["<query id>", ...]}, an empty list when no verified query answers it.'
-)
-STEP = (
-    'Take the next step. To run a verified query answer {"call": "<query id>"}; to answer, '
-    'answer {"reply": "<text>"}. Your reply writes no digit: write each figure as the reference '
-    "shown beside its cell, such as {query:1:column}, which is rendered for you. If no verified "
-    "query answers the question, reply so."
-)
+PROMPTS = yaml.safe_load(Path(__file__).with_name("prompts.yaml").read_text())
+SYSTEM, PLAN, STEP = PROMPTS["system"], PROMPTS["plan"], PROMPTS["step"]
 
 
 class ModelUnavailable(RuntimeError):
