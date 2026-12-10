@@ -1,9 +1,8 @@
 """Publish the metric context's glossary and verified queries to the lab's catalog glossary.
 
-`python -m semantics.catalog publish` creates or updates one term per glossary entry and per
-verified query, then reads them back; `check` only reads back. Either fails on a difference. Lab's
-own environment only, into the glossary `platform/gcp/glossary.tf` declares. Nothing is deleted:
-a term the context drops stays until the owner removes it."""
+`python -m semantics.catalog publish` creates or updates one term per glossary entry and verified
+query, then reads them back; `check` only reads back. Lab's own environment only, into the glossary
+`platform/gcp/glossary.tf` declares. A term the context drops stays until the owner removes it."""
 
 import argparse
 import importlib.util
