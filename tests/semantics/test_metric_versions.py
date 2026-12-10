@@ -805,3 +805,25 @@ def test_the_gate_reads_the_metrics_dbt_parses(build: Build) -> None:
         "spend_bases_in_periods",
         "spend_bases_in_years",
     }
+
+
+def clocks(wall_step: float) -> tuple[Callable[[], float], Callable[[], float]]:
+    """A wall clock and a steady clock that both read 0, then 10: the wall one plus `wall_step`."""
+    wall, steady = iter([0.0, 10.0 + wall_step]), iter([0.0, 10.0])
+    return lambda: next(wall), lambda: next(steady)
+
+
+@pytest.mark.parametrize(
+    ("wall_step", "first_fails", "runs"),
+    [(-2.6, True, 2), (0.0, True, 1), (-2.6, False, 1), (2.6, True, 1)],
+    ids=["failed-while-stepping-back", "failed-steady", "passed-stepping-back", "stepped-forward"],
+)
+def test_dbt_runs_again_only_when_it_failed_while_the_wall_clock_stepped_back(
+    wall_step: float, first_fails: bool, runs: int
+) -> None:
+    outcomes = iter([not first_fails, True])
+    done, second = versions.again_after_clock_step(
+        lambda: next(outcomes), lambda ok: not ok, *clocks(wall_step)
+    )
+    assert second == (runs == 2)
+    assert done is (runs == 2 or not first_fails)
