@@ -101,11 +101,6 @@ resource "google_project_iam_custom_role" "warehouse_builder" {
   description = "Granted per dataset: builds tables, their row access policies and policy tags."
   permissions = [
     "bigquery.datasets.get",
-    "bigquery.routines.create",
-    "bigquery.routines.delete",
-    "bigquery.routines.get",
-    "bigquery.routines.list",
-    "bigquery.routines.update",
     "bigquery.rowAccessPolicies.create",
     "bigquery.rowAccessPolicies.delete",
     "bigquery.rowAccessPolicies.get",

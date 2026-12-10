@@ -46,7 +46,6 @@ GRANTS_NOTHING = {
     "data.google_billing_account",
     "data.google_project",
     "data.google_service_account",
-    "google_bigquery_datapolicy_data_policy",
     "google_bigquery_dataset",
     "google_billing_budget",
     "google_data_catalog_policy_tag",
@@ -64,7 +63,6 @@ TARGETS = {
     "google_project": ("lab project", None),
     "google_bigquery_dataset": ("warehouse dataset", "dataset_id"),
     "google_data_catalog_policy_tag": ("policy tag", "policy_tag"),
-    "google_bigquery_datapolicy_data_policy": ("masking rule", "data_policy_id"),
     "google_data_catalog_taxonomy": ("policy-tag taxonomy", None),
     "google_storage_bucket": ("landing bucket", None),
     "google_service_account": ("account", "service_account_id"),
@@ -85,13 +83,11 @@ ACTS_AS = frozenset(
 )
 PERSONA_ACCOUNTS = "google_service_account.persona"
 CLEAR_READER = "roles/datacatalog.categoryFineGrainedReader"
-MASKED_READER = "roles/bigquerydatapolicy.maskedReader"
 KINDS = {"human": "human persona", "agent": "agent persona", "automation": "automation account"}
 # Only a whole `${<type>.<collection>["<key>"].<attribute>}` reference is read as that key.
 COLLECTIONS = {
     "google_bigquery_dataset": ("warehouse", "dataset_id"),
     "google_data_catalog_policy_tag": ("sensitive", "name"),
-    "google_bigquery_datapolicy_data_policy": ("masking", "data_policy_id"),
     "google_service_account": ("persona", "name"),
 }
 CUSTOM_ROLE = re.compile(r"^\$\{google_project_iam_custom_role\.([a-z_]+)\.name\}$")
@@ -523,16 +519,7 @@ def tag_reads(columns: Doc, cloud: Sequence[CloudGrant]) -> dict[str, str]:
     reads = {}
     for tag in columns["tags"]:
         clear = {(CLEAR_READER, f"policy tag {tag['id']}"), (CLEAR_READER, "every policy tag")}
-        masked = {
-            (MASKED_READER, f"masking rule {tag['id']}"),
-            (MASKED_READER, "every masking rule"),
-        }
-        if held & clear:
-            reads[tag["id"]] = "clear"
-        elif held & masked:
-            reads[tag["id"]] = f"masked ({tag['masking']})"
-        else:
-            reads[tag["id"]] = "no role"
+        reads[tag["id"]] = "clear" if held & clear else "no role"
     return reads
 
 
@@ -634,7 +621,7 @@ GLOSSARY = [
     ("draft", "proposes an entry, never posts it"),
     ("post", "posts an approved entry"),
     ("Tagged column", "a column marked as holding bank details or standing for a person"),
-    ("clear, masked", "reads a tagged column's value, or the value with its masking rule applied"),
+    ("clear", "reads a tagged column's value; a masked reader reads the masked copy instead"),
     ("Acts as", "may mint the identity's token or run as it, and so hold its grants"),
     ("Declared", "written in the configuration, which the project owner applies"),
     ("Conflicting duties", "two duties one identity must not hold together"),

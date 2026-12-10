@@ -36,7 +36,7 @@
         "required": ["id", "marks", "masking", "clear", "masked"],
         "properties": {
           "id": {
-            "description": "The policy tag's name, and with hyphens as underscores its masking rule's id.",
+            "description": "The policy tag's name.",
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,62}[a-z0-9]$"
           },

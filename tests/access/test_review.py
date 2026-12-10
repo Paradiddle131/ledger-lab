@@ -65,7 +65,6 @@ QUERY_ROLE = ("Runs BigQuery queries (custom role)", "the lab project")
 NATIVE_AGENT_ROLE = ("Asks the native data agent (custom role)", "the lab project")
 VIEWER = "roles/bigquery.dataViewer"
 CLEAR = "roles/datacatalog.categoryFineGrainedReader"
-MASKED = "roles/bigquerydatapolicy.maskedReader"
 TOKENS = "roles/iam.serviceAccountTokenCreator"
 KINDS = {"human": "human persona", "agent": "agent persona"}
 KILL_SWITCH_DECLARED = {
@@ -136,8 +135,7 @@ def expected_roles(persona: str) -> set[tuple[str, str]]:
     if persona in shown:
         query.add(NATIVE_AGENT_ROLE)
     clear = {(CLEAR, f"policy tag {t}") for t, p in expected_readers("clear") if p == persona}
-    masked = {(MASKED, f"masking rule {t}") for t, p in expected_readers("masked") if p == persona}
-    return grants | query | clear | masked
+    return grants | query | clear
 
 
 def test_the_report_covers_every_persona_with_its_kind_owner_grants_roles_and_tags(
@@ -157,13 +155,7 @@ def test_the_report_covers_every_persona_with_its_kind_owner_grants_roles_and_ta
         assert set(roles(section).values()) <= {"declared"}, persona["id"]
         assert set(roles(section)) == expected_roles(persona["id"]), persona["id"]
         for tag in docs["columns"]["tags"]:
-            read = (
-                "clear"
-                if persona["id"] in tag["clear"]
-                else f"masked ({tag['masking']})"
-                if persona["id"] in tag["masked"]
-                else "no role"
-            )
+            read = "clear" if persona["id"] in tag["clear"] else "no role"
             assert f"{tag['id']} {read}" in section, (persona["id"], tag["id"])
         assert "- Acts as: nobody\n" in section, persona["id"]
     assert set(found) == {a["id"] for a in docs["review"]["accounts"]}
@@ -655,9 +647,13 @@ def test_no_hand_granted_custom_role_mints_tokens_sets_access_or_moves_a_fence(
     [
         ("roles/bigquery.dataOwner", {"bigquery.datasets.setIamPolicy"}),
         ("roles/iam.serviceAccountTokenCreator", {"<no recorded permission list>"}),
+        ("roles/example.budgetEditor", {"billing.budgets.update"}),
     ],
 )
-def test_a_role_that_sets_access_or_is_unrecorded_is_refused(role: str, refused: set[str]) -> None:
+def test_a_role_that_sets_access_moves_a_fence_or_is_unrecorded_is_refused(
+    role: str, refused: set[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(RECORDED, "roles/example.budgetEditor", ["billing.budgets.update"])
     assert refused <= refused_permissions(role)
 
 
@@ -957,13 +953,6 @@ resource "google_data_catalog_policy_tag_iam_member" "proposer_reads_by_display_
   role       = "roles/datacatalog.categoryFineGrainedReader"
   member     = "serviceAccount:${google_service_account.persona["proposer"].email}"
 }""",
-    "a masking rule named by another of its attributes": """
-resource "google_bigquery_datapolicy_data_policy_iam_member" "proposer_masked_by_name" {
-  location       = var.region
-  data_policy_id = google_bigquery_datapolicy_data_policy.masking["bank-account-number"].name
-  role           = "roles/bigquerydatapolicy.maskedReader"
-  member         = "serviceAccount:${google_service_account.persona["proposer"].email}"
-}""",
     "a dataset access entry with a role and no member": """
 resource "google_bigquery_dataset_access" "nobody_reads" {
   dataset_id = google_bigquery_dataset.warehouse["landed"].dataset_id
@@ -1195,17 +1184,6 @@ resource "google_bigquery_dataset_access" "approver_group_close" {
 }""",
         "approver",
         "| roles/bigquery.dataViewer | warehouse dataset group_close | declared |",
-    ),
-    "the agent as masked reader of every rule": (
-        f"""
-resource "google_bigquery_datapolicy_data_policy_iam_member" "agent_masked" {{
-  for_each       = google_bigquery_datapolicy_data_policy.masking
-  data_policy_id = each.value.data_policy_id
-  role           = "roles/bigquerydatapolicy.maskedReader"
-  member         = "{AGENT}"
-}}""",
-        "agent",
-        "| roles/bigquerydatapolicy.maskedReader | every masking rule | declared |",
     ),
 }
 
