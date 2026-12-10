@@ -145,7 +145,7 @@ def test_a_payments_figure_traces_to_its_source_file_and_checksum(
 ) -> None:
     landing = landing_path().resolve()
     sources = load_sources(SOURCES)
-    for name in ("chicago-contracts", "chicago-payments", "uk-transport-spend-2025"):
+    for name in ("chicago-contracts", "chicago-payments", "uk-transport-spend"):
         if not (landing / name).exists():
             pytest.skip(f"{name} is not landed")
     (tmp_path / "build").mkdir()

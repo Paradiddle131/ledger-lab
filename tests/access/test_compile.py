@@ -457,7 +457,7 @@ def test_an_all_entity_table_shows_one_translated_amount(
 
 GROUP = ("group_totals", "group_totals_left_out")
 SAMPLE_GROUP_KEPT = dict(zip(GROUP, (0, 2), strict=True))
-SAMPLE_GROUP_KEPT_AT_TWO = dict(zip(GROUP, (1, 11), strict=True))
+SAMPLE_GROUP_KEPT_AT_TWO = dict(zip(GROUP, (1, 12), strict=True))
 SAMPLE_KEPT = {
     "accountant-chicago": SAMPLE_GROUP_KEPT,
     "accountant-nl-government": SAMPLE_GROUP_KEPT,
@@ -897,8 +897,8 @@ def test_no_persona_reads_the_landed_payments_file(
             db.execute(f"select * from read_parquet('{landed}')")  # noqa: S608
 
 
-LANDED_PAYMENTS = {"chicago": 475150, "uk-transport": 31103}
-LANDED_KEPT = {"metric-owner": {"payments_by_period": 98}}
+LANDED_PAYMENTS = {"chicago": 475150, "uk-transport": 63234}
+LANDED_KEPT = {"metric-owner": {"payments_by_period": 110}}
 LANDED_GROUP_KEPT = {
     "group_totals": "select count(*) from group_totals where payees >= ?",
     "group_totals_left_out": (
@@ -952,7 +952,7 @@ LANDED_SOURCES = (
     "chicago-contracts",
     "chicago-payments",
     "gleif-legal-entities",
-    "uk-transport-spend-2025",
+    "uk-transport-spend",
     "ecb-rates",
     "nl-government-budget",
 )

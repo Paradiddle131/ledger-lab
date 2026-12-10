@@ -168,7 +168,7 @@ def test_the_mart_holds_every_uk_payment_once_in_pounds(build: Build) -> None:
     assert query(
         build,
         "select distinct currency, source_table from payments where entity_id = 'uk-transport'",
-    ) == [("GBP", "uk-transport-spend-2025")]
+    ) == [("GBP", "uk-transport-spend")]
     assert query(build, "select count(*), count(distinct payment_key) from payments") == [
         (chicago + uk, chicago + uk)
     ]
@@ -222,7 +222,7 @@ def test_each_pinned_file_was_published_when_the_seed_says() -> None:
     found = {}
     for name, file in pinned_files().items():
         month = list(calendar.month_abbr).index(name.rsplit("-", 1)[1].title())
-        year = int(SET.rsplit("-", 1)[1]) + (month < 4)
+        year = int(name.split("-")[-2]) + (month < 4)
         page = httpx.get(
             f"{CONTENT_API}{calendar.month_name[month].lower()}-{year}",
             headers={"User-Agent": fetch.CLIENT_NAME},
@@ -244,10 +244,10 @@ def real(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Build]:
 
 
 @pytest.mark.landed
-def test_the_real_year_lands_whole_in_payments(real: Build) -> None:
+def test_the_real_years_land_whole_in_payments(real: Build) -> None:
     rows, total = landed_sum(Path(real.env["LEDGER_LAB_LANDING"]) / SET)
     print("landed rows and sum:", rows, total)
-    assert (rows, total) == (31_103, Decimal("44712766076.80"))
+    assert (rows, total) == (63_234, Decimal("89695982783.27"))
     for model in (
         "stg_uk_transport__spend",
         "int_uk_transport__payment_versions",
@@ -261,30 +261,31 @@ def test_the_real_year_lands_whole_in_payments(real: Build) -> None:
         real,
         "select count(*), count(distinct payment_key), count(distinct document_number)"
         " from int_uk_transport__payments",
-    ) == [(31_103, 31_103, 26_204)], (
-        "26,097 served numbers; one each body hides is one keyed value per body"
-    )
+    ) == [(63_234, 63_234, 52_326)], "one number each body hides is one keyed value per body"
     assert (
         query(
             real,
             "select count(*), count(distinct vendor_name) from int_uk_transport__payments"
             " where vendor_is_hashed",
         )[0][0]
-        == 12_008
+        == 24_364
     )
 
 
 @pytest.mark.landed
-def test_each_real_month_is_one_uk_period_of_fiscal_2025(real: Build) -> None:
+def test_each_real_month_is_one_uk_period_of_fiscal_2024_or_2025(real: Build) -> None:
     by_period = query(
         real,
         "select fiscal_year, fiscal_period, count(*), min(payment_date), max(payment_date)"
         " from int_uk_transport__payments group by all order by all",
     )
     print("payments by period:", [(p, n) for _, p, n, _, _ in by_period])
-    assert [(y, p) for y, p, *_ in by_period] == [(2025, p) for p in range(1, 13)]
+    assert [(y, p) for y, p, *_ in by_period] == [
+        (y, p) for y in (2024, 2025) for p in range(1, 13)
+    ]
     assert [n for _, _, n, _, _ in by_period] == [
-        2753, 2396, 2346, 2586, 2353, 2352, 2715, 2446, 2626, 2426, 2511, 3593
+        3045, 2446, 2599, 2838, 2492, 2440, 2793, 2561, 2644, 2556, 2586, 3131,
+        2753, 2396, 2346, 2586, 2353, 2352, 2715, 2446, 2626, 2426, 2511, 3593,
     ]  # fmt: skip
     assert all(lo.month == hi.month for _, _, _, lo, hi in by_period)
 
@@ -298,7 +299,7 @@ def test_the_real_mart_holds_each_entity_once_and_no_uk_row_is_a_repeat(real: Bu
     )
     print("mart by entity (currency, rows, keys, repeats):", per_entity)
     assert [r for r in per_entity if r[0] == "uk-transport"] == [
-        ("uk-transport", "GBP", 31_103, 31_103, 0)
+        ("uk-transport", "GBP", 63_234, 63_234, 0)
     ]
     total = query(real, "select count(*), count(distinct payment_key) from payments")[0]
     assert total[0] == total[1] == sum(r[2] for r in per_entity)
@@ -321,9 +322,9 @@ def test_the_real_identical_rows_are_consecutive_under_one_number(real: Build) -
     )
     rows = sum(n for n, _, _ in groups)
     print("identical groups, rows, extra copies:", len(groups), rows, rows - len(groups))
-    assert (len(groups), rows) == (56, 121)
+    assert (len(groups), rows) == (119, 273)
     assert all(n == span for n, span, _ in groups), "every group is consecutive rows"
-    assert Counter(kind for _, _, kind in groups) == {"number": 21, "placeholder": 9, "hashed": 26}
+    assert Counter(kind for _, _, kind in groups) == {"number": 48, "placeholder": 18, "hashed": 53}
 
 
 @pytest.mark.landed

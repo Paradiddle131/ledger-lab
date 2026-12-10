@@ -45,6 +45,78 @@ sources:
     publisher: GLEIF
     names_people: true
   # Lands as a set through one step; a revised month gets a new file and a moved pin.
+  uk-transport-spend-2024-apr:
+    url: https://assets.publishing.service.gov.uk/media/6708ffec080bdf716392f210/dfts-spending-over-25000-for-april-2024.csv
+    sha256: 982766d1253dced9cbe27eaa4450ab30100394b382c0a201a49e6b702162df25  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
+  uk-transport-spend-2024-may:
+    url: https://assets.publishing.service.gov.uk/media/6740908af4f9feabf492906b/dfts-spending-over-25_000-for-may-2024.csv
+    sha256: 498c16634951e73c6b9317a29c694625887925e62ddc6c5f17d21f57a8abbf8b  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
+  uk-transport-spend-2024-jun:
+    url: https://assets.publishing.service.gov.uk/media/674091a702bf39539bdee87a/dfts-spending-over-25_000-for-june-2024.csv
+    sha256: 898f98a343d3d27e1ad63580464e65a79a760703145facb4d114c03bcddf8ac4  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
+  uk-transport-spend-2024-jul:
+    url: https://assets.publishing.service.gov.uk/media/678e3ef491b710d43488f639/dfts-spending-over-25000-for-july-2024.csv
+    sha256: a063a64d6833cc6a0400daef26060f54ce282072d6a59bce878f96f767a87e45  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
+  uk-transport-spend-2024-aug:
+    url: https://assets.publishing.service.gov.uk/media/678e3fdeaf483d80fc9bdaf8/dfts-spending-over-25000-for-august-2024.csv
+    sha256: df57e7ff65daa495fd81db3bf4ea2d3d54cffd46e84395550e4cf432c8694c32  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
+  uk-transport-spend-2024-sep:
+    url: https://assets.publishing.service.gov.uk/media/67b2ff70b56d8b0856c2fd32/dft-spending-over-25000-for-september-2024.csv
+    sha256: f305f886f83f37a5b332701bf896735bc18f37a168b1a167b51ef62c420349c2  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
+  uk-transport-spend-2024-oct:
+    url: https://assets.publishing.service.gov.uk/media/67b300df421271d7e45f57dc/dft-spending-over-25000-for-october-2024.csv
+    sha256: e007488f0e038099577e01caee1e47925082a7d8987ce93a75a635fd8f15ecec  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
+  uk-transport-spend-2024-nov:
+    url: https://assets.publishing.service.gov.uk/media/67ff6534393a986ec5cf8de1/dfts-spending-over-_25000-for-november-2024.csv
+    sha256: c9732ec087dee253a780b510b200df595f1d77a057c7c9ffa19e9c3342bbf2a7  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
+  uk-transport-spend-2024-dec:
+    url: https://assets.publishing.service.gov.uk/media/67ff667db73354468d1354fd/dfts-spending-over-_25000-for-december-2024.csv
+    sha256: ad41f1ef6048c471dd3a56a7bd13ea81c4b2ead536cc87f59a45f756cd381439  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
+  uk-transport-spend-2024-jan:
+    url: https://assets.publishing.service.gov.uk/media/684c2290df3ce2ce31e3f988/dft-spending-over-25000-january-2025.csv
+    sha256: 676038fd0acaf7d9fdc9640247e2bf9fba553c88acc619c3a2c4d9433b23cff0  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
+  uk-transport-spend-2024-feb:
+    url: https://assets.publishing.service.gov.uk/media/684c23adda3d1b49e679705b/dft-spending-over-25000-february-2025.csv
+    sha256: 641bb70232474ec74044366a32cdad178fdc2590b396d9131a03f355c646bce4  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
+  uk-transport-spend-2024-mar:
+    url: https://assets.publishing.service.gov.uk/media/687763dbcfc3756455bb6aa1/dft-spending-over-25000-march-2025.csv
+    sha256: 3cb253f26d05691672657d17db09587bd45a9b83e2b332d7cedf244ad99e7591  # pragma: allowlist secret
+    licence: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+    publisher: Department for Transport
+    names_people: true
   uk-transport-spend-2025-apr:
     url: https://assets.publishing.service.gov.uk/media/6877653439d0452326e28f1a/dft-spending-over-25000-april-2025.csv
     sha256: b1afd7d3926a708bdaf3d03cbd94d200e8672fa9a2aef4518f9de9fe0e058267  # pragma: allowlist secret

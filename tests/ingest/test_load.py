@@ -282,7 +282,7 @@ def test_the_landed_names_are_the_eight_files_the_landing_steps_write() -> None:
         "nl-government-budget",
         "sec-annual-filings",
         "sec-revenue-frames",
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
     }
 
 
@@ -1142,7 +1142,7 @@ def test_a_digest_leaves_out_the_column_names_and_types(tmp_path: Path) -> None:
 HASHED_NAMES = {
     "chicago-contracts": "vendor_name",
     "chicago-payments": "vendor_name",
-    "uk-transport-spend-2025": "supplier",
+    "uk-transport-spend": "supplier",
 }
 HASH = re.compile(r"^person:[0-9a-f]{64}$")
 

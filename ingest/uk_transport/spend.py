@@ -1,12 +1,14 @@
-"""The Department for Transport's spending over £25,000, landed as one fiscal year's twelve months.
+"""The Department for Transport's spending over £25,000, landed as one set of whole fiscal years.
 
 `step` verifies each monthly CSV and returns one Parquet set; a supplier who may be a person, and
 the transaction numbers they share, leave as keyed hashes. `profile` counts a landed set.
 """
 
+import codecs
 import csv
 import io
 import re
+import unicodedata
 from collections.abc import Callable, Mapping
 from datetime import date
 from pathlib import Path
@@ -27,11 +29,11 @@ from ingest.individuals import (
 )
 from ingest.scrub import HashedNames, parquet_from_csv
 
-FISCAL_YEAR = 2025
-SET = f"uk-transport-spend-{FISCAL_YEAR}"
-MONTHS = [f"{FISCAL_YEAR}-{m:02d}" for m in range(4, 13)] + [
-    f"{FISCAL_YEAR + 1}-{m:02d}" for m in range(1, 4)
-]
+SET = "uk-transport-spend"
+# The fiscal years landed, April to March, as one set, so a number a hidden row carries in one
+# year is hidden in every year.
+YEARS = (2024, 2025)
+MONTHS = [f"{y + (m < 4)}-{m:02d}" for y in YEARS for m in (*range(4, 13), 1, 2, 3)]
 # The paying bodies are also known organisations, so they are never hashed.
 FAMILY = "Department for Transport"
 BODIES = (
@@ -73,7 +75,7 @@ STANDARD = (
     " £ ",
     "Postal Code",
 )
-# Headers the Department served in FY2025; the spellings vary by month.
+# Headers the Department served; the spellings vary by month.
 LAYOUTS: tuple[tuple[str, ...], ...] = (
     STANDARD,
     ("Departmental Family", *STANDARD[1:]),
@@ -117,13 +119,55 @@ def names_someone(text: str) -> bool:
     return bool(TITLED.search(text) or INITIALLED.search(text))
 
 
+def squashed(text: str) -> tuple[str, set[int], set[int]]:
+    """`text` as letters and digits alone, accents dropped and case folded, with where its words
+    start and end."""
+    out, starts, ends, inside = "", set(), set(), False
+    for c in unicodedata.normalize("NFKD", text).casefold():
+        if unicodedata.combining(c):
+            continue
+        if c.isalnum() != inside:
+            (starts if not inside else ends).add(len(out))
+        inside = c.isalnum()
+        out += c if inside else ""
+    return out, starts, {*ends, len(out)}
+
+
+class Spellings:
+    """Hashed names however spaced or cased, in either word order: one of five or more characters
+    found where a word starts, a shorter one only as whole words."""
+
+    def __init__(self, names: set[str]) -> None:
+        found = set()
+        for name in names:
+            parts = re.findall(r"\w+", name)
+            found |= {squashed(" ".join(parts))[0], squashed(" ".join(reversed(parts)))[0]}
+        found.discard("")
+        self.short = {f for f in found if len(f) < 5}
+        long = sorted(found - self.short, key=len, reverse=True)
+        self.long = re.compile("|".join(map(re.escape, long))) if long else None
+
+    def in_(self, cell: str) -> bool:
+        text, starts, ends = squashed(cell)
+        if self.long and any(self.long.match(text, at) for at in starts):
+            return True
+        return any(
+            text.startswith(f, at) and at + len(f) in ends for f in self.short for at in starts
+        )
+
+
+def decoded(source: str, raw: bytes) -> str:
+    """A served file's text: most months are Windows-1252, some UTF-8 behind a byte-order mark."""
+    encoding = "utf-8-sig" if raw.startswith(codecs.BOM_UTF8) else "cp1252"
+    try:
+        return raw.decode(encoding)
+    except UnicodeDecodeError:
+        raise SpendError(f"{source}: not {encoding}") from None
+
+
 def read_month(source: str, raw: bytes) -> tuple[str, list[dict[str, str]]]:
     """One served file's month (`YYYY-MM`) and rows under `SERVED`'s names."""
-    try:
-        text = raw.decode("cp1252")
-    except UnicodeDecodeError:
-        raise SpendError(f"{source}: not Windows-1252") from None
-    reader = csv.reader(io.StringIO(text, newline=""))
+    reader = csv.reader(io.StringIO(decoded(source, raw), newline=""))
     if tuple(next(reader, ())) not in LAYOUTS:
         raise SpendError(f"{source}: an unknown layout")
     rows, months = [], set()
@@ -132,7 +176,12 @@ def read_month(source: str, raw: bytes) -> tuple[str, list[dict[str, str]]]:
         if len(cells) != len(SERVED):
             raise SpendError(f"{where}: {len(cells)} fields")
         row = dict(zip(SERVED, cells, strict=True))
-        if row["department_family"] != FAMILY or row["entity"] not in BODIES:
+        # The family is also served as `Department For Transport`, or with a trailing space.
+        row["department_family"] = row["department_family"].strip()
+        if row["department_family"].casefold() != FAMILY.casefold():
+            raise SpendError(f"{where}: a paying body the step does not know")
+        row["department_family"] = FAMILY
+        if row["entity"] not in BODIES:
             raise SpendError(f"{where}: a paying body the step does not know")
         day = DATE.fullmatch(row["date"])
         try:
@@ -182,10 +231,10 @@ def scrub(rows: list[dict[str, str]], register: Register, env: Mapping[str, str]
         number = row["transaction_number"].strip()
         if number not in PLACEHOLDERS and (row["entity"], number) in hidden:
             row["transaction_number"] = as_id(row["entity"], number)
-    found = HashedNames(hashed | introduced)
+    found, spellings = HashedNames(hashed | introduced), Spellings(hashed | introduced)
     for row in rows:
         for column in FREE_TEXT:
-            if row[column] and found.in_any_order(row[column]):
+            if row[column] and (found.in_any_order(row[column]) or spellings.in_(row[column])):
                 row[column] = ""
         item = row["item_text"]
         if item and (found.cut_short(item) or names_someone(item) or introduces_a_person(item)):
@@ -209,7 +258,9 @@ def step(
         seen.add(month)
         rows += month_rows
     if sorted(seen) != MONTHS:
-        raise SpendError(f"{len(seen)} months, not the twelve of one April-to-March year")
+        raise SpendError(
+            f"{len(seen)} months, not the {len(MONTHS)} of fiscal {YEARS[0]} to {YEARS[-1]}"
+        )
     scrub(rows, register, env)
     out = io.StringIO()
     writer = csv.DictWriter(out, COLUMNS, quoting=csv.QUOTE_ALL)

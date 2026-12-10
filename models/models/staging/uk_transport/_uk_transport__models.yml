@@ -2,7 +2,7 @@ models:
   - name: stg_uk_transport__spend
     description: >
       One row per landed row of the Department for Transport's spending over £25,000
-      (`uk-transport-spend-2025`, fiscal year 2025, April 2025 to March 2026), typed: the payment
+      (`uk-transport-spend`, April 2024 to March 2026), typed: the payment
       date from its served `dd/mm/yyyy`, the amount as a decimal from the publisher's digits.
       Contains public sector information licensed under the Open Government Licence v3.0.
     data_tests:
