@@ -32,9 +32,7 @@ PERSONA_IN_SET = "serviceAccount:${google_service_account.persona[each.key].emai
 PUBLISHER = "serviceAccount:${google_service_account.publisher.email}"
 LAYERS = {"landed", "intermediate"}
 DATASET_ROLES = {"read": "roles/bigquery.dataViewer", "edit": "roles/bigquery.dataEditor"}
-MASKING = {"nullify": "ALWAYS_NULL", "hash": "SHA256", "last-four": "LAST_FOUR_CHARACTERS"}
 CLEAR = "roles/datacatalog.categoryFineGrainedReader"
-MASKED = "roles/bigquerydatapolicy.maskedReader"
 OWNER = "roles/bigquery.dataOwner"
 VIEWER = "roles/datacatalog.viewer"
 BUILDER = "${google_project_iam_custom_role.warehouse_builder.name}"
@@ -236,21 +234,12 @@ def test_the_generated_maps_read_the_catalogues() -> None:
     }
     assert squash(local("columns")) == COLUMNS_FROM_FILE
     assert squash(local("clear_readers")) == readers_from_columns("clear")
-    assert squash(local("masked_readers")) == readers_from_columns("masked")
 
 
 def test_only_reading_accesses_take_a_dataset_role() -> None:
     roles = {k: unquote(v) for k, v in local("dataset_roles").items()}
     assert roles == DATASET_ROLES
     assert set(roles) == READS
-
-
-def test_the_catalogues_masking_rules_are_bigquerys_built_in_ones() -> None:
-    rules = {unquote(k): unquote(v) for k, v in local("masking_expressions").items()}
-    assert rules == MASKING
-    schema = json.loads((REPO / "access/columns.schema.json").read_text())
-    tag = schema["properties"]["tags"]["items"]["properties"]
-    assert set(tag["masking"]["enum"]) == set(MASKING)
 
 
 def test_datasets_sit_in_the_landing_buckets_region() -> None:
@@ -269,24 +258,14 @@ def test_column_rules_sit_in_the_datasets_region() -> None:
     assert [unquote(t) for t in taxonomy["activated_policy_types"]] == [
         "FINE_GRAINED_ACCESS_CONTROL"
     ]
-    policy = blocks("resource")[("google_bigquery_datapolicy_data_policy", "masking")]
-    assert policy["location"] == "${var.region}"
 
 
-def test_one_policy_tag_and_one_built_in_masking_rule_per_catalogued_tag() -> None:
+def test_one_policy_tag_per_catalogued_tag() -> None:
     resources = blocks("resource")
     tag = resources[("google_data_catalog_policy_tag", "sensitive")]
     assert tag["for_each"] == "${local.columns}"
     assert tag["taxonomy"] == "${google_data_catalog_taxonomy.sensitive.id}"
     assert tag["display_name"] == "${each.key}"
-    policy = resources[("google_bigquery_datapolicy_data_policy", "masking")]
-    assert policy["for_each"] == "${local.columns}"
-    assert policy["policy_tag"] == "${google_data_catalog_policy_tag.sensitive[each.key].name}"
-    assert unquote(policy["data_policy_type"]) == "DATA_MASKING_POLICY"
-    (masking,) = policy["data_masking_policy"]
-    # Built-in masking rules only: custom routines are not confirmed free on on-demand BigQuery.
-    assert set(masking) - {"__is_block__"} == {"predefined_expression"}
-    assert masking["predefined_expression"] == "${local.masking_expressions[each.value.masking]}"
 
 
 def test_every_grant_goes_to_a_persona_the_agent_the_publisher_or_the_kill_switch() -> None:
@@ -308,11 +287,6 @@ ACCESS_GRANTS = {
     ("google_data_catalog_policy_tag_iam_member", "persona_reads_in_clear"): (
         "${local.clear_readers}",
         CLEAR,
-        PERSONA_IN_MAP,
-    ),
-    ("google_bigquery_datapolicy_data_policy_iam_member", "persona_reads_masked"): (
-        "${local.masked_readers}",
-        MASKED,
         PERSONA_IN_MAP,
     ),
     ("google_data_catalog_policy_tag_iam_member", "agent_reads_in_clear"): (
@@ -486,13 +460,8 @@ def test_grants_land_on_the_resource_their_map_names() -> None:
     resources = blocks("resource")
     clear = resources[("google_data_catalog_policy_tag_iam_member", "persona_reads_in_clear")]
     assert clear["policy_tag"] == "${google_data_catalog_policy_tag.sensitive[each.value.tag].name}"
-    masked = resources["google_bigquery_datapolicy_data_policy_iam_member", "persona_reads_masked"]
     taxonomy = resources["google_data_catalog_taxonomy_iam_member", "agent_reads_taxonomy"]
     assert taxonomy["taxonomy"] == "${google_data_catalog_taxonomy.sensitive.name}"
-    assert masked["data_policy_id"] == (
-        "${google_bigquery_datapolicy_data_policy.masking[each.value.tag].data_policy_id}"
-    )
-    assert masked["location"] == "${var.region}"
 
 
 def test_project_roles_reach_only_the_kill_switch_and_the_personas_query_and_agent_roles() -> None:
@@ -731,11 +700,6 @@ def test_the_metric_owner_and_the_agent_operator_read_no_group_totals_or_payment
     }
 
 
-def test_masking_rule_ids_are_the_tag_ids_with_underscores() -> None:
-    policy = blocks("resource")[("google_bigquery_datapolicy_data_policy", "masking")]
-    assert policy["data_policy_id"] == '${replace(each.key, "-", "_")}'
-
-
 def test_the_taxonomy_and_its_tags_refuse_to_be_destroyed_by_an_apply() -> None:
     resources = blocks("resource")
     for key in (
@@ -819,17 +783,7 @@ def test_tofu_generates_the_aggregate_reads_their_sources_and_the_built_datasets
 
 
 @pytest.mark.tofu
-@pytest.mark.parametrize("kind", ["clear", "masked"])
-def test_tofu_generates_each_tags_readers_and_no_others(kind: str) -> None:
-    readers = tofu_eval(f"values(local.{kind}_readers)")
-    assert {(r["tag"], r["persona"]) for r in readers} == expected_readers(kind)
-    assert len(readers) == len(expected_readers(kind))
-
-
-@pytest.mark.tofu
-def test_tofu_maps_each_tag_to_its_built_in_masking_rule() -> None:
-    rules = tofu_eval(
-        '{for k, t in local.columns : replace(k, "-", "_") => local.masking_expressions[t.masking]}'
-    )
-    tags = catalogue("columns.yaml")["tags"]
-    assert rules == {dataset_id(t["id"]): MASKING[t["masking"]] for t in tags}
+def test_tofu_generates_each_tags_clear_readers_and_no_others() -> None:
+    readers = tofu_eval("values(local.clear_readers)")
+    assert {(r["tag"], r["persona"]) for r in readers} == expected_readers("clear")
+    assert len(readers) == len(expected_readers("clear"))

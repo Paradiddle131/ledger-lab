@@ -34,8 +34,6 @@ ALLOWED = {
     "google_data_catalog_policy_tag",
     "google_data_catalog_policy_tag_iam_member",
     "google_data_catalog_taxonomy_iam_member",
-    "google_bigquery_datapolicy_data_policy",
-    "google_bigquery_datapolicy_data_policy_iam_member",
     # The native agent's APIs bill per token after the free window; `agent/native.py` stops first.
     "google_project_service",
 }

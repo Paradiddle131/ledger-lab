@@ -216,9 +216,6 @@
       "resourcemanager.projects.get",
       "resourcemanager.projects.list"
     ],
-    "roles/bigquerydatapolicy.maskedReader": [
-      "bigquery.dataPolicies.maskedGet"
-    ],
     "roles/billing.viewer": [
       "billing.accounts.get",
       "billing.accounts.getCarbonInformation",
