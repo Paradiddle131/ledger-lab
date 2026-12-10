@@ -526,9 +526,9 @@ def holds_no_figure(
     references: Sequence[integrity.Reference], citations: Sequence[Citation]
 ) -> bool:
     """The persona's rows hold no figure behind the reply: every cell it cites is null, or it
-    cites none and every run returned no rows."""
+    cites none and every run returned no rows. Called only after `integrity.check` passed."""
     if not references:
-        return bool(citations) and not any(c.rows for c in citations)
+        return not any(c.rows for c in citations)
     runs = {c.query: c for c in citations}
     return all(
         runs[r.query].rows[r.row - 1][runs[r.query].columns.index(r.column)] is None

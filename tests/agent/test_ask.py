@@ -201,7 +201,8 @@ BY_CLASS = "paid-over-award-by-break-class"
 def test_a_grouped_query_that_returns_no_rows_gets_an_abstention(
     as_persona: AsPersona, scripted: Model, audit: Audit
 ) -> None:
-    answer = ask(UK, load_context()[BY_CLASS].question, as_persona=as_persona, audit=audit)
+    question = load_context()[BY_CLASS].question
+    answer = ask(UK, question, as_persona=as_persona, audit=audit, model=scripted)
     assert values(answer) == []
     assert answer.text == ask_module.NO_ROWS
     assert records(audit) == [("abstained", None, 1)]

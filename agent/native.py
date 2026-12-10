@@ -114,7 +114,7 @@ class NativeAnswer:
 
     @property
     def answered(self) -> bool:
-        """The last query settled with a non-null cell and the agent gave a final text."""
+        """The audit's outcome and the BigQuery eval's shown result both read this one rule."""
         figure = any(cell is not None for row in self.rows for cell in row)
         return self.settled and figure and bool(self.text)
 
