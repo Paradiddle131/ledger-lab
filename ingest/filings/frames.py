@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
-from ingest.filings.facts import CONCEPTS, FilingsError, companies
+from ingest.filings.facts import FilingsError, companies
 from ingest.scrub import parquet_from_csv
 
 SET = "sec-revenue-frames"
@@ -34,8 +34,8 @@ def frames(files: Mapping[str, bytes], ciks: Iterable[str]) -> list[dict[str, An
     rows = []
     for url, raw in files.items():
         named = FRAME.fullmatch(urlsplit(url).path)
-        if named is None or named["concept"] not in CONCEPTS:
-            raise FilingsError(f"{url}: not an annual USD revenue frame")
+        if named is None:
+            raise FilingsError(f"{url}: not a frame")
         rows += [
             {
                 "cik": str(fact["cik"]),

@@ -35,7 +35,6 @@ periods as (
 select
     periods.*,
     frames.value as regulator_value,
-    frames.accession_number as regulator_accession_number,
     frames.value - periods.platform_value as difference,
     periods.original_value <> periods.platform_value as is_restated,
     case

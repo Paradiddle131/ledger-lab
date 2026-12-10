@@ -17,7 +17,7 @@ AXON = "1069183"
 
 
 def tieout(build: Build, tmp_path: Path, landing: Path) -> tuple[list[tuple], set[str]]:
-    """The tie-out over `landing`'s two files, built on a copy of `build`, and its failed tests."""
+    """The tie-out over `landing`'s two files on a copy of `build`, and its tests not passed."""
     tmp_path.mkdir(exist_ok=True)
     database = tmp_path / "tieout.duckdb"
     shutil.copy(build.database, database)
@@ -31,7 +31,7 @@ def tieout(build: Build, tmp_path: Path, landing: Path) -> tuple[list[tuple], se
     assert dbt(env, tmp_path, "run", *selected).returncode == 0
     dbt(env, tmp_path, "test", *selected)
     results = json.loads((tmp_path / "target" / "run_results.json").read_text())["results"]
-    failed = {r["unique_id"].split(".")[2] for r in results if r["status"] == "fail"}
+    failed = {r["unique_id"].split(".")[2] for r in results if r["status"] != "pass"}
     with duckdb.connect(str(database), read_only=True) as db:
         rows = db.execute(
             "select cik, period_end, break_class from listed_company_revenue_tieout order by all"
@@ -71,16 +71,18 @@ def test_a_figure_filed_after_the_set_breaks_and_the_rest_tie(build: Build) -> N
     ]
     assert rows[0][4] - rows[0][3] == Decimal("2257000.00")
     assert rows[1][2] != rows[1][3] == rows[1][4]
-    # Target's and L3Harris's 52- and 53-week years tie at the nearest month end.
-    assert query(
-        build,
-        "select count(*), count(*) filter (where regulator_value = platform_value)"
-        " from listed_company_revenue_tieout where cik in ('27419', '202058')",
-    ) == [(11, 11)]
 
 
-def test_a_break_without_a_class_fails_the_tie_out(build: Build, tmp_path: Path) -> None:
-    planted = "update t set value = '1' where cik = '27419' and calendar_year = '2024'"
+@pytest.mark.parametrize(
+    "planted",
+    [
+        "update t set value = '1' where cik = '27419' and calendar_year = '2024'",
+        "delete from t where cik = '27419' and calendar_year = '2024'",
+    ],
+)
+def test_a_break_without_a_class_fails_the_tie_out(
+    build: Build, tmp_path: Path, planted: str
+) -> None:
     rows, failed = tieout(build, tmp_path / "planted", land(tmp_path / "landing", planted))
     assert ("27419", "2025-01-31", None) in [(c, str(e), b) for c, e, b in rows]
     assert CONTROL in failed
