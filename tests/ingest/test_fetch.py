@@ -656,6 +656,49 @@ def test_a_set_step_may_land_one_file_per_member(
     assert everything_under(landing) == landed
 
 
+@pytest.fixture
+def events(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Where fetches send their lineage events."""
+    sent = tmp_path / "lineage.jsonl"
+    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__TYPE", "file")
+    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__LOG_FILE_PATH", str(sent))
+    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__APPEND", "true")
+    return sent
+
+
+def test_a_set_fetch_sends_each_verified_download_in_and_each_landed_file_out(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    events: Path,
+) -> None:
+    site.files["/second.csv"] = FILE.upper()
+    monkeypatch.setitem(
+        fetch.SET_STEPS, "spend", lambda files: {"spend-1": b"one", "spend-2": b"two"}
+    )
+    write_sources(
+        **{
+            "spend-1": entry(f"{site.base}/file.csv", sha256(FILE), names_people=True),
+            "spend-2": entry(f"{site.base}/second.csv", sha256(FILE.upper()), names_people=True),
+        }
+    )
+    fetch.fetch_set("spend", landing)
+    [sent] = [json.loads(line) for line in events.read_text().splitlines()]
+    assert sent["job"]["name"] == "fetch.spend"
+    assert [(i["name"], i["facets"]["checksum"]["sha256"]) for i in sent["inputs"]] == [
+        ("/file.csv", sha256(FILE)),
+        ("/second.csv", sha256(FILE.upper())),
+    ]
+    assert [
+        (o["namespace"], o["name"], o["facets"]["symlinks"]["identifiers"][0]["name"])
+        for o in sent["outputs"]
+    ] == [
+        (landing.resolve().as_uri(), "spend-1", "landed.spend_1"),
+        (landing.resolve().as_uri(), "spend-2", "landed.spend_2"),
+    ]
+
+
 @pytest.mark.parametrize("failing", ["first", "second"])
 def test_files_that_fail_to_land_together_leave_the_old_ones_as_they_were(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
@@ -999,3 +1042,31 @@ def test_a_landing_of_another_scheme_is_refused_not_taken_for_a_folder(
     monkeypatch.setenv("LEDGER_LAB_LANDING", value)
     with pytest.raises(fetch.FetchError, match="a local folder or gs://"):
         fetch.landing()
+
+
+def test_a_fetch_sends_its_verified_download_in_and_its_landed_file_out(
+    site: Site, landing: Path, write_sources: Callable[..., Path], events: Path
+) -> None:
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
+    fetch.fetch("payments", landing)
+    [sent] = [json.loads(line) for line in events.read_text().splitlines()]
+    assert [(i["name"], i["facets"]["checksum"]["sha256"]) for i in sent["inputs"]] == [
+        ("/file.csv", sha256(FILE))
+    ]
+    assert [
+        (o["name"], o["facets"]["symlinks"]["identifiers"][0]["name"]) for o in sent["outputs"]
+    ] == [("payments", "landed.payments")]
+
+
+def test_a_lineage_transport_that_fails_stops_no_fetch(
+    site: Site,
+    landing: Path,
+    write_sources: Callable[..., Path],
+    events: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
+    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__LOG_FILE_PATH", str(events.parent / "no" / "x"))
+    assert fetch.fetch("payments", landing).read_bytes() == FILE
+    assert "lineage: not sent" in capsys.readouterr().err

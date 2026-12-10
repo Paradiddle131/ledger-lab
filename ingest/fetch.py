@@ -20,7 +20,7 @@ import httpx
 import yaml
 from jsonschema import Draft202012Validator
 
-from ingest import StepError
+from ingest import StepError, lineage
 from ingest.bucket import Bucket, BucketError, is_bucket
 from ingest.chicago import together
 from ingest.ecb import rates
@@ -112,6 +112,11 @@ def work_folder() -> Path | None:
         return None
     place.mkdir(parents=True, exist_ok=True)
     return place
+
+
+def location(landing: Path | Bucket) -> str:
+    """The landing as lineage names it."""
+    return f"gs://{landing.root}" if isinstance(landing, Bucket) else landing.resolve().as_uri()
 
 
 def landed(place: Path | Bucket, name: str) -> bool:
@@ -290,7 +295,9 @@ def fetch(name: str, landing: Path | Bucket) -> Path | str:
             out = raw
         else:
             raise FetchError(f"{name}: a streamed download needs a step")
-    return land_files(name, landing, {name: out})[0]
+    [landed] = land_files(name, landing, {name: out})
+    lineage.fetched(name, {str(request_url(entry)): entry["sha256"]}, location(landing), [name])
+    return landed
 
 
 @overload
@@ -319,10 +326,13 @@ def fetch_set(name: str, landing: Path | Bucket) -> list[Path] | list[str]:
         }
         out = run_step(name, SET_STEPS[name], files)
     if isinstance(out, bytes):
-        return land_files(name, landing, {name: out})
-    if not set(out) <= set(members):
+        out = {name: out}
+    elif not set(out) <= set(members):
         raise FetchError(f"{name}: its step names a file that is no member of the set")
-    return land_files(name, landing, out)
+    files = land_files(name, landing, out)
+    downloads = {url: sources[member]["sha256"] for url, member in urls.items()}
+    lineage.fetched(name, downloads, location(landing), list(out))
+    return files
 
 
 def main(argv: list[str]) -> int:
