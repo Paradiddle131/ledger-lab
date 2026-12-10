@@ -1,5 +1,5 @@
 {
-  "source": "The permissions each predefined role holds, as Google's IAM roles reference lists them, copied from the iam-dataset project's daily export of it (gcp/role_permissions.json): the roles the access rules grant, data owner, which the agent's custom builder role is drawn from, and the project and billing-account roles access/review.yaml records as granted to the agent account by hand. Re-record when a role is added here or Google changes one.",
+  "source": "The permissions each predefined role holds, as Google's IAM roles reference lists them, copied from the iam-dataset project's daily export of it (gcp/role_permissions.json): the roles the access rules grant, the audit heads bucket's two roles, data owner, which the agent's custom builder role is drawn from, and the project and billing-account roles access/review.yaml records as granted to the agent account by hand. Re-record when a role is added here or Google changes one.",
   "roles": {
     "roles/bigquery.dataEditor": [
       "bigquery.config.get",
@@ -364,6 +364,28 @@
       "serviceusage.services.listDependentServices",
       "serviceusage.services.use",
       "serviceusage.values.test"
+    ],
+    "roles/storage.objectCreator": [
+      "orgpolicy.policy.get",
+      "resourcemanager.projects.get",
+      "resourcemanager.projects.list",
+      "storage.folders.create",
+      "storage.managedFolders.create",
+      "storage.multipartUploads.abort",
+      "storage.multipartUploads.create",
+      "storage.multipartUploads.listParts",
+      "storage.objects.create",
+      "storage.objects.createContext"
+    ],
+    "roles/storage.objectViewer": [
+      "resourcemanager.projects.get",
+      "resourcemanager.projects.list",
+      "storage.folders.get",
+      "storage.folders.list",
+      "storage.managedFolders.get",
+      "storage.managedFolders.list",
+      "storage.objects.get",
+      "storage.objects.list"
     ]
   }
 }

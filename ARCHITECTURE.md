@@ -1,7 +1,6 @@
 # Architecture
 
 ledger-lab turns real public spending records into governed data products, and puts an AI data agent in front of them that answers only what the asker may see.
-This page maps the parts, the data flow and the design rules.
 Decisions live on the tracker and in pull requests.
 
 ## Data flow
@@ -74,7 +73,7 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 
 The model is scripted for tests, or a free hosted model; `agent/model.py` refuses anything else.
 A native mode asks BigQuery's own data agent on the persona's token, as the comparison.
-Evals in `agent/evals/` play a golden set and adversarial cases through the same path and keep each run for reports.
+Evals in `agent/evals/` play a golden set and adversarial cases through the same path; each run is kept, its log heads anchored where the agent can only create (`agent/anchor.py`).
 
 ## Rules that shape the design
 

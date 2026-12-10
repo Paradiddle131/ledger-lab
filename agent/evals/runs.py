@@ -24,7 +24,7 @@ from typing import Any
 import httpx
 import yaml
 
-from agent import ask, hosted, tracing
+from agent import anchor, ask, hosted, tracing
 from agent.ask import Audit
 from agent.audit import FileLog, read_log, verify_chain
 from agent.evals import adversarial, keep, on_bigquery, score
@@ -511,6 +511,12 @@ def run_evals(
         except (ValueError, httpx.HTTPError) as error:
             texts.append(f"golden score not traced: {type(error).__name__}")
     kept_fault = False
+    try:
+        if (head := anchor.anchor(run.path, environ)) is not None:
+            texts.append(f"audit heads anchored as {head}")
+    except anchor.AnchorError as error:
+        kept_fault = True
+        texts.append(f"audit heads not anchored: {error}")
     try:
         if (name := keep.keep(run.path, environ)) is not None:
             texts.append(f"kept in the eval runs bucket as {name}")

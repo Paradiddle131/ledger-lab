@@ -320,6 +320,8 @@ def test_the_access_rules_grant_exactly_these_and_the_fences_their_own() -> None
         ("google_pubsub_topic_iam_member", "agent_reads_budget_topic"),
         ("google_storage_bucket_iam_member", "agent_lands_objects"),
         ("google_storage_bucket_iam_member", "agent_keeps_eval_runs"),
+        ("google_storage_bucket_iam_member", "agent_anchors_heads"),
+        ("google_storage_bucket_iam_member", "agent_reads_heads"),
     }
     assert set(found) == set(ACCESS_GRANTS) | fences
     for key, (for_each, role, member) in ACCESS_GRANTS.items():
