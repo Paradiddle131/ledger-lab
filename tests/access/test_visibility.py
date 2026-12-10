@@ -1546,15 +1546,15 @@ LANDED_PROVEN = {
     },
 }
 # Apart, a reader is given only groups of two or more other entities.
-CHICAGO_READER = {"group_totals": (34, 1, 14, 0), "group_totals_left_out": (6, 1, 0, 0)}
+CHICAGO_READER = {"group_totals": (22, 1, 26, 0), "group_totals_left_out": (6, 1, 0, 0)}
 LANDED_ISOLATING = {
     "accountant-chicago": CHICAGO_READER,
     "accountant-uk-transport": {
-        "group_totals": (0, 35, 12, 2),
+        "group_totals": (0, 23, 24, 2),
         "group_totals_left_out": (0, 7, 0, 0),
     },
     "accountant-nl-government": {
-        "group_totals": (1, 34, 2, 12),
+        "group_totals": (1, 22, 2, 24),
         "group_totals_left_out": (1, 6, 0, 0),
     },
     "approver": CHICAGO_READER,
@@ -1595,10 +1595,10 @@ def test_every_persona_sees_its_matrix_over_the_landed_build(
     assert isolating == LANDED_ISOLATING
     # Given at one entity apart; the Dutch accountant's own share is budget lines.
     assert isolated == {
-        "accountant-chicago": Counter({"alone": 2, "less own": 14}),
-        "approver": Counter({"alone": 2, "less own": 14}),
-        "accountant-uk-transport": Counter({"alone": 42, "less own": 12}),
-        "accountant-nl-government": Counter({"alone": 40, "less a share from the source": 2}),
+        "accountant-chicago": Counter({"alone": 2, "less own": 26}),
+        "approver": Counter({"alone": 2, "less own": 26}),
+        "accountant-uk-transport": Counter({"alone": 30, "less own": 24}),
+        "accountant-nl-government": Counter({"alone": 28, "less a share from the source": 2}),
     }
     assert {p: sum(c.values()) for p, c in isolated.items()} == {
         p: n

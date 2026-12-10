@@ -319,7 +319,7 @@ def test_each_listed_company_is_a_vendor_matched_to_its_own_legal_entity(tmp_pat
     from tests.models.dbt_build import dbt
 
     landing = fetch.landing_path().resolve()
-    for name in ("chicago-contracts", "chicago-payments", "uk-transport-spend-2025", REGISTER):
+    for name in ("chicago-contracts", "chicago-payments", "uk-transport-spend", REGISTER):
         landed_file(name)
     env = {k: v for k, v in os.environ.items() if k != "LEDGER_LAB_GCP_PROJECT"} | {
         "LEDGER_LAB_LANDING": str(landing),

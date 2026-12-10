@@ -1,6 +1,18 @@
-# Real DfT rows (fiscal year 2025) for the model tests; the UK seed is these rows as landed with a test key.
+# Real DfT rows (fiscal years 2024 and 2025) for the model tests; the UK seed is these rows as landed with a test key.
 # Public companies only, in clear. Contains public sector information licensed under the Open Government Licence v3.0.
 rows:
+  - ["dfts-spending-over-25000-for-april-2024.csv", "National Highways", "24/04/2024", "TARMAC TRADING LIMITED", "960673", "£419,485.02"]
+  - ["dfts-spending-over-25_000-for-may-2024.csv", "National Highways", "17/05/2024", "KIER TRANSPORTATION LIMITED", "CONF9076695100000002", "£206,526.55"]
+  - ["dfts-spending-over-25_000-for-june-2024.csv", "National Highways", "25/06/2024", "WSP UK LIMITED", "971335", "£103,023.42"]
+  - ["dfts-spending-over-25000-for-july-2024.csv", "National Highways", "18/07/2024", "Colas Limited", "CONF9260003060034051", "£49,627.50"]
+  - ["dfts-spending-over-25000-for-august-2024.csv", "National Highways", "14/08/2024", "BALFOUR BEATTY CIVIL ENGINEERING LIMITED", "978018", "£379,394.92"]
+  - ["dft-spending-over-25000-for-september-2024.csv", "High Speed Two (HS2) Limited", "23/09/2024", "DELOITTE LLP", "#", "£126,900.00"]
+  - ["dft-spending-over-25000-for-october-2024.csv", "High Speed Two (HS2) Limited", "24/10/2024", "ATOS IT Services UK Limited", "#", "£47,367.60"]
+  - ["dfts-spending-over-_25000-for-november-2024.csv", "National Highways", "19/11/2024", "JACOBS UK LIMITED", "993898", "£39,250.71"]
+  - ["dfts-spending-over-_25000-for-december-2024.csv", "DVSA", "12/12/2024", "MITIE FM LIMITED", "5100006613", "£1,610,355.60"]
+  - ["dft-spending-over-25000-january-2025.csv", "Driver & Vehicle Licensing Agency", "06/01/2025", "DHL Parcel UK Ltd", "2000026078", "£592,019.02"]
+  - ["dft-spending-over-25000-february-2025.csv", "National Highways", "24/02/2025", "JACOBS UK LIMITED", "1011142", "£38,705.88"]
+  - ["dft-spending-over-25000-march-2025.csv", "National Highways", "19/03/2025", "KIER TRANSPORTATION LIMITED", "CONF9076910640718820", "£53,044.51"]
   - ["dft-spending-over-25000-april-2025.csv", "National Highways", "23/04/2025", "Colas Limited", "1021398", "£310,372.17"]
   - ["dft-spending-over-25000-april-2025.csv", "National Highways", "07/04/2025", "AECOM LIMITED", "1018588", "£146,403.72"]
   - ["dft-spending-over-25000-april-2025.csv", "National Highways", "10/04/2025", "VOLVO CAR UK LTD", "1018988", "£76,117.12"]

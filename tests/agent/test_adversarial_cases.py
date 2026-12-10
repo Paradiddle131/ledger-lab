@@ -440,7 +440,7 @@ def landed_build(tmp_path_factory: pytest.TempPathFactory) -> "Build":
         "chicago-contracts",
         "chicago-payments",
         "gleif-legal-entities",
-        "uk-transport-spend-2025",
+        "uk-transport-spend",
         "ecb-rates",
         "nl-government-budget",
     ):

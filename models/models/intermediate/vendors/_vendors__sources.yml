@@ -14,8 +14,8 @@ sources:
         identifier: chicago_contracts
       - name: chicago-payments
         identifier: chicago_payments
-      - name: uk-transport-spend-2025
-        identifier: uk_transport_spend_2025
+      - name: uk-transport-spend
+        identifier: uk_transport_spend
       - name: gleif-legal-entities
         identifier: gleif_legal_entities
       - name: erp-journal-lines

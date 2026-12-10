@@ -9,7 +9,7 @@ models:
       what its figure is (`basis`): the City of Chicago all its payments, split into direct
       vouchers, dated contract payments and yearly roll-ups, since its dated rows are almost all
       direct vouchers before 2025 and mostly contract payments from then on; the UK Department for
-      Transport only its payments over £25,000 and only for fiscal 2025; the Dutch central
+      Transport only its payments over £25,000 and only for fiscal 2024 and 2025; the Dutch central
       government no payments at all but its gross cash-expenditure outturn for a year, the whole
       State's budget, so the scales differ by orders of magnitude. A group total for a span is the
       sum of the rows of that span across entities, and is only as comparable as their bases: a

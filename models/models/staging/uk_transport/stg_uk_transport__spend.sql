@@ -11,4 +11,4 @@ select
     {{ dbt.safe_cast('amount', dbt.type_numeric()) }} as amount,
     supplier,
     transaction_number
-from {{ landed_or_sample('landing', 'uk-transport-spend-2025', 'uk_transport_spend_sample') }}
+from {{ landed_or_sample('landing', 'uk-transport-spend', 'uk_transport_spend_sample') }}
