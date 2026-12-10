@@ -28,7 +28,7 @@ def drill(warehouse: Path, folder: Path, say: Callable[[str], None]) -> list[str
     fsync = os.fsync
 
     def disk_full(fd: int) -> None:
-        if os.readlink(f"/proc/self/fd/{fd}") == str(log.path):
+        if os.path.samestat(os.fstat(fd), os.stat(log.path)):
             raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
         fsync(fd)
 
