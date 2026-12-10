@@ -655,9 +655,13 @@ def test_no_hand_granted_custom_role_mints_tokens_sets_access_or_moves_a_fence(
     [
         ("roles/bigquery.dataOwner", {"bigquery.datasets.setIamPolicy"}),
         ("roles/iam.serviceAccountTokenCreator", {"<no recorded permission list>"}),
+        ("roles/example.budgetEditor", {"billing.budgets.update"}),
     ],
 )
-def test_a_role_that_sets_access_or_is_unrecorded_is_refused(role: str, refused: set[str]) -> None:
+def test_a_role_that_sets_access_moves_a_fence_or_is_unrecorded_is_refused(
+    role: str, refused: set[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(RECORDED, "roles/example.budgetEditor", ["billing.budgets.update"])
     assert refused <= refused_permissions(role)
 
 
