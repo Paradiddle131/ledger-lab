@@ -45,10 +45,8 @@ Reference data: ECB euro rates, the GLEIF register (to tell organisations from p
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation records no approver and takes the requester's yes) | the session and audit log; PostgreSQL and the ERP (Odoo) in the stack |
 | `operations/` | release manifest and eval gate, incident drills, evidence pack | data and a check |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
-| `platform/` | GCP definitions (OpenTofu), container stack, cost and project checks | GCP free tier; Docker |
+| `platform/` | GCP definitions (OpenTofu), container stack with its Airflow DAGs (`platform/dags/`), cost and project checks | GCP free tier; Docker |
 | `tests/` | pytest suites for the above | the session |
-
-Planned and not built: the orchestrator (Airflow).
 
 ## Two engines, one model
 
