@@ -32,6 +32,7 @@ from ingest.uk_transport.spend import (
     SET,
     SpendError,
     decoded,
+    leading,
     profile,
     step,
     transaction_hasher,
@@ -541,6 +542,23 @@ def test_the_departments_own_bodies_are_known_organisations(tmp_path: Path) -> N
     assert landed[0]["item_text"] == "Maritime and Coastguard"
 
 
+def test_a_name_leading_a_clear_supplier_is_clear_and_one_inside_it_hashes_the_holder(
+    tmp_path: Path,
+) -> None:
+    april = served(
+        person_row(supplier="Example Rail", number="4400121"),
+        person_row(supplier="EXAMPLE RAIL LTD", number="4400122"),
+        person_row(),
+        person_row(supplier="Ealing Jane Example Ltd", number="4400124"),
+        person_row(supplier="EALING JANE EXAMPLES LTD", number="4400125"),
+    )
+    bare, holder, person, inside, longer = rows(land(tmp_path, {"2025-04": april}), "2025-04")
+    assert (bare["supplier"], holder["supplier"]) == ("Example Rail", "EXAMPLE RAIL LTD")
+    assert str(person["supplier"]).startswith("person:")
+    assert str(inside["supplier"]).startswith("person:")
+    assert longer["supplier"] == "EALING JANE EXAMPLES LTD", "a longer word is another name"
+
+
 def test_a_supplier_the_register_vouches_for_lands_in_clear_and_a_person_stays_hashed(
     tmp_path: Path,
 ) -> None:
@@ -611,15 +629,15 @@ def squash(text: str) -> tuple[str, set[int]]:
     return squashed, starts
 
 
-def named_in(cell: str, spellings: set[str]) -> bool:
-    """A spelling of 5 or more characters starting where a word starts; a shorter one only as a
-    whole word."""
+def named_in(cell: str, spellings: set[str], whole: bool = False) -> bool:
+    """A spelling of 5 or more characters starting where a word starts; a shorter one, or any
+    when `whole`, only as whole words."""
     squashed, starts = squash(cell)
     ends = {*starts, len(squashed)}
     for spelling in spellings:
         at = squashed.find(spelling)
         while at != -1:
-            if at in starts and (len(spelling) >= 5 or at + len(spelling) in ends):
+            if at in starts and (len(spelling) >= 5 and not whole or at + len(spelling) in ends):
                 return True
             at = squashed.find(spelling, at + 1)
     return False
@@ -696,36 +714,29 @@ def test_no_hashed_supplier_is_named_anywhere_in_the_landed_set(real: tuple) -> 
         spellings |= {squash(name)[0], squash(" ".join(reversed(words)))[0]}
     spellings.discard("")
     found: dict[str, int] = {}
-    inside_clear_suppliers = 0
     for row in landed:
         for column in COLUMNS[2:]:
             cell = row[column]
             if cell is None or cell.startswith(("person:", "id:")):
                 continue
-            if named_in(cell, spellings):
-                if column == "supplier":
-                    inside_clear_suppliers += 1
-                else:
-                    found[column] = found.get(column, 0) + 1
-    print(
-        f"{len(hashed_names)} names hashed, {len(hashed_refs)} references hashed; clear"
-        f" suppliers containing a hashed name: {inside_clear_suppliers}"
-    )
+            if column == "supplier" and cell in BODIES:
+                continue
+            if named_in(cell, spellings, whole=column == "supplier"):
+                found[column] = found.get(column, 0) + 1
+    print(f"{len(hashed_names)} names hashed, {len(hashed_refs)} references hashed")
     assert found == {}
     assert {(r["entity"], r["transaction_number"].strip()) for r in landed} & hashed_refs == set()
     assert {normalise(n) for n in hashed_names} & {
         normalise(r["supplier"]) for r in landed
     } == set()
     register = Register.landed()
-    vouched = {
-        r["supplier"]
-        for r in landed
-        if not r["supplier"].startswith("person:")
-        and r["supplier"] != "REDACTED"
-        and not is_organisation(r["supplier"], BODIES)
-    }
-    print(f"{len(vouched)} clear suppliers on the register's word alone")
-    assert {n for n in vouched if not register.vouches(n) or person_shaped(n)} == set()
+    shown = {r["supplier"] for r in landed} - {"REDACTED"}
+    shown -= {s for s in shown if s.startswith("person:")}
+    organisations = {s for s in shown if is_organisation(s, BODIES)}
+    vouched = {n for n in shown - organisations if register.vouches(n) and not person_shaped(n)}
+    led = leading(shown - organisations - vouched, organisations | vouched)
+    print(f"{len(vouched)} clear suppliers on the register's word, {len(led)} leading one")
+    assert shown - organisations - vouched - led == set()
 
 
 @pytest.mark.landed
@@ -759,11 +770,11 @@ def test_no_clear_transaction_number_is_one_a_hashed_row_carries(real: tuple) ->
     }
     print("UK transaction numbers:", counts)
     assert counts == {
-        "clear": 34_835,
-        "keyed": 23_353,
-        "keyed on organisation rows": 425,
+        "clear": 36_476,
+        "keyed": 21_712,
+        "keyed on organisation rows": 464,
         "placeholder": 5_046,
-        "placeholder on hidden rows": 1_553,
+        "placeholder on hidden rows": 1_374,
         "clear numbers a hidden row of their body carries": 0,
         "clear numbers another body's hidden row carries": 332,
         "hidden rows with a clear number": 0,

@@ -15,7 +15,7 @@ import yaml
 from ingest.entities import REGISTER, Register, match_key
 from ingest.fetch import landing_path
 from ingest.individuals import is_organisation
-from ingest.uk_transport.spend import BODIES
+from ingest.uk_transport.spend import BODIES, leading
 from tests.models.dbt_build import HASHED, SAMPLE, SEEDS, Build, built, dbt, query
 
 SOURCES = ("chicago-contracts", "chicago-payments", "uk-transport-spend")
@@ -157,19 +157,21 @@ def test_the_real_landing_matches_the_sample_and_every_vouched_name(tmp_path: Pa
     )
     print("names and rows by entity and rule:", by_rule)
     register = Register.landed()
-    clear = [
-        (name, rule)
-        for name, status, rule in query(
-            build,
-            "select vendor_name, match_status, match_rule from vendor_entity"
-            " where match_status <> 'hashed' and vendor_name <> 'REDACTED'",
-        )
-        if not is_organisation(name, BODIES)
-    ]
-    print("names in clear on the register's word alone:", len(clear))
+    shown = query(
+        build,
+        "select vendor_name, match_rule from vendor_entity"
+        " where match_status <> 'hashed' and vendor_name <> 'REDACTED'",
+    )
+    organisations = {name for name, _ in shown if is_organisation(name, BODIES)}
+    clear = [(name, rule) for name, rule in shown if register.vouches(name)]
+    vouched = organisations | {name for name, _ in clear}
+    led = {name for name, _ in shown} - vouched
+    print("names in clear on the register's word alone:", len(clear), "leading one:", len(led))
     assert clear, "the register vouches for some names"
-    assert all(register.vouches(name) for name, _ in clear), "no clear name lacks evidence"
-    assert {rule for _, rule in clear} == {"exact"}, "the model finds each vouching record"
+    assert leading(led, vouched) == led, "no clear name lacks evidence"
+    assert {rule for name, rule in clear if name not in organisations} == {"exact"}, (
+        "the model finds each vouching record"
+    )
     names = [
         str(n)
         for (n,) in query(
