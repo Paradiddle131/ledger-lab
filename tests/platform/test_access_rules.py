@@ -36,7 +36,6 @@ CLEAR = "roles/datacatalog.categoryFineGrainedReader"
 OWNER = "roles/bigquery.dataOwner"
 VIEWER = "roles/datacatalog.viewer"
 BUILDER = "${google_project_iam_custom_role.warehouse_builder.name}"
-FUNCTION_BUILDER = "${google_project_iam_custom_role.function_builder.name}"
 QUERY_RUNNER = "${google_project_iam_custom_role.query_runner.name}"
 ROW_PUBLISHER = "${google_project_iam_custom_role.row_publisher.name}"
 # Who reads every tag in clear; pinned here, so widening it is a reviewed change.
@@ -339,12 +338,6 @@ DATASET_ACCESS = {
         BUILDER,
         "${data.google_service_account.agent.email}",
     ),
-    "agent_builds_functions": (
-        None,
-        DATASET.format('"intermediate"'),
-        FUNCTION_BUILDER,
-        "${data.google_service_account.agent.email}",
-    ),
     "persona_reads_product": (
         "${local.dataset_grants}",
         DATASET.format("each.value.dataset"),
@@ -506,7 +499,6 @@ def test_only_the_query_builder_row_publisher_and_fence_item_reader_roles_are_cu
     assert custom == {
         "query_runner",
         "warehouse_builder",
-        "function_builder",
         "row_publisher",
         "topic_reader",
         "account_reader",
@@ -660,10 +652,7 @@ def test_the_builder_role_grants_no_access_deletes_no_dataset_and_moves_no_fence
     assert builder.isdisjoint(FENCE_PERMISSIONS)
 
 
-def test_only_the_function_builder_builds_functions_and_only_on_the_intermediate_dataset() -> None:
-    functions = custom_role("function_builder")
-    routines = {p for p in RECORDED[OWNER] if p.startswith("bigquery.routines.")}
-    assert functions == routines - {"bigquery.routines.updateTag"}
+def test_the_agent_builds_no_function_as_the_models_define_none() -> None:
     assert not {p for p in custom_role("warehouse_builder") if p.startswith("bigquery.routines.")}
 
 

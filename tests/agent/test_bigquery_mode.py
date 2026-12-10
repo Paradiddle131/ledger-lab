@@ -510,13 +510,7 @@ def test_no_dataset_the_agents_queries_name_is_granted_to_the_agent_account() ->
             "${google_bigquery_dataset.warehouse[each.key].dataset_id}",
             "${google_project_iam_custom_role.warehouse_builder.name}",
             "${data.google_service_account.agent.email}",
-        ),
-        "agent_builds_functions": (
-            None,
-            '${google_bigquery_dataset.warehouse["intermediate"].dataset_id}',
-            "${google_project_iam_custom_role.function_builder.name}",
-            "${data.google_service_account.agent.email}",
-        ),
+        )
     }
     views = set(expected_purpose_datasets().values()) | set(expected_aggregate_datasets().values())
     catalogues = load_catalogues()
