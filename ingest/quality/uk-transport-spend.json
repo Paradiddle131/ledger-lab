@@ -6,12 +6,12 @@
       "files": 24,
       "months": 24,
       "bodies": 11,
-      "hidden_rows": 24481,
-      "hashed_suppliers": 1431,
+      "hidden_rows": 22622,
+      "hashed_suppliers": 1365,
       "redacted_rows": 117,
       "placeholder_references": 5046,
-      "hashed_references_on_clear_rows": 425,
-      "identical_copies": 154
+      "hashed_references_on_clear_rows": 464,
+      "identical_copies": 146
     },
     "names": [
       "expense_type",

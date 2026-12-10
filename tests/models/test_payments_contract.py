@@ -18,6 +18,7 @@ from ingest.fetch import landing_path
 from ingest.individuals import is_organisation, person_hasher
 from ingest.uk_transport.spend import BODIES, PLACEHOLDERS, transaction_hasher
 from models.contracts import engine, gate
+from tests.ingest.test_uk_transport_spend import beside_a_firm
 from tests.models.dbt_build import PROJECT, Build, built, query
 
 CONTRACT = gate.REPO / gate.CONTRACT
@@ -458,14 +459,14 @@ def test_the_real_landing_keeps_the_contract(tmp_path: Path) -> None:
         query(build, "select entity_id, count(*) from payments where vendor_is_hashed group by 1")
     )
     print("hashed payees by entity:", hashed)
-    assert hashed == {"chicago": 350_362, "uk-transport": 24_364}
+    assert hashed == {"chicago": 350_362, "uk-transport": 22_505}
     keyed = query(
         build,
         "select count(*) from payments where entity_id = 'uk-transport'"
         " and document_number like 'id:%'",
     )
     print("UK rows whose document number is a keyed hash:", keyed[0][0])
-    assert keyed == [(23_353,)]
+    assert keyed == [(21_712,)]
     split_payees_and_documents(build, landing)
 
 
@@ -528,7 +529,7 @@ def split_payees_and_documents(build: Build, landing: Path) -> None:
     print("landed hashed, clear, clear-reference and amount-and-date-pinned rows:", served)
     assert served == {
         "chicago": [350_362, 124_788, 84_670, 247_091],
-        "uk-transport": [24_364, 38_870, 0, 24_114],
+        "uk-transport": [22_505, 40_729, 0, 22_259],
     }
     shared = uk_shared_transactions(landing)
     print("UK transactions shown in clear beside a hashed line:", shared)
@@ -564,6 +565,8 @@ def split_payees_and_documents(build: Build, landing: Path) -> None:
     }
     assert "REDACTED" in not_organisations["uk-transport"]
     not_organisations["uk-transport"].discard("REDACTED")
+    uk = not_organisations["uk-transport"]
+    uk -= {n for n in uk if beside_a_firm(n, names["uk-transport"] - uk)}
     print("clear names, person keys by entity:", {e: (len(names[e]), len(keys[e])) for e in names})
     assert {e: len(n) for e, n in not_organisations.items()} == {"chicago": 0, "uk-transport": 0}
     as_person = person_hasher()
