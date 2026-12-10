@@ -74,7 +74,7 @@ def anchor(folder: Path, env: Mapping[str, str], fs: Any = None) -> str | None:
 
 
 def verify(folder: Path, env: Mapping[str, str], fs: Any = None) -> list[str]:
-    """Check `folder` against every anchor of its run; return their names."""
+    """Check `folder` against every anchor of its run, and that the newest covers every record."""
     root = bucket(env)
     if root is None:
         raise AnchorError("anchors are read only in the lab's own environment")
@@ -93,6 +93,8 @@ def verify(folder: Path, env: Mapping[str, str], fs: Any = None) -> list[str]:
         raise AnchorError(f"{folder.name} has no anchor")
     for anchored in anchors.values():
         check(folder, anchored)
+    if heads(folder) != anchors[max(anchors)]:
+        raise ChainBroken(f"{folder.name} holds records or logs after its newest anchor")
     return list(anchors)
 
 

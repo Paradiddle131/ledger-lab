@@ -98,6 +98,10 @@ def test_a_different_anchor_under_a_taken_name_is_refused(
         pytest.param(lambda log: write(log, ["one", "TWO"]), id="rechained-edit"),
         pytest.param(lambda log: write(log, ["one"]), id="cut-tail"),
         pytest.param(lambda log: log.unlink(), id="removed-log"),
+        pytest.param(lambda log: write(log, ["one", "two", "forged"]), id="appended-tail"),
+        pytest.param(
+            lambda log: write(log.parent.parent / "forged" / "log.jsonl", ["forged"]), id="new-log"
+        ),
     ],
 )
 def test_a_log_rewritten_after_its_anchor_fails_the_check(
@@ -107,7 +111,7 @@ def test_a_log_rewritten_after_its_anchor_fails_the_check(
     anchor.anchor(folder, LAB)
     log = folder / "audit" / "golden" / "log.jsonl"
     rewrite(log)
-    with pytest.raises(ChainBroken, match="audit/golden/log.jsonl"):
+    with pytest.raises(ChainBroken, match="audit/golden/log.jsonl|after its newest anchor"):
         anchor.verify(folder, LAB)
     assert anchor.main([str(folder)]) == 1
 
