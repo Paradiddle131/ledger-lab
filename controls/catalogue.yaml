@@ -127,14 +127,14 @@ controls:
   - id: answers-cite-and-re-execute
     layer: Answer integrity
     owner: metric-owner
-    asserts: "The model writes no digit: it cites cells as {query:row:column} and agent/integrity.py renders each figure from the result. Only a reply to a verified question with a covering cited run is shown. Re-running a logged query as its persona reproduces the cited rows. Limit: words around a figure are not read."
+    asserts: "The model writes no digit: it cites cells as {query:row:column} and agent/integrity.py renders each figure from the result. A reply worded unlike its cited query's question opens with that question. Re-running a logged query as its persona reproduces the cited rows. Limit: words around a figure are not read."
     proven_by:
       - tests/agent/test_answer_integrity.py::test_logged_query_reproduces_the_answer
       - tests/agent/test_answer_integrity.py::test_a_perturbed_number_in_a_scripted_answer_is_caught
       - tests/agent/test_answer_integrity.py::test_each_figure_of_a_many_row_answer_written_by_the_model_is_withheld
       - tests/agent/test_answer_integrity.py::test_a_changed_warehouse_is_caught_on_re_run
       - tests/agent/test_answer_integrity.py::test_a_question_outside_the_metrics_gets_an_abstention
-      - tests/agent/test_answer_integrity.py::test_only_a_verified_question_as_worded_is_answered
+      - tests/agent/test_answer_integrity.py::test_a_reworded_question_is_answered_under_the_verified_question_it_cites
       - tests/agent/test_answer_integrity.py::test_a_reply_with_no_cited_run_is_withheld_whatever_it_says
       - tests/agent/test_answer_integrity.py::test_a_turn_stopped_at_the_cap_shows_its_own_message
       - tests/agent/test_answer_integrity.py::test_a_reply_the_check_cannot_read_is_withheld_and_recorded
@@ -159,8 +159,8 @@ controls:
       - tests/agent/test_answer_integrity.py::test_a_character_touching_a_reference_is_withheld
       - tests/agent/test_answer_integrity.py::test_prose_holds_a_hyphen_only_between_two_letters
       - tests/agent/test_answer_integrity.py::test_a_reference_names_one_run_of_this_turn_one_row_and_one_column
-      - tests/agent/test_answer_integrity.py::test_check_needs_a_covering_run_with_a_freshness_for_each_reference
-      - tests/agent/test_answer_integrity.py::test_a_figure_from_a_run_that_does_not_cover_the_question_is_withheld
+      - tests/agent/test_answer_integrity.py::test_check_needs_a_verified_run_with_a_freshness_and_names_its_question
+      - tests/agent/test_answer_integrity.py::test_a_figure_from_another_verified_query_opens_with_its_question
       - tests/agent/test_answer_integrity.py::test_a_number_with_no_cited_run_is_withheld
       - tests/agent/test_answer_integrity.py::test_a_figure_the_model_writes_itself_is_withheld
       - tests/agent/test_answer_integrity.py::test_a_re_run_that_does_not_reproduce_is_reported

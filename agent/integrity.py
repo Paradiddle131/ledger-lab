@@ -1,7 +1,8 @@
 """Answer integrity: each figure in a reply is a cell of a cited verified query, rendered by code.
 
 The model writes no digit. It refers to a cell as `{query:row:column}`, and `check` replaces each
-reference with that cell's rendering. A reply failing any check is withheld.
+reference with that cell's rendering. A reply failing any check is withheld. A reply to a question
+worded unlike the cited query's opens with the verified question it answers.
 `reproduce` is the caller's to run.
 """
 
@@ -10,7 +11,7 @@ import math
 import re
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from decimal import Decimal
 from pathlib import Path
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
 ENGINE = "duckdb"
 WITHHELD = (
     "No answer is shown: the reply did not give its figures as references to the cells of a"
-    " verified query for this question that ran."
+    " verified query that ran."
 )
 # Row numbers count from 1.
 REFERENCE = re.compile(r"\{([a-z][a-z0-9-]*):([1-9][0-9]{0,8}):([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -336,9 +337,8 @@ def check(
 ) -> Rendered:
     """The reply as `ask` shows and records it, or None with the failures."""
     try:
-        covering = [c for c in citations if same(question, queries[c.query].question)]
-        if not covering:
-            reason = "no cited run is of a verified query of the question"
+        if not any(c.query in queries for c in citations):
+            reason = "no cited run is of a verified query"
             return Rendered(None, (), (Failure(None, None, reason),))
         if not isinstance(text, str) or not text.strip():
             return Rendered(None, (), (Failure(None, None, "the reply holds no text"),))
@@ -346,8 +346,8 @@ def check(
         failures = list(result.failures)
         for reference in result.references:
             (run,) = [c for c in citations if c.query == reference.query]
-            if not any(run is c for c in covering):
-                reason = "the run does not cover the question"
+            if run.query not in queries:
+                reason = "the run is not of a verified query"
                 failures.append(Failure(reference.written, run.query, reason))
             elif run.freshness is None:
                 reason = "the run's citation carries no freshness"
@@ -355,10 +355,26 @@ def check(
         failures += introduced(text, question, citations, queries, untrusted)
         if failures:
             return Rendered(None, result.references, tuple(failures))
-        return result
+        return answering(question, result, citations, queries)
     except Exception as error:  # noqa: BLE001 - a check that raises withholds the reply
         reason = f"the check raised {type(error).__name__}"
         return Rendered(None, (), (Failure(None, None, reason),))
+
+
+def answering(
+    question: str,
+    result: Rendered,
+    citations: Sequence[Citation],
+    queries: Mapping[str, VerifiedQuery],
+) -> Rendered:
+    """`result`, opened with the verified questions of the runs it cites (of every run when it
+    cites none) unless each is `question` as worded."""
+    ran = [r.query for r in result.references] or [c.query for c in citations if c.query in queries]
+    verified = [queries[query].question for query in dict.fromkeys(ran)]
+    if all(same(question, asked) for asked in verified):
+        return result
+    lines = [f"Answering the verified question: {asked}" for asked in verified]
+    return replace(result, text="\n".join([*lines, "", str(result.text)]))
 
 
 def logged(record: Mapping[str, Any], kept: Mapping[str, Sequence[Any]]) -> tuple[Logged, ...]:

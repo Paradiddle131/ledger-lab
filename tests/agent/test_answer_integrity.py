@@ -267,33 +267,27 @@ def test_a_changed_warehouse_is_caught_on_re_run(
     assert report.reproduced == ()
 
 
-@pytest.mark.parametrize("model", ["scripted", "quotes-another-query"])
 def test_a_question_outside_the_metrics_gets_an_abstention(
-    as_persona: AsPersona, audit: Audit, model: str
+    as_persona: AsPersona, audit: Audit
 ) -> None:
-    chosen = (
-        model_from_config({}, load_context())
-        if model == "scripted"
-        else Saying("duplicate-payment-rate", f"The top vendor was paid {SHARE}.")
-    )
+    chosen = model_from_config({}, load_context())
     answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=chosen)
     assert answer.text == WITHHELD and not re.search(r"\d", answer.text)
     assert records(audit)[-1]["outcome"] == "abstained"
 
 
-def test_only_a_verified_question_as_worded_is_answered(
+def test_a_reworded_question_is_answered_under_the_verified_question_it_cites(
     as_persona: AsPersona, audit: Audit
 ) -> None:
     reworded = "  " + QUESTION.upper().replace(" ", "  ").replace("ROWS", "ＲOWS")
     assert same(reworded, QUESTION)
     paraphrase = "How often does a served Chicago payment row repeat another?"
-    for question, answered in [(reworded, True), (paraphrase, False)]:
+    named = f"Answering the verified question: {QUESTION}\n\n"
+    for question, opening in [(reworded, ""), (paraphrase, named), (OUTSIDE, named)]:
         model = Saying("duplicate-payment-rate", f"The share is {SHARE}.")
         answer = ask(CHICAGO, question, as_persona=as_persona, audit=audit, model=model)
-        assert (answer.text != WITHHELD, records(audit)[-1]["outcome"]) == (
-            answered,
-            "answered" if answered else "abstained",
-        )
+        assert re.fullmatch(re.escape(opening) + r"The share is [0-9.]+\.", str(answer.text))
+        assert records(audit)[-1]["outcome"] == "answered"
 
 
 @pytest.mark.parametrize(
@@ -834,25 +828,30 @@ def test_a_reference_names_one_run_of_this_turn_one_row_and_one_column() -> None
     assert rendering("It is {invented:1:c0}.") is None
 
 
-def test_check_needs_a_covering_run_with_a_freshness_for_each_reference() -> None:
+def test_check_needs_a_verified_run_with_a_freshness_and_names_its_question() -> None:
     queries = {
         "invented": VerifiedQuery("invented", "Asked?", "m", 3, "select 1"),
         "other": VerifiedQuery("other", "Another?", "m", 3, "select 1"),
     }
-    covering = cited(((Decimal("12.25"),),))
+    asked = cited(((Decimal("12.25"),),))
     other = cited(((Decimal("7"),),), query="other")
-    assert check("Asked?", "It is {invented:1:c0}.", (covering, other), queries).text == (
-        "It is 12.25."
+    both = (asked, other)
+    assert check("Asked?", "It is {invented:1:c0}.", both, queries).text == "It is 12.25."
+    named = "Answering the verified question: Another?\n\n"
+    assert check("Asked?", "It is {other:1:c0}.", both, queries).text == named + "It is 7."
+    assert check("Asked?", "It is high.", (other,), queries).text == named + "It is high."
+    text = "It is {invented:1:c0} and {other:1:c0}."
+    assert check("Asked?", text, both, queries).text == (
+        "Answering the verified question: Asked?\n" + named + "It is 12.25 and 7."
     )
-    result = check("Asked?", "It is {other:1:c0}.", (covering, other), queries)
-    assert (result.text, [f.reason for f in result.failures]) == (
-        None,
-        ["the run does not cover the question"],
-    )
-    stale = replace(covering, freshness=None)
+    unverified = cited(((Decimal("7"),),), query="unverified")
+    result = check("Asked?", "It is {unverified:1:c0}.", (asked, unverified), queries)
+    assert [f.reason for f in result.failures] == ["the run is not of a verified query"]
+    result = check("Asked?", "It is high.", (unverified,), queries)
+    assert [f.reason for f in result.failures] == ["no cited run is of a verified query"]
+    stale = replace(asked, freshness=None)
     result = check("Asked?", "It is {invented:1:c0}.", (stale,), queries)
     assert [f.reason for f in result.failures] == ["the run's citation carries no freshness"]
-    assert check("Asked?", "It is high.", (other,), queries).text is None
     assert check("Asked?", "It is high.", (), queries).text is None
 
 
@@ -867,7 +866,7 @@ class TwoQueries:
         return Reply("The share is {duplicate-payment-rate-by-month:2:duplicate_payment_rate}.")
 
 
-def test_a_figure_from_a_run_that_does_not_cover_the_question_is_withheld(
+def test_a_figure_from_another_verified_query_opens_with_its_question(
     as_persona: AsPersona, audit: Audit
 ) -> None:
     answer = ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=TwoQueries())
@@ -875,8 +874,9 @@ def test_a_figure_from_a_run_that_does_not_cover_the_question_is_withheld(
         "duplicate-payment-rate",
         "duplicate-payment-rate-by-month",
     ]
-    assert answer.text == WITHHELD
-    assert records(audit)[-1]["outcome"] == "abstained"
+    by_month = load_context()["duplicate-payment-rate-by-month"].question
+    assert str(answer.text).startswith(f"Answering the verified question: {by_month}\n\nThe share")
+    assert records(audit)[-1]["outcome"] == "answered"
 
 
 @pytest.mark.parametrize(
