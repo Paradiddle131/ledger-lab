@@ -656,12 +656,22 @@ def test_a_set_step_may_land_one_file_per_member(
     assert everything_under(landing) == landed
 
 
+@pytest.fixture
+def events(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Where fetches send their lineage events."""
+    sent = tmp_path / "lineage.jsonl"
+    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__TYPE", "file")
+    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__LOG_FILE_PATH", str(sent))
+    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__APPEND", "true")
+    return sent
+
+
 def test_a_set_fetch_sends_each_verified_download_in_and_each_landed_file_out(
     site: Site,
     landing: Path,
     write_sources: Callable[..., Path],
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    events: Path,
 ) -> None:
     site.files["/second.csv"] = FILE.upper()
     monkeypatch.setitem(
@@ -673,10 +683,6 @@ def test_a_set_fetch_sends_each_verified_download_in_and_each_landed_file_out(
             "spend-2": entry(f"{site.base}/second.csv", sha256(FILE.upper()), names_people=True),
         }
     )
-    events = tmp_path / "lineage.jsonl"
-    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__TYPE", "file")
-    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__LOG_FILE_PATH", str(events))
-    monkeypatch.setenv("OPENLINEAGE__TRANSPORT__APPEND", "true")
     fetch.fetch_set("spend", landing)
     [sent] = [json.loads(line) for line in events.read_text().splitlines()]
     assert sent["job"]["name"] == "fetch.spend"
@@ -1036,3 +1042,17 @@ def test_a_landing_of_another_scheme_is_refused_not_taken_for_a_folder(
     monkeypatch.setenv("LEDGER_LAB_LANDING", value)
     with pytest.raises(fetch.FetchError, match="a local folder or gs://"):
         fetch.landing()
+
+
+def test_a_fetch_sends_its_verified_download_in_and_its_landed_file_out(
+    site: Site, landing: Path, write_sources: Callable[..., Path], events: Path
+) -> None:
+    write_sources(payments=entry(f"{site.base}/file.csv", sha256(FILE)))
+    fetch.fetch("payments", landing)
+    [sent] = [json.loads(line) for line in events.read_text().splitlines()]
+    assert [(i["name"], i["facets"]["checksum"]["sha256"]) for i in sent["inputs"]] == [
+        ("/file.csv", sha256(FILE))
+    ]
+    assert [
+        (o["name"], o["facets"]["symlinks"]["identifiers"][0]["name"]) for o in sent["outputs"]
+    ] == [("payments", "landed.payments")]

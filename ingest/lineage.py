@@ -77,11 +77,7 @@ def fetch_event(
             name=file,
             facets={
                 "symlinks": symlinks_dataset.SymlinksDatasetFacet(
-                    identifiers=[
-                        symlinks_dataset.Identifier(
-                            NAMESPACE, f"landed.{file.replace('-', '_')}", "TABLE"
-                        )
-                    ]
+                    identifiers=[symlinks_dataset.Identifier(NAMESPACE, table(file), "TABLE")]
                 )
             },
         )
