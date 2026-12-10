@@ -194,7 +194,7 @@ controls:
     owner: approver
     asserts: "Prompt, model, tools and metric definitions ship and roll back together, and a failed gate blocks the release."
     proven_by: [tests/operations/test_release.py::test_failed_gate_blocks_release]
-    status: not-implemented
+    status: implemented
   - id: breaking-contract-change-stopped
     layer: Change management
     owner: group-controller

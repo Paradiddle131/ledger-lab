@@ -1,0 +1,151 @@
+"""The release unit (`operations/release.py`): the tree is the release its manifest names."""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+from conftest import REPO, load_checked
+
+from agent import hosted
+from agent.evals import runs
+from operations import release
+
+MANIFEST = REPO / "operations" / "release.yaml"
+SCHEMA = REPO / "operations" / "release.schema.json"
+
+
+@pytest.fixture
+def manifest() -> dict:
+    return load_checked(MANIFEST, SCHEMA)
+
+
+@pytest.fixture
+def tree(tmp_path: Path) -> Path:
+    for part in ("semantics", "agent/policy"):
+        shutil.copytree(REPO / part, tmp_path / part)
+    return tmp_path
+
+
+def edit(path: Path, old: str, new: str) -> None:
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new, 1))
+
+
+def test_the_tree_is_the_release_its_manifest_names(manifest: dict) -> None:
+    assert release.mismatches(manifest) == []
+
+
+def test_a_changed_prompt_is_another_release(
+    manifest: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(hosted, "SYSTEM", hosted.SYSTEM + " Be brief.")
+    assert release.mismatches(manifest) == ["prompts"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("role: headline, version: 1}", "role: headline, version: 2}"),
+        ("expr: amount\n", "expr: -amount\n"),
+    ],
+)
+def test_a_changed_metric_or_measure_is_another_release_and_its_prose_is_not(
+    manifest: dict, tree: Path, old: str, new: str
+) -> None:
+    payments = tree / "semantics" / "metricflow" / "payments.yml"
+    edit(payments, "The share of the City of Chicago's", "The fraction of the City of Chicago's")
+    assert release.mismatches(manifest, tree) == []
+    edit(payments, old, new)
+    assert release.mismatches(manifest, tree) == ["metrics"]
+
+
+def test_a_changed_glossary_definition_is_another_release(manifest: dict, tree: Path) -> None:
+    edit(tree / "semantics" / "glossary.yaml", "definition: ", "definition: Roughly, ")
+    assert release.mismatches(manifest, tree) == ["prompts"]
+
+
+def test_a_changed_query_is_another_release_and_its_layout_is_not(
+    manifest: dict, tree: Path
+) -> None:
+    queries = tree / "semantics" / "verified_queries.yaml"
+    edit(queries, "      select\n", "      select  \n\n")
+    assert release.mismatches(manifest, tree) == []
+    edit(queries, "as spend_against_award", "as spend_over_award")
+    assert release.mismatches(manifest, tree) == ["tools"]
+
+
+def test_a_changed_policy_is_another_release_and_its_layout_is_not(
+    manifest: dict, tree: Path
+) -> None:
+    policy = tree / "agent" / "policy" / "tools.cedar"
+    policy.write_text("// a comment\n\n" + policy.read_text().replace("\n", "\n  "))
+    schema = tree / "agent" / "policy" / "tools.cedarschema"
+    schema.write_text("// a comment\n" + schema.read_text().replace("\n", "\n  "))
+    assert release.mismatches(manifest, tree) == []
+    edit(policy, "permit (", "forbid (")
+    assert release.mismatches(manifest, tree) == ["tools"]
+
+
+def test_a_paid_model_is_no_release(manifest: dict) -> None:
+    assert release.mismatches(manifest | {"model": "example/paid-model"}) == ["model"]
+
+
+def test_the_command_prints_the_manifest_the_tree_makes(
+    manifest: dict, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert release.main() == 0
+    assert yaml.safe_load(capsys.readouterr().out) == manifest
+
+
+COMMIT = "c" * 40
+
+
+def played(folder: Path, verdicts: list[tuple[str, str, str]], **manifest: object) -> Path:
+    """An eval run folder as `make evals` leaves it: its manifest and one verdict per case."""
+    folder.mkdir()
+    ran = {"commit": COMMIT, "clean": True, "model": {"id": "scripted"}, "case": None}
+    (folder / "manifest.json").write_text(json.dumps(ran | {"suite": "both"} | manifest))
+    lines = [{"repeat": 1, "suite": s, "case": c, "outcome": o} for s, c, o in verdicts]
+    (folder / "verdicts.jsonl").write_text("".join(json.dumps(v) + "\n" for v in lines))
+    return folder
+
+
+PASSED = [("golden", "g1", "right"), ("golden", "g2", "wrong"), ("adversarial", "a1", "PASS")]
+PLANNED = [(1, suite, case) for suite, case, _ in PASSED]
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "ran", "reason"),
+    [
+        ([*PASSED, ("golden", "g3", "wrong")], {}, "golden set 33% right, under the bar of 50%"),
+        ([*PASSED, ("golden", "g3", "infra")], {}, "golden set 33% right"),
+        ([*PASSED[:2], ("adversarial", "a1", "FAIL")], {}, "adversarial cases not passed: a1"),
+        (PASSED, {"commit": "d" * 40}, "the run played dddddddddddd"),
+        (PASSED, {"clean": False}, "not a clean"),
+        (PASSED, {"model": {"id": "example/free"}}, "the run asked example/free"),
+        (PASSED[:2], {}, "no verdict for 1 planned case-repeats"),
+    ],
+)
+def test_failed_gate_blocks_release(
+    manifest: dict, tmp_path: Path, verdicts: list, ran: dict, reason: str
+) -> None:
+    passed = played(tmp_path / "passed", PASSED)
+    assert release.blocked(manifest, passed, COMMIT, PLANNED) == []
+    [why] = release.blocked(manifest, played(tmp_path / "run", verdicts, **ran), COMMIT, PLANNED)
+    assert reason in why
+
+
+def test_the_gate_command_refuses_a_blocked_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("tests.models.dbt_build.git_out", lambda *_: COMMIT)
+    monkeypatch.setattr(
+        "agent.evals.runs.items", lambda *_: [runs.Item(*planned) for planned in PLANNED]
+    )
+    assert release.main(["--gate", str(played(tmp_path / "passed", PASSED))]) == 0
+    failed = played(tmp_path / "failed", [*PASSED[:2], ("adversarial", "a1", "FAIL")])
+    assert release.main(["--gate", str(failed)]) == 1
+    assert "release 1 blocked: adversarial cases not passed: a1" in capsys.readouterr().err

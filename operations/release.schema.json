@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The release unit: what ships and rolls back together",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["release", "model", "golden_bar", "components"],
+  "properties": {
+    "release": {"type": "integer", "minimum": 1, "description": "Goes up by one for each release."},
+    "model": {"type": "string", "minLength": 1, "description": "LEDGER_LAB_AGENT_MODEL for this release: scripted or a free hosted model."},
+    "golden_bar": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "The share of golden cases the release's eval run must get right."},
+    "components": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompts", "tools", "metrics"],
+      "properties": {
+        "prompts": {"$ref": "#/$defs/sha256"},
+        "tools": {"$ref": "#/$defs/sha256"},
+        "metrics": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  },
+  "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}
