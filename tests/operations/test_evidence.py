@@ -10,6 +10,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent.ask import AsPersona, Audit, ask
 from agent.audit import ChainBroken, FileLog
 from operations import evidence
+from tests.models.dbt_build import git_out
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RELEASE, Ledger
 from workflow.approval import sign
 from workflow.engine import Workflow
@@ -31,6 +32,7 @@ def test_the_pack_holds_every_record_and_rebuilds_an_approval(
     population = evidence.pack(audit.log, tmp_path / "pack", APPROVERS)
 
     assert population["by_kind"] == {"answer": len(QUESTIONS), "approval": 1, "proposal": 1}
+    assert population["commit"] == git_out("rev-parse", "HEAD")
     packed = FileLog(tmp_path / "pack" / "log.jsonl", tmp_path / "pack" / "kept")
     records = packed.records()
     assert population["records"] == len(records) == len(QUESTIONS) + 2

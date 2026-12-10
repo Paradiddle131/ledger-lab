@@ -1,9 +1,7 @@
 """The auditor's evidence pack: one audit log whole, its population, the release, the access review.
 
-`uv run python -m operations.evidence <log file> <pack folder> [--approvers <keys json>]` copies the
-log and its kept values, refuses a log whose chain does not verify, and writes `population.json`
-(the records by kind and the head digest), the release manifest, the access review and the
-approvers' public keys (name to raw key in hex) that the approvals are checked against."""
+`uv run python -m operations.evidence <log file> <pack folder> [--approvers <keys json>]` refuses a
+log whose chain does not verify; `pack` lists what the pack holds."""
 
 import argparse
 import json
@@ -18,12 +16,15 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from access.review import report
 from agent.audit import FileLog
+from operations.release import git
 
 REPO = Path(__file__).resolve().parent.parent
 
 
 def pack(log: FileLog, out: Path, approvers: Mapping[str, Ed25519PublicKey]) -> dict[str, object]:
-    """Write the pack to `out`, which must not exist; its population."""
+    """Write to `out` (new) the log and kept values, `population.json` (records by kind, head
+    digest, commit), the release manifest, the access review and the approvers' raw keys in hex.
+    """
     records = log.records()
     out.mkdir(parents=True)
     shutil.copyfile(log.path, out / "log.jsonl")
@@ -32,6 +33,7 @@ def pack(log: FileLog, out: Path, approvers: Mapping[str, Ed25519PublicKey]) -> 
         "records": len(records),
         "by_kind": dict(sorted(Counter(r["kind"] for r in records).items())),
         "head": records[-1]["digest"] if records else None,
+        "commit": git(REPO, "rev-parse", "HEAD").strip(),
     }
     (out / "population.json").write_text(json.dumps(population, indent=2) + "\n")
     shutil.copyfile(REPO / "operations" / "release.yaml", out / "release.yaml")
