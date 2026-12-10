@@ -92,6 +92,7 @@ ENGINE = "duckdb"
 AGENT = "own-agent"
 NativeMode = Callable[[str, str, Mapping[str, str], frozenset[str]], NativeAnswer]
 NATIVE_WITHHELD = "The native agent's answer is withheld: {reason}."
+NO_ROWS = "The data you may read holds no rows for this, so there is no figure to give."
 CAP = "model-call-cap"
 REFUSAL_CAP = "model-refusal-cap"
 UNPLANNED_REASON = "unplanned"
@@ -425,9 +426,13 @@ def ask(
                 *(column.description for column in shown[1]),
                 *(exchange.answer for exchange in history),
             )
-            checked = integrity.check(question, text, citations, queries, untrusted).text
-            withheld = checked is None
-            text = WITHHELD if checked is None else checked
+            result = integrity.check(question, text, citations, queries, untrusted)
+            if result.text is None:
+                text, withheld = WITHHELD, True
+            elif holds_no_figure(result.references, citations):
+                text, withheld = NO_ROWS, True
+            else:
+                text, withheld = result.text, False
         if stopped is not None:
             outcome: tuple[str, str | None] = ("stopped", stopped)
         elif citations and not withheld:
@@ -517,6 +522,17 @@ def _ask_native(
     )
     _keep(conversation, session, persona, Exchange(turn, question, text), written)
     return Answer(persona, question, text, (), (), native=shown)
+
+
+def holds_no_figure(
+    references: Sequence[integrity.Reference], citations: Sequence[Citation]
+) -> bool:
+    """Every figure the reply cites is a null cell: the persona's rows hold none behind it."""
+    runs = {c.query: c for c in citations}
+    return bool(references) and all(
+        runs[r.query].rows[r.row - 1][runs[r.query].columns.index(r.column)] is None
+        for r in references
+    )
 
 
 def _turn_held(audit: Audit, persona: str) -> contextlib.ExitStack:
