@@ -14,6 +14,8 @@ uv sync           # pinned Python and tools
 make check        # lint, types, tests, repository checks: all offline
 ```
 
+`make check` uses every CPU. To share a machine, cap it there, not in the repo: for example, run the checks in a systemd user slice with a `CPUQuota`.
+
 Everything builds and tests locally on DuckDB. Nothing needs a cloud account until you work on the GCP parts.
 
 Build the models from the committed sample rows, then play the agent's evals with its scripted model:
