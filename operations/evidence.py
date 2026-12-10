@@ -25,24 +25,32 @@ def pack(log: FileLog, out: Path, approvers: Mapping[str, Ed25519PublicKey]) -> 
     """Write to `out` (new) the log and kept values, `population.json` (records by kind, head
     digest, commit), the release manifest, the access review and the approvers' raw keys in hex.
     """
-    records = log.records()
     out.mkdir(parents=True)
-    shutil.copyfile(log.path, out / "log.jsonl")
-    shutil.copytree(log.kept, out / "kept")
-    population = {
-        "records": len(records),
-        "by_kind": dict(sorted(Counter(r["kind"] for r in records).items())),
-        "head": records[-1]["digest"] if records else None,
-        "commit": git(REPO, "rev-parse", "HEAD").strip(),
-    }
-    (out / "population.json").write_text(json.dumps(population, indent=2) + "\n")
-    shutil.copyfile(REPO / "operations" / "release.yaml", out / "release.yaml")
-    (out / "access-review.md").write_text(report())
-    keys = {
-        name: key.public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
-        for name, key in sorted(approvers.items())
-    }
-    (out / "approvers.json").write_text(json.dumps(keys, indent=2) + "\n")
+    try:
+        shutil.copyfile(log.path, out / "log.jsonl")
+        shutil.copytree(log.kept, out / "kept")
+        # Counted from the copy, so a record appended meanwhile is in neither or both.
+        records = FileLog(out / "log.jsonl", out / "kept").records()
+        unknown = {r["approver"] for r in records if r["kind"] == "approval"} - set(approvers)
+        if unknown:
+            raise ValueError(f"no public key for approvers {sorted(unknown)}")
+        population = {
+            "records": len(records),
+            "by_kind": dict(sorted(Counter(r["kind"] for r in records).items())),
+            "head": records[-1]["digest"] if records else None,
+            "commit": git(REPO, "rev-parse", "HEAD").strip(),
+        }
+        (out / "population.json").write_text(json.dumps(population, indent=2) + "\n")
+        shutil.copyfile(REPO / "operations" / "release.yaml", out / "release.yaml")
+        (out / "access-review.md").write_text(report())
+        keys = {
+            name: key.public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+            for name, key in sorted(approvers.items())
+        }
+        (out / "approvers.json").write_text(json.dumps(keys, indent=2) + "\n")
+    except BaseException:
+        shutil.rmtree(out)
+        raise
     return population
 
 
