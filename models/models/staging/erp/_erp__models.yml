@@ -17,10 +17,10 @@ seeds:
       column_types:
         entity_id: string
         journal_entry: string
-        journal_line: bigint
+        journal_line: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
         posting_date: date
         account: string
-        debit: decimal(18, 2)
-        credit: decimal(18, 2)
+        debit: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 2)' }}"
+        credit: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 2)' }}"
         currency: string
         source_document_id: string
