@@ -1,21 +1,21 @@
 models:
   - name: budget_against_outturn
     description: >
-      The Dutch central government's budget against its outturn, as the publisher's file serves
-      it: one row per budget line, year and kind of amount, for the fiscal years the calendar
-      covers, each budget moment in its own column, the year's current budget and the moment it
-      came from, and the outturn in its own column beside it, never in place of a budget figure.
-      A line is one article as the file serves it; an article served on two rows that repeat a
-      figure is one line, counted once. A moment the file does not serve for a year is null on
-      every line; a zero is the figure as served, and the file sometimes serves zero where the
-      publisher's own budget documents print a figure (`has_doubtful_zero`). Wrong figures pass
-      through as served and are counted by the landed tests, never corrected: in 2025 the first
-      supplementary figure is about three times the draft and September figures on 225 lines (the
-      King's allowance is served as 37,266 thousand where the publisher prints 12,422), in 2024
-      three chapter XV commitment lines carry a first supplementary figure over a hundred times
-      their draft, and in 2026 four articles are served under two chapter codes, so a sum over
-      chapters counts them twice (Algemene Zaken's article 1 under IIB, with the Raad van State's
-      September figure, and under III). Amounts are euros; commitments, cash expenditure and
+      The Dutch central government's budget against its outturn, as the publisher's file serves it:
+      one row per budget line, year and kind of amount, for the fiscal years the calendar covers,
+      each budget moment in its own column, the year's current budget and the moment it came from,
+      and the outturn in its own column beside it, never in place of a budget figure. A line is one
+      article as the file serves it; an article served on two rows that repeat a figure is one line,
+      counted once. A moment the file does not serve for a year is null on every line; a zero is the
+      figure as served, and the file sometimes serves zero where the publisher's own budget
+      documents print a figure (`has_doubtful_zero`). Wrong figures pass through as served and are
+      counted by the landed tests, never corrected: in 2025 most first supplementary cash and
+      receipts figures are three times the publisher's (the King's allowance is served as 37,266
+      thousand where the publisher prints 12,422), in 2024 seven chapter XV commitment lines carry
+      the premium-financed first supplementary figure, three of them over a hundred times their
+      budget-financed draft, and in 2026 four articles are served under two chapter codes, so a sum
+      over chapters counts them twice (Algemene Zaken's article 1 under IIB, with the Raad van
+      State's September figure, and under III). Amounts are euros; commitments, cash expenditure and
       receipts are separate rows and never add up. The file carries budget lines, not payments to
       anyone, so no payments rows come from it. Source: Ministerie van Financiën
       (Rijksbegrotingsstaten), CC0 1.0.
@@ -78,7 +78,8 @@ models:
         description: >
           The budget after the first supplementary budget (`StandO1`), in euros, as served; null
           when the file serves no figure for it that year (2026, though the publisher has
-          published one). In 2025 it is about three times too high on many lines, as served.
+          published one). In 2025 most cash and receipts figures are three times the publisher's, as
+          served.
       - name: september_supplementary_eur
         description: >
           The budget after the September supplementary budget (`StandSBS`), in euros, as served;
