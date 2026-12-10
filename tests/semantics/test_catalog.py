@@ -20,7 +20,6 @@ class Glossary:
     """The glossary as the REST API serves it, two terms a page, its project named by number."""
 
     def __init__(self) -> None:
-        self.categories: set[str] = set()
         self.terms: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, str, dict[str, str]]] = []
 
@@ -29,12 +28,6 @@ class Glossary:
         params = dict(request.url.params)
         self.calls.append((request.method, path, params))
         body = json.loads(request.content) if request.content else {}
-        if path.startswith(f"{ROOT}/categories/") and request.method == "GET":
-            found = path.rsplit("/", 1)[-1] in self.categories
-            return httpx.Response(200 if found else 404, json={})
-        if path == f"{ROOT}/categories" and request.method == "POST":
-            self.categories.add(params["categoryId"])
-            return httpx.Response(200, json=body)
         if path == f"{ROOT}/terms" and request.method == "GET":
             names = sorted(self.terms)
             start = int(params.get("pageToken") or 0)
@@ -70,11 +63,9 @@ def test_every_glossary_entry_and_verified_query_is_published_and_reads_back(
     published = catalog.publish(client, PROJECT, CONTEXT)
     queries = sum(len(m.get("verified_queries", [])) for m in CONTEXT["metrics"].values())
     assert len(published) == len(CONTEXT["glossary"]) + queries
-    assert glossary.categories == set(catalog.CATEGORIES)
     assert catalog.check(client, PROJECT, CONTEXT) == []
     term = glossary.terms["accrual"]
     assert term["description"] == CONTEXT["glossary"]["accrual"]["definition"]
-    assert term["parent"].endswith("/categories/terms")
     assert catalog.publish(client, PROJECT, CONTEXT) == []
 
 
@@ -105,7 +96,7 @@ def test_a_refused_call_names_the_step_not_the_project() -> None:
 
     with (
         httpx.Client(transport=httpx.MockTransport(refuse)) as client,
-        pytest.raises(catalog.CatalogError, match="read terms: status 403") as refused,
+        pytest.raises(catalog.CatalogError, match="list terms: status 403") as refused,
     ):
         catalog.publish(client, PROJECT, CONTEXT)
     assert PROJECT not in str(refused.value)

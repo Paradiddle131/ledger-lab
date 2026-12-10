@@ -24,8 +24,6 @@ REPO = Path(__file__).resolve().parents[1]
 LOCATION = "us-central1"
 GLOSSARY = "ledger-lab-metrics"
 API = "https://dataplex.googleapis.com/v1"
-CATEGORIES = {"terms": "Finance terms", "verified-queries": "Verified queries"}
-SENT = ("displayName", "description", "labels")
 Term = dict[str, Any]
 
 
@@ -55,7 +53,6 @@ def terms(context: Mapping[str, Any]) -> dict[str, Term]:
             "displayName": entry["term"],
             "description": entry["definition"],
             "labels": {"owner": entry["owner"]},
-            "category": "terms",
         }
     for metric, block in sorted(context["metrics"].items()):
         for query in block.get("verified_queries", []):
@@ -64,7 +61,6 @@ def terms(context: Mapping[str, Any]) -> dict[str, Term]:
                 "displayName": query["question"],
                 "description": query["sql"].strip(),
                 "labels": {"metric": metric, "version": str(block["version"])},
-                "category": "verified-queries",
             }
     return wanted
 
@@ -109,15 +105,10 @@ def read(client: httpx.Client, root: str) -> dict[str, Term]:
         if body is None:
             raise CatalogError("list terms: the glossary is not there")
         for term in body.get("terms", []):
-            # The API may name the project by number: only the category's id is compared.
-            parent = term.get("parent", "")
             found[term["name"].rsplit("/", 1)[-1]] = {
                 "displayName": term.get("displayName", ""),
                 "description": term.get("description", ""),
                 "labels": term.get("labels", {}),
-                "category": parent.rsplit("/categories/", 1)[-1]
-                if "/categories/" in parent
-                else "",
             }
         if not (page := body.get("nextPageToken", "")):
             return found
@@ -126,24 +117,16 @@ def read(client: httpx.Client, root: str) -> dict[str, Term]:
 def publish(client: httpx.Client, project: str, context: Mapping[str, Any]) -> list[str]:
     """Create or update each term that differs; return their ids."""
     root = glossary(project)
-    for category, title in CATEGORIES.items():
-        if call(client, "GET", f"{root}/categories/{category}", f"read {category}") is None:
-            body = {"displayName": title, "parent": root}
-            params = {"categoryId": category}
-            call(
-                client, "POST", f"{root}/categories", f"create {category}", json=body, params=params
-            )
     found = read(client, root)
     changed = []
     for key, term in terms(context).items():
-        body = {f: term[f] for f in SENT} | {"parent": f"{root}/categories/{term['category']}"}
+        body = term | {"parent": root}
         if key not in found:
             call(
                 client, "POST", f"{root}/terms", f"create {key}", json=body, params={"termId": key}
             )
         elif found[key] != term:
-            fields = [f for f in term if found[key][f] != term[f]]
-            mask = ",".join("parent" if f == "category" else f for f in fields)
+            mask = ",".join(f for f in term if found[key][f] != term[f])
             path = f"{root}/terms/{key}"
             call(client, "PATCH", path, f"update {key}", json=body, params={"updateMask": mask})
         else:

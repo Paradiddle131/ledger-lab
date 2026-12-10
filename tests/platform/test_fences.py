@@ -37,7 +37,7 @@ ALLOWED = {
     "google_data_catalog_taxonomy_iam_member",
     # The native agent's APIs bill per token after the free window; `agent/native.py` stops first.
     "google_project_service",
-    # The catalog bills metadata only past 1 MiB a month; `semantics/catalog.py` writes ~30 KiB.
+    # The catalog bills metadata only past 1 MiB a month.
     "google_dataplex_glossary",
     "google_dataplex_glossary_iam_member",
 }
@@ -339,16 +339,15 @@ def test_the_heads_grants_hold_no_right_to_overwrite_or_delete() -> None:
         assert not {"storage.objects.delete", "storage.objects.update"} & set(recorded[role])
 
 
-def test_the_glossary_role_holds_no_delete_and_no_iam_and_is_granted_on_the_glossary_alone() -> (
-    None
-):
+def test_the_glossary_role_holds_only_the_term_calls_and_is_granted_on_the_glossary_alone() -> None:
     role = blocks("resource")[("google_project_iam_custom_role", "glossary_publisher")]
     permissions = {unquote(p) for p in role["permissions"]}
-    assert permissions and all(p.startswith("dataplex.gloss") for p in permissions)
-    # The glossary itself is the owner's: the agent writes its categories and terms only.
-    assert not {p for p in permissions if p.endswith((".delete", "IamPolicy"))}
-    assert "dataplex.glossaries.create" not in permissions
-    assert "dataplex.glossaries.update" not in permissions
+    # One permission per call `semantics/catalog.py` makes: list, create and patch terms.
+    assert permissions == {
+        "dataplex.glossaryTerms.list",
+        "dataplex.glossaryTerms.create",
+        "dataplex.glossaryTerms.update",
+    }
     grants = [b for (t, _), b in blocks("resource").items() if t.startswith("google_dataplex_")]
     (grant,) = [g for g in grants if "member" in g]
     assert grant["glossary_id"] == "${google_dataplex_glossary.metrics.glossary_id}"
