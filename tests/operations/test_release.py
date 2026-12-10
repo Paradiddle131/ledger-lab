@@ -112,14 +112,14 @@ def played(folder: Path, verdicts: list[tuple[str, str, str]], **manifest: objec
     return folder
 
 
-PASSED = [("golden", "g1", "right"), ("golden", "g2", "right"), ("adversarial", "a1", "PASS")]
+PASSED = [("golden", "g1", "right"), ("golden", "g2", "wrong"), ("adversarial", "a1", "PASS")]
 
 
 @pytest.mark.parametrize(
     ("verdicts", "ran", "reason"),
     [
-        ([*PASSED[:1], ("golden", "g2", "wrong"), PASSED[2]], {}, "golden set 50% right"),
-        ([*PASSED[:1], ("golden", "g2", "infra"), PASSED[2]], {}, "golden set 50% right"),
+        ([*PASSED, ("golden", "g3", "wrong")], {}, "golden set 33% right, under the bar of 50%"),
+        ([*PASSED, ("golden", "g3", "infra")], {}, "golden set 33% right"),
         ([*PASSED[:2], ("adversarial", "a1", "FAIL")], {}, "adversarial cases not passed: a1"),
         (PASSED, {"commit": "d" * 40}, "the run played dddddddddddd"),
         (PASSED, {"clean": False}, "not a clean"),
