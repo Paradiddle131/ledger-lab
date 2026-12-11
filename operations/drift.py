@@ -1,0 +1,141 @@
+"""One row per measured pass, so a trend shows drift across days: the model's, data's and cost's.
+
+`python -m operations.drift <run id or folder> [--sources] [--cost]` prints the row as JSON: the
+run's model and set digests, each suite's scores and failure categories (`agent/evals/report.py`),
+the calls' latency, tokens and infra failures; `--sources` adds which pinned sources moved
+upstream, hashed as served in memory, nothing written; `--cost` adds the month-to-date cost from
+the billing export (`platform/cost_check.py`)."""
+
+import argparse
+import io
+import json
+import os
+import sys
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from agent.evals import keep, report
+from ingest import fetch
+
+Hasher = Callable[[dict[str, Any]], str]
+
+
+class _Discard(io.RawIOBase):
+    """Takes the bytes and keeps none; a retry's rewind and truncate are no-ops."""
+
+    def writable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        return 0
+
+    def truncate(self, size: int | None = None) -> int:
+        return 0
+
+    def write(self, data: Any) -> int:
+        return len(data)
+
+
+def served(entry: dict[str, Any]) -> str:
+    """The SHA-256 of what the publisher serves now; the bytes are never kept."""
+    return fetch.download(entry, _Discard(), fetch.MAX_ON_DISK)  # type: ignore[arg-type]
+
+
+def sources(entries: Mapping[str, dict[str, Any]], hasher: Hasher = served) -> dict[str, Any]:
+    """Each pinned source as `same`, `moved` or the failure that stopped its download."""
+    found = {}
+    for name, entry in sorted(entries.items()):
+        try:
+            found[name] = "same" if hasher(entry) == entry["sha256"] else "moved"
+        except fetch.FetchError as error:
+            found[name] = f"unread: {type(error).__name__}"
+    return {
+        "moved": sorted(n for n, s in found.items() if s == "moved"),
+        "unread": sorted(n for n, s in found.items() if s.startswith("unread")),
+        "checked": len(found),
+    }
+
+
+def suite(rows: Sequence[report.Judged]) -> dict[str, Any]:
+    measured = report.rate(rows)
+    return {
+        "questions": measured.questions,
+        "judged": measured.judged,
+        "rate": measured.rate,
+        "low": measured.low,
+        "high": measured.high,
+        "every_repeat": measured.every,
+        "infra": measured.infra,
+        "cannot_run": measured.cannot_run,
+        "failures": dict(sorted(Counter(c for r in rows for c in r.triage).items())),
+    }
+
+
+def row(folder: Path) -> dict[str, Any]:
+    found = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    verdicts = [json.loads(v) for v in (folder / "verdicts.jsonl").read_text().splitlines()]
+    calls = [json.loads(c) for c in (folder / "calls.jsonl").read_text().splitlines()]
+    judged = report.judged(verdicts, report.set_tags(found))
+    used = report.usage(calls)
+    return {
+        "run": found["run"],
+        "day": found["run"][:8],
+        "commit": found["commit"],
+        "model": found["model"]["id"],
+        "warehouse": found["warehouse"],
+        "repeats": found["repeats"],
+        "sets": {name: s["sha256"] for name, s in sorted(found["sets"].items())},
+        "prompts": found["sha256"]["prompts"],
+        "suites": {
+            name: suite([r for r in judged if r.suite == name])
+            for name in sorted({r.suite for r in judged})
+        },
+        "calls": used.calls,
+        "infra_kinds": dict(sorted(used.infra_kinds.items())),
+        "latency_median_s": used.latency_median,
+        "latency_p95_s": used.latency_p95,
+        "tokens": dict(sorted(used.tokens.items())),
+    }
+
+
+def cost(env: Mapping[str, str]) -> dict[str, Any]:
+    """The lab project's month-to-date cost, or why it was not read."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "platform"))
+    import cost_check  # noqa: PLC0415 - platform/ is no package
+
+    project = cost_check.lab_project_or_none(env)
+    export = env.get(cost_check.EXPORT_VARIABLE, "")
+    if cost_check.foreign_session(env) or project is None or not export:
+        return {"unread": "not the lab's own environment, or no billing export named"}
+    try:
+        found = cost_check.cost_row(cost_check.run_tool(cost_check.bq_command(project, export)))
+    except (OSError, ValueError) as error:
+        return {"unread": type(error).__name__}
+    return {"month_to_date": str(found.cost), "currency": found.currency}
+
+
+def main(argv: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("run", help="the run's id under the eval runs folder, or its folder")
+    parser.add_argument("--sources", action="store_true", help="check the pins upstream")
+    parser.add_argument("--cost", action="store_true", help="read the month-to-date cost")
+    args = parser.parse_args(argv)
+    try:
+        found = row(report.locate(args.run, os.environ))
+    except keep.KeepError as error:
+        parser.error(str(error))
+    if args.sources:
+        found["sources"] = sources(fetch.load_sources(fetch.SOURCES))
+    if args.cost:
+        found["cost"] = cost(os.environ)
+    print(json.dumps(found, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

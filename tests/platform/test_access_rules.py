@@ -30,6 +30,7 @@ KILL_SWITCH = "serviceAccount:${google_service_account.kill_switch.email}"
 PERSONA_IN_MAP = "serviceAccount:${google_service_account.persona[each.value.persona].email}"
 PERSONA_IN_SET = "serviceAccount:${google_service_account.persona[each.key].email}"
 PUBLISHER = "serviceAccount:${google_service_account.publisher.email}"
+RUNNER = "serviceAccount:${google_service_account.runner.email}"
 LAYERS = {"landed", "intermediate"}
 DATASET_ROLES = {"read": "roles/bigquery.dataViewer", "edit": "roles/bigquery.dataEditor"}
 CLEAR = "roles/datacatalog.categoryFineGrainedReader"
@@ -269,10 +270,12 @@ def test_one_policy_tag_per_catalogued_tag() -> None:
     assert tag["display_name"] == "${each.key}"
 
 
-def test_every_grant_goes_to_a_persona_the_agent_the_publisher_or_the_kill_switch() -> None:
+def test_every_grant_goes_to_a_persona_the_agent_the_publisher_the_runner_or_the_kill_switch() -> (
+    None
+):
     for rtype, name, body in iam_members():
         member = unquote(body["member"])
-        assert member in {AGENT, KILL_SWITCH, PERSONA_IN_MAP, PERSONA_IN_SET, PUBLISHER}, (
+        assert member in {AGENT, KILL_SWITCH, PERSONA_IN_MAP, PERSONA_IN_SET, PUBLISHER, RUNNER}, (
             rtype,
             name,
         )
@@ -318,6 +321,8 @@ def test_the_access_rules_grant_exactly_these_and_the_fences_their_own() -> None
         ("google_service_account_iam_member", "agent_mints_persona_tokens"),
         ("google_service_account_iam_member", "agent_mints_publisher_token"),
         ("google_service_account_iam_member", "agent_reads_kill_switch_account"),
+        ("google_service_account_iam_member", "agent_delegates_through_runner"),
+        ("google_service_account_iam_member", "runner_mints_persona_tokens"),
         ("google_pubsub_topic_iam_member", "agent_reads_budget_topic"),
         ("google_storage_bucket_iam_member", "agent_lands_objects"),
         ("google_storage_bucket_iam_member", "agent_keeps_eval_runs"),
@@ -510,6 +515,7 @@ def test_only_the_query_builder_row_publisher_and_fence_item_reader_roles_are_cu
         "native_chat",
         "glossary_publisher",
         "token_minter",
+        "delegator",
         "view_reader",
     }
 
