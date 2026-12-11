@@ -46,6 +46,20 @@ def test_a_run_becomes_one_row_of_its_scores_failures_and_calls(tmp_path: Path) 
     json.dumps(found)
 
 
+def test_the_latency_histogram_holds_each_call_in_its_bucket() -> None:
+    calls = [{"latency_s": s} for s in (0.0, 2.0, 4.0, 40.0)] + [{"outcome": "infra"}]
+
+    found = {int(k): n for k, n in drift.histogram(calls).items()}
+
+    def held(seconds: float) -> int:
+        return sum(
+            n for i, n in found.items() if drift.BUCKET**i <= seconds < drift.BUCKET ** (i + 1)
+        )
+
+    assert sum(found.values()) == 4
+    assert [held(s) for s in (1e-3, 2.0, 4.0, 40.0)] == [1, 1, 1, 1]
+
+
 def test_a_source_is_same_moved_or_unread_by_what_is_served_now() -> None:
     entries = {
         "kept": {"sha256": "a"},

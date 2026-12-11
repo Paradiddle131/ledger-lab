@@ -1,13 +1,15 @@
 """One trend row per measured pass, so drift shows across days.
 
 `python -m operations.drift <run> [--sources] [--cost]` prints it as JSON: the run's model, sets,
-scores and failure categories (`agent/evals/report.py`), latency, tokens and infra failures;
+scores and failure categories (`agent/evals/report.py`), latency (a histogram too, so rows merge
+into true percentiles), tokens and infra failures;
 `--sources` adds which pinned sources moved upstream (hashed in memory); `--cost`, the month's
 cost."""
 
 import argparse
 import io
 import json
+import math
 import os
 import subprocess
 import sys
@@ -77,6 +79,20 @@ def suite(rows: Sequence[report.Judged]) -> dict[str, Any]:
     }
 
 
+BUCKET = 1.02
+
+
+def histogram(calls: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """Call latencies counted in log buckets: bucket i holds [1.02**i, 1.02**(i+1)) seconds, so any
+    percentile read from merged rows is within about 1%; averaging rows' p95s would not be."""
+    found = Counter(
+        math.floor(math.log(max(float(c["latency_s"]), 1e-3)) / math.log(BUCKET))
+        for c in calls
+        if c.get("latency_s") is not None
+    )
+    return {str(i): found[i] for i in sorted(found)}
+
+
 def lines(path: Path) -> list[dict[str, Any]]:
     """A run stopped before its first call or verdict has no such file."""
     if not path.is_file():
@@ -106,6 +122,7 @@ def row(folder: Path) -> dict[str, Any]:
         "infra_kinds": dict(sorted(used.infra_kinds.items())),
         "latency_median_s": used.latency_median,
         "latency_p95_s": used.latency_p95,
+        "latency_hist": histogram(calls),
         "tokens": dict(sorted(used.tokens.items())),
     }
 
