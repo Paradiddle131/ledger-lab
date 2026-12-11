@@ -42,7 +42,7 @@ accounts:
     limits:
       - Its declared rights reach only the warehouse datasets, the policy-tag taxonomy and its tags, the three buckets, the metric glossary and the persona accounts, never the project.
       - Its builder role sets no dataset or table access and deletes no dataset; setting a row access policy's grantees is its one access write.
-      - It mints tokens on the persona accounts and the publisher and delegates through the runner, which mints on the persona accounts only, so it acts as a persona, the publisher or the runner and as nobody else, and acting as one it holds that account's grants alone.
+      - It mints tokens on the persona accounts and the publisher only, so it acts as a persona or the publisher and as nobody else, and acting as one it holds that account's grants alone.
       - None of its declared roles holds a permission that moves a spend fence.
       - Its roles granted by hand run jobs, read the cost view, read the fences' configuration and read the billing account; the project-wide ones hold no BigQuery or Cloud Storage permission but running jobs and reading BigQuery's settings, and none of them writes data, sets anyone's access, mints a token or moves a spend fence.
       - Not limited yet, acting as the proposer and the approver it can enter an entry and approve it alone; that ends with the approval workflow, which gives the proposer and the approver identities no one account acts as both of, and refuses an approval from the identity that drafted the entry.
@@ -55,13 +55,6 @@ accounts:
       - It writes only the rows of the governed datasets' tables (its row publisher role reads a table and its data and writes its data), creates and deletes no table and sets no access or row access policy.
       - Its one other dataset grant reads the intermediate dataset, which no persona reads; its one project role runs jobs.
       - It mints no token; only the agent mints its token, so the owner's login reaches it by delegation through the agent account.
-  - id: runner
-    kind: automation
-    declared: google_service_account.runner
-    duties: Runs the daily measured passes; the agent delegates through it to mint each persona's token.
-    reach: It acts as every persona, so a pass reads what each persona reads and nothing more.
-    limits:
-      - It holds no project, dataset, tag or bucket grant; it mints tokens on the persona accounts only.
   - id: kill-switch
     kind: automation
     declared: google_service_account.kill_switch
@@ -85,7 +78,6 @@ owners:
   agent: agent-operator
   publisher: group-controller
   kill-switch: group-controller
-  runner: agent-operator
 
 # Duties no identity may hold together; a pair the grants cannot state is not checkable, never passing.
 conflicts:

@@ -183,7 +183,6 @@ def test_the_agent_account_shows_its_roles_its_reach_and_the_conflict_it_holds(
         *{(TOKENS, f"account {p}") for p in [*personas, "publisher"]},
         ("Reads one Pub/Sub topic (custom role)", "Pub/Sub topic budget"),
         ("Reads one service account (custom role)", "account kill-switch"),
-        ("Delegates through an account (custom role)", "account runner"),
     }
     assert {k for k, source in rows.items() if source == "granted by hand, not declared"} == {
         ("Runs BigQuery queries (custom role)", "the lab project"),
@@ -191,7 +190,7 @@ def test_the_agent_account_shows_its_roles_its_reach_and_the_conflict_it_holds(
         ("Reads the cost view (custom role)", "the billing export's cost view"),
         ("roles/billing.viewer", "the lab project's billing account"),
     }
-    acts = ", ".join(f"`{p}`" for p in sorted([*personas, "publisher", "runner"]))
+    acts = ", ".join(f"`{p}`" for p in sorted([*personas, "publisher"]))
     assert f"- Acts as: {acts}, holding each one's grants in turn\n" in section
     assert (
         "- Acts as its own owner, `agent-operator`, and every other owner "
@@ -248,16 +247,6 @@ def test_the_publisher_writes_the_governed_copies_reads_the_marts_and_acts_as_no
     }
     assert "- Acts as: nobody\n" in section
     assert "- Owner: `group-controller`\n" in section
-
-
-def test_the_runner_only_mints_persona_tokens_and_holds_no_data_role(
-    written: str, docs: dict[str, Doc]
-) -> None:
-    section = sections(written)["runner"]
-    personas = {p["id"] for p in docs["access"]["personas"]}
-    assert set(roles(section)) == {(TOKENS, f"account {p}") for p in personas}
-    for tag in docs["columns"]["tags"]:
-        assert f"{tag['id']} no role" in section
 
 
 def test_the_kill_switch_shows_its_project_roles_and_reads_nothing(written: str) -> None:

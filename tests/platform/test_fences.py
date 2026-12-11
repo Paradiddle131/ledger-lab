@@ -199,13 +199,13 @@ PERSONAS_FROM_FILE = re.compile(
 )
 
 
-def test_one_service_account_per_persona_the_publisher_the_runner_and_no_more() -> None:
+def test_one_service_account_per_persona_the_publisher_and_no_more() -> None:
     accounts = {
         name: body
         for (rtype, name), body in blocks("resource").items()
         if rtype == "google_service_account"
     }
-    assert set(accounts) == {"kill_switch", "persona", "publisher", "runner"}
+    assert set(accounts) == {"kill_switch", "persona", "publisher"}
     persona = accounts["persona"]
     assert persona["for_each"] == "${local.personas}"
     assert persona["account_id"] == "${each.key}"
@@ -228,9 +228,7 @@ def attributes(body: dict[str, Any]) -> set[str]:
     return set(body) - {"__is_block__"}
 
 
-def test_only_the_agent_and_the_runner_mint_tokens_and_only_for_personas_and_the_publisher() -> (
-    None
-):
+def test_only_the_agent_mints_tokens_and_only_for_persona_accounts_and_the_publisher() -> None:
     grants = {
         n: b for (t, n), b in blocks("resource").items() if t == "google_service_account_iam_member"
     }
@@ -238,20 +236,7 @@ def test_only_the_agent_and_the_runner_mint_tokens_and_only_for_personas_and_the
         "agent_mints_persona_tokens",
         "agent_mints_publisher_token",
         "agent_reads_kill_switch_account",
-        "agent_delegates_through_runner",
-        "runner_mints_persona_tokens",
     }
-    delegates = grants["agent_delegates_through_runner"]
-    assert delegates["service_account_id"] == "${google_service_account.runner.name}"
-    assert unquote(delegates["member"]) == AGENT_MEMBER
-    delegator = blocks("resource")[("google_project_iam_custom_role", "delegator")]
-    assert [unquote(p) for p in delegator["permissions"]] == [
-        "iam.serviceAccounts.implicitDelegation"
-    ]
-    runner = grants["runner_mints_persona_tokens"]
-    assert runner["for_each"] == "${google_service_account.persona}"
-    assert unquote(runner["role"]) == MINTER
-    assert unquote(runner["member"]) == "serviceAccount:${google_service_account.runner.email}"
     reads = grants["agent_reads_kill_switch_account"]
     assert reads["service_account_id"] == "${google_service_account.kill_switch.name}"
     assert unquote(reads["role"]) == "${google_project_iam_custom_role.account_reader.name}"
