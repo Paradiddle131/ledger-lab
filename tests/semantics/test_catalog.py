@@ -2,14 +2,18 @@
 
 import json
 import os
+import subprocess
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from fences import blocks, unquote, variable
 
-from semantics import catalog
+from agent import ask
+from operations import release
+from semantics import catalog, export
 
 PROJECT = "the-lab-project"
 ROOT = catalog.glossary(PROJECT)
@@ -129,4 +133,36 @@ def test_the_published_glossary_reads_back_as_the_context() -> None:
     headers = {"Authorization": f"Bearer {catalog.token()}"}
     with httpx.Client(headers=headers, timeout=60) as client:
         catalog.publish(client, project, CONTEXT)
+        assert catalog.check(client, project, CONTEXT) == []
+
+
+@pytest.mark.catalog
+def test_a_changed_definition_reaches_the_catalog_and_the_agent_in_one_release(
+    tmp_path: Path,
+) -> None:
+    project = catalog.lab_project(os.environ)
+    assert project is not None, "runs only in the lab's own environment"
+    tree = tmp_path / "tree"
+    subprocess.run(["git", "clone", "-q", "--shared", str(catalog.REPO), str(tree)], check=True)  # noqa: S603, S607
+    before = release.components(tree)
+    metrics = tree / "semantics" / "metricflow" / "contracts.yml"
+    old = "term: spend-against-award, role: headline, version: 1}"
+    assert old in metrics.read_text()
+    metrics.write_text(metrics.read_text().replace(old, old.replace("1}", "2}")))
+    # Its verified queries carry its version (`semantics/export.py` holds them equal).
+    queries = tree / "semantics" / "verified_queries.yaml"
+    pinned = "metric: spend_against_award\n    version: 1\n"
+    queries.write_text(queries.read_text().replace(pinned, pinned.replace("1", "2")))
+    (tree / catalog.CONTEXT).write_text(export.render(export.context(tree)))
+    assert release.components(tree)["metrics"] != before["metrics"]
+    changed = json.loads((tree / catalog.CONTEXT).read_text())
+    headers = {"Authorization": f"Bearer {catalog.token()}"}
+    with httpx.Client(headers=headers, timeout=60) as client:
+        try:
+            catalog.publish(client, project, changed)
+            found = catalog.read(client, catalog.glossary(project))
+            assert found["query-spend-against-award"]["labels"]["version"] == "2"
+            assert ask.load_context(tree / catalog.CONTEXT)["spend-against-award"].version == 2
+        finally:
+            catalog.publish(client, project, CONTEXT)
         assert catalog.check(client, project, CONTEXT) == []
