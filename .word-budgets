@@ -1,7 +1,10 @@
-# <words> <path or glob>: loadout's bin/check-word-budgets (`make words`) fails a file over its budget, and a budget raised. Cut before you add.
+# <words> <path or glob>: loadout's bin/check-word-budgets (`make words`) fails a file over its budget, a budget raised, and a change that does not shorten a full file. Cut before you add.
 1000 ARCHITECTURE.md
 700 README.md
 630 AGENTS.md
 150 REVIEW.md
 380 docs/agents/autopilot.md
 1600 controls/catalogue.yaml
+# Comment and docstring words per 100 code lines; the lowest glob wins, so tests get theirs
+100/100 *.py
+50/100 tests/*
