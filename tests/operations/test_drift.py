@@ -1,6 +1,7 @@
 """The drift row (`operations/drift.py`): one measured pass as a trend row."""
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -75,5 +76,67 @@ def test_served_bytes_are_hashed_and_never_kept(monkeypatch: pytest.MonkeyPatch)
     assert kept == [3]
 
 
+LAB = {"LEDGER_LAB_GCP_PROJECT": "example-project", "LEDGER_LAB_BILLING_EXPORT": "billing.cost"}
+ROW = {
+    "cost": "0.0",
+    "month_rows": 3,
+    "all_rows": 90,
+    "currencies": 1,
+    "rows_without_currency": 0,
+    "newest_export": "2026-12-11",
+    "currency": "EUR",
+}
+
+
 def test_the_cost_is_not_read_outside_the_labs_own_environment() -> None:
     assert "unread" in drift.cost({})
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (ROW, {"month_to_date": "0.0", "currency": "EUR"}),
+        (ROW | {"all_rows": 0, "currencies": 0, "currency": None}, None),
+        (ROW | {"currencies": 2}, None),
+        (subprocess.CalledProcessError(2, ["bq"]), None),
+    ],
+    ids=["read", "dead-export", "two-currencies", "bq-failed"],
+)
+def test_the_cost_is_read_only_where_the_cost_check_would_judge_it(
+    monkeypatch: pytest.MonkeyPatch, answer: Any, expected: dict[str, str] | None
+) -> None:
+    def run_tool(command: Any) -> str:
+        if isinstance(answer, Exception):
+            raise answer
+        return json.dumps([answer])
+
+    drift.cost({})  # puts platform/ on the path
+    import cost_check  # noqa: PLC0415
+
+    monkeypatch.setattr(cost_check, "run_tool", run_tool)
+    found = drift.cost(LAB)
+    if expected is None:
+        assert set(found) == {"unread"}
+    else:
+        assert found == expected
+
+
+def test_main_adds_the_sources_and_the_cost_it_is_asked_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = write_run(
+        tmp_path / "run",
+        [],
+        [],
+        commit="c" * 40,
+        warehouse="sample",
+        sha256={"prompts": "p" * 64},
+    )
+    monkeypatch.setattr(fetch, "load_sources", lambda path: {"kept": {"sha256": "a"}})
+    monkeypatch.setattr(drift, "served", lambda entry: "b")
+    monkeypatch.setattr(drift, "cost", lambda env: {"month_to_date": "0.0", "currency": "EUR"})
+    assert drift.main([str(folder), "--sources", "--cost"]) == 0
+    found = json.loads(capsys.readouterr().out)
+    assert found["sources"] == {"moved": ["kept"], "unread": [], "checked": 1}
+    assert found["cost"] == {"month_to_date": "0.0", "currency": "EUR"}
+    assert found["suites"] == {} and found["calls"] == 0

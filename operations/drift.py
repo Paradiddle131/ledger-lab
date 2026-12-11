@@ -1,15 +1,15 @@
-"""One row per measured pass, so a trend shows drift across days: the model's, data's and cost's.
+"""One trend row per measured pass, so drift shows across days.
 
-`python -m operations.drift <run id or folder> [--sources] [--cost]` prints the row as JSON: the
-run's model and set digests, each suite's scores and failure categories (`agent/evals/report.py`),
-the calls' latency, tokens and infra failures; `--sources` adds which pinned sources moved
-upstream, hashed as served in memory, nothing written; `--cost` adds the month-to-date cost from
-the billing export (`platform/cost_check.py`)."""
+`python -m operations.drift <run> [--sources] [--cost]` prints it as JSON: the run's model, sets,
+scores and failure categories (`agent/evals/report.py`), latency, tokens and infra failures;
+`--sources` adds which pinned sources moved upstream (hashed in memory); `--cost`, the month's
+cost."""
 
 import argparse
 import io
 import json
 import os
+import subprocess
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -46,8 +46,9 @@ def served(entry: dict[str, Any]) -> str:
     return fetch.download(entry, _Discard(), fetch.MAX_ON_DISK)  # type: ignore[arg-type]
 
 
-def sources(entries: Mapping[str, dict[str, Any]], hasher: Hasher = served) -> dict[str, Any]:
+def sources(entries: Mapping[str, dict[str, Any]], hasher: Hasher | None = None) -> dict[str, Any]:
     """Each pinned source as `same`, `moved` or the failure that stopped its download."""
+    hasher = hasher or served
     found = {}
     for name, entry in sorted(entries.items()):
         try:
@@ -76,10 +77,16 @@ def suite(rows: Sequence[report.Judged]) -> dict[str, Any]:
     }
 
 
+def lines(path: Path) -> list[dict[str, Any]]:
+    """A run stopped before its first call or verdict has no such file."""
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
 def row(folder: Path) -> dict[str, Any]:
     found = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    verdicts = [json.loads(v) for v in (folder / "verdicts.jsonl").read_text().splitlines()]
-    calls = [json.loads(c) for c in (folder / "calls.jsonl").read_text().splitlines()]
+    verdicts, calls = (lines(folder / name) for name in ("verdicts.jsonl", "calls.jsonl"))
     judged = report.judged(verdicts, report.set_tags(found))
     used = report.usage(calls)
     return {
@@ -114,8 +121,13 @@ def cost(env: Mapping[str, str]) -> dict[str, Any]:
         return {"unread": "not the lab's own environment, or no billing export named"}
     try:
         found = cost_check.cost_row(cost_check.run_tool(cost_check.bq_command(project, export)))
-    except (OSError, ValueError) as error:
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
         return {"unread": type(error).__name__}
+    # The cost check's own refusals: a dead export or no one currency reads as no cost at all.
+    if found.all_rows == 0:
+        return {"unread": "the billing export holds no rows for the lab project"}
+    if problem := cost_check.currency_problem(found):
+        return {"unread": problem}
     return {"month_to_date": str(found.cost), "currency": found.currency}
 
 
