@@ -4,13 +4,14 @@
 three names (the ERP merges three at most). `Merges` is the proposals' ledger: drafting only
 reads; posting merges as the approver."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
+from workflow.approval import Refused
 from workflow.erp import identities
 from workflow.erp.odoo import Odoo
 
@@ -48,10 +49,14 @@ def proposal(match: Match, requester: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class Merges:
-    def __init__(self, reader: Odoo, approver: Odoo, action: int) -> None:
+    def __init__(
+        self, reader: Odoo, approver: Odoo, action: int, found: Callable[[], Iterable[Match]]
+    ) -> None:
+        """`found` reads today's matches, such as `matches` on the warehouse."""
         self.reader = reader
         self.approver = approver
         self.action = action
+        self.found = found
 
     def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
         """The vendors to merge, by ERP id: each name must name exactly one partner with a vendor
@@ -68,6 +73,18 @@ class Merges:
                 raise LookupError(f"{len(found)} ERP vendors named {named['name']!r}")
             ids += found
         return "/".join(map(str, ids))
+
+    def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
+        """Today's match for the LEI, refused when its names no longer name the drafted vendors."""
+        key = (asked["entity"], asked["lei"])
+        today = [m for m in self.found() if (m.entity, m.lei) == key]
+        try:
+            vendors = self.draft("", asked)
+        except LookupError as error:
+            raise Refused(str(error)) from None
+        if not today or vendors != draft:
+            raise Refused(f"the vendors matched to {asked['lei']} changed")
+        return proposal(today[0], asked["requester"])
 
     def post(self, draft: str) -> None:
         identities.merge(self.approver, self.action, [int(i) for i in draft.split("/")])

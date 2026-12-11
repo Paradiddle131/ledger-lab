@@ -24,7 +24,7 @@ controls:
   - id: no-persona-holds-conflicting-duties
     layer: Identity and delegation
     owner: group-controller
-    asserts: "No persona's grants hold both sides of a conflicting duty pair in access/review.yaml; today that is drafting and posting an entry. Pairs no grant can state are reported not checkable, never passing. The agent account can act as both proposer and approver; the access review shows it."
+    asserts: "No persona's grants hold both sides of a conflicting duty pair in access/review.yaml. Pairs no grant can state are reported not checkable, never passing. The agent account can act as both proposer and approver; the access review shows it."
     proven_by:
       - tests/access/test_review.py::test_a_planted_conflict_fails_the_duty_check
       - tests/access/test_review.py::test_no_persona_holds_a_conflicting_pair
@@ -32,8 +32,11 @@ controls:
   - id: approvals-are-signed
     layer: Identity and delegation
     owner: approver
-    asserts: "An entry posts only on an approval signed with a named approver's own key over exactly what they saw; a forged, altered or requester's approval posts nothing."
-    proven_by: [tests/workflow/test_approval.py::test_a_bad_approval_is_refused_and_nothing_posts]
+    asserts: "Only a named approver's own signature over what they saw posts an entry, and only while the books and draft rebuild it; a forged, altered, stale or requester's approval posts nothing."
+    proven_by:
+      - tests/workflow/test_approval.py::test_a_bad_approval_is_refused_and_nothing_posts
+      - tests/workflow/test_accrual.py::test_an_accrual_whose_draft_or_month_moved_since_approval_is_refused
+      - tests/workflow/test_vendor_merge.py::test_a_merge_whose_match_or_vendors_moved_since_approval_is_refused
     status: implemented
   - id: warehouse-enforces-visibility
     layer: Data access
@@ -87,7 +90,7 @@ controls:
   - id: one-person-one-session
     layer: The conversation
     owner: agent-operator
-    asserts: "The own agent shows its model only the asker's own session; naming another's session reads none of it and refuses the turn. Transcripts and kept audit values older than 30 days are purged, the chain still verifying. A personal value in a question stays out of the audit log's lines and Python logs, and in a session out of stdout and stderr."
+    asserts: "The own agent shows its model only the asker's session; naming another's session reads none of it and refuses the turn. Transcripts and kept audit values older than 30 days are purged, the chain verifying. A personal value in a question stays out of the audit log's lines and Python logs, and in a session out of stdout and stderr."
     proven_by:
       - tests/agent/test_sessions.py::test_no_cross_session_recall
       - tests/agent/test_sessions.py::test_the_purge_command_removes_expired_transcripts_and_keeps_young_ones

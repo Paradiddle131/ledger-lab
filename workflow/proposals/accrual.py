@@ -9,11 +9,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
+from workflow.approval import Refused
 from workflow.erp import identities
 from workflow.erp.odoo import Odoo
 
 # Debit the expense, credit what is owed; the reversal swaps them.
 ACCOUNTS = ("expense", "liability_current")
+LOCKS = ["fiscalyear_lock_date", "hard_lock_date"]
 
 
 def proposal(
@@ -33,6 +35,26 @@ def dates(month: str) -> tuple[date, date]:
     first = date.fromisoformat(f"{month}-01")
     following = (first + timedelta(days=32)).replace(day=1)
     return following - timedelta(days=1), following
+
+
+def amount(booked: float, asked: Mapping[str, Any]) -> Decimal:
+    """The ERP's amount to the asked amount's places, so equal amounts hash alike."""
+    return Decimal(str(booked)).quantize(Decimal(asked["amount"]))
+
+
+def _line(line: Mapping[str, Any]) -> tuple[str, str, float, float]:
+    return (line["account_type"], line["name"], line["debit"], line["credit"])
+
+
+def _entries(proposal: Mapping[str, Any]) -> list[tuple[str, list[tuple[str, str, float, float]]]]:
+    """Each entry's date and lines, as `Accruals.draft` writes them."""
+    amount, name = float(Decimal(proposal["amount"])), proposal["description"]
+    return [
+        (day.isoformat(), sorted([(to, name, amount, 0.0), (back, name, 0.0, amount)]))
+        for day, (to, back) in zip(
+            dates(proposal["month"]), (ACCOUNTS, ACCOUNTS[::-1]), strict=True
+        )
+    ]
 
 
 class Accruals:
@@ -68,6 +90,30 @@ class Accruals:
             entry = {"journal_id": journal, "date": day.isoformat(), "ref": ref, "lines": lines}
             ids.append(identities.draft(erp, self.drafting, entry))
         return "/".join(map(str, ids))
+
+    def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
+        """The proposal the drafted entries carry, refused once posted or in a closed month."""
+        erp = self.approver
+        ids = [int(i) for i in draft.split("/")]
+        fields = ["date", "state", "company_id"]
+        moves = sorted(erp.execute("account.move", "read", ids, fields), key=lambda m: m["date"])
+        [company] = erp.execute("res.company", "read", [moves[0]["company_id"][0]], LOCKS)
+        if any(m["state"] != "draft" for m in moves) or any(
+            company[lock] and moves[0]["date"] <= company[lock] for lock in LOCKS
+        ):
+            raise Refused("the accrual is no longer a draft in an open month")
+        fields = ["move_id", "account_type", "name", "debit", "credit"]
+        lines = erp.execute("account.move.line", "search_read", [("move_id", "in", ids)], fields)
+        found = [
+            (m["date"], sorted(_line(x) for x in lines if x["move_id"][0] == m["id"]))
+            for m in moves
+        ]
+        debit = next((x for x in found[0][1] if x[0] == ACCOUNTS[0]), ("", "", 0.0, 0.0))
+        month = moves[0]["date"][:7]
+        books = proposal(asked["requester"], month, amount(debit[2], asked), debit[1])
+        if found != _entries(books):
+            raise Refused("the drafted entries are not one accrual and its reversal")
+        return books
 
     def post(self, draft: str) -> None:
         identities.post(self.approver, self.posting, [int(i) for i in draft.split("/")])
