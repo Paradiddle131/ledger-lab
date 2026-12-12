@@ -108,6 +108,27 @@ def test_a_posted_entry_in_a_general_journal_is_hashed_and_cannot_change(erp: od
 
 
 @pytest.mark.stack
+def test_the_approver_corrects_a_wrong_posting_with_its_reversal_once(erp: odoo.Odoo) -> None:
+    proposer, approver = identities.as_persona("proposer"), identities.as_persona("approver")
+    entry = identities.draft(proposer, identities.action(erp, "draft_entry"), accrual(proposer))
+    identities.post(approver, identities.action(erp, "post_entries_action"), [entry])
+    reverse = identities.action(erp, "reverse_entries_action")
+    with pytest.raises(RuntimeError, match="access"):
+        identities.reverse(proposer, reverse, [entry])
+    identities.reverse(approver, reverse, [entry])
+    fields = ["move_id", "account_id", "balance"]
+    both = [("move_id.reversed_entry_id", "=", entry), ("parent_state", "=", "posted")]
+    mirror = erp.execute("account.move.line", "search_read", both, fields)
+    original = erp.execute("account.move.line", "search_read", [("move_id", "=", entry)], fields)
+    net = {}
+    for line in original + mirror:
+        net[line["account_id"][0]] = net.get(line["account_id"][0], 0) + line["balance"]
+    assert len(mirror) == len(original) and set(net.values()) == {0}
+    with pytest.raises(RuntimeError, match="each once"):
+        identities.reverse(approver, reverse, [entry])
+
+
+@pytest.mark.stack
 def test_one_user_holding_both_rights_is_reported_and_cannot_post_its_own_entry(
     erp: odoo.Odoo,
 ) -> None:

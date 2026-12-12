@@ -1,8 +1,8 @@
 """The ERP users of the personas that hold a ledger grant, with the ERP rights their grants map to.
 
 `create` makes them (`python -m workflow.erp.odoo` runs it), refusing a persona whose grants
-conflict; `held` reads the rights back as grants for the conflicting-pair check. `draft` is the
-proposer's only way to change the books; `post` and `merge` are the approver's."""
+conflict; `held` reads the rights as grants for the conflict check. `draft` is the
+proposer's only way to change the books; `post`, `reverse` and `merge` are the approver's."""
 
 import hashlib
 import hmac
@@ -34,6 +34,12 @@ if records.filtered(lambda m: m.create_uid == env.user or m.move_type != 'entry'
     raise UserError('An approver posts journal entries someone else entered.')
 records.sudo().action_post()
 """
+# Odoo's own reversal: a posted entry is corrected by its mirror, never edited.
+REVERSE_CODE = """\
+if records.filtered(lambda m: m.state != 'posted' or m.move_type != 'entry' or m.reversal_move_ids):
+    raise UserError('An approver reverses posted journal entries, each once.')
+records.sudo()._reverse_moves(cancel=True)
+"""
 # Odoo's merge itself refuses more than three partners.
 MERGE_CODE = """\
 vendors = records.sudo().with_context(active_test=False)
@@ -53,6 +59,7 @@ RIGHTS = {
         f"{MODULE}.post_entries",
         {
             f"{MODULE}.post_entries_action": ("account.move", POST_CODE),
+            f"{MODULE}.reverse_entries_action": ("account.move", REVERSE_CODE),
             f"{MODULE}.merge_vendors_action": ("res.partner", MERGE_CODE),
         },
     ),
@@ -89,8 +96,15 @@ def post(approver: Odoo, action: int, moves: list[int]) -> None:
     approver.execute("ir.actions.server", "run", [action], context=context)
 
 
+def reverse(approver: Odoo, action: int, moves: list[int]) -> None:
+    """Posts each entry's reversal, dated as the entry."""
+    context = {"active_model": "account.move", "active_ids": moves}
+    approver.execute("ir.actions.server", "run", [action], context=context)
+
+
 def merge(approver: Odoo, action: int, vendors: list[int]) -> None:
-    """Merges the vendors into the oldest, their bills and payments included."""
+    """Merges the vendors into the oldest, their bills and payments included. Odoo deletes the
+    others, so a merge cannot be undone."""
     context = {"active_model": "res.partner", "active_ids": vendors}
     approver.execute("ir.actions.server", "run", [action], context=context)
 
