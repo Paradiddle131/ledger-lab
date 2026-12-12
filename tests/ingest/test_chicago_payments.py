@@ -99,8 +99,21 @@ def test_a_person_leaves_only_as_a_hash(tmp_path: Path) -> None:
     values = " ".join(str(v) for v in row.values()).upper()
     assert "JANE" not in values
     assert "EXAMPLE" not in values
-    kept = ("voucher_number", "amount", "check_date", "contract_number")
+    kept = ("amount", "check_date", "contract_number")
     assert [row[c] for c in kept] == [PERSON[c] for c in kept]
+    assert re.fullmatch(r"id:[0-9a-f]{64}", str(row["voucher_number"]))
+
+
+def test_a_voucher_a_person_carries_is_hashed_on_every_row_and_a_placeholder_never(
+    tmp_path: Path,
+) -> None:
+    # The City publishes each voucher with its payees, so a clear voucher would name the person.
+    shared = {**ITEMISED, "voucher_number": PERSON["voucher_number"]}
+    multiple = {**PERSON, "voucher_number": "Multiple"}
+    person, organisation, placeholder = rows(landed(tmp_path, PERSON, shared, multiple))
+    assert organisation["voucher_number"] == person["voucher_number"] != PERSON["voucher_number"]
+    assert organisation["vendor_name"] == ITEMISED["vendor_name"]
+    assert placeholder["voucher_number"] == "Multiple"
 
 
 def test_an_organisation_without_a_legal_form_is_hashed_as_a_person(tmp_path: Path) -> None:
