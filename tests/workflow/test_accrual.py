@@ -55,7 +55,10 @@ def accruals(admin: odoo.Odoo) -> Accruals:
 
 
 @pytest.mark.stack
-@pytest.mark.parametrize("moved", ["amount edited", "reversal edited", "month closed"])
+@pytest.mark.parametrize(
+    "moved",
+    ["amount edited", "reversal edited", "account changed", "journal changed", "month closed"],
+)
 def test_an_accrual_whose_draft_or_month_moved_since_approval_is_refused(
     erp: odoo.Odoo,  # noqa: F811
     tmp_path: Path,
@@ -67,9 +70,25 @@ def test_an_accrual_whose_draft_or_month_moved_since_approval_is_refused(
     run = workflow.propose(asked)
     ref = f"accrual {run}" + (" reversal" if moved == "reversal edited" else "")
     [move] = erp.execute("account.move", "search", [("ref", "=", ref)])
-    lines = erp.execute("account.move.line", "search_read", [("move_id", "=", move)], ["debit"])
+    fields = ["debit", "account_id"]
+    lines = erp.execute("account.move.line", "search_read", [("move_id", "=", move)], fields)
+    debit = max(lines, key=lambda x: x["debit"])
+    other = [("account_type", "=", "expense"), ("id", "!=", debit["account_id"][0])]
+    account = erp.execute("account.account", "search", other, limit=1)[0]
+    [drafted] = erp.execute("account.move", "read", [move], ["journal_id"])
+    other = [("type", "=", "general"), ("id", "!=", drafted["journal_id"][0])]
+    journal = erp.execute("account.journal", "search", other, limit=1)[0]
     if moved == "month closed":
         erp.execute("res.company", "write", [1], {"fiscalyear_lock_date": "2023-03-31"})
+    elif moved == "journal changed":
+        erp.execute("account.move", "write", [move], {"journal_id": journal})
+    elif moved == "account changed":
+        erp.execute(
+            "account.move",
+            "write",
+            [move],
+            {"line_ids": [(1, debit["id"], {"account_id": account})]},
+        )
     else:
         debit, credit = sorted(lines, key=lambda x: -x["debit"])
         changes = [(1, debit["id"], {"debit": 1300}), (1, credit["id"], {"credit": 1300})]

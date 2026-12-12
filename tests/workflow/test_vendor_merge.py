@@ -70,15 +70,15 @@ def test_only_an_approved_merge_leaves_one_vendor_with_both_histories(
 
 
 @pytest.mark.stack
-@pytest.mark.parametrize("moved", ["restated match", "merged vendor"])
+@pytest.mark.parametrize("moved", ["restated match", "vendor merged in"])
 def test_a_merge_whose_match_or_vendors_moved_since_approval_is_refused(
     erp: odoo.Odoo,  # noqa: F811
     tmp_path: Path,
     moved: str,
 ) -> None:
     run = uuid.uuid4().hex[:8]
-    older, *names = [f"older {run}", f"DELOITTE LLP {run}", f"Deloitte LLP {run}"]
-    [older_id, _, later] = vendors(erp, [older, *names])
+    names = [f"DELOITTE LLP {run}", f"Deloitte LLP {run}"]
+    [first, _, newer] = vendors(erp, [*names, f"newer {run}"])
     match = Match("chicago", LEI, tuple((n, "exact", 1.0) for n in names))
     found = [match]
     action = identities.action(erp, "merge_vendors_action")
@@ -90,11 +90,11 @@ def test_a_merge_whose_match_or_vendors_moved_since_approval_is_refused(
     if moved == "restated match":
         found = [Match("chicago", LEI, ((names[0], "exact", 1.0), (names[1], "fuzzy", 0.9)))]
     else:
-        identities.merge(approver, action, [older_id, later])
+        identities.merge(approver, action, [first, newer])  # a vendor the approver never saw
     with pytest.raises(Refused):
         workflow.decide(run, sign(KEY, "approver", asked))
     assert workflow.status(run) == "stopped"
-    assert names[0] in histories(erp, names)
+    assert histories(erp, names) == {names[0]: 1 if moved == "restated match" else 2, names[1]: 1}
 
 
 @pytest.mark.stack
