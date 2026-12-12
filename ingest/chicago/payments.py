@@ -49,7 +49,7 @@ TABLE = Table(
     COLUMNS,
     name="vendor_name",
     identifier="voucher_number",
-    identifier_shared=True,
+    identifier_hashed_on_every_row=True,
     kept=PLACEHOLDERS,
     check=_codes_only,
 )
