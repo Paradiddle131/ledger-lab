@@ -52,6 +52,10 @@ def setup() -> Odoo:
     if modules := erp.execute("ir.module.module", "search", accounting):
         erp.execute("ir.module.module", "button_immediate_install", modules)
     erp.execute("res.company", "write", [1], COMPANY)
+    # Odoo never lifts this lock. Purchase and bank stay unlocked: Odoo's vendor merge rewrites the
+    # partner on posted bills in SQL, which the integrity report then flags as corrupted.
+    general = erp.execute("account.journal", "search", [("type", "=", "general")])
+    erp.execute("account.journal", "write", general, {"restrict_mode_hash_table": True})
     return erp
 
 

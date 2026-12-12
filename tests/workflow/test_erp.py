@@ -94,6 +94,20 @@ def test_the_approver_posts_a_draft_it_did_not_enter_and_cannot_enter_or_pay(
 
 
 @pytest.mark.stack
+def test_a_posted_entry_in_a_general_journal_is_hashed_and_cannot_change(erp: odoo.Odoo) -> None:
+    general = erp.execute("account.journal", "search_read", [("type", "=", "general")], ["name"])
+    locked = [("type", "=", "general"), ("restrict_mode_hash_table", "=", True)]
+    assert erp.execute("account.journal", "search_count", locked) == len(general)
+    proposer, approver = identities.as_persona("proposer"), identities.as_persona("approver")
+    entry = identities.draft(proposer, identities.action(erp, "draft_entry"), accrual(proposer))
+    identities.post(approver, identities.action(erp, "post_entries_action"), [entry])
+    with pytest.raises(RuntimeError, match="protected by a hash"):
+        erp.execute("account.move", "write", [entry], {"date": "2020-01-01"})
+    with pytest.raises(RuntimeError, match="locked journal entry"):
+        erp.execute("account.move", "button_draft", [entry])
+
+
+@pytest.mark.stack
 def test_one_user_holding_both_rights_is_reported_and_cannot_post_its_own_entry(
     erp: odoo.Odoo,
 ) -> None:
