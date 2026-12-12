@@ -1,8 +1,9 @@
 # Policy tags on sensitive columns, and who reads each clear or masked; the compiler refuses a purpose
 # that lists a tagged column its persona reads neither way. The build account reads every tag in clear.
 # Masking: nullify (null), hash (SHA-256, so equal values still join), last-four (final four characters).
-# Masking hides a payee from readers of the copy, not from anyone holding the publisher's own file:
-# amounts and dates stay exact, so they still match a hidden payee to the public row.
+
+# Masking keeps a payee's identifiers out of the copy, not out of reach: amounts, dates, contract
+# numbers and UK row keys stay exact, so they still match a hidden payee to the City's or DfT's file.
 
 tags:
   - id: bank-account-number
