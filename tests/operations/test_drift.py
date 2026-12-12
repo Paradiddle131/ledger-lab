@@ -43,6 +43,7 @@ def test_a_run_becomes_one_row_of_its_scores_failures_and_calls(tmp_path: Path) 
     assert found["suites"]["adversarial"]["rate"] == 1.0
     assert (found["calls"], found["infra_kinds"]) == (2, {"rate-limited": 1})
     assert found["tokens"] == {"prompt_tokens": 10}
+    assert found["detections"] == {"An identity's first write": 0}
     json.dumps(found)
 
 
