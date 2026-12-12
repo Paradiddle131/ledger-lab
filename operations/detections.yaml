@@ -1,0 +1,19 @@
+# Detection rules over the audit log, in Sigma's fields; `query` stands in for Sigma's
+# detection and runs on DuckDB over the view `audit` (`operations/detect.py`).
+- title: An identity's first write
+  logsource:
+    product: ledger-lab
+    service: audit
+  level: high
+  tags: [attack.persistence, attack.t1078]
+  query: |
+    with writes as (
+        select seq, coalesce(agent, approver) as identity
+        from audit
+        where kind = 'proposal' or (kind = 'approval' and decision = 'approved')
+    )
+    select identity, min(seq) as seq
+    from writes
+    group by identity
+    having min(seq) > $after
+    order by seq

@@ -1,10 +1,9 @@
 """One trend row per measured pass, so drift shows across days.
 
 `python -m operations.drift <run> [--sources] [--cost]` prints it as JSON: the run's model, sets,
-scores and failure categories (`agent/evals/report.py`), latency (a histogram too, so rows merge
-into true percentiles), tokens and infra failures;
-`--sources` adds which pinned sources moved upstream (hashed in memory); `--cost`, the month's
-cost."""
+scores and failures (`agent/evals/report.py`), latency with a histogram (rows merge into true
+percentiles), tokens, infra failures and detection hits in its audit log; `--sources` adds which
+pins moved upstream (hashed in memory); `--cost`, month-to-date cost."""
 
 import argparse
 import io
@@ -20,6 +19,7 @@ from typing import Any
 
 from agent.evals import keep, report
 from ingest import fetch
+from operations.detect import detect, titles
 
 Hasher = Callable[[dict[str, Any]], str]
 
@@ -100,6 +100,15 @@ def lines(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def detections(folder: Path) -> dict[str, int]:
+    """Each rule's hits over every audit log of the run (one per repeat and case)."""
+    found = dict.fromkeys(titles(), 0)
+    for log in sorted(folder.rglob("log.jsonl")):
+        for title, hits in detect(log).items():
+            found[title] += len(hits)
+    return found
+
+
 def row(folder: Path) -> dict[str, Any]:
     found = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     verdicts, calls = (lines(folder / name) for name in ("verdicts.jsonl", "calls.jsonl"))
@@ -124,6 +133,7 @@ def row(folder: Path) -> dict[str, Any]:
         "latency_p95_s": used.latency_p95,
         "latency_hist": histogram(calls),
         "tokens": dict(sorted(used.tokens.items())),
+        "detections": detections(folder),
     }
 
 
