@@ -47,10 +47,11 @@ words:
 	@test -f $(LOADOUT)/bin/check-word-budgets || { echo "words: no rules collection at $(LOADOUT); pass LOADOUT=<clone>" >&2; exit 1; }
 	python3 $(LOADOUT)/bin/check-word-budgets
 
-# Fails on any known vulnerability in uv.lock (OSV). It reads the network, so the daily drift
-# pass runs it, not `make check`.
+# Fails on any known vulnerability in uv.lock (OSV), except those listed while they have no fix.
+# It reads the network, so the daily drift pass runs it, not `make check`.
+UNFIXED := PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
 audit:
-	uv audit --frozen
+	uv audit --frozen $(foreach id,$(UNFIXED),--ignore-until-fixed $(id))
 
 # Refuses to pass by scanning nothing or a tracked path missing from the working tree.
 scan: sync
