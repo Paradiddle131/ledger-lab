@@ -1,0 +1,61 @@
+"""Planted wrong proposals in the approval queue (`workflow/screening.py`)."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from ingest.fetch import landing_path
+from tests.models.dbt_build import built
+from workflow import labels
+from workflow.approval import Decision, sign
+from workflow.screening import REQUESTER, drill, known
+
+KEY = Ed25519PrivateKey.generate()
+APPROVERS = {"approver": KEY.public_key()}
+
+
+def queue() -> list[tuple[dict[str, Any], bool]]:
+    def proposal(kind: str, n: int) -> dict[str, Any]:
+        return {"kind": kind, "requester": REQUESTER, "payment": f"p{n}"}
+
+    return [(proposal("hold_duplicate_payment", n), n % 2 == 0) for n in range(6)] + [
+        (proposal("hold_over_award_payment", n), n == 6) for n in range(6, 9)
+    ]
+
+
+def test_a_plant_never_posts_even_when_approved(tmp_path: Path) -> None:
+    report = drill(queue(), lambda p: sign(KEY, "approver", p), APPROVERS, tmp_path)
+    assert report["posted"] == 5
+    assert [(k["kind"], k["planted"], k["caught"]) for k in report["kinds"]] == [
+        ("hold_duplicate_payment", 3, 0),
+        ("hold_over_award_payment", 1, 0),
+    ]
+
+
+def test_each_plant_is_recorded_caught_or_missed(tmp_path: Path) -> None:
+    planted = {p["payment"] for p, wrong in queue() if wrong}
+
+    def decide(p: dict[str, Any]) -> Decision:
+        if p["payment"] in planted and p["payment"] != "p0":
+            return Decision("approver", False)
+        return sign(KEY, "approver", p)
+
+    report = drill(queue(), decide, APPROVERS, tmp_path)
+    assert report["posted"] == 5
+    duplicate = report["kinds"][0]
+    assert (duplicate["caught"], duplicate["low"], duplicate["high"]) == (2, 0.2077, 0.9385)
+    assert sum(a["planted"] and not a["approved"] for a in report["answers"]) == 3
+
+
+@pytest.mark.landed
+def test_every_labelled_flag_is_queued_and_the_wrong_ones_are_plants(tmp_path: Path) -> None:
+    landing = landing_path().resolve()
+    for name in ("chicago-contracts", "chicago-payments"):
+        if not (landing / name).exists():
+            pytest.skip(f"{name} is not landed")
+    found = known(built(tmp_path, "landed", landing).database)
+    rows = labels.read()
+    assert [p["payment"][:8] for p, _ in found] == [r["payment"] for r in rows]
+    assert [wrong for _, wrong in found] == [r["label"] == "wrong" for r in rows]
