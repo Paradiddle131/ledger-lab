@@ -18,7 +18,11 @@ MODULE = "ledger_lab"
 READ = "account.group_account_readonly"
 # Odoo's own rights let whoever edits an entry also post it, and whoever posts also pay vendors.
 # So neither user may write the books: each runs one action, which writes as the system.
+# A draft reads `active` under a lock, since Odoo's login cache can let a revoked user in.
 DRAFT_CODE = """\
+env.cr.execute('SELECT active FROM res_users WHERE id = %s FOR SHARE', [env.uid])
+if not env.cr.fetchone()[0]:
+    raise UserError('A revoked user drafts nothing.')
 entry = env.context.get('entry') or {}
 lines = entry.get('lines') or []
 if set(entry) - {'journal_id', 'date', 'ref', 'lines'} \\
@@ -103,6 +107,19 @@ def merge(approver: Odoo, action: int, vendors: list[int]) -> None:
     others, so a merge cannot be undone."""
     context = {"active_model": "res.partner", "active_ids": vendors}
     approver.execute("ir.actions.server", "run", [action], context=context)
+
+
+def revoke(admin: Odoo, login: str, since: str) -> dict[int, str]:
+    """Deactivates the user and deletes the drafts it entered since then (UTC); returns each such
+    entry's state, a deleted draft as `removed`. Deactivating waits for drafts already running."""
+    found = [("login", "=", login), ("active", "in", [True, False])]
+    [user] = admin.execute("res.users", "search", found)
+    admin.execute("res.users", "write", [user], {"active": False})
+    entered = [("create_uid", "=", user), ("create_date", ">=", since)]
+    moves = admin.execute("account.move", "search_read", entered, ["state"])
+    if drafts := [m["id"] for m in moves if m["state"] == "draft"]:
+        admin.execute("account.move", "unlink", drafts)
+    return {m["id"]: "removed" if m["id"] in drafts else m["state"] for m in moves}
 
 
 def ledger_grants() -> dict[str, tuple[Grant, ...]]:

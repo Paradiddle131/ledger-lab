@@ -1,19 +1,23 @@
 """Accruals (`workflow/proposals/accrual.py`): drafted with their reversal, posted on approval."""
 
+import threading
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+import psycopg
 import pytest
+import yaml
 from langgraph.checkpoint.memory import InMemorySaver
 
+from tests.stack import compose
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, evidence
 from tests.workflow.test_erp import erp  # noqa: F401 - the ERP fixture
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.erp import identities, odoo
-from workflow.proposals.accrual import Accruals, dates, proposal
+from workflow.proposals.accrual import Accruals, dates, proposal, targets
 
 
 @pytest.mark.parametrize(
@@ -128,3 +132,79 @@ def test_only_an_approved_accrual_posts_with_its_reversal_next_month(
         ("2024-06-30", "posted", booked),
         ("2024-07-01", "posted", reversal),
     ]
+
+
+@pytest.mark.stack
+def test_a_proposer_revoked_mid_run_writes_nothing_more_and_its_entries_are_settled(
+    erp: odoo.Odoo,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
+    since = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    asked = [
+        proposal(requester | {"turn": n + 1}, m, Decimal("1250.00"), "audit fieldwork")
+        for n, m in enumerate(["2024-06", "2024-08"])
+    ]
+    posted, waiting = (workflow.propose(a) for a in asked)
+    workflow.decide(posted, sign(KEY, "approver", asked[0]))
+    refused = []
+
+    def keep_drafting(thread: int) -> None:
+        try:
+            for n in range(40):
+                turn = requester | {"turn": 3 + thread * 40 + n}
+                workflow.propose(proposal(turn, "2024-10", Decimal("1"), "late"))
+        except RuntimeError as e:
+            refused.append(e)
+
+    drafting = [threading.Thread(target=keep_drafting, args=(t,)) for t in range(4)]
+    for thread in drafting:
+        thread.start()
+    try:
+        settled = identities.revoke(erp, "proposer", since)
+        for thread in drafting:
+            thread.join()
+    finally:
+        erp.execute("res.users", "write", [user(erp, "proposer")], {"active": True})
+    entered = [("create_uid", "=", user(erp, "proposer")), ("create_date", ">=", since)]
+    left = erp.execute("account.move", "search_read", entered, ["ref", "state"])
+    if stray := [x["id"] for x in left if x["state"] == "draft"]:
+        erp.execute("account.move", "unlink", stray)
+    assert len(refused) == 4, "the proposer kept drafting after its revocation"
+    assert sorted(settled.values())[:2] == ["posted", "posted"]
+    assert set(sorted(settled.values())[2:]) == {"removed"}
+    assert {x["ref"] for x in left} == {f"accrual {posted}", f"accrual {posted} reversal"}
+    with pytest.raises(Refused):
+        workflow.decide(waiting, sign(KEY, "approver", asked[1]))
+
+
+def user(admin: odoo.Odoo, login: str) -> int:
+    domain = [("login", "=", login), ("active", "in", [True, False])]
+    return admin.execute("res.users", "search", domain)[0]
+
+
+@pytest.mark.stack
+def test_a_proposer_switched_off_behind_odoos_login_cache_still_drafts_nothing(
+    erp: odoo.Odoo,  # noqa: F811
+) -> None:
+    """Odoo caches a login that passed; switching `active` off in SQL leaves that cache stale, as a
+    draft already running during `revoke` can."""
+    proposer, drafting = identities.as_persona("proposer"), identities.action(erp, "draft_entry")
+    journal, debit, credit = targets(proposer)
+    lines = [
+        {"account_id": debit, "name": "stale login", "debit": 1.0},
+        {"account_id": credit, "name": "stale login", "credit": 1.0},
+    ]
+    entry = {"journal_id": journal, "ref": f"stale login {uuid.uuid4().hex}", "lines": lines}
+    db = yaml.safe_load(compose("config", "--format", "json"))["services"]["db"]["environment"]
+    host, _, port = compose("port", "db", "5432").rpartition(":")
+    login = {"host": host, "port": port, "user": db["POSTGRES_USER"], "dbname": "erp"}
+    with psycopg.connect(**login, password=db["POSTGRES_PASSWORD"], autocommit=True) as sql:
+        sql.execute("update res_users set active = false where login = 'proposer'")
+        try:
+            with pytest.raises(RuntimeError, match="A revoked user drafts nothing"):
+                identities.draft(proposer, drafting, entry)
+        finally:
+            erp.execute("res.users", "write", [user(erp, "proposer")], {"active": True})
+    assert erp.execute("account.move", "search", [("ref", "=", entry["ref"])]) == []
