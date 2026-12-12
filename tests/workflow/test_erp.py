@@ -108,6 +108,34 @@ def test_a_posted_entry_in_a_general_journal_is_hashed_and_cannot_change(erp: od
 
 
 @pytest.mark.stack
+def test_the_approver_corrects_a_wrong_posting_with_its_reversal_once(erp: odoo.Odoo) -> None:
+    proposer, approver = identities.as_persona("proposer"), identities.as_persona("approver")
+    post, reverse = (
+        identities.action(erp, a) for a in ("post_entries_action", "reverse_entries_action")
+    )
+    entry = identities.draft(proposer, identities.action(erp, "draft_entry"), accrual(proposer))
+    identities.post(approver, post, [entry])
+    with pytest.raises(RuntimeError, match="access"):
+        identities.post(proposer, reverse, [entry])
+    identities.post(approver, reverse, [entry])
+    fields = ["account_id", "balance"]
+    both = ["|", ("move_id", "=", entry), ("move_id.reversed_entry_id", "=", entry)]
+    net: dict[int, float] = {}
+    for line in erp.execute("account.move.line", "search_read", both, fields):
+        net[line["account_id"][0]] = net.get(line["account_id"][0], 0) + line["balance"]
+    assert set(net.values()) == {0}
+    with pytest.raises(RuntimeError, match="each once"):
+        identities.post(approver, reverse, [entry])
+    [bank] = erp.execute("account.journal", "search", [("type", "=", "bank")], limit=1)
+    payment = identities.draft(
+        proposer, identities.action(erp, "draft_entry"), accrual(proposer) | {"journal_id": bank}
+    )
+    identities.post(approver, post, [payment])
+    with pytest.raises(RuntimeError, match="general entries"):
+        identities.post(approver, reverse, [payment])
+
+
+@pytest.mark.stack
 def test_one_user_holding_both_rights_is_reported_and_cannot_post_its_own_entry(
     erp: odoo.Odoo,
 ) -> None:

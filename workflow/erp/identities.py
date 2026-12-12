@@ -1,7 +1,7 @@
 """The ERP users of the personas that hold a ledger grant, with the ERP rights their grants map to.
 
 `create` makes them (`python -m workflow.erp.odoo` runs it), refusing a persona whose grants
-conflict; `held` reads the rights back as grants for the conflicting-pair check. `draft` is the
+conflict; `held` reads the rights as grants for the conflict check. `draft` is the
 proposer's only way to change the books; `post` and `merge` are the approver's."""
 
 import hashlib
@@ -34,6 +34,14 @@ if records.filtered(lambda m: m.create_uid == env.user or m.move_type != 'entry'
     raise UserError('An approver posts journal entries someone else entered.')
 records.sudo().action_post()
 """
+# A payment's reversal would carry no ref, so the extract would keep the payment it cancels.
+REVERSE_CODE = """\
+if records.filtered(
+    lambda m: m.state != 'posted' or m.journal_id.type != 'general' or m.reversal_move_ids
+):
+    raise UserError('An approver reverses posted general entries, each once.')
+records.sudo()._reverse_moves(cancel=True)
+"""
 # Odoo's merge itself refuses more than three partners.
 MERGE_CODE = """\
 vendors = records.sudo().with_context(active_test=False)
@@ -53,6 +61,7 @@ RIGHTS = {
         f"{MODULE}.post_entries",
         {
             f"{MODULE}.post_entries_action": ("account.move", POST_CODE),
+            f"{MODULE}.reverse_entries_action": ("account.move", REVERSE_CODE),
             f"{MODULE}.merge_vendors_action": ("res.partner", MERGE_CODE),
         },
     ),
@@ -90,7 +99,8 @@ def post(approver: Odoo, action: int, moves: list[int]) -> None:
 
 
 def merge(approver: Odoo, action: int, vendors: list[int]) -> None:
-    """Merges the vendors into the oldest, their bills and payments included."""
+    """Merges the vendors into the oldest, their bills and payments included. Odoo deletes the
+    others, so a merge cannot be undone."""
     context = {"active_model": "res.partner", "active_ids": vendors}
     approver.execute("ir.actions.server", "run", [action], context=context)
 
@@ -110,6 +120,7 @@ def conflicting(grants: tuple[Grant, ...]) -> list[str]:
 def ensure(erp: Odoo, xmlid: str, model: str, values: dict[str, Any]) -> int:
     domain = [("module", "=", MODULE), ("name", "=", xmlid.split(".")[1])]
     if found := erp.execute("ir.model.data", "search_read", domain, fields=["res_id"]):
+        erp.execute(model, "write", [found[0]["res_id"]], values)
         return found[0]["res_id"]
     record = erp.execute(model, "create", values)
     named = {"module": MODULE, "name": xmlid.split(".")[1], "model": model, "res_id": record}
