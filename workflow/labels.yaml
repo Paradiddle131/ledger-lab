@@ -1,152 +1,153 @@
 # Per drawn flag, by its key's first 8 characters: was its rule right, and why (`labels.py`).
+# Right: a reviewer reading only the City's public rows would hold the payment.
 
 - {payment: "6f4f27cb", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "7aeced44", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "8bed3e92", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "e5c80017", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "f8927298", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "529a8645", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "98a87a49", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "df63998c", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "54f99123", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "7e8466cc", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "ef17d7fc", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "ab6d0cc5", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "bdf208db", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "080312e8", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "89b15973", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "the voucher paid again days later for another amount: one bill in instalments"}
 - {payment: "d36827a3", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "989d186b", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "3b0364b9", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "a5b26a76", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "9c1e824d", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "8d151b18", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "b302dc3f", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "the voucher paid again days later for another amount: one bill in instalments"}
 - {payment: "3b5923ab", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "b139c3b8", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "15d65431", rule: same_reference, label: wrong,
-   reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
+   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
 - {payment: "5e91e23c", rule: same_amount_close_dates, label: right,
-   reason: "same amount on another voucher 0 days before, an amount the vendor gets 4 times in all"}
+   reason: "several payments of this amount on one day, on separate vouchers; rare otherwise"}
 - {payment: "6be0a5ca", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 25 times in all: a recurring charge"}
+   reason: "the vendor gets this amount in small same-day clusters all year: a unit price"}
 - {payment: "71997a9b", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 16 times in all: a recurring charge"}
+   reason: "the vendor gets this amount about every two weeks: a recurring charge"}
 - {payment: "d9b54b3b", rule: same_amount_close_dates, label: right,
-   reason: "same amount on another voucher 0 days before, an amount the vendor gets 2 times in all"}
-- {payment: "b39785b1", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 13 times in all: a recurring charge"}
+   reason: "the vendor's only two payments of this amount, on one day, on separate vouchers"}
+- {payment: "b39785b1", rule: same_amount_close_dates, label: right,
+   reason: "a same-day batch on separate vouchers, unlike the later single payments of it"}
 - {payment: "da3b567d", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 14 times in all: a recurring charge"}
+   reason: "the vendor gets this amount every few weeks: a recurring charge"}
 - {payment: "8f9754a4", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 10 times in all: a recurring charge"}
-- {payment: "b438c388", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 5 times in all: a recurring charge"}
+   reason: "the vendor gets this amount every few weeks: a recurring charge"}
+- {payment: "b438c388", rule: same_amount_close_dates, label: right,
+   reason: "several payments of this amount on one day, on separate vouchers, and never otherwise"}
 - {payment: "fa1ce044", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 48 times in all: a recurring charge"}
+   reason: "the vendor gets this amount several times a month: a unit price"}
 - {payment: "6052bef6", rule: same_amount_close_dates, label: right,
-   reason: "same amount on another voucher 0 days before, an amount the vendor gets 2 times in all"}
+   reason: "the vendor's only two payments of this amount, on one day, on separate vouchers"}
 - {payment: "b1d44a41", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 16 times in all: a recurring charge"}
+   reason: "the vendor gets this amount about monthly: a recurring charge"}
 - {payment: "bee132e9", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 49 times in all: a recurring charge"}
-- {payment: "ccdf534b", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 11 times in all: a recurring charge"}
+   reason: "the vendor gets this amount several times a week: a unit price"}
+- {payment: "ccdf534b", rule: same_amount_close_dates, label: right,
+   reason: "paid again within a week, while the vendor otherwise gets this amount months apart"}
 - {payment: "46bc2448", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 48 times in all: a recurring charge"}
-- {payment: "0e3f9a52", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 6 times in all: a recurring charge"}
+   reason: "the vendor gets this amount every few weeks, at times twice a day: a recurring charge"}
+- {payment: "0e3f9a52", rule: same_amount_close_dates, label: right,
+   reason: "a burst of this amount within days, after a single payment of it years before"}
 - {payment: "39656d4b", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 9 times in all: a recurring charge"}
+   reason: "the vendor gets this amount several times a month: a unit price"}
 - {payment: "5bbceb33", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 46 times in all: a recurring charge"}
+   reason: "the vendor gets this amount often, same-day pairs included: a unit price"}
 - {payment: "d40af0c4", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 10 times in all: a recurring charge"}
-- {payment: "d24a123a", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 5 times in all: a recurring charge"}
+   reason: "the vendor gets this amount about monthly, and this is that month's payment"}
+- {payment: "d24a123a", rule: same_amount_close_dates, label: right,
+   reason: "a burst of this amount within a week, otherwise paid once years later"}
 - {payment: "63a40866", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 10 times in all: a recurring charge"}
+   reason: "the vendor gets this amount every few weeks: a recurring charge"}
 - {payment: "19a4fab0", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 10 times in all: a recurring charge"}
+   reason: "the vendor gets this amount every month or few months: a recurring charge"}
 - {payment: "f727bc99", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 33 times in all: a recurring charge"}
+   reason: "the vendor gets this amount every month: a recurring charge"}
 - {payment: "807ad4a2", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 24 times in all: a recurring charge"}
+   reason: "the vendor gets this amount often, same-day pairs included: a unit price"}
 - {payment: "1746bed7", rule: same_amount_close_dates, label: right,
-   reason: "same amount on another voucher 4 days before, an amount the vendor gets 2 times in all"}
-- {payment: "51596b08", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount 10 times in all: a recurring charge"}
+   reason: "the vendor's only two payments of this amount, days apart, on separate vouchers"}
+- {payment: "51596b08", rule: same_amount_close_dates, label: right,
+   reason: "two of this amount on one day; the vendor otherwise gets it months apart"}
 - {payment: "d8de0920", rule: over_award, label: right,
-   reason: "paid 6.3% over its award, with no repeat, revision or timing to explain it"}
+   reason: "the row the City lumps several years into is over every recorded award revision"}
 - {payment: "21e69bea", rule: over_award, label: right,
-   reason: "paid 5800 on an award of 0, with no repeat, revision or timing to explain it"}
+   reason: "paid on a contract whose award was revised to nothing"}
 - {payment: "d2407baf", rule: over_award, label: right,
-   reason: "paid 1731.4% over its award, with no repeat, revision or timing to explain it"}
+   reason: "a term agreement paid far past its recorded award in later years"}
 - {payment: "1075d3e4", rule: over_award, label: right,
-   reason: "paid 60.7% over its award, with no repeat, revision or timing to explain it"}
+   reason: "the row the City lumps several years into is over every recorded award revision"}
 - {payment: "5a4bab96", rule: over_award, label: right,
-   reason: "paid 403.7% over its award, with no repeat, revision or timing to explain it"}
+   reason: "over its award even counting the rows repeated under a second name once"}
 - {payment: "60ddb334", rule: over_award, label: wrong,
-   reason: "within its award without what was paid before the award first rose above 0"}
+   reason: "most was paid before the award was recorded: a late award, not an overpayment"}
 - {payment: "f60bceaa", rule: over_award, label: wrong,
-   reason: "within its award without the rows the City serves twice under a second name"}
+   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
 - {payment: "331e0c8c", rule: over_award, label: right,
-   reason: "paid 0.4% over its award, with no repeat, revision or timing to explain it"}
+   reason: "a term agreement paid past its recorded award, years after its end"}
 - {payment: "3825e1f9", rule: over_award, label: right,
-   reason: "paid 58.7% over its award, with no repeat, revision or timing to explain it"}
+   reason: "the row the City lumps several years into is over every recorded award revision"}
 - {payment: "feb9f564", rule: over_award, label: right,
-   reason: "paid 78.1% over its award, with no repeat, revision or timing to explain it"}
+   reason: "over its award even without what was paid before the award was recorded"}
 - {payment: "ebf01cf1", rule: over_award, label: right,
-   reason: "paid 127.6% over its award, with no repeat, revision or timing to explain it"}
+   reason: "over its award even without what was paid before the award was recorded"}
 - {payment: "cf14d996", rule: over_award, label: right,
-   reason: "paid 1.7% over its award, with no repeat, revision or timing to explain it"}
+   reason: "dated payments under one name take it past its award"}
 - {payment: "b77c09b6", rule: over_award, label: wrong,
-   reason: "within its award without the rows the City serves twice under a second name"}
+   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
 - {payment: "13effc3f", rule: over_award, label: wrong,
-   reason: "within its award without the rows the City serves twice under a second name"}
+   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
 - {payment: "5ec96e13", rule: over_award, label: wrong,
-   reason: "within its award without the rows the City serves twice under a second name"}
+   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
 - {payment: "7c326ccd", rule: over_award, label: right,
-   reason: "paid 97.3% over its award, with no repeat, revision or timing to explain it"}
+   reason: "the row the City lumps several years into is over every recorded award revision"}
 - {payment: "147798a6", rule: over_award, label: right,
-   reason: "paid 16.9% over its award, with no repeat, revision or timing to explain it"}
+   reason: "the row the City lumps several years into is over its only award"}
 - {payment: "df9d0b78", rule: over_award, label: right,
-   reason: "paid 79.3% over its award, with no repeat, revision or timing to explain it"}
+   reason: "the row the City lumps several years into is over every recorded award revision"}
 - {payment: "6dcc7a32", rule: over_award, label: right,
-   reason: "paid 4.7% over its award, with no repeat, revision or timing to explain it"}
+   reason: "the row the City lumps several years into is over its only award"}
 - {payment: "3f15c340", rule: over_award, label: wrong,
-   reason: "within its award without the rows the City serves twice under a second name"}
+   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
 - {payment: "7c7d7629", rule: over_award, label: wrong,
-   reason: "within its award without the rows the City serves twice under a second name"}
+   reason: "the one payment shows twice that day, under a person's name and a firm's"}
 - {payment: "7511b9e5", rule: over_award, label: wrong,
-   reason: "within its award without the rows the City serves twice under a second name"}
+   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
 - {payment: "b0fe3732", rule: over_award, label: right,
-   reason: "paid 12.4% over its award, with no repeat, revision or timing to explain it"}
+   reason: "over its award even without what was paid before the award was recorded"}
 - {payment: "c7805205", rule: over_award, label: wrong,
-   reason: "within its award without the rows the City serves twice under a second name"}
+   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
 - {payment: "710400b3", rule: over_award, label: wrong,
-   reason: "within its award without what was paid before the award first rose above 0"}
+   reason: "most was paid before the award was recorded: a late award, not an overpayment"}

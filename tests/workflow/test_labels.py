@@ -25,7 +25,7 @@ def test_the_report_brackets_each_rules_share_right() -> None:
     ]
     by_rule = {r["rule"]: r for r in report(rows)}
     assert (by_rule["over_award"]["labelled"], by_rule["over_award"]["right"]) == (2, 1)
-    assert by_rule["over_award"]["low"] < 0.5 < by_rule["over_award"]["high"]
+    assert (by_rule["over_award"]["low"], by_rule["over_award"]["high"]) == (0.0945, 0.9055)
     assert by_rule["same_reference"]["right"] == by_rule["same_amount_close_dates"]["labelled"] == 0
 
 
