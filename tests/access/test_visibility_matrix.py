@@ -437,10 +437,7 @@ FIXTURE_DATASET_GRANTS = {
     ("agent-operator", "metric_definitions", VIEWER),
     ("agent-operator", "audit_log", VIEWER),
 }
-FIXTURE_READERS = {
-    "clear": {("account", "payables-clerk"), ("account", "auditor")},
-    "masked": {("account", "group-controller"), ("account", "approver")},
-}
+FIXTURE_CLEAR_READERS = {("account", "payables-clerk"), ("account", "auditor")}
 
 
 def fixture() -> tuple[Doc, Doc, Doc]:
@@ -453,7 +450,7 @@ def fixture() -> tuple[Doc, Doc, Doc]:
 
 
 def fixture_readers() -> set[tuple[str, str]]:
-    return set(FIXTURE_READERS["clear"])
+    return set(FIXTURE_CLEAR_READERS)
 
 
 def test_the_invented_fixture_is_complete_consistent_and_dutiful() -> None:
