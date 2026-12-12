@@ -6,6 +6,8 @@ Each masked column holds its persona rendering from `access/columns.yaml`.
 import re
 from typing import Any
 
+import yaml
+
 from access.compile import Column, masked
 from tests.conftest import REPO
 from tests.models.dbt_build import Build, query
@@ -59,3 +61,19 @@ def test_the_copy_holds_the_marts_columns_masked_as_the_persona_databases_mask_t
     assert query(build, "select count(*) from payments") == query(
         build, "select count(*) from payments_masked"
     )
+
+
+def test_no_hashed_payees_voucher_is_recovered_by_hashing_the_citys_vouchers(build: Build) -> None:
+    cut = yaml.safe_load((REPO / "tests/models/chicago_sample.yaml").read_text())
+    vouchers = sorted(
+        {row.get("voucher_number") or "" for row in cut["payments"]} - {"", "Multiple"}
+    )
+    hashed = query(
+        build,
+        "select count(*), count(*) filter (where document_number in"
+        " (select to_base64(unhex(sha256(v))) from unnest(?::varchar[]) as t(v)))"
+        " from payments_masked where entity_id = 'chicago' and vendor_is_hashed",
+        vouchers,
+    )
+    assert hashed[0][0] > 0
+    assert hashed[0][1] == 0
