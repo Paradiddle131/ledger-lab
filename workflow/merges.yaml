@@ -68,7 +68,7 @@
    reason: "two spellings of one legal form: one vendor; the LEI carries another legal form"}
 - {lei: 549300ZL0UNB72NXJV37, label: wrong,
    reason: "the names carry different legal forms: two legal entities, whatever the shared name"}
-- {lei: 984500A5E6BA151E6565, label: right,
+- {lei: 984500A5E6BA151E6565, label: right,  # pragma: allowlist secret
    reason: "the names differ only in case, punctuation or spacing: one vendor"}
 - {lei: B8PTJH2P0AXSWSMP2136, label: right,
    reason: "the names differ only in case, punctuation or spacing: one vendor"}
