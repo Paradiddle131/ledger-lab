@@ -1,3 +1,4 @@
+import itertools
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -127,7 +128,7 @@ def test_a_reply_is_answered_only_when_it_cites_a_query(
     )
     row = questions.read()["questions"][0]
     with personas_over(warehouse) as as_persona:
-        (result,) = questions.asked([row], as_persona, audit, model())
+        (result,) = questions.asked([row], as_persona, lambda: audit, model())
     assert result == {"uin": row["uin"], "outcome": named, "ran": model is not Refuses}
 
 
@@ -144,7 +145,29 @@ def test_a_model_that_fails_is_infra_and_left_out_of_the_tally(
     )
     row = questions.read()["questions"][0]
     with personas_over(warehouse) as as_persona:
-        results = questions.asked([row], as_persona, audit, Unavailable())
+        results = questions.asked([row], as_persona, lambda: audit, Unavailable())
     assert [r["outcome"] for r in results] == ["infra"]
     assert all(r["of"] == 0 for r in questions.tally(results))
     assert "ran" not in results[0]
+
+
+def test_a_turn_past_the_daily_cap_is_infra_so_each_question_gets_its_own_log(
+    warehouse: Path, tmp_path: Path
+) -> None:
+    rows = questions.read()["questions"]
+    logs = itertools.count()
+
+    def fresh() -> Audit:
+        folder = tmp_path / str(next(logs))
+        folder.mkdir()
+        return Audit(
+            FileLog(folder / "log.jsonl", folder / "kept"), "0" * 40, build_data(warehouse.parent)
+        )
+
+    shared = fresh()
+    with personas_over(warehouse) as as_persona:
+        capped = questions.asked(rows, as_persona, lambda: shared, Refuses())
+        alone = questions.asked(rows, as_persona, fresh, Refuses())
+    assert len(rows) > 30
+    assert [r["outcome"] for r in capped[30:]] == ["infra"] * (len(rows) - 30)
+    assert all(r["outcome"] == "rightly refused" for r in alone)

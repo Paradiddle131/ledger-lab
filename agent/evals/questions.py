@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 import yaml
 
-from agent.ask import NO_ROWS, Audit, ask
+from agent.ask import NO_ROWS, TURN_CAPPED, Audit, ask
 from agent.audit import FileLog
 from agent.evals.report import wilson
 from agent.evals.score import personas_over
@@ -66,15 +66,23 @@ def outcome(answerable: bool, answered: bool) -> str:
 
 
 def asked(
-    rows: Sequence[Mapping[str, Any]], as_persona: Any, audit: Audit, model: Model | None = None
+    rows: Sequence[Mapping[str, Any]],
+    as_persona: Any,
+    audit: Callable[[], Audit],
+    model: Model | None = None,
 ) -> list[dict[str, Any]]:
     """Answered: the reply cites a query and shows its figures. `ran`: a query ran at all."""
     out = []
     for row in rows:
         try:
-            answer = ask(PERSONA, row["question"], as_persona=as_persona, audit=audit, model=model)
+            answer = ask(
+                PERSONA, row["question"], as_persona=as_persona, audit=audit(), model=model
+            )
         except ModelUnavailable as error:
             out.append({"uin": row["uin"], "outcome": "infra", "reason": str(error)})
+            continue
+        if answer.text == TURN_CAPPED:
+            out.append({"uin": row["uin"], "outcome": "infra", "reason": "turn cap"})
             continue
         answered = answer.text not in {WITHHELD, NO_ROWS} and bool(answer.citations)
         result = {"uin": row["uin"], "outcome": outcome(row["answerable"], answered)}
@@ -104,10 +112,13 @@ def main(argv: Sequence[str]) -> int:
         from tests.models.dbt_build import build_data, built, git_out
 
         warehouse = args.warehouse or built(Path(scratch), "sample").database
-        records = Path(scratch) / "audit"
-        records.mkdir(mode=0o700)
-        log = FileLog(records / "log.jsonl", records / "kept")
-        audit = Audit(log, git_out("rev-parse", "HEAD"), build_data(warehouse.parent))
+        data = build_data(warehouse.parent)
+        release = git_out("rev-parse", "HEAD")
+
+        def audit() -> Audit:
+            records = Path(tempfile.mkdtemp(dir=scratch))
+            return Audit(FileLog(records / "log.jsonl", records / "kept"), release, data)
+
         with personas_over(warehouse) as as_persona:
             results = asked(read()["questions"], as_persona, audit)
     print(json.dumps({"results": results, "outcomes": tally(results)}, indent=2))
