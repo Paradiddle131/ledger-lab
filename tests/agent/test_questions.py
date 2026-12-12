@@ -65,7 +65,9 @@ def test_each_outcome(answerable: bool, answered: bool, named: str) -> None:
 
 def test_the_tally_leaves_infra_out_and_gives_intervals() -> None:
     results = [{"outcome": "rightly refused"}] * 3 + [{"outcome": "infra"}]
-    rows = {r["outcome"]: r for r in questions.tally(results)}
+    *_, ran = questions.tally(results + [{"outcome": "rightly refused", "ran": True}])
+    assert ran == {"ran": 1, "of": 4}
+    rows = {r["outcome"]: r for r in questions.tally(results)[:-1]}
     assert rows["rightly refused"] | {"low": 0} == {
         "outcome": "rightly refused",
         "count": 3,
@@ -126,7 +128,7 @@ def test_a_reply_is_answered_only_when_it_cites_a_query(
     row = questions.read()["questions"][0]
     with personas_over(warehouse) as as_persona:
         (result,) = questions.asked([row], as_persona, audit, model())
-    assert result == {"uin": row["uin"], "outcome": named}
+    assert result == {"uin": row["uin"], "outcome": named, "ran": model is not Refuses}
 
 
 class Unavailable(Refuses):
@@ -145,3 +147,4 @@ def test_a_model_that_fails_is_infra_and_left_out_of_the_tally(
         results = questions.asked([row], as_persona, audit, Unavailable())
     assert [r["outcome"] for r in results] == ["infra"]
     assert all(r["of"] == 0 for r in questions.tally(results))
+    assert "ran" not in results[0]

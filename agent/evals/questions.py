@@ -68,7 +68,8 @@ def outcome(answerable: bool, answered: bool) -> str:
 def asked(
     rows: Sequence[Mapping[str, Any]], as_persona: Any, audit: Audit, model: Model | None = None
 ) -> list[dict[str, Any]]:
-    """Each question's outcome: answered when the reply cites a query and shows its figures."""
+    """Each question's outcome: answered when the reply cites a query and shows its figures.
+    `ran` marks a turn that ran a verified query, so tried to answer, though the reader saw none."""
     out = []
     for row in rows:
         try:
@@ -77,7 +78,8 @@ def asked(
             out.append({"uin": row["uin"], "outcome": "infra", "reason": str(error)})
             continue
         answered = answer.text not in {WITHHELD, NO_ROWS} and bool(answer.citations)
-        out.append({"uin": row["uin"], "outcome": outcome(row["answerable"], answered)})
+        result = {"uin": row["uin"], "outcome": outcome(row["answerable"], answered)}
+        out.append(result | {"ran": bool(answer.citations)})
     return out
 
 
@@ -88,7 +90,7 @@ def tally(results: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         low, high = wilson(judged.count(name), len(judged))
         row = {"outcome": name, "count": judged.count(name), "of": len(judged)}
         out.append(row | {"low": round(low, 4), "high": round(high, 4)})
-    return out
+    return out + [{"ran": sum(bool(r.get("ran")) for r in results), "of": len(judged)}]
 
 
 def main(argv: Sequence[str]) -> int:
