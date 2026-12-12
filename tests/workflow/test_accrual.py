@@ -1,5 +1,6 @@
 """Accruals (`workflow/proposals/accrual.py`): drafted with their reversal, posted on approval."""
 
+import threading
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -144,13 +145,28 @@ def test_a_proposer_revoked_mid_run_writes_nothing_more_and_its_entries_are_sett
     ]
     posted, waiting = (workflow.propose(a) for a in asked)
     workflow.decide(posted, sign(KEY, "approver", asked[0]))
+    late = [
+        proposal(requester | {"turn": n}, "2024-10", Decimal("1"), "late") for n in range(3, 99)
+    ]
+    refused = []
+
+    def keep_drafting() -> None:
+        try:
+            for a in late:
+                workflow.propose(a)
+        except RuntimeError as e:
+            refused.append(e)
+
+    drafting = threading.Thread(target=keep_drafting)
+    drafting.start()
     try:
         settled = identities.revoke(erp, "proposer", since)
-        with pytest.raises(RuntimeError):
-            workflow.propose(proposal(requester | {"turn": 9}, "2024-09", Decimal("1"), "late"))
+        drafting.join()
     finally:
         erp.execute("res.users", "write", [user(erp, "proposer")], {"active": True})
-    assert sorted(settled.values()) == ["posted", "posted", "removed", "removed"]
+    assert refused, "the proposer kept drafting after its revocation"
+    assert sorted(settled.values())[:2] == ["posted", "posted"]
+    assert set(sorted(settled.values())[2:]) == {"removed"}
     entered = [("create_uid", "=", user(erp, "proposer")), ("create_date", ">=", since)]
     left = erp.execute("account.move", "search_read", entered, ["ref"])
     assert {x["ref"] for x in left} == {f"accrual {posted}", f"accrual {posted} reversal"}
