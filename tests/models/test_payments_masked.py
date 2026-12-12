@@ -68,12 +68,14 @@ def test_no_hashed_payees_voucher_is_recovered_by_hashing_the_citys_vouchers(bui
     vouchers = sorted(
         {row.get("voucher_number") or "" for row in cut["payments"]} - {"", "Multiple"}
     )
-    hashed = query(
+    unkeyed = masked(Column("v", "VARCHAR", masking_list()["document_number"]))
+    rows, matched = query(
         build,
-        "select count(*), count(*) filter (where document_number in"
-        " (select to_base64(unhex(sha256(v))) from unnest(?::varchar[]) as t(v)))"
+        f"select count(*), count(*) filter (where document_number in"  # noqa: S608
+        f" (select {unkeyed} from unnest(?::varchar[]) as t(v)))"
         " from payments_masked where entity_id = 'chicago' and vendor_is_hashed",
         vouchers,
-    )
-    assert hashed[0][0] > 0
-    assert hashed[0][1] == 0
+    )[0]
+    assert len(vouchers) > 40
+    assert rows > 0
+    assert matched == 0
