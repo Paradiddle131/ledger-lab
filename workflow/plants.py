@@ -111,21 +111,22 @@ def measure(warehouse: Path, per_shape: int, seed: int) -> dict[str, Any]:
             wanted = per_shape * (len(DUPLICATE_SHAPES) + len(OVER_SHAPES))
             rows = db.execute(SEEDS, [str(seed), wanted]).fetchall()
             shapes = [*DUPLICATE_SHAPES, *OVER_SHAPES]
-            planted: dict[str, list[tuple[str, str]]] = {shape: [] for shape in shapes}
+            # One case per seed: a shared-day contract counts once, found when both are held.
+            planted: dict[str, list[tuple[list[str], str]]] = {shape: [] for shape in shapes}
             for n, seed_row in enumerate(rows):
                 shape = shapes[n % len(shapes)]
                 if shape in DUPLICATE_SHAPES:
                     keys = [plant_duplicate(db, shape, seed_row)]
                 else:
                     keys = plant_over_award(db, shape, seed_row)
-                planted[shape] += [(key, seed_row[0]) for key in keys]
+                planted[shape].append((keys, seed_row[0]))
         duplicate_flags = {f.payment: f for f in duplicates.flags(copy)}
         held = {f.payment for f in over_award.flags(copy)}
 
-    def found_by(rule: str, key: str, seed_key: str) -> bool:
+    def found_by(rule: str, keys: list[str], seed_key: str) -> bool:
         if rule == "over_award":
-            return key in held
-        flag = duplicate_flags.get(key)
+            return held.issuperset(keys)
+        flag = duplicate_flags.get(keys[0])
         if flag is None or seed_key not in flag.earlier:
             return False
         return rule == "any_duplicate_rule" or rule in flag.rules
