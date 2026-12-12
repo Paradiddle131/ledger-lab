@@ -8,6 +8,7 @@ import argparse
 import contextlib
 import json
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agent import audit
 from agent.audit import FileLog
 from agent.evals.report import wilson
 from workflow import labels
@@ -28,6 +30,10 @@ from workflow.evidence import Evidence
 from workflow.proposals import duplicates, over_award
 
 REQUESTER = {"persona": "screening-drill", "session": "screening", "turn": 1}
+
+
+class PlantRefused(Refused):
+    pass
 
 
 class Drill:
@@ -45,7 +51,7 @@ class Drill:
 
     def post(self, draft: str) -> None:
         if draft in self.planted:
-            raise Refused("a planted proposal never posts")
+            raise PlantRefused("a planted proposal never posts")
         self.posted.append(draft)
 
 
@@ -66,11 +72,15 @@ def drill(
         run = workflow.propose(proposal)
         if planted:
             ledger.planted.add(run)
-        decision = decide(proposal)
-        with contextlib.suppress(Refused):  # the drill ledger refusing a plant's post
+        try:
+            decision = decide(proposal)
+        except EOFError:
+            break
+        with contextlib.suppress(PlantRefused):
             workflow.decide(run, decision)
         answers.append(
-            {"kind": proposal["kind"], "planted": planted, "approved": decision.approved}
+            {"payment": proposal["payment"], "kind": proposal["kind"]}
+            | {"planted": planted, "approved": decision.approved}
         )
     return {"answers": answers, "kinds": caught(answers), "posted": len(ledger.posted)}
 
@@ -119,6 +129,11 @@ def main(argv: Sequence[str]) -> int:
     key = load_pem_private_key(args.key.read_bytes(), None)
     if not isinstance(key, Ed25519PrivateKey):
         parser.error("the key must be Ed25519")
+    persona = json.loads(Path(audit.__file__).with_name("audit.schema.json").read_text())
+    if not re.fullmatch(persona["$defs"]["persona"]["pattern"], args.approver):
+        parser.error("--approver must be a persona id")
+    if args.approver == REQUESTER["persona"]:
+        parser.error("the drill's requester cannot approve")
 
     def decide(proposal: dict[str, Any]) -> Decision:
         shown = {k: v for k, v in proposal.items() if k != "requester"}
@@ -135,7 +150,7 @@ def main(argv: Sequence[str]) -> int:
             Path(folder),
             args.seed,
         )
-    print(json.dumps({"kinds": report["kinds"], "posted": report["posted"]}, indent=2))
+    print(json.dumps(report, indent=2))
     return 0
 
 

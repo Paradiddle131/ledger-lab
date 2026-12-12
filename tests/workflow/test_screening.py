@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ingest.fetch import landing_path
 from tests.models.dbt_build import built
 from workflow import labels
-from workflow.approval import Decision, sign
+from workflow.approval import Decision, Refused, sign
 from workflow.screening import REQUESTER, drill, known
 
 KEY = Ed25519PrivateKey.generate()
@@ -59,3 +59,21 @@ def test_every_labelled_flag_is_queued_and_the_wrong_ones_are_plants(tmp_path: P
     rows = labels.read()
     assert [p["payment"][:8] for p, _ in found] == [r["payment"] for r in rows]
     assert [wrong for _, wrong in found] == [r["label"] == "wrong" for r in rows]
+
+
+def test_an_approval_the_workflow_refuses_stops_the_drill(tmp_path: Path) -> None:
+    other = Ed25519PrivateKey.generate()
+    with pytest.raises(Refused):
+        drill(queue(), lambda p: sign(other, "approver", p), APPROVERS, tmp_path)
+
+
+def test_answers_end_with_the_input_and_name_each_payment(tmp_path: Path) -> None:
+    given = iter([True, False])
+
+    def decide(p: dict[str, Any]) -> Decision:
+        if next(given, None) is None:
+            raise EOFError
+        return Decision("approver", False)
+
+    answers = drill(queue(), decide, APPROVERS, tmp_path)["answers"]
+    assert len(answers) == 2 and all(a["payment"].startswith("p") for a in answers)
