@@ -75,8 +75,8 @@
    reason: "the vendor gets this amount about monthly: a recurring charge"}
 - {payment: "bee132e9", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount several times a week: a unit price"}
-- {payment: "ccdf534b", rule: same_amount_close_dates, label: right,
-   reason: "paid again within a week, while the vendor otherwise gets this amount months apart"}
+- {payment: "ccdf534b", rule: same_amount_close_dates, label: wrong,
+   reason: "the vendor gets this amount at irregular gaps, same-day pairs included: routine"}
 - {payment: "46bc2448", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount every few weeks, at times twice a day: a recurring charge"}
 - {payment: "0e3f9a52", rule: same_amount_close_dates, label: right,
@@ -100,7 +100,7 @@
 - {payment: "1746bed7", rule: same_amount_close_dates, label: right,
    reason: "the vendor's only two payments of this amount, days apart, on separate vouchers"}
 - {payment: "51596b08", rule: same_amount_close_dates, label: right,
-   reason: "two of this amount on one day; the vendor otherwise gets it months apart"}
+   reason: "two of this amount on one day; the vendor otherwise gets it weeks or months apart"}
 - {payment: "d8de0920", rule: over_award, label: right,
    reason: "the row the City lumps several years into is over every recorded award revision"}
 - {payment: "21e69bea", rule: over_award, label: right,
@@ -142,7 +142,7 @@
 - {payment: "3f15c340", rule: over_award, label: wrong,
    reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
 - {payment: "7c7d7629", rule: over_award, label: wrong,
-   reason: "the one payment shows twice that day, under a person's name and a firm's"}
+   reason: "the one payment shows twice that day, under two names: served twice"}
 - {payment: "7511b9e5", rule: over_award, label: wrong,
    reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
 - {payment: "b0fe3732", rule: over_award, label: right,
