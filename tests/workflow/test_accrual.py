@@ -6,15 +6,18 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+import psycopg
 import pytest
+import yaml
 from langgraph.checkpoint.memory import InMemorySaver
 
+from tests.stack import compose
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, evidence
 from tests.workflow.test_erp import erp  # noqa: F401 - the ERP fixture
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.erp import identities, odoo
-from workflow.proposals.accrual import Accruals, dates, proposal
+from workflow.proposals.accrual import Accruals, dates, proposal, targets
 
 
 @pytest.mark.parametrize(
@@ -179,3 +182,29 @@ def test_a_proposer_revoked_mid_run_writes_nothing_more_and_its_entries_are_sett
 def user(admin: odoo.Odoo, login: str) -> int:
     domain = [("login", "=", login), ("active", "in", [True, False])]
     return admin.execute("res.users", "search", domain)[0]
+
+
+@pytest.mark.stack
+def test_a_proposer_switched_off_behind_odoos_login_cache_still_drafts_nothing(
+    erp: odoo.Odoo,  # noqa: F811
+) -> None:
+    """Odoo caches a login that passed; switching `active` off in SQL leaves that cache stale, as a
+    draft already running during `revoke` can."""
+    proposer, drafting = identities.as_persona("proposer"), identities.action(erp, "draft_entry")
+    journal, debit, credit = targets(proposer)
+    lines = [
+        {"account_id": debit, "name": "stale login", "debit": 1.0},
+        {"account_id": credit, "name": "stale login", "credit": 1.0},
+    ]
+    entry = {"journal_id": journal, "ref": f"stale login {uuid.uuid4().hex}", "lines": lines}
+    db = yaml.safe_load(compose("config", "--format", "json"))["services"]["db"]["environment"]
+    host, _, port = compose("port", "db", "5432").rpartition(":")
+    login = {"host": host, "port": port, "user": db["POSTGRES_USER"], "dbname": "erp"}
+    with psycopg.connect(**login, password=db["POSTGRES_PASSWORD"], autocommit=True) as sql:
+        sql.execute("update res_users set active = false where login = 'proposer'")
+        try:
+            with pytest.raises(RuntimeError, match="A revoked user drafts nothing"):
+                identities.draft(proposer, drafting, entry)
+        finally:
+            erp.execute("res.users", "write", [user(erp, "proposer")], {"active": True})
+    assert erp.execute("account.move", "search", [("ref", "=", entry["ref"])]) == []
