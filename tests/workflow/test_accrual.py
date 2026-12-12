@@ -145,30 +145,32 @@ def test_a_proposer_revoked_mid_run_writes_nothing_more_and_its_entries_are_sett
     ]
     posted, waiting = (workflow.propose(a) for a in asked)
     workflow.decide(posted, sign(KEY, "approver", asked[0]))
-    late = [
-        proposal(requester | {"turn": n}, "2024-10", Decimal("1"), "late") for n in range(3, 99)
-    ]
     refused = []
 
-    def keep_drafting() -> None:
+    def keep_drafting(thread: int) -> None:
         try:
-            for a in late:
-                workflow.propose(a)
+            for n in range(40):
+                turn = requester | {"turn": 3 + thread * 40 + n}
+                workflow.propose(proposal(turn, "2024-10", Decimal("1"), "late"))
         except RuntimeError as e:
             refused.append(e)
 
-    drafting = threading.Thread(target=keep_drafting)
-    drafting.start()
+    drafting = [threading.Thread(target=keep_drafting, args=(t,)) for t in range(4)]
+    for thread in drafting:
+        thread.start()
     try:
         settled = identities.revoke(erp, "proposer", since)
-        drafting.join()
+        for thread in drafting:
+            thread.join()
     finally:
         erp.execute("res.users", "write", [user(erp, "proposer")], {"active": True})
-    assert refused, "the proposer kept drafting after its revocation"
+    entered = [("create_uid", "=", user(erp, "proposer")), ("create_date", ">=", since)]
+    left = erp.execute("account.move", "search_read", entered, ["ref", "state"])
+    if stray := [x["id"] for x in left if x["state"] == "draft"]:
+        erp.execute("account.move", "unlink", stray)
+    assert len(refused) == 4, "the proposer kept drafting after its revocation"
     assert sorted(settled.values())[:2] == ["posted", "posted"]
     assert set(sorted(settled.values())[2:]) == {"removed"}
-    entered = [("create_uid", "=", user(erp, "proposer")), ("create_date", ">=", since)]
-    left = erp.execute("account.move", "search_read", entered, ["ref"])
     assert {x["ref"] for x in left} == {f"accrual {posted}", f"accrual {posted} reversal"}
     with pytest.raises(Refused):
         workflow.decide(waiting, sign(KEY, "approver", asked[1]))
