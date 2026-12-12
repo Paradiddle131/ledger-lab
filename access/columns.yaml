@@ -2,6 +2,9 @@
 # that lists a tagged column its persona reads neither way. The build account reads every tag in clear.
 # Masking: nullify (null), hash (SHA-256, so equal values still join), last-four (final four characters).
 
+# Masking keeps a payee's identifiers out of the copy, not out of reach: amounts, dates, contract
+# numbers and UK row keys stay exact, so they still match a hidden payee to the City's or DfT's file.
+
 tags:
   - id: bank-account-number
     marks: A vendor's bank account number, as the ERP holds it to pay the vendor.
