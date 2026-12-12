@@ -10,7 +10,7 @@ from ingest.fetch import landing_path
 from tests.models.dbt_build import built
 from workflow import labels
 from workflow.approval import Decision, Refused, sign
-from workflow.screening import REQUESTER, drill, known
+from workflow.screening import REQUESTER, approves, drill, known
 
 KEY = Ed25519PrivateKey.generate()
 APPROVERS = {"approver": KEY.public_key()}
@@ -75,5 +75,16 @@ def test_answers_end_with_the_input_and_name_each_payment(tmp_path: Path) -> Non
             raise EOFError
         return Decision("approver", False)
 
-    answers = drill(queue(), decide, APPROVERS, tmp_path)["answers"]
+    report = drill(queue(), decide, APPROVERS, tmp_path)
+    answers = report["answers"]
     assert len(answers) == 2 and all(a["payment"].startswith("p") for a in answers)
+    assert report["queued"] == len(queue())
+
+
+@pytest.mark.parametrize(
+    ("typed", "approved"), [(["yes", "", "Y"], True), (["no", "x", "n"], False)]
+)
+def test_only_y_or_n_is_a_verdict(typed: list[str], approved: bool) -> None:
+    given = iter(typed)
+    assert approves(lambda _: next(given), "shown") is approved
+    assert next(given, None) is None

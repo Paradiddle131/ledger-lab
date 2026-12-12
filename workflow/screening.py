@@ -82,7 +82,15 @@ def drill(
             {"payment": proposal["payment"], "kind": proposal["kind"]}
             | {"planted": planted, "approved": decision.approved}
         )
-    return {"answers": answers, "kinds": caught(answers), "posted": len(ledger.posted)}
+    report = {"queued": len(order), "answers": answers, "kinds": caught(answers)}
+    return report | {"posted": len(ledger.posted)}
+
+
+def approves(ask: Callable[[str], str], shown: str) -> bool:
+    """Ask until the answer is y or n: any other answer is no verdict."""
+    while (answer := ask(shown + "\napprove? [y/n] ").strip().lower()) not in {"y", "n"}:
+        pass
+    return answer == "y"
 
 
 def caught(answers: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -137,10 +145,9 @@ def main(argv: Sequence[str]) -> int:
 
     def decide(proposal: dict[str, Any]) -> Decision:
         shown = {k: v for k, v in proposal.items() if k != "requester"}
-        answer = input(json.dumps(shown, indent=2) + "\napprove? [y/n] ").strip().lower()
-        return (
-            sign(key, args.approver, proposal) if answer == "y" else Decision(args.approver, False)
-        )
+        if approves(input, json.dumps(shown, indent=2)):
+            return sign(key, args.approver, proposal)
+        return Decision(args.approver, False)
 
     with tempfile.TemporaryDirectory() as folder:
         report = drill(
