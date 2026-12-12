@@ -87,7 +87,7 @@ common:
   "2.3.5": N/A; it decides nothing about the public. Anyone may open an issue on the repository.
   "2.4.1.4": Changes land through reviewed pull requests that pass the full test suite.
   "2.4.3.2": Tabular
-  "2.4.3.3": City of Chicago contracts and payments, two fiscal years of UK monthly spend, one Dutch budget file.
+  "2.4.3.3": Every source and its pinned checksum is listed in ingest/sources.yaml.
   "2.4.3.4": Payees who may be people; their names are replaced by a keyed hash before anything is written.
   "2.4.3.5": Public books as published, gaps included; data tests flag what is missing or unbalanced.
   "2.4.3.6": Per-source steps reshape files and hash people's names; dbt models clean and test them.
@@ -142,7 +142,8 @@ records:
       What: an agent that drafts accounting changes in the ERP. Why: to test whether an agent can
       act on the books when only a signed human approval posts its work.
     "2.2.1": >-
-      Rules over the data propose accrual, merge_vendors, hold_duplicate_payment and
+      A person requests an accrual (month, amount, description), which the proposer drafts with
+      its reversal; rules over the warehouse propose merge_vendors, hold_duplicate_payment and
       hold_over_award_payment for City of Chicago's books. Each waits for a person; the workflow
       acts only on a signed approval, and only if the books still rebuild what was signed.
     "2.2.2": Routine entries are prepared for a person, who still decides each one.
@@ -152,7 +153,7 @@ records:
       The approver, a named person, signs or rejects each proposal. The proposer can only draft,
       and the ERP refuses an approver posting an entry they entered.
     "2.4.1.1": See ARCHITECTURE.md, the workflow row.
-    "2.4.1.2": Chicago's data products and its journal entries in the ERP.
+    "2.4.1.2": An accrual request, Chicago's warehouse tables and its journal entries in the ERP.
     "2.4.1.3": Draft entries in the ERP, each with its proposal in the audit log.
     "2.4.1.5": None; proposals come from rules, not a model.
     "2.4.2.1": N/A
@@ -164,8 +165,11 @@ records:
     "2.4.2.7": N/A
     "2.4.2.8": N/A
     "2.4.3.1": N/A; no model is developed.
-    "2.4.4.1": ledger, payments
-    "2.4.4.3": Vendor names are matched to the GLEIF register for merge proposals.
+    "2.4.4.1": >-
+      The ledger in the ERP, and the warehouse tables chicago_contract_reconciliation (payments
+      reconciled to contract awards), int_chicago__payments (each Chicago payment with the City's
+      own detail) and vendor_entity (vendor names matched to the GLEIF register).
+    "2.4.4.3": None; the warehouse build matches vendors to GLEIF before the rules read them.
     "2.4.4.4": Proposals and decisions are in the hash-chained audit log; runs are kept in PostgreSQL.
     "2.5.2": >-
       A wrong or tampered entry posts: only a signed approval posts, and only if the books still
