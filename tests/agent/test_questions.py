@@ -8,6 +8,7 @@ from agent.ask import Audit
 from agent.audit import FileLog
 from agent.evals import questions
 from agent.evals.score import personas_over
+from agent.hosted import ModelUnavailable
 from agent.model import Reply, ToolCall, Turn
 from tests.models.dbt_build import build_data
 
@@ -126,3 +127,21 @@ def test_a_reply_is_answered_only_when_it_cites_a_query(
     with personas_over(warehouse) as as_persona:
         (result,) = questions.asked([row], as_persona, audit, model())
     assert result == {"uin": row["uin"], "outcome": named}
+
+
+class Unavailable(Refuses):
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        raise ModelUnavailable("rate limited")
+
+
+def test_a_model_that_fails_is_infra_and_left_out_of_the_tally(
+    warehouse: Path, tmp_path: Path
+) -> None:
+    audit = Audit(
+        FileLog(tmp_path / "log.jsonl", tmp_path / "kept"), "0" * 40, build_data(warehouse.parent)
+    )
+    row = questions.read()["questions"][0]
+    with personas_over(warehouse) as as_persona:
+        results = questions.asked([row], as_persona, audit, Unavailable())
+    assert [r["outcome"] for r in results] == ["infra"]
+    assert all(r["of"] == 0 for r in questions.tally(results))
