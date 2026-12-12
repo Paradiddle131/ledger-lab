@@ -14,20 +14,20 @@ def test_every_merge_has_a_label_and_a_reason() -> None:
     assert len(rows) >= 30 and set(rows.values()) <= {"right", "wrong"}
 
 
-def test_gleif_backs_a_merge_only_when_it_finds_every_name_under_that_lei() -> None:
+def test_gleif_backs_a_merge_only_when_it_finds_every_name_under_one_lei() -> None:
     lookup = {"a": "L1", "b": "L1", "c": "L2"}
-    assert verdict("L1", ["a", "b"], lookup.get) == "right"
-    assert verdict("L1", ["a", "c"], lookup.get) == "wrong"
-    assert verdict("L1", ["a", "z"], lookup.get) == "no answer"
+    assert verdict(["a", "b"], lookup.get) == "right"
+    assert verdict(["a", "c"], lookup.get) == "wrong"
+    assert verdict(["a", "z"], lookup.get) == "no answer"
 
 
 def test_the_report_lists_where_the_hand_grade_and_gleif_differ() -> None:
-    labels = {"L1": "right", "L2": "wrong", "L3": "right"}
-    found = {"L1": ["a"], "L2": ["b"], "L3": ["z"]}
-    report = compare(labels, found, {"a": "L1", "b": "L2"}.get)
-    assert report["gleif"] == {"right": 2, "wrong": 0, "no answer": 1}
-    assert report["disagree"] == ["L2", "L3"]
-    assert (report["right"], report["low"], report["high"]) == (2, 0.2077, 0.9385)
+    labels = {"L1": "right", "L2": "wrong", "L3": "right", "L4": "wrong"}
+    found = {"L1": ["a", "b"], "L2": ["a", "b"], "L3": ["z"], "L4": ["a", "z"]}
+    report = compare(labels, found, {"a": "L7", "b": "L7"}.get)
+    assert report["gleif"] == {"right": 2, "wrong": 0, "no answer": 2}
+    assert (report["disagree"], report["unresolved"]) == (["L2"], ["L3", "L4"])
+    assert (report["right"], report["low"], report["high"]) == (2, 0.15, 0.85)
 
 
 @pytest.mark.landed

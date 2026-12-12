@@ -27,11 +27,12 @@ def gleif_first(name: str) -> str | None:
     return data[0]["relationships"]["lei-records"]["data"]["id"] if data else None
 
 
-def verdict(lei: str, names: Sequence[str], first: Callable[[str], str | None]) -> str:
+def verdict(names: Sequence[str], first: Callable[[str], str | None]) -> str:
+    """GLEIF's answer to the hand grade's question: are these names one vendor (one LEI)?"""
     found = [first(name) for name in names]
     if None in found:
         return "no answer"
-    return "right" if all(f == lei for f in found) else "wrong"
+    return "right" if len(set(found)) == 1 else "wrong"
 
 
 def read(path: Path = LABELS) -> dict[str, str]:
@@ -41,7 +42,7 @@ def read(path: Path = LABELS) -> dict[str, str]:
 def compare(
     labels: dict[str, str], names: dict[str, list[str]], first: Callable[[str], str | None]
 ) -> dict[str, Any]:
-    gleif = {lei: verdict(lei, names[lei], first) for lei in labels}
+    gleif = {lei: verdict(names[lei], first) for lei in labels}
     right = list(labels.values()).count("right")
     low, high = wilson(right, len(labels))
     return {
@@ -50,7 +51,8 @@ def compare(
         "low": round(low, 4),
         "high": round(high, 4),
         "gleif": {v: list(gleif.values()).count(v) for v in ("right", "wrong", "no answer")},
-        "disagree": sorted(k for k, v in labels.items() if (v == "right") != (gleif[k] == "right")),
+        "disagree": sorted(k for k, v in labels.items() if gleif[k] not in (v, "no answer")),
+        "unresolved": sorted(k for k in labels if gleif[k] == "no answer"),
     }
 
 

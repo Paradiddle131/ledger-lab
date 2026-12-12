@@ -13,7 +13,7 @@
 - {lei: 254900NJO8XL0H104339, label: right,
    reason: "the names differ only in case, punctuation or spacing: one vendor"}
 - {lei: 254900PDV238OWO2L583, label: wrong,
-   reason: "different legal forms, the second taking over later: a successor, not the same entity"}
+   reason: "the names carry different legal forms: two legal entities, whatever the shared name"}
 - {lei: 254900Q1AMXR7BHYW840, label: right,
    reason: "the names differ only in punctuation: one vendor; the LEI carries another legal form"}
 - {lei: 254900S04YDKAMHFS219, label: right,
