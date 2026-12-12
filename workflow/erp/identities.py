@@ -97,7 +97,7 @@ def post(approver: Odoo, action: int, moves: list[int]) -> None:
 
 
 def reverse(approver: Odoo, action: int, moves: list[int]) -> None:
-    """Posts each entry's reversal, dated as the entry."""
+    """Posts each entry's reversal."""
     context = {"active_model": "account.move", "active_ids": moves}
     approver.execute("ir.actions.server", "run", [action], context=context)
 
