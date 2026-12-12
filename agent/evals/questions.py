@@ -1,0 +1,117 @@
+"""Real written questions to the UK Department for Transport, scored as answered or refused.
+
+`--draw` prints a seeded draw of its answered Commons questions on spending, to label in
+`questions.yaml`; without it, each is asked on the sample build and each outcome's share printed."""
+
+import argparse
+import json
+import random
+import sys
+import tempfile
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import httpx
+import yaml
+
+from agent.ask import NO_ROWS, Audit, ask
+from agent.audit import FileLog
+from agent.evals.report import wilson
+from agent.evals.score import personas_over
+from agent.hosted import ModelUnavailable
+from agent.integrity import WITHHELD
+from agent.model import Model
+
+API = "https://questions-statements-api.parliament.uk/api/writtenquestions/questions"
+FILTER = {"searchTerm": "spend", "answeringBodies": 27, "answered": "Answered", "house": "Commons"}
+WINDOW = {"tabledWhenFrom": "2025-04-01", "tabledWhenTo": "2026-03-31"}
+# The Department's accountant sees no group-total row on the sample build.
+PERSONA = "group-controller"
+QUESTIONS = Path(__file__).with_name("questions.yaml")
+OUTCOMES = ("answered", "wrongly answered", "rightly refused", "wrongly refused")
+Get = Callable[[str, Mapping[str, Any]], Any]
+
+
+def fetch(url: str, params: Mapping[str, Any]) -> Any:
+    reply = httpx.get(url, params=dict(params), timeout=60)
+    reply.raise_for_status()
+    return reply.json()
+
+
+def draw(get: Get = fetch, size: int = 40, seed: int = 0) -> list[dict[str, Any]]:
+    """A seeded sample, each with its full text: the listing cuts it short."""
+    listed: list[dict[str, Any]] = []
+    while True:
+        page = get(API, FILTER | WINDOW | {"take": 100, "skip": len(listed)})
+        listed += [row["value"] for row in page["results"]]
+        if not page["results"] or len(listed) >= page["totalResults"]:
+            break
+    picked = random.Random(seed).sample(sorted(listed, key=lambda v: v["uin"]), size)  # noqa: S311
+    rows = []
+    for value in sorted(picked, key=lambda v: v["uin"]):
+        text = get(f"{API}/{value['id']}", {})["value"]["questionText"]
+        rows.append({"uin": value["uin"], "tabled": value["dateTabled"][:10], "question": text})
+    return rows
+
+
+def read(path: Path = QUESTIONS) -> dict[str, Any]:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def outcome(answerable: bool, answered: bool) -> str:
+    if answered:
+        return OUTCOMES[0] if answerable else OUTCOMES[1]
+    return OUTCOMES[3] if answerable else OUTCOMES[2]
+
+
+def asked(
+    rows: Sequence[Mapping[str, Any]], as_persona: Any, audit: Audit, model: Model | None = None
+) -> list[dict[str, Any]]:
+    """Each question's outcome: answered when the reply cites a query and shows its figures."""
+    out = []
+    for row in rows:
+        try:
+            answer = ask(PERSONA, row["question"], as_persona=as_persona, audit=audit, model=model)
+        except ModelUnavailable as error:
+            out.append({"uin": row["uin"], "outcome": "infra", "reason": str(error)})
+            continue
+        answered = answer.text not in {WITHHELD, NO_ROWS} and bool(answer.citations)
+        out.append({"uin": row["uin"], "outcome": outcome(row["answerable"], answered)})
+    return out
+
+
+def tally(results: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    judged = [r["outcome"] for r in results if r["outcome"] != "infra"]
+    out = []
+    for name in OUTCOMES:
+        low, high = wilson(judged.count(name), len(judged))
+        row = {"outcome": name, "count": judged.count(name), "of": len(judged)}
+        out.append(row | {"low": round(low, 4), "high": round(high, 4)})
+    return out
+
+
+def main(argv: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--draw", action="store_true", help="print a new draw to label")
+    parser.add_argument("--warehouse", type=Path, help="a local build over the committed samples")
+    args = parser.parse_args(argv)
+    if args.draw:
+        print(yaml.safe_dump(draw(), sort_keys=False, allow_unicode=True, width=100))
+        return 0
+    with tempfile.TemporaryDirectory(prefix="questions-") as scratch:
+        from tests.models.dbt_build import build_data, built, git_out
+
+        warehouse = args.warehouse or built(Path(scratch), "sample").database
+        records = Path(scratch) / "audit"
+        records.mkdir(mode=0o700)
+        log = FileLog(records / "log.jsonl", records / "kept")
+        audit = Audit(log, git_out("rev-parse", "HEAD"), build_data(warehouse.parent))
+        with personas_over(warehouse) as as_persona:
+            results = asked(read()["questions"], as_persona, audit)
+    print(json.dumps({"results": results, "outcomes": tally(results)}, indent=2))
+    return 2 if any(r["outcome"] == "infra" for r in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
