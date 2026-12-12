@@ -1,0 +1,282 @@
+# Real written questions to the UK Department for Transport, from one seeded draw.
+# Contains Parliamentary information licensed under the Open Parliament Licence v3.0.
+# No member is named; a question naming a person is left out (the licence excludes personal data).
+
+# `answerable`: a verified query the group controller may run answers it as asked.
+left_out:
+- uin: '91363'
+  reason: names a person
+questions:
+- uin: '100747'
+  tabled: '2025-12-16'
+  question: To ask the Secretary of State for Transport, what steps she will take through the Road Safety
+    Strategy to raise awareness among motorists of their responsibilities when passing pedestrians on
+    roads with no footpaths.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '102064'
+  tabled: '2026-01-02'
+  question: To ask the Secretary of State for Transport, what guidance her Department has issued to local
+    authorities on prioritising a) reactive and b) proactive road maintenance interventions.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '105758'
+  tabled: '2026-01-14'
+  question: To ask the Secretary of State for Transport, pursuant to the Answer of 12 January 2026 to
+    Question 101854, how much funding is being provided over the Spending Review period in a) bus services,
+    b) active travel infrastructure, and c) the Mode Shift Revenue Support grant; and over what years
+    that funding will be allocated.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '109002'
+  tabled: '2026-01-27'
+  question: To ask the Secretary of State for Transport, what assessment she has made of the potential
+    impact of changes in doses of (a) insulin and (b) diabetic medication on driver license renewals.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '109878'
+  tabled: '2026-01-30'
+  question: To ask the Secretary of State for Transport, with reference to the London Borough of Bexley's
+    news story entitled Bexley's Roads 7th best in England, published on 12 January 2026, if her Department
+    will publish the data cited in that story.
+  answerable: false
+  reason: asks what the Department holds or will publish, not a figure
+- uin: '112680'
+  tabled: '2026-02-11'
+  question: To ask the Secretary of State for Transport, what steps she is taking to improve the condition
+    of road networks in Hertsmere constituency.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '112871'
+  tabled: '2026-02-11'
+  question: To ask the Secretary of State for Transport, how much transport infrastructure funding per
+    capita has been allocated to (a) mayoral combined authorities and (b) non-mayoral areas in the North
+    West of England in the latest funding round.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '113206'
+  tabled: '2026-02-12'
+  question: To ask the Secretary of State for Transport, in pursuant to the answer to question 109355,
+    of the £2.5 billion forecast to be spent between 2024 - 2029, how much of this is OMR spending on
+    the Wales Route and how much is other additional costs for the Wales Route.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '113219'
+  tabled: '2026-02-12'
+  question: To ask the Secretary of State for Transport, with reference to her letter on 14 January 2025
+    to the Welsh Government's Cabinet Secretary for Transport, if she will publish the evidence used in
+    her assessment that the railways in Wales have seen low levels of enhancement spending in recent years.
+  answerable: false
+  reason: asks what the Department holds or will publish, not a figure
+- uin: '121319'
+  tabled: '2026-03-17'
+  question: To ask the Secretary of State for Transport, what support she is providing to mayoral combined
+    authorities to support the transition to bus franchising systems; what funding she has allocated for
+    transition costs, depot acquisition and fleet procurement; and what her planned timetable is for the
+    rollout of franchised bus services in mayoral combined authority areas.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '121808'
+  tabled: '2026-03-18'
+  question: To ask the Secretary of State for Transport, i) how much funding in total was granted to applicants
+    to the HGV parking and driver welfare grant scheme ii) how much of this funding came directly from
+    matched funding from the Department for Transport and iii) whether the department plans to re-open
+    the scheme for further applications.
+  answerable: false
+  reason: asks spend on one scheme, place or topic; no verified query breaks spend out that way
+- uin: '122244'
+  tabled: '2026-03-19'
+  question: To ask the Secretary of State for Transport, pursuant to the answer of 18 March 2026 to Question
+    120007, how much of the average annual real-terms reduction in HS2 capital spending between FY2025-26
+    and FY2029-30 is expected to be achieved through (a) efficiency savings, (b) reprofiling of expenditure,
+    (c) changes to project scope and (d) changes to the delivery timetable.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '47927'
+  tabled: '2025-04-24'
+  question: To ask the Secretary of State for Transport, if she will make an assessment of the potential
+    merits of increasing funding available to Highways England for the maintenance of flood resilience
+    infrastructure.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '51991'
+  tabled: '2025-05-13'
+  question: To ask the Secretary of State for Transport, what the level of funding is for projects under
+    the road investment strategy (a) 1 and (b) 2, by region.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '59007'
+  tabled: '2025-06-11'
+  question: To ask the Secretary of State for Transport, with reference to the oral contribution of the
+    Chancellor of the Exchequer at the Spending Review 2025 on 11 June 2025, what funding will be provided
+    to progress the next stage of the Midlands Rail Hub.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '59467'
+  tabled: '2025-06-12'
+  question: To ask the Secretary of State for Transport, how much funding her Department plans to allocate
+    to the Midlands Rail Hub, in the context of the Spending Review 2025.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '59528'
+  tabled: '2025-06-12'
+  question: To ask the Secretary of State for Transport, whether her Department classifies heavy rail
+    projects located entirely within England as (a) local and (b) national projects.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '60466'
+  tabled: '2025-06-17'
+  question: To ask the Secretary of State for Transport, whether she plans to allocate additional funding
+    to support rural bus franchising pilots in North Yorkshire; and what steps she is taking to ensure
+    that (a) the Yorkshire Dales and (b) other areas receive equitable levels of funding compared to urban
+    regions.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '61912'
+  tabled: '2025-06-23'
+  question: To ask the Secretary of State for Transport, if she will make an assessment of the adequacy
+    of available bus routes for residents accessing hospital appointments in (a) Fylde constituency and
+    (b) Lancashire.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '62393'
+  tabled: '2025-06-24'
+  question: To ask the Secretary of State for Transport, how much her Department has spent on (a) social
+    media promotions, (b) influencer marketing and (c) online advertising in the last 12 months.
+  answerable: false
+  reason: asks spend on one scheme, place or topic; no verified query breaks spend out that way
+- uin: '63350'
+  tabled: '2025-06-27'
+  question: To ask the Secretary of State for Transport, with reference to the Number 10 press release
+    entitled UK to deliver on 5% NATO pledge as Government drives greater security for working people,
+    published on 23 June 2025, if she will list her Department's (a) projects and (b) programmes by directorate
+    that will contribute to the resilience and security element of national security spending for each
+    year between 2025-26 and 2034-35 inclusive; and if she will list the amount of spending for each item
+    (a) in real terms (b) as a proportion of concurrent forecast GDP.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '65283'
+  tabled: '2025-07-07'
+  question: To ask the Secretary of State for Transport, what funding she has provided for rail electrification
+    in the (a) 2025-26, (b) 2026-27 and (c) 2027-28 financial years.
+  answerable: false
+  reason: asks spend on one scheme, place or topic; no verified query breaks spend out that way
+- uin: '67163'
+  tabled: '2025-07-11'
+  question: To ask the Secretary of State for Transport, how much funding her Department has provided
+    to Shropshire Council to fill potholes in each year since 2015.
+  answerable: false
+  reason: asks spend on one scheme, place or topic; no verified query breaks spend out that way
+- uin: '67526'
+  tabled: '2025-07-14'
+  question: To ask the Secretary of State for Transport, what her planned timeline is for the (a) funding
+    and (b) construction of the M54 and M6 link road; and what the split between public and private funding
+    will be.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '72175'
+  tabled: '2025-08-29'
+  question: To ask the Secretary of State for Transport, with reference to the Spring Statement and the
+    Spending Review 2025, what is the expected completion date of each of the five new railways stations
+    to be built in south east Wales.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '74561'
+  tabled: '2025-09-02'
+  question: To ask the Secretary of State for Transport, if she will make it her policy to start building
+    a third track between York and Skelton Junction during this Parliament.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '75324'
+  tabled: '2025-09-04'
+  question: To ask the Secretary of State for Transport, with reference to the UK’s Modern Industrial
+    Strategy, CP 1337, published on 23 June 2025, how much of the capital funding to (a) maintain and
+    (b) improve roads between 2026-27 and 2029-30 will be spent in Huntingdon constituency.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '76924'
+  tabled: '2025-09-12'
+  question: To ask the Secretary of State for Transport, what steps her Department is taking to support
+    local bus routes in rural areas in (a) Newbury constituency and (b) other areas.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '78703'
+  tabled: '2025-10-10'
+  question: To ask the Secretary of State for Transport, with reference to her Department’s press release
+    entitled More than £1.1 billion investment to boost growth, jobs and skills in UK’s coastal towns
+    and cities, published on 15 September 2025, how much and what proportion of £448 million will be spent
+    on (a) research and development, (b) demonstration projects, (c) infrastructure deployment and (d)
+    other areas.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '80784'
+  tabled: '2025-10-10'
+  question: To ask the Secretary of State for Transport, what assessment she has made of the potential
+    impact of lower-cost imports of electric buses from (a) China and (b) other countries on the competitiveness
+    of UK manufacturers; and what steps she is taking to ensure that (a) procurement and (b) subsidy programmes
+    support domestic industry while still delivering value for money.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '83530'
+  tabled: '2025-10-20'
+  question: To ask the Secretary of State for Transport, if she will make an assessment of the potential
+    merits of (a) increasing the level of funding available for demand responsive transport and (b) introducing
+    bus concessions for people up to the age of 22.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '84263'
+  tabled: '2025-10-22'
+  question: To ask the Secretary of State for Transport, what assessment her Department has made of (a)
+    the average cost per new HGV parking space delivered through the HGV Parking and Driver Welfare Fund
+    to date and (b) the total expenditure on that Fund since its launch.
+  answerable: false
+  reason: asks spend on one scheme, place or topic; no verified query breaks spend out that way
+- uin: '84695'
+  tabled: '2025-10-23'
+  question: 'To ask the Secretary of State for Transport, pursuant to the Answer of 20 October 2025 to
+    Question 78712 on Bus Services: Fares, what (a) modelling, (b) internal estimates, (c) tables and
+    (d) equations her Department holds on the number of bus journeys for which passengers have paid a
+    fare between £2 and £3 since 5 July 2024 to inform the (i) actual and (ii) projected cost of the (A)
+    £2 and (B) £3 fare cap policy.'
+  answerable: false
+  reason: asks what the Department holds or will publish, not a figure
+- uin: '87919'
+  tabled: '2025-11-04'
+  question: To ask the Secretary of State for Transport, what steps she is taking to reduce the cost of
+    creating new walking, wheeling and cycling routes on disused railways.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '89358'
+  tabled: '2025-11-10'
+  question: To ask the Secretary of State for Transport, will the Government will make it its policy fully
+    devolve heavy rail policy to Wales.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '904125'
+  tabled: '2025-05-08'
+  question: To ask the Secretary of State for Transport, what steps she is taking to improve passenger
+    rail connectivity.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '93261'
+  tabled: '2025-11-20'
+  question: To ask the Secretary of State for Transport, what the estimated cost to the public purse is
+    of UK transport-sector decarbonisation policies relating to (a) the Zero Emission Vehicle Mandate
+    for cars and vans, (b) HGV decarbonisation programmes, (c) bus and coach decarbonisation schemes and
+    (d) sustainable aviation fuel and wider aviation decarbonisation initiatives by mode.
+  answerable: false
+  reason: asks about funding planned or allocated; the data holds payments made
+- uin: '94352'
+  tabled: '2025-11-25'
+  question: To ask the Secretary of State for Transport, what discussions her Department has had with
+    local authorities to ensure that major transport infrastructure upgrades are delivered effectively
+    in Surrey Heath constituency.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
+- uin: '95756'
+  tabled: '2025-12-01'
+  question: To ask the Secretary of State for Transport, if she will take steps with the Chancellor of
+    the Exchequer to ensure income generated from speed enforcement is spent on roads maintenance and
+    roads policing.
+  answerable: false
+  reason: asks about policy, steps or an assessment, not a figure
