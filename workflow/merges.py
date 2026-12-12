@@ -1,7 +1,6 @@
-"""Vendor merges graded by hand (`merges.yaml`), with GLEIF's fuzzy name matcher beside them.
+"""Hand-graded vendor merges (`merges.yaml`) beside GLEIF's fuzzy name matcher.
 
-`python -m workflow.merges <warehouse>` asks GLEIF once per merged name and prints the share right
-with its 95% interval, GLEIF's verdict per merge and where the two disagree."""
+`python -m workflow.merges <warehouse>` asks GLEIF once per name and prints where they differ."""
 
 import argparse
 import json
@@ -22,8 +21,7 @@ FUZZY = "https://api.gleif.org/api/v1/fuzzycompletions"
 
 
 def gleif_first(name: str) -> str | None:
-    """The LEI of GLEIF's first legal-name completion, or None."""
-    time.sleep(1)  # one call a second: GLEIF states no limit, so stay gentle
+    time.sleep(1)  # GLEIF states no limit
     answer = httpx.get(FUZZY, params={"field": "entity.legalName", "q": name}, timeout=30)
     data = answer.raise_for_status().json()["data"]
     return data[0]["relationships"]["lei-records"]["data"]["id"] if data else None
