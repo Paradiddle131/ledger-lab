@@ -48,7 +48,7 @@ words:
 	python3 $(LOADOUT)/bin/check-word-budgets
 
 # Fails on any known vulnerability in uv.lock (OSV), except those listed while they have no fix.
-# It reads the network, so the daily drift pass runs it, not `make check`.
+# It reads the network, so it stays out of `make check`.
 UNFIXED := PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
 audit:
 	uv audit --frozen $(foreach id,$(UNFIXED),--ignore-until-fixed $(id))
