@@ -2,7 +2,7 @@
 # Shape: access/visibility.schema.json.
 
 # Product cells: clear, aggregate (above the minimum group), edit, draft (proposes, never posts), post, denied.
-# Column cells: clear, masked (the tag's rule applied), or denied.
+# Column cells: clear (the tag's reader role), masked (the masked copy, the tag's rule applied by the build), or denied.
 
 # A reader of no such product by rows, aggregate reader included, is denied every tag.
 
