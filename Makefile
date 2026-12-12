@@ -3,7 +3,7 @@
 LOADOUT ?= $(or $(shell sed -n 's/^The collection .* is cloned at `\([^`]*\)`.*/\1/p' $(HOME)/.claude/CLAUDE.md 2>/dev/null),../loadout)
 GUARDS := $(LOADOUT)/cloud/githooks
 
-.PHONY: check sync evals eval-report lint typecheck test ids portable words scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live heads-live catalog-publish fresh-clone landed reconcile-accept tofu fences-validate
+.PHONY: check sync audit evals eval-report lint typecheck test ids portable words scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live heads-live catalog-publish fresh-clone landed reconcile-accept tofu fences-validate
 
 check: lint typecheck test ids portable words scan contract metric-versions
 	@echo "make check: all passed"
@@ -46,6 +46,12 @@ portable:
 words:
 	@test -f $(LOADOUT)/bin/check-word-budgets || { echo "words: no rules collection at $(LOADOUT); pass LOADOUT=<clone>" >&2; exit 1; }
 	python3 $(LOADOUT)/bin/check-word-budgets
+
+# Fails on any known vulnerability in uv.lock (OSV), except those listed while they have no fix.
+# It reads the network, so it stays out of `make check`.
+UNFIXED := PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
+audit:
+	uv audit --frozen $(foreach id,$(UNFIXED),--ignore-until-fixed $(id))
 
 # Refuses to pass by scanning nothing or a tracked path missing from the working tree.
 scan: sync
