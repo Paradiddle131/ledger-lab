@@ -105,6 +105,18 @@ def merge(approver: Odoo, action: int, vendors: list[int]) -> None:
     approver.execute("ir.actions.server", "run", [action], context=context)
 
 
+def revoke(admin: Odoo, login: str, since: str) -> dict[int, str]:
+    """Deactivates the user and deletes the drafts it entered since then (UTC); returns each such
+    entry as `posted` or `removed`."""
+    [user] = admin.execute("res.users", "search", [("login", "=", login)])
+    admin.execute("res.users", "write", [user], {"active": False})
+    entered = [("create_uid", "=", user), ("create_date", ">=", since)]
+    moves = admin.execute("account.move", "search_read", entered, ["state"])
+    if drafts := [m["id"] for m in moves if m["state"] == "draft"]:
+        admin.execute("account.move", "unlink", drafts)
+    return {m["id"]: "removed" if m["id"] in drafts else m["state"] for m in moves}
+
+
 def ledger_grants() -> dict[str, tuple[Grant, ...]]:
     found: dict[str, list[Grant]] = {}
     for g in load_catalogues()["access"]["grants"]:

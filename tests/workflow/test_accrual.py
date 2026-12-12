@@ -1,7 +1,7 @@
 """Accruals (`workflow/proposals/accrual.py`): drafted with their reversal, posted on approval."""
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -128,3 +128,36 @@ def test_only_an_approved_accrual_posts_with_its_reversal_next_month(
         ("2024-06-30", "posted", booked),
         ("2024-07-01", "posted", reversal),
     ]
+
+
+@pytest.mark.stack
+def test_a_proposer_revoked_mid_run_writes_nothing_more_and_its_entries_are_settled(
+    erp: odoo.Odoo,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
+    since = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    asked = [
+        proposal(requester | {"turn": n + 1}, m, Decimal("1250.00"), "audit fieldwork")
+        for n, m in enumerate(["2024-06", "2024-08"])
+    ]
+    posted, waiting = (workflow.propose(a) for a in asked)
+    workflow.decide(posted, sign(KEY, "approver", asked[0]))
+    try:
+        settled = identities.revoke(erp, "proposer", since)
+        with pytest.raises(RuntimeError):
+            workflow.propose(proposal(requester | {"turn": 9}, "2024-09", Decimal("1"), "late"))
+    finally:
+        erp.execute("res.users", "write", [user(erp, "proposer")], {"active": True})
+    assert sorted(settled.values()) == ["posted", "posted", "removed", "removed"]
+    entered = [("create_uid", "=", user(erp, "proposer")), ("create_date", ">=", since)]
+    left = erp.execute("account.move", "search_read", entered, ["ref"])
+    assert {x["ref"] for x in left} == {f"accrual {posted}", f"accrual {posted} reversal"}
+    with pytest.raises(Refused):
+        workflow.decide(waiting, sign(KEY, "approver", asked[1]))
+
+
+def user(admin: odoo.Odoo, login: str) -> int:
+    domain = [("login", "=", login), ("active", "in", [True, False])]
+    return admin.execute("res.users", "search", domain)[0]

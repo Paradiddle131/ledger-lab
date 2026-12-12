@@ -102,9 +102,9 @@ class Accruals:
         ids = [int(i) for i in draft.split("/")]
         fields = ["date", "state", "company_id", "journal_id"]
         moves = sorted(erp.execute("account.move", "read", ids, fields), key=lambda m: m["date"])
-        [company] = erp.execute("res.company", "read", [moves[0]["company_id"][0]], LOCKS)
-        if any(m["state"] != "draft" for m in moves):
+        if len(moves) != len(ids) or any(m["state"] != "draft" for m in moves):
             raise Refused("the accrual is no longer a draft")
+        [company] = erp.execute("res.company", "read", [moves[0]["company_id"][0]], LOCKS)
         if any(company[lock] and moves[0]["date"] <= company[lock] for lock in LOCKS):
             raise Refused(f"the accrual's month {moves[0]['date'][:7]} is closed")
         fields = ["move_id", "account_id", "partner_id", "name", "debit", "credit"]
