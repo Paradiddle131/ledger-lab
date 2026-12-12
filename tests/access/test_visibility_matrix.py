@@ -204,7 +204,7 @@ def purpose_routes(purposes: Doc, tables: Mapping[str, str]) -> dict[str, dict[s
 def bigquery_contradictions(
     matrix: Doc,
     dataset_grants: set[tuple[str, str, str]],
-    readers: Mapping[str, set[tuple[str, str]]],
+    clear_readers: set[tuple[str, str]],
     routes: Routes | None = None,
 ) -> list[str]:
     """BigQuery grants that differ from what each cell needs."""
@@ -231,21 +231,21 @@ def bigquery_contradictions(
         f"{' '.join(g)}: BigQuery grants it, no matrix cell needs it"
         for g in sorted(dataset_grants - needed)
     ]
-    for kind in KINDS:
-        roles = {
-            (tag, persona)
-            for persona, row in matrix["personas"].items()
-            for tag, cell in row["columns"].items()
-            if reader_role(cell) == kind
-        }
-        found += [
-            f"{t} {p} {kind}: the matrix needs it, BigQuery lacks it"
-            for t, p in sorted(roles - readers[kind])
-        ]
-        found += [
-            f"{t} {p} {kind}: BigQuery grants it, no matrix cell needs it"
-            for t, p in sorted(readers[kind] - roles)
-        ]
+    # A masked cell reads the masked copy, which the build masks: BigQuery grants it no tag role.
+    roles = {
+        (tag, persona)
+        for persona, row in matrix["personas"].items()
+        for tag, cell in row["columns"].items()
+        if cell == "clear"
+    }
+    found += [
+        f"{t} {p} clear: the matrix needs it, BigQuery lacks it"
+        for t, p in sorted(roles - clear_readers)
+    ]
+    found += [
+        f"{t} {p} clear: BigQuery grants it, no matrix cell needs it"
+        for t, p in sorted(clear_readers - roles)
+    ]
     return found
 
 
@@ -291,7 +291,7 @@ def test_the_matrix_keeps_the_personas_duties(visibility: Doc, access: Doc) -> N
 def test_the_matrix_agrees_with_the_bigquery_grants_as_the_access_rules_tests_derive_them(
     visibility: Doc, purposes: Doc
 ) -> None:
-    readers = {kind: expected_readers(kind) for kind in KINDS}
+    readers = expected_readers("clear")
     grants = expected_dataset_grants() | {
         (p, d, DATASET_ROLES["read"]) for p, d in expected_purpose_grants()
     }
@@ -311,10 +311,7 @@ def test_the_matrix_agrees_with_the_bigquery_grants_tofu_evaluates(
         (g["persona"], g["dataset"], DATASET_ROLES["read"])
         for g in tofu_eval("values(local.purpose_grants)")
     }
-    readers = {
-        kind: {(r["tag"], r["persona"]) for r in tofu_eval(f"values(local.{kind}_readers)")}
-        for kind in KINDS
-    }
+    readers = {(r["tag"], r["persona"]) for r in tofu_eval("values(local.clear_readers)")}
     routes = purpose_routes(purposes, table_products())
     assert bigquery_contradictions(visibility, grants, readers, routes) == []
 
@@ -440,10 +437,7 @@ FIXTURE_DATASET_GRANTS = {
     ("agent-operator", "metric_definitions", VIEWER),
     ("agent-operator", "audit_log", VIEWER),
 }
-FIXTURE_READERS = {
-    "clear": {("account", "payables-clerk"), ("account", "auditor")},
-    "masked": {("account", "group-controller"), ("account", "approver")},
-}
+FIXTURE_CLEAR_READERS = {("account", "payables-clerk"), ("account", "auditor")}
 
 
 def fixture() -> tuple[Doc, Doc, Doc]:
@@ -455,8 +449,8 @@ def fixture() -> tuple[Doc, Doc, Doc]:
     )
 
 
-def fixture_readers() -> dict[str, set[tuple[str, str]]]:
-    return {kind: set(readers) for kind, readers in FIXTURE_READERS.items()}
+def fixture_readers() -> set[tuple[str, str]]:
+    return set(FIXTURE_CLEAR_READERS)
 
 
 def test_the_invented_fixture_is_complete_consistent_and_dutiful() -> None:
@@ -744,17 +738,15 @@ def test_a_bigquery_grant_the_matrix_needs_and_lacks_or_does_not_need_is_reporte
     grants, readers = set(FIXTURE_DATASET_GRANTS), fixture_readers()
     grants.discard(("auditor", "audit_log", VIEWER))
     grants.add(("proposer", "ledger", VIEWER))
-    readers["masked"].discard(("account", "approver"))
-    readers["clear"].add(("account", "agent-operator"))
-    readers["masked"].add(("account", "metric-owner"))
-    readers["masked"].add(("account", "proposer"))
+    readers.discard(("account", "auditor"))
+    readers.add(("account", "agent-operator"))
+    readers.add(("account", "approver"))
     assert bigquery_contradictions(matrix, grants, readers) == [
         f"auditor audit_log {VIEWER}: the matrix needs it, BigQuery lacks it",
         f"proposer ledger {VIEWER}: BigQuery grants it, no matrix cell needs it",
+        "account auditor clear: the matrix needs it, BigQuery lacks it",
         "account agent-operator clear: BigQuery grants it, no matrix cell needs it",
-        "account approver masked: the matrix needs it, BigQuery lacks it",
-        "account metric-owner masked: BigQuery grants it, no matrix cell needs it",
-        "account proposer masked: BigQuery grants it, no matrix cell needs it",
+        "account approver clear: BigQuery grants it, no matrix cell needs it",
     ]
     set_cell(matrix, "metric-owner", "metric-definitions", None, "clear")
     set_cell(matrix, "group-controller", "totals", None, "denied")
