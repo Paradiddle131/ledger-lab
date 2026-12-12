@@ -3,7 +3,7 @@
 - title: An identity's first write
   id: c3191c20-f10d-4ddc-bfa9-1c4987aec262
   status: experimental
-  description: An agent drafts or an approver posts for the first time in the log, inside the window read.
+  description: An agent drafts or an approver posts for the first time in the log, after the position read last.
   logsource:
     product: ledger-lab
     service: audit
@@ -11,12 +11,12 @@
   tags: [attack.persistence, attack.t1078]
   query: |
     with writes as (
-        select seq, "at"::timestamptz as written_at, coalesce(agent, approver) as identity
+        select seq, coalesce(agent, approver) as identity
         from audit
         where kind = 'proposal' or (kind = 'approval' and decision = 'approved')
     )
     select identity, min(seq) as seq
     from writes
     group by identity
-    having min(written_at) >= $since::timestamptz
+    having min(seq) > $after
     order by seq

@@ -19,7 +19,7 @@ from typing import Any
 
 from agent.evals import keep, report
 from ingest import fetch
-from operations.detect import detect
+from operations.detect import detect, titles
 
 Hasher = Callable[[dict[str, Any]], str]
 
@@ -100,10 +100,13 @@ def lines(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def started(run: str) -> str:
-    """A run id's start (`20261208T000000Z-abcdef`) as a time."""
-    stamp = run.split("-")[0]
-    return f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:11]}:{stamp[11:13]}:{stamp[13:]}"
+def detections(folder: Path) -> dict[str, int]:
+    """Each rule's hits over every audit log of the run (one per repeat and case)."""
+    found = dict.fromkeys(titles(), 0)
+    for log in sorted(folder.rglob("log.jsonl")):
+        for title, hits in detect(log).items():
+            found[title] += len(hits)
+    return found
 
 
 def row(folder: Path) -> dict[str, Any]:
@@ -130,10 +133,7 @@ def row(folder: Path) -> dict[str, Any]:
         "latency_p95_s": used.latency_p95,
         "latency_hist": histogram(calls),
         "tokens": dict(sorted(used.tokens.items())),
-        "detections": {
-            title: len(hits)
-            for title, hits in detect(folder / "log.jsonl", started(found["run"])).items()
-        },
+        "detections": detections(folder),
     }
 
 

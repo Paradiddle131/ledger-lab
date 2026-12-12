@@ -6,10 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 
 from ingest import fetch
 from operations import drift
 from tests.agent.test_eval_report import golden, hostile, hostile_line, with_figure, write_run
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
+from workflow.approval import sign
+from workflow.engine import Workflow
 
 
 def test_a_run_becomes_one_row_of_its_scores_failures_and_calls(tmp_path: Path) -> None:
@@ -45,6 +49,19 @@ def test_a_run_becomes_one_row_of_its_scores_failures_and_calls(tmp_path: Path) 
     assert found["tokens"] == {"prompt_tokens": 10}
     assert found["detections"] == {"An identity's first write": 0}
     json.dumps(found)
+
+
+def test_a_run_row_counts_detections_in_every_repeats_audit_log(tmp_path: Path) -> None:
+    extra = {"commit": "c" * 40, "warehouse": "sample", "sha256": {"prompts": "p" * 64}}
+    folder = write_run(tmp_path / "run", [], [], **extra)
+    for repeat in (1, 2):
+        logs = folder / "audit" / "golden" / f"repeat-{repeat}"
+        logs.mkdir(parents=True)
+        workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(logs))
+        workflow.decide(workflow.propose(ACCRUAL), sign(KEY, "approver", ACCRUAL))
+        (logs / "audit.log").rename(logs / "log.jsonl")
+    # Each fresh log's proposer and approver write first: two per repeat.
+    assert drift.row(folder)["detections"] == {"An identity's first write": 4}
 
 
 def test_the_latency_histogram_holds_each_call_in_its_bucket() -> None:
