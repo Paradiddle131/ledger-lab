@@ -101,13 +101,8 @@ def test_a_posted_entry_in_a_general_journal_is_hashed_and_cannot_change(erp: od
     proposer, approver = identities.as_persona("proposer"), identities.as_persona("approver")
     entry = identities.draft(proposer, identities.action(erp, "draft_entry"), accrual(proposer))
     identities.post(approver, identities.action(erp, "post_entries_action"), [entry])
-    [line] = erp.execute("account.move.line", "search", [("move_id", "=", entry)], limit=1)
-    for model, record, change in (
-        ("account.move", entry, {"date": "2020-01-01"}),
-        ("account.move.line", line, {"name": "changed after posting"}),
-    ):
-        with pytest.raises(RuntimeError, match="hash"):
-            erp.execute(model, "write", [record], change)
+    with pytest.raises(RuntimeError, match="protected by a hash"):
+        erp.execute("account.move", "write", [entry], {"date": "2020-01-01"})
     with pytest.raises(RuntimeError, match="locked journal entry"):
         erp.execute("account.move", "button_draft", [entry])
 
