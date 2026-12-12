@@ -117,7 +117,8 @@ class NoPersonaError(ValueError):
 
 @dataclass(frozen=True)
 class Answer:
-    """The reply, its citations and its refused calls, in the order made."""
+    """The reply, its citations and its refused calls, in the order made, and the id of the data
+    build it read, as its audit record names it."""
 
     persona: str
     question: str
@@ -125,6 +126,7 @@ class Answer:
     citations: tuple[Citation, ...]
     refusals: tuple[Refusal, ...]
     native: NativeAnswer | None = None
+    build: str = ""
 
 
 @dataclass(frozen=True)
@@ -278,7 +280,7 @@ def ask(
                 aggregate_tables=unread,
             )
             _keep(conversation, session, persona, Exchange(turn, question, TURN_CAPPED), written)
-            return Answer(persona, question, TURN_CAPPED, (), ())
+            return Answer(persona, question, TURN_CAPPED, (), (), build=built(audit))
         # Aggregate tables this persona has read, in any session, as the audit log holds them.
         aggregates = minimum_group.load_aggregates() if aggregates is None else aggregates
         mine = minimum_group.aggregate_tables(personas, aggregates, persona)
@@ -453,6 +455,7 @@ def ask(
             text,
             tuple(r for r in results if isinstance(r, Citation)),
             tuple(r for r in results if isinstance(r, Refusal)),
+            build=built(audit),
         )
 
 
@@ -519,7 +522,11 @@ def _ask_native(
         aggregate_tables=sorted(handed | named),
     )
     _keep(conversation, session, persona, Exchange(turn, question, text), written)
-    return Answer(persona, question, text, (), (), native=shown)
+    return Answer(persona, question, text, (), (), native=shown, build=built(audit))
+
+
+def built(audit: Audit) -> str:
+    return audit.data["build"]["id"]
 
 
 def holds_no_figure(

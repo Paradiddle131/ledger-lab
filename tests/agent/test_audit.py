@@ -417,6 +417,7 @@ def test_each_turn_writes_one_record_with_its_outcome(as_persona: AsPersona, aud
         opened = json.loads((audit.log.kept / f"{record['seq']}.json").read_text())
         assert opened["question"][1] == answer.question
         assert opened["answer"][1] == answer.text
+        assert answer.build == record["data"]["build"]["id"] != ""
     assert records[1]["metrics"] == [{"name": "duplicate_payment_rate", "version": 1}]
     assert records[1]["asker"]["persona"] == CHICAGO and records[1]["runs"][0]["as"] == CHICAGO
 
