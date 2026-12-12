@@ -1,8 +1,6 @@
-"""How often each proposal rule is right on real flags, from a hand-labelled sample.
+"""Share right per proposal rule on hand-labelled real flags (`labels.yaml`), 95% interval.
 
-`python -m workflow.labels` prints the share right per rule with its 95% interval, from
-`labels.yaml`. `--draw <warehouse>` prints a new unlabelled sample, flags drawn per rule by
-seed. A label says whether its rule was right about that payment."""
+`python -m workflow.labels` reports; `--draw <warehouse>` prints a new seeded sample."""
 
 import argparse
 import json
@@ -19,7 +17,7 @@ from workflow.proposals import duplicates, over_award
 
 LABELS = Path(__file__).with_name("labels.yaml")
 RULES = (*duplicates.RULES, "over_award")
-# A payment is named by its key's first characters: a whole key reads as a secret to the scan.
+# A whole key reads as a secret to the scan.
 PREFIX = 8
 
 
@@ -35,7 +33,7 @@ def draw(warehouse: Path, per_rule: int, seed: int) -> list[dict[str, str]]:
     rows = []
     for rule in RULES:
         pool = sorted(k for k, rules in found.items() if rule in rules)
-        pick = random.Random(f"{seed}:{rule}")  # noqa: S311 a sample, not a secret
+        pick = random.Random(f"{seed}:{rule}")  # noqa: S311
         for key in pick.sample(pool, min(per_rule, len(pool))):
             rows.append({"payment": key[:PREFIX], "rule": rule, "label": "", "reason": ""})
     return rows
