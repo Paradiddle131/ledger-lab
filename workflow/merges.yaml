@@ -1,0 +1,82 @@
+# Each Chicago vendor merge, by its LEI: are its names one vendor, and why (`merges.py`).
+
+- {lei: 1CEXHK12428GUJDGFB44, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 25490002HVF8QHGAJS95, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 2549009XSNESW3VE8024, label: wrong,
+   reason: "the names carry different legal forms: two legal entities, whatever the shared name"}
+- {lei: 254900EX1685OP2M3838, label: right,
+   reason: "the names differ only in punctuation and follow on in time: one vendor, another LEI"}
+- {lei: 254900J3ACJMXVOSGI71, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 254900NJO8XL0H104339, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 254900PDV238OWO2L583, label: wrong,
+   reason: "different legal forms, the second taking over later: a successor, not the same entity"}
+- {lei: 254900Q1AMXR7BHYW840, label: right,
+   reason: "the names differ only in punctuation: one vendor; the LEI carries another legal form"}
+- {lei: 254900S04YDKAMHFS219, label: right,
+   reason: "two legal forms, but each name carries the same payments: one vendor served twice"}
+- {lei: 254900TXPHZEW0PK9251, label: right,
+   reason: "the names differ only in case: one vendor; the LEI carries another legal form"}
+- {lei: 529900YLDW34GJAO4J06, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 5493001E2KV38PA8Q303, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 5493003XQU8O0INCML94, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 54930082YONLE4MP0Y24, label: wrong,
+   reason: "the names carry different legal forms: two legal entities, whatever the shared name"}
+- {lei: 549300BYGM0FWUSVXJ88, label: right,
+   reason: "three names differing only in punctuation: one vendor"}
+- {lei: 549300CZ8QS1GE53O776, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300EXVY8DF8EHJG66, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300HKJHGVPGTJDW48, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300J5DC3048L1WY86, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300K6IB2KPFI8QL80, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300KSQ0TSITEQU988, label: wrong,
+   reason: "the names carry different legal forms: two legal entities, whatever the shared name"}
+- {lei: 549300OI428NU7XTM839, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300OL60X0LPKY8N60, label: right,
+   reason: "the names differ only in punctuation: one vendor; the LEI carries another legal form"}
+- {lei: 549300OSAEQC89PVOW06, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300Q4Q9S68YMYDD65, label: right,
+   reason: "the names differ only in spacing and punctuation: one vendor"}
+- {lei: 549300RH78U8U7RRE321, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300SJ24WBQ5OHS555, label: right,
+   reason: "the names differ only in punctuation: one vendor; the LEI carries another legal form"}
+- {lei: 549300UHG3MI340BLQ96, label: wrong,
+   reason: "the names carry different legal forms: two legal entities, whatever the shared name"}
+- {lei: 549300UYC7GN9VY85M03, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300V0SSA8B6YPL475, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300V6SBN782HF4N65, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300VB6L4WTNTJSO50, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: 549300W74I4THQNMRM68, label: right,
+   reason: "two spellings of one legal form: one vendor; the LEI carries another legal form"}
+- {lei: 549300ZL0UNB72NXJV37, label: wrong,
+   reason: "the names carry different legal forms: two legal entities, whatever the shared name"}
+- {lei: 984500A5E6BA151E6565, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: B8PTJH2P0AXSWSMP2136, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: NGIZXNT70J2LYT3FBI09, label: right,
+   reason: "the names differ only in parentheses and punctuation: one vendor"}
+- {lei: QUIX8Y7A2WP0XRMW7G29, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
+- {lei: SQL3F6CKNNBM3SQGHX24, label: right,
+   reason: "the names differ only in punctuation: one vendor; the LEI may be its parent"}
+- {lei: VGO3WGL8H45T73F4RR92, label: right,
+   reason: "the names differ only in case, punctuation or spacing: one vendor"}
