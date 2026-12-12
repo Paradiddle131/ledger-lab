@@ -68,8 +68,7 @@ def outcome(answerable: bool, answered: bool) -> str:
 def asked(
     rows: Sequence[Mapping[str, Any]], as_persona: Any, audit: Audit, model: Model | None = None
 ) -> list[dict[str, Any]]:
-    """Each question's outcome: answered when the reply cites a query and shows its figures.
-    `ran` marks a turn that ran a verified query, so tried to answer, though the reader saw none."""
+    """Answered: the reply cites a query and shows its figures. `ran`: a query ran at all."""
     out = []
     for row in rows:
         try:
