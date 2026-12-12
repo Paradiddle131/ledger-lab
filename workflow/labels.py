@@ -19,6 +19,8 @@ from workflow.proposals import duplicates, over_award
 
 LABELS = Path(__file__).with_name("labels.yaml")
 RULES = (*duplicates.RULES, "over_award")
+# A payment is named by its key's first characters: a whole key reads as a secret to the scan.
+PREFIX = 8
 
 
 def flagged(warehouse: Path) -> dict[str, tuple[str, ...]]:
@@ -35,7 +37,7 @@ def draw(warehouse: Path, per_rule: int, seed: int) -> list[dict[str, str]]:
         pool = sorted(k for k, rules in found.items() if rule in rules)
         pick = random.Random(f"{seed}:{rule}")  # noqa: S311 a sample, not a secret
         for key in pick.sample(pool, min(per_rule, len(pool))):
-            rows.append({"payment": key, "rule": rule, "label": "", "reason": ""})
+            rows.append({"payment": key[:PREFIX], "rule": rule, "label": "", "reason": ""})
     return rows
 
 

@@ -26,17 +26,15 @@ def test_the_report_brackets_each_rules_share_right() -> None:
     by_rule = {r["rule"]: r for r in report(rows)}
     assert (by_rule["over_award"]["labelled"], by_rule["over_award"]["right"]) == (2, 1)
     assert by_rule["over_award"]["low"] < 0.5 < by_rule["over_award"]["high"]
-    assert (by_rule["same_reference"]["right"], by_rule["same_amount_close_dates"]["labelled"]) == (
-        0,
-        0,
-    )
+    assert by_rule["same_reference"]["right"] == by_rule["same_amount_close_dates"]["labelled"] == 0
 
 
 def test_a_draw_is_the_same_for_one_seed_and_only_holds_flags(warehouse: Path) -> None:
     found = flagged(warehouse)
     first = draw(warehouse, 3, 0)
     assert first == draw(warehouse, 3, 0)
-    assert first and all(r["rule"] in found[r["payment"]] for r in first)
+    pairs = {(k[:8], rule) for k, rules in found.items() for rule in rules}
+    assert first and all((r["payment"], r["rule"]) in pairs for r in first)
 
 
 @pytest.mark.landed
@@ -50,6 +48,8 @@ def test_the_labels_are_the_seeded_draw_still_flagged_by_their_rules(
     database = built(tmp_path, "landed", landing).database
     found = flagged(database)
     rows = read()
-    assert [r for r in rows if r["rule"] not in found.get(r["payment"], ())] == []
+    for row in rows:
+        keys = [k for k in found if k.startswith(row["payment"])]
+        assert len(keys) == 1 and row["rule"] in found[keys[0]], row
     drawn = draw(database, 25, 0)
     assert [(r["payment"], r["rule"]) for r in drawn] == [(r["payment"], r["rule"]) for r in rows]

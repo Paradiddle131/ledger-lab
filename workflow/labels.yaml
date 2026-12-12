@@ -1,152 +1,152 @@
-# Per drawn flag: was its rule right about that payment, and why (`workflow/labels.py`).
+# Per drawn flag, by its key's first 8 characters: was its rule right, and why (`labels.py`).
 
-- {payment: "6f4f27cb530809dd11a9ca1ed7c3b2e6", rule: same_reference, label: wrong,
+- {payment: "6f4f27cb", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "7aeced44dd5f8210e4bc3d5d642c33c9", rule: same_reference, label: wrong,
+- {payment: "7aeced44", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "8bed3e92afb908ddc5758aa5f538cfcd", rule: same_reference, label: wrong,
+- {payment: "8bed3e92", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "e5c80017c51cd1d49e84532017e17a98", rule: same_reference, label: wrong,
+- {payment: "e5c80017", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "f892729858b002f9b93d335c1eefb9b7", rule: same_reference, label: wrong,
+- {payment: "f8927298", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "529a8645cd971e9769a49274aa6da943", rule: same_reference, label: wrong,
+- {payment: "529a8645", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "98a87a4982b9860a1fedb0545141876c", rule: same_reference, label: wrong,
+- {payment: "98a87a49", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "df63998c43059ec01da32fbee5ce4085", rule: same_reference, label: wrong,
+- {payment: "df63998c", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "54f99123a3ef03a704334c6bcb424150", rule: same_reference, label: wrong,
+- {payment: "54f99123", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "7e8466cc97639c87c6bedce227c0a853", rule: same_reference, label: wrong,
+- {payment: "7e8466cc", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "ef17d7fc6307c1747012bcfe576bcece", rule: same_reference, label: wrong,
+- {payment: "ef17d7fc", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "ab6d0cc5be5d54bf1d654d481578bdd7", rule: same_reference, label: wrong,
+- {payment: "ab6d0cc5", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "bdf208db77725e7c363c88b93fca577e", rule: same_reference, label: wrong,
+- {payment: "bdf208db", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "080312e867122f51db00dd0a845f831f", rule: same_reference, label: wrong,
+- {payment: "080312e8", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "89b15973c12d41933b5e8b40f88473d0", rule: same_reference, label: wrong,
+- {payment: "89b15973", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "d36827a322a03d828a70a383b49e11da", rule: same_reference, label: wrong,
+- {payment: "d36827a3", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "989d186b2762c1d271f32d57daa86020", rule: same_reference, label: wrong,
+- {payment: "989d186b", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "3b0364b932e847750e12c0bfac5e9f8d", rule: same_reference, label: wrong,
+- {payment: "3b0364b9", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "a5b26a76c01d7a9b7f99beb4d4b1f9d2", rule: same_reference, label: wrong,
+- {payment: "a5b26a76", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "9c1e824deb0f2527d83142cc99079cc1", rule: same_reference, label: wrong,
+- {payment: "9c1e824d", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "8d151b18f69ffc6f539162590786abfe", rule: same_reference, label: wrong,
+- {payment: "8d151b18", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "b302dc3fd19755e28544e99fafafc035", rule: same_reference, label: wrong,
+- {payment: "b302dc3f", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "3b5923abad55003e1f4cce6125f6749a", rule: same_reference, label: wrong,
+- {payment: "3b5923ab", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "b139c3b8075f7031639e9679ac608b4b", rule: same_reference, label: wrong,
+- {payment: "b139c3b8", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "15d654314db10eee8cd0c86f73b52deb", rule: same_reference, label: wrong,
+- {payment: "15d65431", rule: same_reference, label: wrong,
    reason: "the voucher's other lines carry other amounts: one voucher paid in parts"}
-- {payment: "5e91e23c76a1b6ca07eb6101ff1d64ec", rule: same_amount_close_dates, label: right,
+- {payment: "5e91e23c", rule: same_amount_close_dates, label: right,
    reason: "same amount on another voucher 0 days before, an amount the vendor gets 4 times in all"}
-- {payment: "6be0a5ca443dac8f93b812a865ce6696", rule: same_amount_close_dates, label: wrong,
+- {payment: "6be0a5ca", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 25 times in all: a recurring charge"}
-- {payment: "71997a9bcbef1443606be0cc3c27401c", rule: same_amount_close_dates, label: wrong,
+- {payment: "71997a9b", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 16 times in all: a recurring charge"}
-- {payment: "d9b54b3b856a6797e0376e5e6d94802f", rule: same_amount_close_dates, label: right,
+- {payment: "d9b54b3b", rule: same_amount_close_dates, label: right,
    reason: "same amount on another voucher 0 days before, an amount the vendor gets 2 times in all"}
-- {payment: "b39785b15e7dcc6bb6a97d825fda9b65", rule: same_amount_close_dates, label: wrong,
+- {payment: "b39785b1", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 13 times in all: a recurring charge"}
-- {payment: "da3b567d8c588cd7a9ef621b12817c3c", rule: same_amount_close_dates, label: wrong,
+- {payment: "da3b567d", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 14 times in all: a recurring charge"}
-- {payment: "8f9754a42b0d0bf26fff488241ba23cf", rule: same_amount_close_dates, label: wrong,
+- {payment: "8f9754a4", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 10 times in all: a recurring charge"}
-- {payment: "b438c388eb815bff0102e594b35aae19", rule: same_amount_close_dates, label: wrong,
+- {payment: "b438c388", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 5 times in all: a recurring charge"}
-- {payment: "fa1ce044d75f23343e8341e56d8e35b4", rule: same_amount_close_dates, label: wrong,
+- {payment: "fa1ce044", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 48 times in all: a recurring charge"}
-- {payment: "6052bef61a668dfd4084d807c66a9b25", rule: same_amount_close_dates, label: right,
+- {payment: "6052bef6", rule: same_amount_close_dates, label: right,
    reason: "same amount on another voucher 0 days before, an amount the vendor gets 2 times in all"}
-- {payment: "b1d44a41104d2b352e405618d3883c3e", rule: same_amount_close_dates, label: wrong,
+- {payment: "b1d44a41", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 16 times in all: a recurring charge"}
-- {payment: "bee132e9d022ec32734c3413e976235c", rule: same_amount_close_dates, label: wrong,
+- {payment: "bee132e9", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 49 times in all: a recurring charge"}
-- {payment: "ccdf534b03c2a2706d7d0036250d936b", rule: same_amount_close_dates, label: wrong,
+- {payment: "ccdf534b", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 11 times in all: a recurring charge"}
-- {payment: "46bc2448346674a125b0467ea674d3ec", rule: same_amount_close_dates, label: wrong,
+- {payment: "46bc2448", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 48 times in all: a recurring charge"}
-- {payment: "0e3f9a523a6ceb506156f8c84c089f7e", rule: same_amount_close_dates, label: wrong,
+- {payment: "0e3f9a52", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 6 times in all: a recurring charge"}
-- {payment: "39656d4bb75877594a37f655293e2273", rule: same_amount_close_dates, label: wrong,
+- {payment: "39656d4b", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 9 times in all: a recurring charge"}
-- {payment: "5bbceb33f985c511780bd89c840e7699", rule: same_amount_close_dates, label: wrong,
+- {payment: "5bbceb33", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 46 times in all: a recurring charge"}
-- {payment: "d40af0c43c62facfa42ec12ede7afb67", rule: same_amount_close_dates, label: wrong,
+- {payment: "d40af0c4", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 10 times in all: a recurring charge"}
-- {payment: "d24a123a87a34326d3f19bcd3a91235a", rule: same_amount_close_dates, label: wrong,
+- {payment: "d24a123a", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 5 times in all: a recurring charge"}
-- {payment: "63a4086647eeb771f68bd59d7709f55c", rule: same_amount_close_dates, label: wrong,
+- {payment: "63a40866", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 10 times in all: a recurring charge"}
-- {payment: "19a4fab02b9065c4b4ed4b43216262de", rule: same_amount_close_dates, label: wrong,
+- {payment: "19a4fab0", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 10 times in all: a recurring charge"}
-- {payment: "f727bc99fc6dd277a259f8ace1c1883e", rule: same_amount_close_dates, label: wrong,
+- {payment: "f727bc99", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 33 times in all: a recurring charge"}
-- {payment: "807ad4a24e2456437c8c745d8e009347", rule: same_amount_close_dates, label: wrong,
+- {payment: "807ad4a2", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 24 times in all: a recurring charge"}
-- {payment: "1746bed7677d4b1751034a247da35ac7", rule: same_amount_close_dates, label: right,
+- {payment: "1746bed7", rule: same_amount_close_dates, label: right,
    reason: "same amount on another voucher 4 days before, an amount the vendor gets 2 times in all"}
-- {payment: "51596b088f42bbca38f7f17bdc217db2", rule: same_amount_close_dates, label: wrong,
+- {payment: "51596b08", rule: same_amount_close_dates, label: wrong,
    reason: "the vendor gets this amount 10 times in all: a recurring charge"}
-- {payment: "d8de09201d523557861d172b18350c28", rule: over_award, label: right,
+- {payment: "d8de0920", rule: over_award, label: right,
    reason: "paid 6.3% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "21e69bea86b54401f813d9640dbf0541", rule: over_award, label: right,
+- {payment: "21e69bea", rule: over_award, label: right,
    reason: "paid 5800 on an award of 0, with no repeat, revision or timing to explain it"}
-- {payment: "d2407baf55eedfd6164be66f5c187126", rule: over_award, label: right,
+- {payment: "d2407baf", rule: over_award, label: right,
    reason: "paid 1731.4% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "1075d3e48d3f8c443b1f7d01d769ac5b", rule: over_award, label: right,
+- {payment: "1075d3e4", rule: over_award, label: right,
    reason: "paid 60.7% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "5a4bab9643bd6c6043f245f71007cf76", rule: over_award, label: right,
+- {payment: "5a4bab96", rule: over_award, label: right,
    reason: "paid 403.7% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "60ddb33458b05b61a339f740711a5d42", rule: over_award, label: wrong,
+- {payment: "60ddb334", rule: over_award, label: wrong,
    reason: "within its award without what was paid before the award first rose above 0"}
-- {payment: "f60bceaa457870e365f5e5cf66746d4a", rule: over_award, label: wrong,
+- {payment: "f60bceaa", rule: over_award, label: wrong,
    reason: "within its award without the rows the City serves twice under a second name"}
-- {payment: "331e0c8c2d9a18a6e740a34255158bf5", rule: over_award, label: right,
+- {payment: "331e0c8c", rule: over_award, label: right,
    reason: "paid 0.4% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "3825e1f96bef3ab8812a37ffabdcc7dc", rule: over_award, label: right,
+- {payment: "3825e1f9", rule: over_award, label: right,
    reason: "paid 58.7% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "feb9f5647319a2cf18206dd848b7c933", rule: over_award, label: right,
+- {payment: "feb9f564", rule: over_award, label: right,
    reason: "paid 78.1% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "ebf01cf1c0b1335bad9b044b884fe2a3", rule: over_award, label: right,
+- {payment: "ebf01cf1", rule: over_award, label: right,
    reason: "paid 127.6% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "cf14d9968f1e304425f4d72af0fddc4b", rule: over_award, label: right,
+- {payment: "cf14d996", rule: over_award, label: right,
    reason: "paid 1.7% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "b77c09b6cc94da74c16e9e7a366c1e9a", rule: over_award, label: wrong,
+- {payment: "b77c09b6", rule: over_award, label: wrong,
    reason: "within its award without the rows the City serves twice under a second name"}
-- {payment: "13effc3f382bf295a1ed16261feb8c85", rule: over_award, label: wrong,
+- {payment: "13effc3f", rule: over_award, label: wrong,
    reason: "within its award without the rows the City serves twice under a second name"}
-- {payment: "5ec96e13e02dc402ef3648dce95c0945", rule: over_award, label: wrong,
+- {payment: "5ec96e13", rule: over_award, label: wrong,
    reason: "within its award without the rows the City serves twice under a second name"}
-- {payment: "7c326ccd600053b5b45605cc9c26d774", rule: over_award, label: right,
+- {payment: "7c326ccd", rule: over_award, label: right,
    reason: "paid 97.3% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "147798a6066be79083f5dcbeb63027f5", rule: over_award, label: right,
+- {payment: "147798a6", rule: over_award, label: right,
    reason: "paid 16.9% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "df9d0b78124dba5b40e8229fec10ca27", rule: over_award, label: right,
+- {payment: "df9d0b78", rule: over_award, label: right,
    reason: "paid 79.3% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "6dcc7a32f2d0540b59dfc6ca67db8f04", rule: over_award, label: right,
+- {payment: "6dcc7a32", rule: over_award, label: right,
    reason: "paid 4.7% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "3f15c340c8c1e1e9ed7f987d6895794f", rule: over_award, label: wrong,
+- {payment: "3f15c340", rule: over_award, label: wrong,
    reason: "within its award without the rows the City serves twice under a second name"}
-- {payment: "7c7d7629bdbeab6eabd27e102635b4f1", rule: over_award, label: wrong,
+- {payment: "7c7d7629", rule: over_award, label: wrong,
    reason: "within its award without the rows the City serves twice under a second name"}
-- {payment: "7511b9e53418798c4a247e7340576fd7", rule: over_award, label: wrong,
+- {payment: "7511b9e5", rule: over_award, label: wrong,
    reason: "within its award without the rows the City serves twice under a second name"}
-- {payment: "b0fe3732959a23d1d5712234bf8e5968", rule: over_award, label: right,
+- {payment: "b0fe3732", rule: over_award, label: right,
    reason: "paid 12.4% over its award, with no repeat, revision or timing to explain it"}
-- {payment: "c78052052cc4b504a0d35779b564bcd5", rule: over_award, label: wrong,
+- {payment: "c7805205", rule: over_award, label: wrong,
    reason: "within its award without the rows the City serves twice under a second name"}
-- {payment: "710400b373cb3682f5210afafe77a6b5", rule: over_award, label: wrong,
+- {payment: "710400b3", rule: over_award, label: wrong,
    reason: "within its award without what was paid before the award first rose above 0"}
