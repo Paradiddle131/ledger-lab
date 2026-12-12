@@ -30,6 +30,10 @@ class Table:
     dropped: tuple[str, ...] = ()
     # Blanked when hashed or a person marker.
     descriptions: tuple[str, ...] = ()
+    # A voucher pays several payees: once a hashed payee carries one, it is hashed on every row.
+    identifier_shared: bool = False
+    # Identifier values that name no one, left as served.
+    kept: frozenset[str] = frozenset()
     # Raises with the column name, never the value.
     check: Callable[[dict[str, str]], None] = field(default=lambda row: None)
 
@@ -49,13 +53,19 @@ def scrub(
     hidden = {n: h for n in names if (h := hide(n or None)) not in (n, None)}
     found = HashedNames(hidden)
     for rows, table in tables:
+        ident = table.identifier
+        shared = {r[ident] for r in rows if ident and r[table.name] in hidden} - {""} - table.kept
         for row in rows:
             for column in table.dropped:
                 del row[column]
+            if (
+                ident
+                and row[ident] in shared
+                and (table.identifier_shared or row[table.name] in hidden)
+            ):
+                row[ident] = as_id(row[ident])
             if row[table.name] in hidden:
                 row[table.name] = hidden[row[table.name]]
-                if table.identifier and row[table.identifier]:
-                    row[table.identifier] = as_id(row[table.identifier])
                 for column in table.personal:
                     row[column] = ""
             for column in table.descriptions:

@@ -1,6 +1,6 @@
 """The City of Chicago's payments as they land, and the profile of their mess.
 
-A payee who may be a person leaves only as a keyed hash.
+A payee who may be a person leaves only as a keyed hash, and so does any voucher number they carry.
 """
 
 import re
@@ -45,7 +45,14 @@ def _codes_only(row: dict[str, str]) -> None:
             raise TableError(f"a {column} is not a code")
 
 
-TABLE = Table(COLUMNS, name="vendor_name", check=_codes_only)
+TABLE = Table(
+    COLUMNS,
+    name="vendor_name",
+    identifier="voucher_number",
+    identifier_shared=True,
+    kept=PLACEHOLDERS,
+    check=_codes_only,
+)
 
 
 def profile(path: Path) -> Profile:
