@@ -9,7 +9,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, evidence
 from tests.workflow.test_erp import erp  # noqa: F401 - the ERP fixture
-from workflow.approval import Decision, sign
+from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.erp import identities, odoo
 from workflow.proposals.vendor_merge import Match, Merges, matches, proposal
@@ -54,7 +54,10 @@ def test_only_an_approved_merge_leaves_one_vendor_with_both_histories(
     vendors(erp, names)
     match = Match("chicago", LEI, tuple((n, "exact", 1.0) for n in names))
     proposer, approver = identities.as_persona("proposer"), identities.as_persona("approver")
-    merges = Merges(proposer, approver, identities.action(erp, "merge_vendors_action"))
+    found = [match]
+    merges = Merges(
+        proposer, approver, identities.action(erp, "merge_vendors_action"), lambda: found
+    )
     workflow = Workflow(merges, InMemorySaver(), APPROVERS, evidence(tmp_path))
 
     rejected = proposal(match, ACCRUAL["requester"])
@@ -64,6 +67,34 @@ def test_only_an_approved_merge_leaves_one_vendor_with_both_histories(
     approved = proposal(match, ACCRUAL["requester"] | {"turn": 2})
     assert workflow.decide(workflow.propose(approved), sign(KEY, "approver", approved)) == "posted"
     assert histories(erp, names) == {names[0]: 2}
+
+
+@pytest.mark.stack
+@pytest.mark.parametrize("moved", ["restated match", "vendor merged in"])
+def test_a_merge_whose_match_or_vendors_moved_since_approval_is_refused(
+    erp: odoo.Odoo,  # noqa: F811
+    tmp_path: Path,
+    moved: str,
+) -> None:
+    run = uuid.uuid4().hex[:8]
+    names = [f"DELOITTE LLP {run}", f"Deloitte LLP {run}"]
+    [first, _, newer] = vendors(erp, [*names, f"newer {run}"])
+    match = Match("chicago", LEI, tuple((n, "exact", 1.0) for n in names))
+    found = [match]
+    action = identities.action(erp, "merge_vendors_action")
+    approver = identities.as_persona("approver")
+    merges = Merges(identities.as_persona("proposer"), approver, action, lambda: found)
+    workflow = Workflow(merges, InMemorySaver(), APPROVERS, evidence(tmp_path))
+    asked = proposal(match, ACCRUAL["requester"])
+    run = workflow.propose(asked)
+    if moved == "restated match":
+        found = [Match("chicago", LEI, ((names[0], "exact", 1.0), (names[1], "fuzzy", 0.9)))]
+    else:
+        identities.merge(approver, action, [first, newer])  # a vendor the approver never saw
+    with pytest.raises(Refused):
+        workflow.decide(run, sign(KEY, "approver", asked))
+    assert workflow.status(run) == "stopped"
+    assert histories(erp, names) == {names[0]: 1 if moved == "restated match" else 2, names[1]: 1}
 
 
 @pytest.mark.stack
@@ -97,7 +128,7 @@ def test_the_approver_merges_only_active_vendors_with_bills(
 def test_a_merge_for_another_entitys_books_is_refused() -> None:
     other = proposal(Match("uk-transport", LEI, ()), ACCRUAL["requester"])
     with pytest.raises(ValueError, match="chicago's books"):
-        Merges(cast(odoo.Odoo, None), cast(odoo.Odoo, None), 0).draft("run", other)
+        Merges(cast(odoo.Odoo, None), cast(odoo.Odoo, None), 0, list).draft("run", other)
 
 
 @pytest.mark.stack
@@ -105,7 +136,7 @@ def test_a_name_that_is_not_exactly_one_vendor_is_refused(erp: odoo.Odoo) -> Non
     twice, unbilled = (f"{name} {uuid.uuid4().hex[:8]}" for name in ("twice", "no bills"))
     vendors(erp, [twice, twice])
     erp.execute("res.partner", "create", {"name": unbilled})
-    merges = Merges(identities.as_persona("proposer"), cast(odoo.Odoo, None), 0)
+    merges = Merges(identities.as_persona("proposer"), cast(odoo.Odoo, None), 0, list)
     for name in (twice, unbilled):
         named = proposal(Match("chicago", LEI, ((name, "exact", 1.0),)), ACCRUAL["requester"])
         with pytest.raises(LookupError, match="ERP vendors named"):

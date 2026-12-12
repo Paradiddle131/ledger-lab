@@ -10,7 +10,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, evidence
 from tests.workflow.test_erp import erp  # noqa: F401 - the ERP fixture
-from workflow.approval import Decision, sign
+from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.erp import identities, odoo
 from workflow.proposals.accrual import Accruals, dates, proposal
@@ -45,19 +45,69 @@ def entries(admin: odoo.Odoo, run: str) -> list[tuple[str, str, dict[str, float]
     return found
 
 
+def accruals(admin: odoo.Odoo) -> Accruals:
+    return Accruals(
+        identities.as_persona("proposer"),
+        identities.as_persona("approver"),
+        identities.action(admin, "draft_entry"),
+        identities.action(admin, "post_entries_action"),
+    )
+
+
+@pytest.mark.stack
+@pytest.mark.parametrize(
+    "moved",
+    ["amount edited", "reversal edited", "account changed", "journal changed", "month closed"],
+)
+def test_an_accrual_whose_draft_or_month_moved_since_approval_is_refused(
+    erp: odoo.Odoo,  # noqa: F811
+    tmp_path: Path,
+    moved: str,
+) -> None:
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
+    asked = proposal(requester, "2023-03", Decimal("1250.00"), "audit fieldwork")
+    run = workflow.propose(asked)
+    ref = f"accrual {run}" + (" reversal" if moved == "reversal edited" else "")
+    [move] = erp.execute("account.move", "search", [("ref", "=", ref)])
+    fields = ["debit", "account_id"]
+    lines = erp.execute("account.move.line", "search_read", [("move_id", "=", move)], fields)
+    debit = max(lines, key=lambda x: x["debit"])
+    other = [("account_type", "=", "expense"), ("id", "!=", debit["account_id"][0])]
+    account = erp.execute("account.account", "search", other, limit=1)[0]
+    [drafted] = erp.execute("account.move", "read", [move], ["journal_id"])
+    other = [("type", "=", "general"), ("id", "!=", drafted["journal_id"][0])]
+    journal = erp.execute("account.journal", "search", other, limit=1)[0]
+    if moved == "month closed":
+        erp.execute("res.company", "write", [1], {"fiscalyear_lock_date": "2023-03-31"})
+    elif moved == "journal changed":
+        erp.execute("account.move", "write", [move], {"journal_id": journal})
+    elif moved == "account changed":
+        erp.execute(
+            "account.move",
+            "write",
+            [move],
+            {"line_ids": [(1, debit["id"], {"account_id": account})]},
+        )
+    else:
+        debit, credit = sorted(lines, key=lambda x: -x["debit"])
+        changes = [(1, debit["id"], {"debit": 1300}), (1, credit["id"], {"credit": 1300})]
+        erp.execute("account.move", "write", [move], {"line_ids": changes})
+    try:
+        with pytest.raises(Refused):
+            workflow.decide(run, sign(KEY, "approver", asked))
+    finally:
+        erp.execute("res.company", "write", [1], {"fiscalyear_lock_date": False})
+    assert {state for _, state, _ in entries(erp, run)} == {"draft"}
+
+
 @pytest.mark.stack
 def test_only_an_approved_accrual_posts_with_its_reversal_next_month(
     erp: odoo.Odoo,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    proposer, approver = identities.as_persona("proposer"), identities.as_persona("approver")
-    accruals = Accruals(
-        proposer,
-        approver,
-        identities.action(erp, "draft_entry"),
-        identities.action(erp, "post_entries_action"),
-    )
-    workflow = Workflow(accruals, InMemorySaver(), APPROVERS, evidence(tmp_path))
+    ledger = accruals(erp)
+    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
     requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
     booked = {"expense": 1250.0, "liability_current": -1250.0}
     reversal = {"expense": -1250.0, "liability_current": 1250.0}
@@ -65,7 +115,7 @@ def test_only_an_approved_accrual_posts_with_its_reversal_next_month(
     rejected = proposal(requester, "2024-06", Decimal("1250.00"), "audit fieldwork")
     run = workflow.propose(rejected)
     assert workflow.propose(rejected) == run
-    accruals.draft(run, rejected)  # a rerun drafts nothing more: `entries` reads one move per ref
+    ledger.draft(run, rejected)  # a rerun drafts nothing more: `entries` reads one move per ref
     unposted = [("2024-06-30", "draft", booked), ("2024-07-01", "draft", reversal)]
     assert entries(erp, run) == unposted
     assert workflow.decide(run, Decision("approver", False)) == "rejected"

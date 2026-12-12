@@ -1,9 +1,8 @@
 """The approval workflow: an agent proposes, a named person decides, and only an approval posts.
 
-`propose` drafts the entry and waits; `decide` resumes it once `workflow/approval.py`
-verifies the decision and `workflow/evidence.py` records the decision. A run is a LangGraph thread
-keyed by the hash of its inputs; `Workflow.connect` keeps runs in PostgreSQL, so a run killed
-before its approval continues."""
+`propose` drafts and waits; `decide` verifies and records the decision, then posts only if the
+ledger rebuilds the signed proposal from today's books and draft. A run is a LangGraph thread
+keyed by its inputs' hash, kept in PostgreSQL by `Workflow.connect`."""
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -18,7 +17,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from psycopg.rows import DictRow, dict_row
 
-from workflow.approval import Decision, seen, verify
+from workflow.approval import Decision, Refused, seen, verify
 from workflow.evidence import Evidence
 
 Status = Literal["waiting", "rejected", "posted", "stopped"]
@@ -27,6 +26,10 @@ Status = Literal["waiting", "rejected", "posted", "stopped"]
 class Ledger(Protocol):
     def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
         """Drafts the entry in the ERP and returns its reference; the same `run` gets one draft."""
+        ...
+
+    def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
+        """The proposal as today's books and the ERP's draft make it; refused when they cannot."""
         ...
 
     def post(self, draft: str) -> None: ...
@@ -60,6 +63,9 @@ class Workflow:
             return {"decision": interrupt(state["proposal"])}
 
         def post(state: Run) -> dict[str, Any]:
+            signed = state.get("decision", {}).get("seen")
+            if seen(ledger.rebuild(state["proposal"], state["draft"])) != signed:
+                raise Refused("the books or the draft changed after the approval")
             ledger.post(state["draft"])
             return {"posted": True}
 

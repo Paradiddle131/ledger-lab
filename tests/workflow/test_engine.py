@@ -16,7 +16,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog
 from tests.stack import stack_database
-from workflow.approval import Decision, sign
+from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.evidence import Evidence
 
@@ -41,10 +41,14 @@ class Ledger:
         self.drafted: list[str] = []
         self.posted: list[str] = []
         self.fail_posts = fail_posts
+        self.restated: dict[str, Any] = {}
 
     def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
         self.drafted.append(run)
         return run
+
+    def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
+        return dict(asked) | self.restated
 
     def post(self, draft: str) -> None:
         self.posted.append(draft)
@@ -97,6 +101,14 @@ def test_a_post_that_failed_is_not_retried_by_proposing_again(tmp_path: Path) ->
     assert (workflow.status(run), ledger.posted) == ("stopped", [run])
 
 
+def test_an_approval_whose_books_moved_posts_nothing(workflow: Workflow, ledger: Ledger) -> None:
+    run = workflow.propose(ACCRUAL)
+    ledger.restated = {"amount": "1300.00"}
+    with pytest.raises(Refused, match="changed after the approval"):
+        workflow.decide(run, sign(KEY, "approver", ACCRUAL))
+    assert (workflow.status(run), ledger.posted) == ("stopped", [])
+
+
 def test_an_unknown_run_has_no_status(workflow: Workflow) -> None:
     with pytest.raises(KeyError):
         workflow.status("none")
@@ -140,6 +152,9 @@ class StackLedger:
             "insert into erp_draft values (%s, false) on conflict do nothing", (run,)
         )
         return run
+
+    def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
+        return dict(asked)
 
     def post(self, draft: str) -> None:
         self.connection.execute("update erp_draft set posted = true where run = %s", (draft,))
