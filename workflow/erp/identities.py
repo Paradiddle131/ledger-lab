@@ -111,7 +111,7 @@ def merge(approver: Odoo, action: int, vendors: list[int]) -> None:
 
 def revoke(admin: Odoo, login: str, since: str) -> dict[int, str]:
     """Deactivates the user and deletes the drafts it entered since then (UTC); returns each such
-    entry's state, a deleted draft as `removed`. The deactivation waits for drafts already running."""
+    entry's state, a deleted draft as `removed`. Deactivating waits for drafts already running."""
     found = [("login", "=", login), ("active", "in", [True, False])]
     [user] = admin.execute("res.users", "search", found)
     admin.execute("res.users", "write", [user], {"active": False})
