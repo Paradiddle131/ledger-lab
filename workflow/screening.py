@@ -1,8 +1,8 @@
 """Known-wrong proposals planted in an approval queue, and how many the approver catches.
 
 `python -m workflow.screening <warehouse> --approver <name> --key <pem>` shows the hand-labelled
-flags (`labels.yaml`) in a seeded order through the approval workflow; the wrong ones are the
-plants. Answer y or n to each. A plant never posts, whatever the answer."""
+flags (`labels.yaml`) in a seeded order, each in the approver's view (`view.py`), through the
+approval workflow; the wrong ones are the plants. Answer y or n. A plant never posts."""
 
 import argparse
 import contextlib
@@ -23,7 +23,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent import audit
 from agent.audit import FileLog
 from agent.evals.report import wilson
-from workflow import labels
+from workflow import labels, view
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.evidence import Evidence
@@ -143,9 +143,13 @@ def main(argv: Sequence[str]) -> int:
     if args.approver == REQUESTER["persona"]:
         parser.error("the drill's requester cannot approve")
 
+    hit = view.rates()
+    last: dict[str, dict[str, Any]] = {}
+
     def decide(proposal: dict[str, Any]) -> Decision:
-        shown = {k: v for k, v in proposal.items() if k != "requester"}
-        if approves(input, json.dumps(shown, indent=2)):
+        shown = view.view(proposal, last.get(proposal["kind"]), hit)
+        last[proposal["kind"]] = proposal
+        if approves(input, shown):
             return sign(key, args.approver, proposal)
         return Decision(args.approver, False)
 
