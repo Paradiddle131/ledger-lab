@@ -1,9 +1,6 @@
 # Detection rules over the audit log, in Sigma's fields; `query` stands in for Sigma's
 # detection and runs on DuckDB over the view `audit` (`operations/detect.py`).
 - title: An identity's first write
-  id: c3191c20-f10d-4ddc-bfa9-1c4987aec262
-  status: experimental
-  description: An agent drafts or an approver posts for the first time in the log, after the position read last.
   logsource:
     product: ledger-lab
     service: audit

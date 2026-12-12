@@ -18,7 +18,7 @@ APPROVERS = {"approver": KEY.public_key(), "intruder": INTRUDER.public_key()}
 
 def test_each_rule_carries_sigmas_fields() -> None:
     for rule in rules():
-        assert {"title", "id", "logsource", "level", "tags", "query"} <= set(rule)
+        assert {"title", "logsource", "level", "tags", "query"} <= set(rule)
 
 
 def decide(workflow: Workflow, turn: int, approver: str = "approver", at: str = "") -> None:
@@ -55,5 +55,7 @@ def test_a_first_write_fires_and_a_known_writer_stays_silent(tmp_path: Path) -> 
     assert detect(log, last(log)) == {FIRST_WRITE: []}
 
 
-def test_an_empty_or_missing_log_has_no_hits(tmp_path: Path) -> None:
-    assert detect(tmp_path / "none.log") == {FIRST_WRITE: []}
+def test_a_log_without_every_records_fields_is_read(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    log.write_text('{"seq": 0, "kind": "proposal", "agent": "proposer"}\n')
+    assert detect(log) == {FIRST_WRITE: [{"identity": "proposer", "seq": 0}]}

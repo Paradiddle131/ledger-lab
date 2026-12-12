@@ -25,8 +25,6 @@ def titles() -> list[str]:
 
 
 def detect(log: Path, after: int = -1) -> dict[str, list[dict[str, Any]]]:
-    if not log.is_file() or not log.stat().st_size:
-        return {rule["title"]: [] for rule in rules()}
     found = {}
     with duckdb.connect() as db:
         db.read_json(str(log), format="newline_delimited", columns=FIELDS).create_view("audit")
