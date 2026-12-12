@@ -52,6 +52,12 @@ def setup() -> Odoo:
     if modules := erp.execute("ir.module.module", "search", accounting):
         erp.execute("ir.module.module", "button_immediate_install", modules)
     erp.execute("res.company", "write", [1], COMPANY)
+    # Odoo hashes each entry posted in a locked journal, and takes the lock only before the
+    # journal's first entry. Purchase and bank stay unlocked: Odoo's vendor merge rewrites the
+    # partner on posted bills in SQL, which a hash would flag as tampering.
+    unlocked = [("type", "=", "general"), ("restrict_mode_hash_table", "=", False)]
+    if journals := erp.execute("account.journal", "search", unlocked):
+        erp.execute("account.journal", "write", journals, {"restrict_mode_hash_table": True})
     return erp
 
 
