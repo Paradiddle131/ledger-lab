@@ -602,3 +602,31 @@ def test_ask_leaves_no_client_of_the_hosted_model_open(
     ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit)
     assert [(r.method, str(r.url)) for r in fake.requests] == [("POST", ENDPOINT)] * 3
     assert opened and all(made.is_closed for made in opened)
+
+
+def test_the_free_requests_left_are_read_from_the_key_and_none_when_unreadable() -> None:
+    def key(body: Any) -> HostedModel:
+        answer = httpx.Response(200, json=body)
+        transport = httpx.MockTransport(lambda request: answer)
+        return HostedModel(FREE, client=httpx.Client(transport=transport))
+
+    found = {"data": {"free_model_daily_requests": {"used": 872, "limit": 1000, "remaining": 128}}}
+    assert key(found).free_requests_left() == 128
+    assert key({"data": {}}).free_requests_left() is None
+    assert (
+        key({"data": {"free_model_daily_requests": {"remaining": True}}}).free_requests_left()
+        is None
+    )
+
+
+def test_a_429_names_its_window_from_the_rate_limit_headers() -> None:
+    headers = {
+        "X-RateLimit-Limit": "20",
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": "1797206460000",
+    }
+    model, _ = hosted(httpx.Response(429, headers=headers))
+    with pytest.raises(
+        ModelUnavailable, match=r"429 \(limit 20, remaining 0, resets 2026-12-14T00:01:00Z\)"
+    ):
+        model.plan(turn())
