@@ -72,8 +72,8 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 - writes a hash-chained audit record before answering.
 
 The model is scripted for tests, or a free hosted model; `agent/model.py` refuses anything else.
-A native mode asks BigQuery's own data agent on the persona's token, as the comparison.
-Evals in `agent/evals/` play a golden set and adversarial cases through the same path; each run is kept, its log heads anchored where the agent can only create (`agent/anchor.py`).
+A native mode asks BigQuery's own data agent as the persona, for comparison.
+Evals in `agent/evals/` play a golden set and adversarial cases through `agent/ask.py`; each run is kept, anchored where the agent can only create (`agent/anchor.py`), and copied to BigQuery `audit_log` (`agent/audit_load.py`).
 
 ## Rules that shape the design
 
