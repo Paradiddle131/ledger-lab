@@ -159,3 +159,12 @@ def test_only_an_approved_hold_reaches_the_erp(tmp_path: Path) -> None:
     assert ledger.posted == [runs[0]]
     decisions = [r for r in workflow.evidence.log.records() if r["kind"] == "approval"]
     assert [r["decision"] for r in decisions] == ["approved", "rejected"]
+
+
+def test_an_amount_paid_on_many_unsteady_dates_flags_only_a_same_day_repeat(
+    tmp_path: Path,
+) -> None:
+    days = ("01-02", "01-09", "01-30", "02-03", "03-01", "03-04")
+    rows = [(f"u{n}", "U", 90.0, f"2026-{day}", f"U{n}") for n, day in enumerate(days)]
+    warehouse = payments(tmp_path, *rows, ("x", "U", 90.0, "2026-03-04", "X"))
+    assert [f.payment for f in flags(warehouse)] == ["x"]
