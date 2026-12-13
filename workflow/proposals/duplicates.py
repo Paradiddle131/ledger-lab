@@ -1,9 +1,9 @@
-"""Likely duplicate payments, each a proposal to hold the later one for review.
+"""Likely duplicate payments, each a proposal to hold the later one.
 
 `flags` pairs a vendor's payments by `same_reference` (one voucher, amounts within
-`REFERENCE_TOLERANCE`) or `same_amount_close_dates` (one amount within `CLOSE_DAYS`; on a
-cadence, only an extra payment; a unit price paid twice a day is skipped). `PAIRS` holds the
-cadence and unit-price tests. Repeats are left out."""
+`REFERENCE_TOLERANCE` plus half a cent) or `same_amount_close_dates` (one amount within
+`CLOSE_DAYS`; on a cadence, only an extra payment; not a unit price paid twice a day on enough
+other dates). Repeats are left out."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
