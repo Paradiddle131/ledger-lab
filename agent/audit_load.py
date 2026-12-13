@@ -1,7 +1,7 @@
 """Load eval runs' audit records and verdicts into the `audit_log` dataset by batch load jobs.
 
 `python -m agent.audit_load <run folder>...`, or `--kept <run id>...` to read kept runs back first.
-A row is a copy, checked against its run folder by its digests; a run loaded twice adds no row."""
+A row is a copy, keyed by its digest, so a reload after a resume adds only new records."""
 
 import argparse
 import json
@@ -43,7 +43,8 @@ TABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("verdict", "STRING"),
     ),
 }
-KEYS = {RECORDS: ("run", "log", "seq"), SCORES: ("run", "line")}
+# A resume renames a cut log's folder, so a record is keyed by its digest, never its path.
+KEYS = {RECORDS: ("run", "digest"), SCORES: ("run", "line")}
 
 Row = dict[str, Any]
 
@@ -56,6 +57,8 @@ def persona(record: Mapping[str, Any]) -> str | None:
 
 def record_rows(folder: Path) -> list[Row]:
     """One row per record of every log under the run's `audit/`; a broken chain is refused."""
+    if not (folder / "manifest.json").is_file():
+        raise LoadError(f"{folder.name} is not a run folder: it has no manifest.json")
     rows = []
     audit = folder / "audit"
     for log in sorted(audit.rglob("log.jsonl")):
@@ -101,7 +104,12 @@ def score_rows(folder: Path) -> list[Row]:
 
 
 def new_rows(table: str, rows: Iterable[Row], held: set[tuple[Any, ...]]) -> list[Row]:
-    return [r for r in rows if tuple(r[k] for k in KEYS[table]) not in held]
+    fresh, seen = [], set(held)
+    for row in rows:
+        if (key := tuple(row[k] for k in KEYS[table])) not in seen:
+            seen.add(key)
+            fresh.append(row)
+    return fresh
 
 
 class BigQuery:
@@ -152,9 +160,7 @@ class BigQuery:
 
 def load(folders: Sequence[Path], warehouse: Any) -> dict[str, int]:
     """Append the folders' rows the tables lack; the count added per table."""
-    runs = [f.name for f in folders]
-    if len(set(runs)) != len(runs):
-        raise LoadError("a run is named twice")
+    runs = sorted({f.name for f in folders})
     built = {
         RECORDS: [r for f in folders for r in record_rows(f)],
         SCORES: [r for f in folders for r in score_rows(f)],
