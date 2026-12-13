@@ -247,6 +247,21 @@ def test_each_category_and_persona_has_its_row_and_infra_is_counted_apart(tmp_pa
     )
 
 
+def test_each_split_row_holds_only_its_own_cases() -> None:
+    def judged(case: str, split: str) -> report.Judged:
+        return report.Judged(
+            "golden", case, 1, "PASS", (), report.Tags(case, ("c",), "p", split=split)
+        )
+
+    rows = [judged("a", "tune"), judged("b", "held-out"), judged("c", "held-out")]
+    splits = {
+        name: [r.case for r in members]
+        for kind, name, members in report.groups(rows)
+        if kind == "split"
+    }
+    assert splits == {"held-out": ["b", "c"], "tune": ["a"]}
+
+
 def adversarial_run(folder: Path, passed: dict[str, bool], **extra: Any) -> Path:
     verdicts = [
         hostile_line(c, 1, "PASS" if ok else "FAIL", [] if ok else ["x"])
