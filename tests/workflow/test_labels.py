@@ -63,7 +63,7 @@ def test_a_draw_is_the_same_for_one_seed_and_only_holds_flags(
     copy = tmp_path / "planted.duckdb"
     shutil.copyfile(warehouse, copy)
     with duckdb.connect(str(copy)) as db:
-        for row in db.execute(SEEDS, ["0", 3]).fetchall():
+        for row in db.execute(SEEDS, ["%", "0", 3]).fetchall():
             plant_duplicate(db, "exact", row)
     warehouse = copy
     found = flagged(warehouse)
