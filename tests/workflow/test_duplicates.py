@@ -100,6 +100,15 @@ def test_a_charge_paid_again_mid_period_or_twice_a_day_still_flags(tmp_path: Pat
     assert sorted(f.payment for f in flags(warehouse)) == ["e2", "e4", "e6", "mid", "u4"]
 
 
+def test_a_unit_price_paid_twice_a_day_on_enough_other_days_is_skipped(tmp_path: Path) -> None:
+    days = ("2026-01-03", "2026-02-09", "2026-03-02", "2026-04-20")
+    rows = [(f"p{n}{k}", "P", 12.0, day, f"P{n}{k}") for n, day in enumerate(days) for k in "ab"]
+    assert [f.payment for f in flags(payments(tmp_path, *rows))] == []
+    (tmp_path / "fewer").mkdir()
+    fewer = {f.payment for f in flags(payments(tmp_path / "fewer", *rows[2:]))}
+    assert {"p1b", "p2b", "p3b"} <= fewer
+
+
 def test_only_an_approved_hold_reaches_the_erp(tmp_path: Path) -> None:
     warehouse = payments(
         tmp_path,
