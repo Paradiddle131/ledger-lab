@@ -1,9 +1,9 @@
 """Month-end accruals a free model drafts from one vendor's bills, each checked by code.
 
 `shown` reads the bills; `ask` asks the model; `check` refuses a draft citing a missing,
-foreign or unshown bill, or an amount no cited bill has. A kept draft's `proposal` posts only
-on a signed approval. `python -m workflow.proposals.drafted <warehouse>` scores it beside the
-rule."""
+foreign or unshown bill, an amount no cited bill has, or an ended contract. A kept draft's
+`proposal` posts only on a signed approval. `python -m workflow.proposals.drafted <warehouse>`
+scores it beside the rule."""
 
 import argparse
 import json
@@ -53,6 +53,12 @@ order by p.payment_date, p.payment_key
 CITED = """
 select payment_key, vendor_name, amount from int_chicago__payments
 where payment_key = ? and not is_repeat and payment_date >= ? and payment_date < ?
+"""
+ENDED = """
+select coalesce(c.last_ends_on < ?, false) from int_chicago__payments as p
+left join int_chicago__contracts as c on c.contract_number = p.contract_number
+where p.vendor_name = ? and p.amount = ? and p.payment_date < ? and not p.is_repeat
+order by p.payment_date desc, p.contract_number desc nulls last limit 1
 """
 OTHER = """
 select payment_key from int_chicago__payments
@@ -119,7 +125,8 @@ def ask(model: Drafter, prompt: str) -> Draft | None:
 
 def check(warehouse: Path, draft: Draft, vendor: str, month: str) -> tuple[str, ...]:
     """The cited bills' keys; refused unless every one is the vendor's, shown, and before the
-    month, and one is the amount."""
+    month, one is the amount, and the latest bill at that amount is under a contract that runs
+    into the month, as `missing_bill` asks."""
     if (draft.vendor, draft.month) != (vendor, month):
         raise Refused("the draft names another vendor or month")
     if not draft.accrue:
@@ -142,6 +149,11 @@ def check(warehouse: Path, draft: Draft, vendor: str, month: str) -> tuple[str, 
         raise Refused("the draft's amount is no number") from None
     if not asked.is_finite() or not asked > 0 or asked not in amounts:
         raise Refused("the cited bills do not support the amount")
+    first = date.fromisoformat(f"{month}-01")
+    with duckdb.connect(str(warehouse), read_only=True) as db:
+        [(ended,)] = db.execute(ENDED, [first, vendor, asked, first]).fetchall()
+    if ended:
+        raise Refused("the vendor's contract ended before the month")
     return tuple(keys)
 
 
