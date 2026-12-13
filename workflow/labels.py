@@ -1,6 +1,7 @@
-"""Share right per proposal rule on hand-labelled real flags (`labels.yaml`), 95% interval.
+"""Share right per proposal rule on blind-labelled real flags (`labels.yaml`), 95% interval.
 
-`python -m workflow.labels` reports; `--draw <warehouse>` prints a new seeded sample."""
+`python -m workflow.labels` reports each rule and the agreement of a second labeller on the flags
+it labelled again; `--draw <warehouse>` prints a new seeded sample."""
 
 import argparse
 import json
@@ -19,6 +20,7 @@ LABELS = Path(__file__).with_name("labels.yaml")
 RULES = (*duplicates.RULES, "over_award")
 # A whole key reads as a secret to the scan.
 PREFIX = 8
+SEED = 1
 
 
 def flagged(warehouse: Path) -> dict[str, tuple[str, ...]]:
@@ -39,8 +41,30 @@ def draw(warehouse: Path, per_rule: int, seed: int) -> list[dict[str, str]]:
     return rows
 
 
-def read(path: Path = LABELS) -> list[dict[str, str]]:
+def labelled(path: Path = LABELS) -> list[dict[str, str]]:
     return yaml.safe_load(path.read_text())
+
+
+def read(path: Path = LABELS) -> list[dict[str, str]]:
+    """Each flag's first label: a later label of the same flag is a second labeller's."""
+    first: dict[tuple[str, str], dict[str, str]] = {}
+    for row in labelled(path):
+        first.setdefault((row["payment"], row["rule"]), row)
+    return list(first.values())
+
+
+def agreement(rows: Sequence[dict[str, str]]) -> dict[str, Any]:
+    first: dict[tuple[str, str], str] = {}
+    agree = flags = 0
+    for row in rows:
+        flag = (row["payment"], row["rule"])
+        if flag in first:
+            flags += 1
+            agree += row["label"] == first[flag]
+        else:
+            first[flag] = row["label"]
+    low, high = wilson(agree, flags)
+    return {"flags": flags, "agree": agree, "low": round(low, 4), "high": round(high, 4)}
 
 
 def report(rows: Sequence[dict[str, str]]) -> list[dict[str, Any]]:
@@ -58,12 +82,13 @@ def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--draw", type=Path, metavar="WAREHOUSE", help="draw a new sample")
     parser.add_argument("--per-rule", type=int, default=25)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args(argv)
     if args.draw:
         print(yaml.safe_dump(draw(args.draw, args.per_rule, args.seed), sort_keys=False), end="")
     else:
-        print(json.dumps(report(read()), indent=2))
+        found = {"rules": report(read()), "second_labeller": agreement(labelled())}
+        print(json.dumps(found, indent=2))
     return 0
 
 
