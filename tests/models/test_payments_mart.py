@@ -482,7 +482,7 @@ def test_the_real_landing_builds_the_payments_mart(tmp_path: Path) -> None:
         ("without_department", True): (3_430, Decimal("2005550237.83")),
         ("without_department_other_name", False): (1_444, Decimal("398837205.25")),
         ("without_department_other_name", True): (2_538, Decimal("2642748669.61")),
-        ("other_name_series", False): (167, Decimal("7154759.46")),
+        ("other_name_series", False): (125, Decimal("6414032.03")),
         ("other_name_series", True): (889, Decimal("1020889376.21")),
         ("rolled_up_itemised", True): (1, Decimal("426356.20")),
     }

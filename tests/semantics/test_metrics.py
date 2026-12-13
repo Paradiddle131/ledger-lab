@@ -264,7 +264,11 @@ def worked_out_chicago(
     series: dict[tuple[str | None, str | None], list[bool]] = defaultdict(list)
     for row, twin in zip(rows, twinned, strict=True):
         series[row[4], row[5]].append(twin)
-    whole = {k for k, twins in series.items() if k[0] is not None and len(twins) > 1 and all(twins)}
+    whole = {
+        k
+        for k, twins in series.items()
+        if k[0] not in (None, "DV") and len(twins) > 1 and all(twins)
+    }
 
     def rank(row: tuple[str | None, ...]) -> tuple[bool, bool, str]:
         bare = row[3] is None and same_payment(row, any_name=True) in with_department
@@ -483,12 +487,12 @@ LANDED = {
     "paid_over_award": "2730871876.88",
     "fixed_award": "158076545794.10",
     "paid_against_fixed_award": "89140970794.47",
-    "duplicate_payment_rate": "0.031352",
-    "duplicate_payment_amount_rate": "0.067475",
+    "duplicate_payment_rate": "0.031264",
+    "duplicate_payment_amount_rate": "0.067469",
     "chicago_payment_rows": "475150",
-    "chicago_repeat_rows": "14897",
+    "chicago_repeat_rows": "14855",
     "chicago_payment_amount": "119477035648.77",
-    "chicago_repeat_amount": "8061757548.56",
+    "chicago_repeat_amount": "8061016821.13",
 }
 LANDED_FIXED_CONTRACTS = 86_218
 LANDED_BY_CLASS = {
@@ -505,7 +509,7 @@ LANDED_NO_END = "10987756210.22"
 LANDED_BY_BASIS = {
     "cash-outturn": "1157995830000.0",
     "contract-payments": "9108650910.53",
-    "direct-vouchers": "14627569798.56",
+    "direct-vouchers": "14628240140.12",
     "payments-over-25k": "103211533034.92",
     "payments-year-rollup": "9189666766.57",
 }
