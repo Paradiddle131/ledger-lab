@@ -1,6 +1,6 @@
 -- One row per City payment. `DV` (direct voucher) becomes no contract number. Repeats are flagged,
--- not dropped: `repeat_kind` is `exact`, `without_department`, `without_department_other_name` or
--- `rolled_up_itemised`; the first row of each group stays unflagged.
+-- not dropped: `repeat_kind` is `exact`, `without_department`, `without_department_other_name`,
+-- `other_name_series` or `rolled_up_itemised`; the first row of each group stays unflagged.
 with payments as (
     select
         *,
@@ -14,6 +14,36 @@ with payments as (
     from {{ ref('stg_chicago__payments') }}
 ),
 
+{%- set same_row = 'partition by voucher_number, amount, payment_date, rolled_up_year, contract_number' %}
+
+twins as (
+    select
+        *,
+        min(vendor_name) over ({{ same_row }}) <> max(vendor_name) over ({{ same_row }}) as twinned,
+        department_name is null and rows_with_department_any_name > 0 as served_bare
+    from payments
+),
+
+-- A name whose every row on a contract, two or more, has a twin under another name is the City
+-- serving that contract's payments twice; the twin kept has a department, then rows of its own.
+series as (
+    select
+        *,
+        coalesce(contract_number, 'DV') <> 'DV'
+        and count(*) over (partition by contract_number, vendor_name) > 1
+        and bool_and(twinned) over (partition by contract_number, vendor_name) as all_twinned
+    from twins
+),
+
+kept as (
+    select
+        *,
+        first_value(vendor_name) over (
+            {{ same_row }} order by served_bare, all_twinned, vendor_name
+        ) as keeper
+    from series
+),
+
 same_payment as (
     select
         *,
@@ -22,8 +52,9 @@ same_payment as (
             when department_name is null and rows_with_department > 0 then 'without_department'
             when department_name is null and rows_with_department_any_name > 0
                 then 'without_department_other_name'
+            when all_twinned and vendor_name <> keeper then 'other_name_series'
         end as same_payment_kind
-    from payments
+    from kept
 ),
 
 dated_years as (

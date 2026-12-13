@@ -256,6 +256,32 @@ def worked_out_chicago(
             seen[row] > 1
             or (row[3] is None and same_payment(row, any_name=True) in with_department)
         )
+    # A name whose every row on a contract repeats another name's row is served twice.
+    names: dict[tuple[object, ...], set[str | None]] = defaultdict(set)
+    for row in rows:
+        names[same_payment(row, any_name=True)].add(row[5])
+    twinned = [len(names[same_payment(row, any_name=True)]) > 1 for row in rows]
+    series: dict[tuple[str | None, str | None], list[bool]] = defaultdict(list)
+    for row, twin in zip(rows, twinned, strict=True):
+        series[row[4], row[5]].append(twin)
+    whole = {
+        k
+        for k, twins in series.items()
+        if k[0] not in (None, "DV") and len(twins) > 1 and all(twins)
+    }
+
+    def rank(row: tuple[str | None, ...]) -> tuple[bool, bool, str]:
+        bare = row[3] is None and same_payment(row, any_name=True) in with_department
+        return (bare, (row[4], row[5]) in whole, row[5] or "")
+
+    keeper: dict[tuple[object, ...], tuple[str | None, ...]] = {}
+    for row in rows:
+        group = same_payment(row, any_name=True)
+        if group not in keeper or rank(row) < rank(keeper[group]):
+            keeper[group] = row
+    for at, row in enumerate(rows):
+        kept = keeper[same_payment(row, any_name=True)][5]
+        repeat[at] = repeat[at] or ((row[4], row[5]) in whole and row[5] != kept)
     dated: dict[tuple[str | None, str | None, str], Decimal] = defaultdict(Decimal)
     for row, is_repeat in zip(rows, repeat, strict=True):
         _, amount, day, _, contract, vendor = row
@@ -456,36 +482,36 @@ def test_the_contract_metrics_over_invented_contracts(build: Build, tmp_path: Pa
 
 
 LANDED = {
-    "spend_against_award": "0.570275",
-    "remaining_commitment": "71384178386.00",
-    "paid_over_award": "3454795094.74",
+    "spend_against_award": "0.563910",
+    "remaining_commitment": "71666446876.51",
+    "paid_over_award": "2730871876.88",
     "fixed_award": "158076545794.10",
-    "paid_against_fixed_award": "90147162502.84",
-    "duplicate_payment_rate": "0.029130",
-    "duplicate_payment_amount_rate": "0.058871",
+    "paid_against_fixed_award": "89140970794.47",
+    "duplicate_payment_rate": "0.031264",
+    "duplicate_payment_amount_rate": "0.067469",
     "chicago_payment_rows": "475150",
-    "chicago_repeat_rows": "13841",
+    "chicago_repeat_rows": "14855",
     "chicago_payment_amount": "119477035648.77",
-    "chicago_repeat_amount": "7033713412.89",
+    "chicago_repeat_amount": "8061016821.13",
 }
 LANDED_FIXED_CONTRACTS = 86_218
 LANDED_BY_CLASS = {
     "paid_before_fixed_award": ("355512087.25", "0.00"),
-    "paid_in_full": ("53.28", "70.40"),
-    "paid_under_two_names": ("720778722.70", "0.00"),
+    "paid_in_full": ("53.45", "70.46"),
+    "paid_under_two_names": ("15099873.07", "0.00"),
     "reduced_after_payment": ("2327908.21", "0.00"),
-    "unexplained": ("2376176323.30", "0.00"),
+    "unexplained": ("2357931954.90", "0.00"),
     "unpaid": ("0.00", "19785685306.90"),
-    "unspent": ("0.00", "51598493008.70"),
+    "unspent": ("0.00", "51880761499.15"),
 }
-LANDED_LIVE = "28604179760.3"
-LANDED_NO_END = "10980642673.62"
+LANDED_LIVE = "28608037870.85"
+LANDED_NO_END = "10987756210.22"
 LANDED_BY_BASIS = {
     "cash-outturn": "1157995830000.0",
-    "contract-payments": "9114455464.37",
+    "contract-payments": "9108650910.53",
     "direct-vouchers": "14628240140.12",
     "payments-over-25k": "103211533034.92",
-    "payments-year-rollup": "9199814369.72",
+    "payments-year-rollup": "9189666766.57",
 }
 LANDED_BY_ENTITY = {
     "chicago": None,

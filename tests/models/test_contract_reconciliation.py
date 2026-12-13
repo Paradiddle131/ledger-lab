@@ -41,24 +41,24 @@ CUT_BASELINE = {
     "no_fixed_award": (1, Decimal(0)),
 }
 LANDED_BASELINE = {
-    "unspent": (32_248, Decimal(0)),
+    "unspent": (32_436, Decimal(0)),
     "unpaid": (26_519, Decimal(0)),
-    "paid_in_full": (25_271, Decimal("53.28")),
-    "no_fixed_award": (3_852, Decimal("2573863451.53")),
-    "unexplained": (1_940, Decimal("2377977241.84")),
-    "paid_under_two_names": (301, Decimal("720778722.70")),
-    "contract_not_found": (205, Decimal("192143987.81")),
+    "paid_in_full": (25_282, Decimal("53.45")),
+    "no_fixed_award": (3_852, Decimal("2573063011.69")),
+    "unexplained": (1_940, Decimal("2359732873.44")),
+    "paid_under_two_names": (102, Decimal("15099873.07")),
+    "contract_not_found": (205, Decimal("171832727.78")),
     "paid_before_fixed_award": (120, Decimal("355512087.25")),
     "reduced_after_payment": (40, Decimal("2327908.21")),
     "negative_award": (28, Decimal("80723676.66")),
 }
 LANDED_DIGESTS = {
-    "contract_not_found": "bfda103994d3bbab223840e963b65b52778af48db901ec7c8d3cd8cd564948a1",  # noqa: E501  # pragma: allowlist secret
+    "contract_not_found": "3eeec32be2c85e9eb2dc62d170f0e9cabc0bc9e90d8a51b510c8c175f4c413b6",  # noqa: E501  # pragma: allowlist secret
     "negative_award": "ca0b49c3a55f9ca9b7fc489811a9cc9c2422801139570f8338b6aaaa8ddc059c",  # noqa: E501  # pragma: allowlist secret
-    "paid_under_two_names": "ada984e4bc209b629b2a75fdc51945839f666395ae8381ff25c70426a790c1f2",  # noqa: E501  # pragma: allowlist secret
+    "paid_under_two_names": "d0dee349a47d7c22cb3bb7aa1803c227f06a9a071f1894e1172456eaf763e931",  # noqa: E501  # pragma: allowlist secret
     "reduced_after_payment": "ff9537ae11bd260418620e9d30429b59de6b7d19a3a15b328d2e3ea7c2807b8a",  # noqa: E501  # pragma: allowlist secret
     "paid_before_fixed_award": "e50dab2dab193673cd6b6843f1330b6530408f9ac8bcc902323c4407ccf137ae",  # noqa: E501  # pragma: allowlist secret
-    "unexplained": "c206b699b6024b9127fe29a09e64d32fcd642403b6e5488d3edacfa4d518d6bf",  # noqa: E501  # pragma: allowlist secret
+    "unexplained": "063bb5ee856a1ace71f30df0371ccd6eca09ea73b5a07196ba6561d70aee959c",  # noqa: E501  # pragma: allowlist secret
 }
 
 
@@ -295,7 +295,7 @@ def test_the_real_landing_reconciles_every_contract(tmp_path: Path) -> None:
         " from chicago_contract_reconciliation where break_class <> 'no_fixed_award'",
     )
     print("over only with repeats (contracts, repeats), in full with repeats:", both_ways)
-    assert both_ways == [(2_348, Decimal("4474380193.37"), 24_377)]
+    assert both_ways == [(2_547, Decimal("5328293947.53"), 24_377)]
     tags = query(
         build,
         "select count(*) filter (where is_term_agreement), count(*) filter (where"
