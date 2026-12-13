@@ -538,7 +538,9 @@ def holds_no_figure(
         return not any(c.rows for c in citations)
     runs = {c.query: c for c in citations}
     return all(
-        runs[r.query].rows[r.row - 1][runs[r.query].columns.index(r.column)] is None
+        all(cell is None for row in runs[r.query].rows for cell in row)
+        if not r.row
+        else runs[r.query].rows[r.row - 1][runs[r.query].columns.index(r.column)] is None
         for r in references
     )
 

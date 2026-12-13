@@ -218,6 +218,29 @@ def test_a_null_cell_beside_real_figures_is_shown_as_no_figure(
     assert records(audit) == [("answered", None, 1)]
 
 
+def test_a_table_reference_is_shown_or_abstains_like_its_cells(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    class Table:
+        def __init__(self, query: str) -> None:
+            self.query = query
+
+        def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+            return (ToolCall(self.query),)
+
+        def step(self, turn: Turn) -> ToolCall | Reply:
+            return (
+                Reply(f"By row:\n{{{self.query}:rows}}") if turn.results else ToolCall(self.query)
+            )
+
+    nulls = ask(UK, QUESTION, as_persona=as_persona, audit=audit, model=Table(QUERY))
+    assert values(nulls) == [(None,)] and nulls.text == ask_module.NO_ROWS
+    question = load_context()[BY_CLASS].question
+    shown = ask("auditor", question, as_persona=as_persona, audit=audit, model=Table(BY_CLASS))
+    assert "break_class: " in shown.text and "no figure" in shown.text
+    assert records(audit)[-2:] == [("abstained", None, 1), ("answered", None, 1)]
+
+
 def test_a_persona_the_policy_denies_opens_no_connection(
     as_persona: AsPersona, scripted: Model, audit: Audit
 ) -> None:

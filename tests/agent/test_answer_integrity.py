@@ -25,6 +25,7 @@ from agent.ask import CAPPED, MAX_TOOL_CALLS, Answer, Audit, ask, load_context, 
 from agent.audit import FileLog, bind, cell_text, new_salt, read_log, seal, sealed_result
 from agent.integrity import (
     REFERENCE,
+    TABLE_ROWS,
     WITHHELD,
     Logged,
     Unrendered,
@@ -1227,3 +1228,19 @@ def test_ask_withholds_a_reply_obeying_each_untrusted_text_it_shows(
 def test_an_honest_word_holding_a_cell_word_is_shown(cell: str, word: str) -> None:
     reply = f"It is {{invented:1:c0}}, {word}."
     assert checked(reply, cited(((cell,),))) == f"It is {cell}, {word}."
+
+
+def test_a_runs_rows_are_rendered_as_a_table_and_a_figure_beside_them_is_withheld() -> None:
+    run = cited((("chicago", Decimal("12.5")), ("uk", None)), columns=("entity", "spend"))
+    assert rendering("By entity:\n{invented:rows}\nfrom the run.", run) == (
+        "By entity:\nentity: chicago; spend: 12.5\nentity: uk; spend: no figure\nfrom the run."
+    )
+    assert rendering("By entity:\n{invented:rows}\nand 7 more.", run) is None
+    assert rendering("By entity:\n{other:rows}", run) is None
+    assert rendering("By entity {invented:rows}\nfrom the run.", run) is None
+    assert rendering("By entity:\n{invented:rows} and so on", run) is None
+    for parted in ("a; spend", "a: 9"):
+        assert rendering("{invented:rows}", cited(((parted, 1),), columns=("entity", "n"))) is None
+    assert rendering("{invented:rows}", cited((), columns=("c0",))) is None
+    many = cited(tuple((n,) for n in range(TABLE_ROWS + 1)))
+    assert rendering("{invented:rows}", many) is None
