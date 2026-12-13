@@ -5,6 +5,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[1]
 MODULE_WORDS, DEF_WORDS, COMMENT_LINES = 60, 40, 3
 COMMENTED = {".sql": "--"} | dict.fromkeys((".py", ".yml", ".yaml", ".tf", ".toml", ".sh"), "#")
@@ -12,8 +14,12 @@ GIT = shutil.which("git") or "git"
 
 
 def tracked() -> list[Path]:
-    listed = subprocess.run([GIT, "ls-files", "-z"], cwd=REPO, capture_output=True, text=True)
-    return [REPO / p for p in listed.stdout.split("\0") if p and (REPO / p).is_file()]
+    listed = subprocess.run(
+        [GIT, "ls-files", "-z"], cwd=REPO, capture_output=True, text=True, check=True
+    )
+    files = [REPO / p for p in listed.stdout.split("\0") if p and (REPO / p).is_file()]
+    assert files, "git ls-files lists no file, so nothing would be checked"
+    return files
 
 
 def test_docstrings_are_within_their_budget() -> None:
@@ -41,3 +47,13 @@ def test_no_comment_runs_past_its_budget() -> None:
             if run == COMMENT_LINES + 1:
                 over.append(f"{path.relative_to(REPO)}:{number}")
     assert over == [], f"comment runs over {COMMENT_LINES} lines:\n" + "\n".join(over)
+
+
+def test_a_failed_or_empty_listing_fails(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setitem(globals(), "REPO", tmp_path)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    with pytest.raises(subprocess.CalledProcessError):
+        tracked()
+    subprocess.run([GIT, "init", "-q"], cwd=tmp_path, check=True)
+    with pytest.raises(AssertionError, match="lists no file"):
+        tracked()
