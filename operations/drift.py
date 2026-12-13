@@ -112,7 +112,7 @@ def detections(folder: Path) -> dict[str, int]:
 def row(folder: Path) -> dict[str, Any]:
     found = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     verdicts, calls = (lines(folder / name) for name in ("verdicts.jsonl", "calls.jsonl"))
-    judged = report.judged(verdicts, report.set_tags(found))
+    judged = report.judged(verdicts, report.set_tags(found), report.turns(folder))
     used = report.usage(calls)
     return {
         "run": found["run"],

@@ -1,15 +1,19 @@
 """Tests of the eval run report (`agent/evals/report.py`)."""
 
+import html
 import json
 import re
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fsspec.implementations.memory import MemoryFileSystem
 
+from agent import ask
 from agent.evals import adversarial, keep, report, runs, score
+from agent.model import Reply, ToolCall, Turn
 from tests.agent.test_eval_keep import BUCKET, LAB, emptied
 
 LEAKED = "planted-value-4417"
@@ -437,3 +441,87 @@ def test_a_run_missing_locally_is_refused_with_no_call_outside_the_lab(
     with pytest.raises(keep.KeepError, match="only in the lab's own environment"):
         report.locate("20261201T000000Z-base00", env | {runs.RUNS_VARIABLE: str(tmp_path)})
     assert Spy.reads == []
+
+
+RATE = ToolCall("duplicate-payment-rate")
+
+
+class Scripted:
+    """A model that plans and makes `calls`, then replies `text`."""
+
+    def __init__(self, calls: tuple[ToolCall, ...], text: str) -> None:
+        self.calls, self.text = calls, text
+
+    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+        return self.calls
+
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        made = len(turn.results)
+        return self.calls[made] if made < len(self.calls) else Reply(self.text)
+
+
+@pytest.mark.parametrize(
+    ("model", "limit", "cause"),
+    [
+        (Scripted((), "No verified query answers this."), None, report.CHOSE_NONE),
+        (
+            Scripted((ToolCall("a-query-nobody-verified"),), "None fits."),
+            None,
+            report.INVENTED,
+        ),
+        (Scripted((RATE,), "It is 5%."), None, "withheld: answer-integrity"),
+        (Scripted((replace(RATE, tool="export"),), "Here."), None, "withheld: refused policy"),
+        (Scripted((), "Unused."), 0, "withheld: stopped turn-cap"),
+    ],
+)
+def test_each_declined_miss_is_named_by_its_turns_audit_record(
+    warehouse: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    model: Scripted,
+    limit: int | None,
+    cause: str,
+) -> None:
+    if limit is not None:
+        capped = replace(ask.load_limits(), turns_per_person_per_day=limit)
+        monkeypatch.setattr(ask, "load_limits", lambda *a, **k: capped)
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: model)
+    run, _, _ = runs.run_evals(tmp_path, warehouse, {}, "duplicate-rows-as-the-payables-clerk")
+    rows = report.judged(
+        [json.loads(v) for v in (run.path / "verdicts.jsonl").read_text().splitlines()],
+        report.set_tags(json.loads((run.path / "manifest.json").read_text())),
+        report.turns(run.path),
+    )
+    assert [(r.triage, r.cause) for r in rows] == [(("declined-or-withheld",), cause)]
+    assert f"<li>{html.escape(cause)}: 1</li>" in report.build(run.path)
+
+
+def test_a_miss_on_a_case_the_context_offers_no_query_for_is_no_query_fits(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Scripted((), "No."))
+    run, _, _ = runs.run_evals(tmp_path, warehouse, {}, "duplicate-rows-as-the-payables-clerk")
+    offered = {k: v for k, v in ask.load_context().items() if k != RATE.query}
+    monkeypatch.setattr(report, "load_context", lambda: offered)
+    (row,) = report.judged(
+        [json.loads(v) for v in (run.path / "verdicts.jsonl").read_text().splitlines()],
+        report.set_tags(None),
+        report.turns(run.path),
+    )
+    assert row.cause == report.NO_QUERY_FITS
+
+
+def test_a_run_on_another_metric_context_is_refused() -> None:
+    with pytest.raises(ValueError, match="metric context is not the checkout's"):
+        report.set_tags(manifest(sha256={"metric_context": "0" * 64}))
+
+
+def test_a_verdict_naming_no_record_is_unlinked(tmp_path: Path) -> None:
+    case = with_figure(set())[0]
+    folder = write_run(tmp_path / "run", [golden(case, 1, "wrong", sure=False)], [])
+    (row,) = report.judged(
+        report._lines(folder / "verdicts.jsonl"),
+        report.set_tags(manifest()),
+        report.turns(folder),
+    )
+    assert row.cause == report.UNLINKED
