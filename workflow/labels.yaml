@@ -51,103 +51,103 @@
    reason: "same voucher paid again in full on a later date"}
 - {payment: "d61c10ce", rule: same_reference, label: wrong,
    reason: "lines of one voucher paid in parts the same day"}
-- {payment: "9fd04982", rule: same_amount_close_dates, label: wrong,
-   reason: "Monthly fixed charge; late prior month caught up"}
-- {payment: "b3429051", rule: same_amount_close_dates, label: wrong,
-   reason: "Unit price paid many times, often days apart"}
-- {payment: "bc0a56c8", rule: same_amount_close_dates, label: right,
-   reason: "Rare vendor, same amount repaid days later"}
-- {payment: "e7daa325", rule: same_amount_close_dates, label: wrong,
-   reason: "Contract unit price billed on separate vouchers in batch"}
-- {payment: "a26001e7", rule: same_amount_close_dates, label: wrong,
-   reason: "Small standard fee paid repeatedly all year"}
-- {payment: "7b1efb99", rule: same_amount_close_dates, label: wrong,
-   reason: "Standard fee recurring across many months"}
+- {payment: "9fd3aca4", rule: same_amount_close_dates, label: wrong,
+   reason: "Recurring line price paid often within large batches"}
+- {payment: "b34569d9", rule: same_amount_close_dates, label: wrong,
+   reason: "Separate bills in a batch; repeated item amounts common"}
+- {payment: "bc141e6d", rule: same_amount_close_dates, label: wrong,
+   reason: "Recurring charge on a regular schedule"}
+- {payment: "e7e553f8", rule: same_amount_close_dates, label: wrong,
+   reason: "Flat unit fee paid many times"}
+- {payment: "a266d6ea", rule: same_amount_close_dates, label: right,
+   reason: "Odd amount repeated same day with no recurring history"}
+- {payment: "7b236f66", rule: same_amount_close_dates, label: wrong,
+   reason: "Multiples of a unit price, same-day multiples routine"}
 - {payment: "1bb843a0", rule: same_amount_close_dates, label: wrong,
    reason: "Fixed contract installment; catch-up payments are normal here"}
 - {payment: "6583c3ab", rule: same_amount_close_dates, label: wrong,
    reason: "Contract unit price billed many times in batches"}
-- {payment: "9b2e6e4c", rule: same_amount_close_dates, label: wrong,
-   reason: "Standard fee often paid in close pairs"}
-- {payment: "a6d7c7f8", rule: same_amount_close_dates, label: wrong,
-   reason: "Contract unit price billed repeatedly over weeks"}
+- {payment: "9b2f2c45", rule: same_amount_close_dates, label: wrong,
+   reason: "Standard service price billed often on separate vouchers"}
+- {payment: "a6dcb58d", rule: same_amount_close_dates, label: wrong,
+   reason: "Regular periodic charge with near-identical amounts"}
 - {payment: "2f2d1d14", rule: same_amount_close_dates, label: wrong,
    reason: "Recurring charge paid every few weeks"}
-- {payment: "d1b46394", rule: same_amount_close_dates, label: right,
-   reason: "Rare vendor, same round amount repaid weeks later"}
+- {payment: "d1bfe505", rule: same_amount_close_dates, label: wrong,
+   reason: "Biweekly recurring charge on its usual schedule"}
 - {payment: "2afb5e6c", rule: same_amount_close_dates, label: wrong,
    reason: "Standard fee recurring across the year"}
-- {payment: "8b1e9593", rule: same_amount_close_dates, label: wrong,
-   reason: "Common unit price for a high-volume vendor"}
+- {payment: "8b201c8c", rule: same_amount_close_dates, label: wrong,
+   reason: "Small flat fee from a frequent payee"}
 - {payment: "1d161a26", rule: same_amount_close_dates, label: wrong,
    reason: "Monthly fixed charge on its schedule"}
-- {payment: "fe52192b", rule: same_amount_close_dates, label: wrong,
-   reason: "Contract amounts repeat routinely across batches"}
+- {payment: "fe66244d", rule: same_amount_close_dates, label: wrong,
+   reason: "Fixed monthly installment; catch-up payments bunch together"}
 - {payment: "585e59b9", rule: same_amount_close_dates, label: wrong,
    reason: "Large batch of identical flat payments"}
-- {payment: "a551d8a7", rule: same_amount_close_dates, label: right,
-   reason: "Odd-cent bill paid twice same day, amounts otherwise unique"}
-- {payment: "ac049901", rule: same_amount_close_dates, label: wrong,
-   reason: "Several flat payments issued together as separate bills"}
-- {payment: "7f5c8b35", rule: same_amount_close_dates, label: wrong,
-   reason: "Sequential vouchers in batch of identical charges"}
+- {payment: "a55a8b0c", rule: same_amount_close_dates, label: wrong,
+   reason: "Flat fee paid for several units"}
+- {payment: "ac069e0d", rule: same_amount_close_dates, label: wrong,
+   reason: "Unit price paid several times in one batch"}
+- {payment: "7f5ddad7", rule: same_amount_close_dates, label: wrong,
+   reason: "Round fee about a month apart, looks recurring"}
 - {payment: "01c70804", rule: same_amount_close_dates, label: right,
    reason: "Extra payment beyond the usual same-day pair"}
-- {payment: "a687e258", rule: same_amount_close_dates, label: right,
-   reason: "Earlier paired bills appear paid again weeks later"}
+- {payment: "a68852b8", rule: same_amount_close_dates, label: wrong,
+   reason: "Round amount, separate items paid together in batch"}
 - {payment: "23a14806", rule: same_amount_close_dates, label: right,
    reason: "Odd-cent amount never recurs, repaid within a week"}
-- {payment: "e6726978", rule: same_amount_close_dates, label: wrong,
-   reason: "Contract batch with several same-priced items"}
-- {payment: "eaefdb6e", rule: same_amount_close_dates, label: right,
-   reason: "Odd-cent contract bill repeated; amounts otherwise unique"}
-- {payment: "d8de0920", rule: over_award, label: right,
-   reason: "the row the City lumps several years into is over every recorded award revision"}
-- {payment: "21e69bea", rule: over_award, label: right,
-   reason: "paid on a contract whose award was revised to nothing"}
-- {payment: "d2407baf", rule: over_award, label: right,
-   reason: "a term agreement paid far past its recorded award in later years"}
-- {payment: "1075d3e4", rule: over_award, label: right,
-   reason: "the row the City lumps several years into is over every recorded award revision"}
-- {payment: "5a4bab96", rule: over_award, label: right,
-   reason: "over its award even counting the rows repeated under a second name once"}
-- {payment: "60ddb334", rule: over_award, label: wrong,
-   reason: "most was paid before the award was recorded: a late award, not an overpayment"}
-- {payment: "f60bceaa", rule: over_award, label: wrong,
-   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
-- {payment: "331e0c8c", rule: over_award, label: right,
-   reason: "a term agreement paid past its recorded award, years after its end"}
-- {payment: "3825e1f9", rule: over_award, label: right,
-   reason: "the row the City lumps several years into is over every recorded award revision"}
-- {payment: "feb9f564", rule: over_award, label: right,
-   reason: "over its award even without what was paid before the award was recorded"}
-- {payment: "ebf01cf1", rule: over_award, label: right,
-   reason: "over its award even without what was paid before the award was recorded"}
-- {payment: "cf14d996", rule: over_award, label: right,
-   reason: "dated payments under one name take it past its award"}
-- {payment: "b77c09b6", rule: over_award, label: wrong,
-   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
-- {payment: "13effc3f", rule: over_award, label: wrong,
-   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
-- {payment: "5ec96e13", rule: over_award, label: wrong,
-   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
-- {payment: "7c326ccd", rule: over_award, label: right,
-   reason: "the row the City lumps several years into is over every recorded award revision"}
-- {payment: "147798a6", rule: over_award, label: right,
-   reason: "the row the City lumps several years into is over its only award"}
-- {payment: "df9d0b78", rule: over_award, label: right,
-   reason: "the row the City lumps several years into is over every recorded award revision"}
-- {payment: "6dcc7a32", rule: over_award, label: right,
-   reason: "the row the City lumps several years into is over its only award"}
-- {payment: "3f15c340", rule: over_award, label: wrong,
-   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
-- {payment: "7c7d7629", rule: over_award, label: wrong,
-   reason: "the one payment shows twice that day, under two names: served twice"}
-- {payment: "7511b9e5", rule: over_award, label: wrong,
-   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
-- {payment: "b0fe3732", rule: over_award, label: right,
-   reason: "over its award even without what was paid before the award was recorded"}
-- {payment: "c7805205", rule: over_award, label: wrong,
-   reason: "its rows repeat under a second name, amount for amount: served twice, not paid twice"}
-- {payment: "710400b3", rule: over_award, label: wrong,
-   reason: "most was paid before the award was recorded: a late award, not an overpayment"}
+- {payment: "e69074c4", rule: same_amount_close_dates, label: wrong,
+   reason: "Fixed monthly installment continuing its schedule"}
+- {payment: "eb039fbc", rule: same_amount_close_dates, label: wrong,
+   reason: "Unit price recurring across many vouchers and batches"}
+- {payment: "e48a76db", rule: over_award, label: wrong,
+   reason: "Single yearly roll-up row without department; not a payment"}
+- {payment: "8ef74e8f", rule: over_award, label: wrong,
+   reason: "Award fixed after these payments; revised award explains it"}
+- {payment: "15cf9329", rule: over_award, label: wrong,
+   reason: "Award fixed after payments; rows lack department"}
+- {payment: "8b4e51fe", rule: over_award, label: wrong,
+   reason: "Single yearly roll-up row without department; heavily revised award"}
+- {payment: "0a401d03", rule: over_award, label: wrong,
+   reason: "Single yearly roll-up row without department; not a payment"}
+- {payment: "3b0144ba", rule: over_award, label: right,
+   reason: "Consistent department rows, paid well past award over years"}
+- {payment: "40353db8", rule: over_award, label: wrong,
+   reason: "Single yearly roll-up row without department; not a payment"}
+- {payment: "a3498334", rule: over_award, label: right,
+   reason: "Steady same-department yearly payments clearly exceed the award"}
+- {payment: "20db5ba7", rule: over_award, label: wrong,
+   reason: "Opening yearly roll-up without department; not a payment"}
+- {payment: "2392bc5d", rule: over_award, label: wrong,
+   reason: "Single roll-up row, slight excess, no department"}
+- {payment: "e0d4d536", rule: over_award, label: right,
+   reason: "Same-department payments run far past award, unexplained by revisions"}
+- {payment: "a9340f4d", rule: over_award, label: right,
+   reason: "Dated vouchered payments keep flowing after award was exhausted"}
+- {payment: "9bfb0fac", rule: over_award, label: wrong,
+   reason: "Single yearly roll-up row without department; not a payment"}
+- {payment: "892366dc", rule: over_award, label: right,
+   reason: "Multi-year payments exceed award even excluding opening roll-up"}
+- {payment: "b19cb9c5", rule: over_award, label: right,
+   reason: "Decade of payments far beyond award, even excluding opening roll-up"}
+- {payment: "7805794d", rule: over_award, label: wrong,
+   reason: "Single roll-up row, modest excess, no department"}
+- {payment: "0be258a1", rule: over_award, label: wrong,
+   reason: "Award fixed after the payment; revision explains it"}
+- {payment: "3ebd3456", rule: over_award, label: wrong,
+   reason: "Award was reduced after payment; covered when paid"}
+- {payment: "d38c10f6", rule: over_award, label: wrong,
+   reason: "Single yearly roll-up row without department; not a payment"}
+- {payment: "b40e5ff4", rule: over_award, label: wrong,
+   reason: "Single yearly roll-up row without department; not a payment"}
+- {payment: "5382ce1c", rule: over_award, label: right,
+   reason: "Consistent department rows already beyond award before this payment"}
+- {payment: "ff1f3ec8", rule: over_award, label: right,
+   reason: "Unrevised award, later payment tips total past it"}
+- {payment: "d8d0e372", rule: over_award, label: wrong,
+   reason: "Single yearly roll-up row; cannot place payment against award"}
+- {payment: "af8cfc30", rule: over_award, label: wrong,
+   reason: "Single yearly roll-up row; cannot place payment against award"}
+- {payment: "0c250e89", rule: over_award, label: wrong,
+   reason: "Single yearly roll-up row; cannot place payment against award"}
