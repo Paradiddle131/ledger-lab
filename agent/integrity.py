@@ -31,7 +31,7 @@ WITHHELD = (
 )
 # Row numbers count from 1; `rows` is every row.
 REFERENCE = re.compile(r"\{([a-z][a-z0-9-]*):(?:([1-9][0-9]{0,8}):([A-Za-z_][A-Za-z0-9_]*)|rows)\}")
-TABLE_ROWS = 50
+TABLE_ROWS = 200
 PROSE = frozenset(".,;:!?'\"=_")
 CLOSING = frozenset(".,;:!?")
 SPACES = frozenset(" \n")
@@ -164,8 +164,6 @@ def _positional(value: Decimal) -> str:
 def table(run: Citation) -> str:
     if not 0 < len(run.rows) <= TABLE_ROWS:
         raise Unrendered(f"a run of {len(run.rows)} rows, where a table holds 1 to {TABLE_ROWS}")
-    if len(set(run.columns)) != len(run.columns):
-        raise Unrendered("a column named twice")
     cells = [rendered(v) for row in run.rows for v in row]
     if any(";" in c or ": " in c for c in cells):
         raise Unrendered("a cell holding the table's separators")
