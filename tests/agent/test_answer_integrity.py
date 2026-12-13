@@ -1237,6 +1237,11 @@ def test_a_runs_rows_are_rendered_as_a_table_and_a_figure_beside_them_is_withhel
     )
     assert rendering("By entity:\n{invented:rows}\nand 7 more.", run) is None
     assert rendering("By entity:\n{other:rows}", run) is None
+    assert rendering("By entity {invented:rows}\nfrom the run.", run) is None
+    assert rendering("By entity:\n{invented:rows} and so on", run) is None
+    for parted in ("a; spend", "a: 9"):
+        assert rendering("{invented:rows}", cited(((parted, 1),), columns=("entity", "n"))) is None
+    assert rendering("{invented:rows}", cited(((1, 2),), columns=("n", "n"))) is None
     assert rendering("{invented:rows}", cited((), columns=("c0",))) is None
     many = cited(tuple((n,) for n in range(TABLE_ROWS + 1)))
     assert rendering("{invented:rows}", many) is None

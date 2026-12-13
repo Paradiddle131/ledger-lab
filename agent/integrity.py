@@ -164,6 +164,11 @@ def _positional(value: Decimal) -> str:
 def table(run: Citation) -> str:
     if not 0 < len(run.rows) <= TABLE_ROWS:
         raise Unrendered(f"a run of {len(run.rows)} rows, where a table holds 1 to {TABLE_ROWS}")
+    if len(set(run.columns)) != len(run.columns):
+        raise Unrendered("a column named twice")
+    cells = [rendered(v) for row in run.rows for v in row]
+    if any(";" in c or ": " in c for c in cells):
+        raise Unrendered("a cell holding the table's separators")
     pairs = (zip(run.columns, row, strict=True) for row in run.rows)
     return "\n".join("; ".join(f"{c}: {rendered(v)}" for c, v in row) for row in pairs)
 
@@ -253,6 +258,12 @@ def render(text: Any, citations: Sequence[Citation]) -> Rendered:
             continue
         (run,) = runs
         if not row:
+            if text[start - 1 : start] not in ("", "\n") or text[match.end() :][:1] not in (
+                "",
+                "\n",
+            ):
+                failures.append(Failure(written, query, "a table stands on a line of its own"))
+                continue
             try:
                 references.append(Reference(written, query, 0, "", table(run)))
             except Unrendered as error:
