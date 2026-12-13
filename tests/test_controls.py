@@ -1,7 +1,8 @@
-"""The controls catalogue: shape, owners, layers, and no control claimed before its test exists."""
+"""The controls catalogue: shape, owners, layers, risks, and no control claimed before its test."""
 
 import ast
 import importlib
+import json
 import re
 import subprocess
 import sys
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -38,6 +40,17 @@ def test_every_owner_is_a_human_persona(controls: dict[str, Any], access: dict[s
 def test_proving_tests_are_distinct(controls: dict[str, Any]) -> None:
     counts = Counter(test for c in controls["controls"] for test in c["proven_by"])
     assert [t for t, n in counts.items() if n > 1] == []
+
+
+def test_every_risk_names_known_controls_and_a_risk_with_none_is_refused(
+    controls: dict[str, Any],
+) -> None:
+    ids = {c["id"] for c in controls["controls"]}
+    for risk, answered_by in controls["risks"].items():
+        assert set(answered_by) <= ids, f"{risk} names an unknown control"
+    schema = json.loads((REPO / "controls/schema.json").read_text())
+    planted = {**controls, "risks": {**controls["risks"], "an-unanswered-risk": []}}
+    assert not Draft202012Validator(schema).is_valid(planted)
 
 
 def defined_tests(path: str) -> set[str]:

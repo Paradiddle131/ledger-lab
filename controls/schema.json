@@ -3,8 +3,20 @@
   "title": "Controls catalogue",
   "type": "object",
   "additionalProperties": false,
-  "required": ["layers", "controls"],
+  "required": ["layers", "controls", "risks"],
   "properties": {
+    "risks": {
+      "description": "Each risk and the ids of the controls that answer it.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"},
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string"}
+      }
+    },
     "layers": {
       "type": "array",
       "minItems": 1,

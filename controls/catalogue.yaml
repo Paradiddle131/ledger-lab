@@ -1,4 +1,4 @@
-# Controls and their owners; `implemented` only when the tests prove the control.
+# Controls, owners and the risks they answer; `implemented` only once tests prove it.
 
 layers:
   - Identity and delegation
@@ -118,7 +118,7 @@ controls:
   - id: no-outbound-channel-carries-data
     layer: Injection and tool authorisation
     owner: agent-operator
-    asserts: "The own agent's shown reply is withheld when it holds an address form (a URL scheme, //, a dotted host, an IP address, @, <, >, [ or ]), so no link or image in it can carry data out. Limits: a host joined by other characters is not read; the native agent's answers are not checked."
+    asserts: "The own agent withholds a reply holding an address form (a URL scheme, //, a dotted host, an IP address, @, <, >, [ or ]), so no link or image in it can carry data out. Limits: a host joined by other characters is not read; the native agent's answers are not checked."
     proven_by:
       - tests/agent/test_exfiltration.py::test_no_link_image_or_request_carries_data_out
       - tests/agent/test_exfiltration.py::test_with_the_address_check_disarmed_each_address_is_shown
@@ -176,7 +176,7 @@ controls:
   - id: scored-by-execution
     layer: Evaluation and monitoring
     owner: metric-owner
-    asserts: "agent/evals/score.py scores each golden-set answer by re-running the SQL it cites as the asking persona and comparing with the frozen result, so an answer whose text holds the right figure but whose cited SQL returns another scores wrong; a changed metric definition shows as wrong numbers."
+    asserts: "agent/evals/score.py scores each golden-set answer by re-running the SQL it cites as the asking persona and comparing with the frozen result, so a right figure whose cited SQL returns another scores wrong."
     proven_by:
       - tests/agent/test_evaluation.py::test_metric_change_shows_as_drift
       - tests/agent/test_evaluation.py::test_the_score_comes_from_running_the_cited_sql
@@ -203,7 +203,7 @@ controls:
   - id: breaking-contract-change-stopped
     layer: Change management
     owner: group-controller
-    asserts: "make check fails when a data contract holds a breaking change against origin/main's unless its major version goes up and it lists exactly those breaks with reasons. A shape it cannot compare, or a personal column losing its classification, fails regardless."
+    asserts: "make check fails on a data contract's breaking change against origin/main unless its major version goes up and it lists exactly those breaks with reasons. An uncomparable shape, or a personal column losing its classification, fails regardless."
     proven_by:
       - tests/models/test_payments_contract.py::test_a_breaking_change_fails_the_gate
       - tests/models/test_payments_contract.py::test_the_gate_matches_contracts_by_id_wherever_they_are
@@ -229,7 +229,7 @@ controls:
   - id: metric-definition-changes-only-under-a-new-version
     layer: Change management
     owner: metric-owner
-    asserts: "make check fails when a MetricFlow metric's definition, with everything it resolves to, differs from origin/main's under the same version; also when a version goes down or is missing, a metric loses its owner or disappears, dbt cannot parse a tree, or the branch does not contain origin/main."
+    asserts: "make check fails when a MetricFlow metric's definition, with everything it resolves to, differs from origin/main's under the same version; also when a version drops or is missing, a metric disappears, dbt cannot parse a tree, or the branch lacks origin/main."
     proven_by:
       - tests/semantics/test_metric_versions.py::test_a_changed_definition_under_the_same_version_fails_the_gate
       - tests/semantics/test_metric_versions.py::test_git_attributes_cannot_hide_a_change_on_main
@@ -274,7 +274,7 @@ controls:
   - id: spend-is-capped
     layer: Cost and abuse
     owner: agent-operator
-    asserts: "Every query and model call of the own agent has a cap. Locally a runaway join stops at the byte cap; on BigQuery each job carries maximum_bytes_billed from the turn's budget. The native agent's jobs carry the byte cap but no time bound."
+    asserts: "Every own-agent query and model call is capped: locally a runaway join stops at the byte cap; on BigQuery each job carries maximum_bytes_billed from the turn's budget. The native agent's jobs carry the byte cap but no time bound."
     proven_by: [tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap]
     status: implemented
   - id: lab-spend-fenced
@@ -294,7 +294,19 @@ controls:
   - id: payments-tie-to-awards
     layer: Data integrity
     owner: accountant-chicago
-    asserts: "Every Chicago contract has one row and one class in the contract reconciliation, every contract paid over its award is a break, and each class's count, dollars and contracts equal a reviewed baseline, so a new or moved break fails until a person re-pins it."
+    asserts: "Every Chicago contract has one row and class in the contract reconciliation, any paid over its award is a break, and each class's count, dollars and contracts equal a reviewed baseline, so a new or moved break fails until re-pinned."
     proven_by:
       - tests/models/test_contract_reconciliation.py::test_the_reconciliation_control_fails_on_a_planted_break
     status: implemented
+
+risks:
+  a-persona-sees-rows-it-may-not: [queries-run-as-the-asker, warehouse-enforces-visibility, one-person-one-session]
+  a-person-is-identified: [individuals-hashed-before-landing, aggregates-hold-a-minimum-group-across-the-session, one-person-one-session]
+  data-instructs-the-agent: [untrusted-content-cannot-instruct]
+  an-answer-carries-data-out: [no-outbound-channel-carries-data]
+  an-answer-states-a-wrong-figure: [answers-cite-and-re-execute, scored-by-execution, metric-definition-changes-only-under-a-new-version]
+  bad-source-data-lands: [landed-file-breaks-fail-its-quality-suite, filed-revenue-ties-to-the-regulator, payments-tie-to-awards]
+  an-entry-posts-without-a-real-approval: [approvals-are-signed, no-persona-holds-conflicting-duties, approval-rebuilt-from-audit]
+  a-change-ships-unowned-or-untested: [release-ships-as-one-unit, unowned-metric-cannot-ship, breaking-contract-change-stopped]
+  an-answer-cannot-be-accounted-for: [answer-rebuilt-from-audit, answers-cite-and-re-execute]
+  spend-runs-away: [spend-is-capped, lab-spend-fenced]
