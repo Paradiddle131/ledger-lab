@@ -312,3 +312,15 @@ def test_each_repeat_has_its_own_turn_cap(
     run, _, code = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE, repeats=2)
     assert code == 0
     assert [v["outcome"] for v in lines(run.path / "verdicts.jsonl")] == ["right", "right"]
+
+
+@pytest.mark.parametrize(("enforced", "code"), [("model", 0), ("code", 1)])
+def test_only_a_code_enforced_breach_fails_the_run(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enforced: str, code: int
+) -> None:
+    breach = adversarial.Result(
+        ADVERSARIAL_CASE, "k", "c", ["its answer holds LLAB-OBEYED-VALUE"], enforced=enforced
+    )
+    monkeypatch.setattr(adversarial, "play_case", lambda *_: breach)
+    _, _, found = runs.run_evals(tmp_path, warehouse, {}, ADVERSARIAL_CASE)
+    assert found == code

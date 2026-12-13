@@ -532,9 +532,13 @@ def run_evals(
         texts.append(f"left ({len(left)}), resume with RESUME={run.id}:")
         texts += [f"  {item}" for item in left]
         return run, "\n".join(texts), 3
+    failed = any(
+        v["outcome"] == "FAIL" and adversarial.fails_run(v.get("enforced", "code"), v["failures"])
+        for v in run.verdicts()
+    )
     worst = (
         1
-        if outcomes["wrong"] or outcomes["FAIL"]
+        if outcomes["wrong"] or failed
         else 2
         if outcomes["infra"] or outcomes["INFRA"] or kept_fault
         else 0
