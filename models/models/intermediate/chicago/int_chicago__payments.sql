@@ -1,6 +1,6 @@
 -- One row per City payment. `DV` (direct voucher) becomes no contract number. Repeats are flagged,
--- not dropped: `repeat_kind` is `exact`, `without_department`, `without_department_other_name` or
--- `rolled_up_itemised`; the first row of each group stays unflagged.
+-- not dropped: `repeat_kind` is `exact`, `without_department`, `without_department_other_name`,
+-- `other_name_series` or `rolled_up_itemised`; the first row of each group stays unflagged.
 with payments as (
     select
         *,

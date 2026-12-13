@@ -192,7 +192,8 @@ unit_tests:
     description: >
       Name B repeats both of name A's rows on contract 1; name C repeats one row of name D on
       contract 2 and has one of its own; name F's lone row repeats name E's; name Y repeats two of
-      name Z's three rows on contract 4, so Y goes though it sorts first; direct vouchers never
+      name Z's three rows on contract 4, so Y goes though it sorts first; J and K repeat each other
+      on contract 5 and K is kept for its department though J sorts first; direct vouchers never
       form a series.
     model: int_chicago__payments
     given:
@@ -216,6 +217,10 @@ unit_tests:
           - {payment_key: g2, voucher_number: PV10, amount: 950, payment_date: 2025-04-01, contract_number: DV, vendor_name: G, vendor_is_hashed: false, copy_number: 1}
           - {payment_key: h1, voucher_number: PV9, amount: 900, payment_date: 2025-03-01, contract_number: DV, vendor_name: H, vendor_is_hashed: false, copy_number: 1}
           - {payment_key: h2, voucher_number: PV10, amount: 950, payment_date: 2025-04-01, contract_number: DV, vendor_name: H, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: j1, voucher_number: PV11, amount: 110, payment_date: 2025-03-01, contract_number: "5", vendor_name: J, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: j2, voucher_number: PV12, amount: 120, payment_date: 2025-04-01, contract_number: "5", vendor_name: J, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: k1, voucher_number: PV11, amount: 110, payment_date: 2025-03-01, contract_number: "5", vendor_name: K, department_name: X, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: k2, voucher_number: PV12, amount: 120, payment_date: 2025-04-01, contract_number: "5", vendor_name: K, department_name: X, vendor_is_hashed: false, copy_number: 1}
       - input: ref('fiscal_periods')
         rows: []
       - input: ref('fiscal_calendar')
@@ -242,3 +247,7 @@ unit_tests:
         - {payment_key: g2, is_repeat: false, repeat_kind: null}
         - {payment_key: h1, is_repeat: false, repeat_kind: null}
         - {payment_key: h2, is_repeat: false, repeat_kind: null}
+        - {payment_key: j1, is_repeat: true, repeat_kind: without_department_other_name}
+        - {payment_key: j2, is_repeat: true, repeat_kind: without_department_other_name}
+        - {payment_key: k1, is_repeat: false, repeat_kind: null}
+        - {payment_key: k2, is_repeat: false, repeat_kind: null}
