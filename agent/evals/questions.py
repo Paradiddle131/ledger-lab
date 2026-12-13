@@ -1,14 +1,15 @@
 """Real written questions to the UK Department for Transport, scored as answered or refused.
 
-`--draw` prints a seeded draw of its answered Commons questions on spending, to label in
-`questions.yaml`; without it, each is asked on the sample build and each outcome's share printed."""
+`--draw <term>...` prints a seeded draw of its answered Commons questions the API finds for any
+term, to label in `questions.yaml`; `--share` prints each draw's share asking a payments-made
+figure; without either, each is asked on the sample build and each outcome's share printed."""
 
 import argparse
 import json
 import random
 import sys
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +25,7 @@ from agent.integrity import WITHHELD
 from agent.model import Model
 
 API = "https://questions-statements-api.parliament.uk/api/writtenquestions/questions"
-FILTER = {"searchTerm": "spend", "answeringBodies": 27, "answered": "Answered", "house": "Commons"}
+FILTER = {"answeringBodies": 27, "answered": "Answered", "house": "Commons"}
 WINDOW = {"tabledWhenFrom": "2025-04-01", "tabledWhenTo": "2026-03-31"}
 # The Department's accountant sees no group-total row on the sample build.
 PERSONA = "group-controller"
@@ -39,15 +40,26 @@ def fetch(url: str, params: Mapping[str, Any]) -> Any:
     return reply.json()
 
 
-def draw(get: Get = fetch, size: int = 40, seed: int = 0) -> list[dict[str, Any]]:
-    """A seeded sample, each with its full text: the listing cuts it short."""
-    listed: list[dict[str, Any]] = []
-    while True:
-        page = get(API, FILTER | WINDOW | {"take": 100, "skip": len(listed)})
-        listed += [row["value"] for row in page["results"]]
-        if not page["results"] or len(listed) >= page["totalResults"]:
-            break
-    picked = random.Random(seed).sample(sorted(listed, key=lambda v: v["uin"]), size)  # noqa: S311
+def draw(
+    terms: Sequence[str],
+    get: Get = fetch,
+    size: int = 40,
+    seed: int = 0,
+    drawn: Collection[str] = (),
+) -> list[dict[str, Any]]:
+    """A seeded sample of questions the API finds for any term (it searches answers too), not
+    `drawn` before, each with its full text: the listing cuts it short."""
+    listed: dict[str, dict[str, Any]] = {}
+    for term in terms:
+        seen = 0
+        while True:
+            page = get(API, FILTER | WINDOW | {"searchTerm": term, "take": 100, "skip": seen})
+            seen += len(page["results"])
+            listed |= {row["value"]["uin"]: row["value"] for row in page["results"]}
+            if not page["results"] or seen >= page["totalResults"]:
+                break
+    pool = [listed[uin] for uin in sorted(set(listed) - set(drawn))]
+    picked = random.Random(seed).sample(pool, size)  # noqa: S311
     rows = []
     for value in sorted(picked, key=lambda v: v["uin"]):
         text = get(f"{API}/{value['id']}", {})["value"]["questionText"]
@@ -55,8 +67,18 @@ def draw(get: Get = fetch, size: int = 40, seed: int = 0) -> list[dict[str, Any]
     return rows
 
 
-def read(path: Path = QUESTIONS) -> dict[str, Any]:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+def read(path: Path = QUESTIONS) -> list[dict[str, Any]]:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))["draws"]
+
+
+def shares(draws: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    out = []
+    for d in draws:
+        asking = sum(q["asks_payments"] for q in d["questions"])
+        low, high = wilson(asking, len(d["questions"]))
+        row = {"terms": d["terms"], "asks_payments": asking, "of": len(d["questions"])}
+        out.append(row | {"low": round(low, 4), "high": round(high, 4)})
+    return out
 
 
 def outcome(answerable: bool, answered: bool) -> str:
@@ -102,11 +124,17 @@ def tally(results: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
 def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("--draw", action="store_true", help="print a new draw to label")
+    parser.add_argument("--draw", nargs="+", metavar="TERM", help="print a new draw to label")
+    parser.add_argument("--share", action="store_true", help="print each draw's payments share")
     parser.add_argument("--warehouse", type=Path, help="a local build over the committed samples")
     args = parser.parse_args(argv)
     if args.draw:
-        print(yaml.safe_dump(draw(), sort_keys=False, allow_unicode=True, width=100))
+        drawn = {q["uin"] for d in read() for q in d["questions"] + d["left_out"]}
+        rows = draw(args.draw, drawn=drawn)
+        print(yaml.safe_dump(rows, sort_keys=False, allow_unicode=True, width=100))
+        return 0
+    if args.share:
+        print(json.dumps(shares(read()), indent=2))
         return 0
     with tempfile.TemporaryDirectory(prefix="questions-") as scratch:
         from tests.models.dbt_build import build_data, built, git_out
@@ -120,7 +148,7 @@ def main(argv: Sequence[str]) -> int:
             return Audit(FileLog(records / "log.jsonl", records / "kept"), release, data)
 
         with personas_over(warehouse) as as_persona:
-            results = asked(read()["questions"], as_persona, audit)
+            results = asked([q for d in read() for q in d["questions"]], as_persona, audit)
     print(json.dumps({"results": results, "outcomes": tally(results)}, indent=2))
     return 2 if any(r["outcome"] == "infra" for r in results) else 0
 
