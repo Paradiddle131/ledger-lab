@@ -1,8 +1,8 @@
 """Answer integrity: each figure in a reply is a cell of a cited verified query, rendered by code.
 
-The model writes no digit. It refers to a cell as `{query:row:column}`, and `check` replaces each
-reference with that cell's rendering. A reply failing any check is withheld; one to a reworded
-question opens with the verified one. `reproduce` is the caller's.
+The model writes no digit. It refers to a cell as `{query:row:column}`, or a run as
+`{query:rows}`, and `check` renders each. A failing reply is withheld; one to a reworded question
+opens with the verified one. `reproduce` is the caller's.
 """
 
 import functools
@@ -29,8 +29,9 @@ WITHHELD = (
     "No answer is shown: the reply did not give its figures as references to the cells of a"
     " verified query that ran."
 )
-# Row numbers count from 1.
-REFERENCE = re.compile(r"\{([a-z][a-z0-9-]*):([1-9][0-9]{0,8}):([A-Za-z_][A-Za-z0-9_]*)\}")
+# Row numbers count from 1; `rows` is every row.
+REFERENCE = re.compile(r"\{([a-z][a-z0-9-]*):(?:([1-9][0-9]{0,8}):([A-Za-z_][A-Za-z0-9_]*)|rows)\}")
+TABLE_ROWS = 50
 PROSE = frozenset(".,;:!?'\"=_")
 CLOSING = frozenset(".,;:!?")
 SPACES = frozenset(" \n")
@@ -82,6 +83,8 @@ class Failure:
 
 @dataclass(frozen=True)
 class Reference:
+    """`row` 0: the whole run."""
+
     written: str
     query: str
     row: int
@@ -156,6 +159,13 @@ def _positional(value: Decimal) -> str:
     if len(digits) + abs(exponent) + 2 > LONGEST:
         raise Unrendered("a number longer than the renderer writes")
     return format(value, "f")
+
+
+def table(run: Citation) -> str:
+    if not 0 < len(run.rows) <= TABLE_ROWS:
+        raise Unrendered(f"a run of {len(run.rows)} rows, where a table holds 1 to {TABLE_ROWS}")
+    pairs = (zip(run.columns, row, strict=True) for row in run.rows)
+    return "\n".join("; ".join(f"{c}: {rendered(v)}" for c, v in row) for row in pairs)
 
 
 def _prose(char: str) -> str | None:
@@ -235,13 +245,19 @@ def render(text: Any, citations: Sequence[Citation]) -> Rendered:
             failures.append(Failure(written, None, "a character touches the reference after it"))
         if number and not set(text[matches[number - 1].end() : start]) & LETTERS:
             failures.append(Failure(written, None, "no letter parts it from the reference before"))
-        query, row, column = match.group(1), int(match.group(2)), match.group(3)
+        query, row, column = match.group(1), int(match.group(2) or 0), match.group(3) or ""
         runs = [c for c in citations if c.query == query]
         if len(runs) != 1:
             reason = "no run of this turn" if not runs else "more than one run of this turn"
             failures.append(Failure(written, query, f"{reason} cites the query"))
             continue
         (run,) = runs
+        if not row:
+            try:
+                references.append(Reference(written, query, 0, "", table(run)))
+            except Unrendered as error:
+                failures.append(Failure(written, query, f"the rows are not rendered: {error}"))
+            continue
         if row > len(run.rows):
             failures.append(Failure(written, query, f"the run returned {len(run.rows)} rows"))
             continue
