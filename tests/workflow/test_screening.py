@@ -8,9 +8,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ingest.fetch import landing_path
 from tests.models.dbt_build import built
+from tests.workflow.test_missing_bill import books, monthly
 from workflow import labels
 from workflow.approval import Decision, Refused, sign
-from workflow.screening import REQUESTER, approves, drill, known
+from workflow.screening import FAULTS, REQUESTER, accruals, approves, careful, drill, known
 
 KEY = Ed25519PrivateKey.generate()
 APPROVERS = {"approver": KEY.public_key()}
@@ -88,3 +89,28 @@ def test_only_y_or_n_is_a_verdict(typed: list[str], approved: bool) -> None:
     given = iter(typed)
     assert approves(lambda _: next(given), "shown") is approved
     assert next(given, None) is None
+
+
+MONTHS = ("2026-01", "2026-02", "2026-03", "2026-04")
+
+
+def test_accrual_drafts_carry_one_fault_each_and_a_careful_approver_catches_them(
+    tmp_path: Path,
+) -> None:
+    rows = [r for n in range(6) for r in monthly(f"V{n}", 5, contract=f"c{n}")]
+    # Billed late in the month, so June's accrual rests on April's bill: still right.
+    late = [("Late", "40.00", f"{d}-27", False, "cL") for d in ("2025-12", *MONTHS)]
+    warehouse = books(tmp_path, *rows, *late, *monthly("Gone", 5, contract="ended"))
+    queue = accruals(warehouse, ["2026-06"], 1)
+    assert sorted(f for _, f in queue) == [""] * 7 + sorted(FAULTS)
+    assert all(p["kind"] == "accrual" and p["bills"] for p, _ in queue)
+    decide = careful(warehouse, KEY, "approver")
+    (tmp_path / "careful").mkdir()
+    (tmp_path / "signs").mkdir()
+    report = drill(queue, decide, APPROVERS, tmp_path / "careful")
+    assert {k["kind"]: k["caught"] for k in report["kinds"] if k["planted"]} == dict.fromkeys(
+        FAULTS, 1
+    )
+    assert (report["posted"], report["right_refused"]) == (7, 0)
+    signs = drill(queue, lambda p: sign(KEY, "approver", p), APPROVERS, tmp_path / "signs")
+    assert signs["posted"] == 7

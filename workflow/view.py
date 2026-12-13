@@ -29,7 +29,7 @@ def rates() -> dict[str, dict[str, Any]]:
 def fired(proposal: Mapping[str, Any]) -> tuple[str, ...]:
     if proposal["kind"] == "hold_over_award_payment":
         return ("over_award",)
-    return tuple(proposal["rules"])
+    return tuple(proposal.get("rules", ()))
 
 
 def view(
