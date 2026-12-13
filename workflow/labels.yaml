@@ -1,6 +1,8 @@
 # Per drawn flag, by its key's first 8 characters: was its rule right, and why (`labels.py`).
 # Right: a reviewer reading only the City's public rows would hold the payment. `by` names the
 # blind labeller; a flag listed again holds a second labeller's label, for agreement.
+# Same amount, separate vouchers: a same-day batch is wrong when the amount shows on other dates;
+# a later repeat is wrong when it fits the amount's regular cycle, right when it breaks it.
 
 - {payment: "c39809c1", rule: same_reference, label: right, by: claude-sonnet-5-5,
    reason: "same voucher paid again in full weeks later"}
@@ -52,56 +54,56 @@
    reason: "lines of one voucher with differing amounts"}
 - {payment: "3f5424b4", rule: same_reference, label: wrong, by: claude-sonnet-5-5,
    reason: "lines of vouchers with differing amounts on one contract"}
-- {payment: "e4f55833", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "separate vouchers on a recurring multi-site charge pattern"}
-- {payment: "9e0623cb", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "distinct vouchers, vendor regularly bills repeated amounts"}
-- {payment: "53116060", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "flat recurring fee, repeated at regular intervals"}
-- {payment: "41019f51", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "flat recurring fee, repeated at regular intervals"}
+- {payment: "e4f55833", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "rare amount paid repeatedly within days under separate vouchers"}
+- {payment: "9e0623cb", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "rare amount paid again within days under another voucher"}
+- {payment: "53116060", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "paid again a day later, breaking the irregular cadence"}
+- {payment: "41019f51", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "paid again within days, no regular cycle fits"}
 - {payment: "87954b60", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
-   reason: "same amount paid three times same day, separate vouchers"}
-- {payment: "6cda88ec", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
-   reason: "same amount paid twice same day, no cadence explains it"}
-- {payment: "d7ddb54e", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
-   reason: "same amount paid twice same day, separate vouchers"}
-- {payment: "f24ae61b", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "amounts are multiples of one unit, split billing lines"}
+   reason: "same amount paid repeatedly one day, no other date shows it"}
+- {payment: "6cda88ec", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
+   reason: "same amount recurs on other dates, routine per-item charge"}
+- {payment: "d7ddb54e", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
+   reason: "same amount recurs on other dates, routine per-item charge"}
+- {payment: "f24ae61b", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "same amount repeated within days, no routine pattern elsewhere"}
 - {payment: "863362e0", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "regular cadence with slowly drifting amount"}
+   reason: "recurring charge with slowly drifting amount, regular cadence"}
 - {payment: "d02e78b8", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "flat recurring fee, paired payments are routine"}
+   reason: "routine fee billed per item, amount seen on other dates"}
 - {payment: "271804b1", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "flat fee paid in batches of identical items"}
-- {payment: "a5900598", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "separate vouchers on a recurring multi-site charge pattern"}
-- {payment: "d5d47e80", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "separate vouchers on a recurring multi-site charge pattern"}
+   reason: "routine fee billed per item, amount seen on other dates"}
+- {payment: "a5900598", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "rare amount paid again a day later under another voucher"}
+- {payment: "d5d47e80", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "rare amount paid again a day later, no cycle"}
 - {payment: "f5931807", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
-   reason: "large unusual amount repeated within days, no pattern"}
+   reason: "large rare amount paid again days later"}
 - {payment: "c1df0e3e", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "flat fee routinely paid in pairs"}
-- {payment: "5d03daa3", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "monthly-style charge with similar amounts on the contract"}
-- {payment: "977335af", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "monthly charge for the same amount, regular cadence"}
+   reason: "routine fee billed per item, amount seen on other dates"}
+- {payment: "5d03daa3", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "rare amount repeated under another voucher, no cycle shown"}
+- {payment: "977335af", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "amount rare for this vendor, paid again"}
 - {payment: "59034533", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
-   reason: "same flat amount twice within days, no pattern"}
+   reason: "paid again days later, nothing else explains it"}
 - {payment: "9c33e9cf", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "small flat fee paid often, routine"}
-- {payment: "3a41bae8", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "regular paired charge on a monthly cycle"}
-- {payment: "5f002844", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "amounts are multiples of one unit, split billing lines"}
+   reason: "small unit fee billed per item, seen on many dates"}
+- {payment: "3a41bae8", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "same amount paid in pairs and again, breaking any cycle"}
+- {payment: "5f002844", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "same amount paid again days later under another voucher"}
 - {payment: "5df04e92", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
-   reason: "same amount paid twice within two weeks"}
-- {payment: "3e9e548a", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "small flat fee paid often, routine"}
+   reason: "same amount paid again within weeks, no regular cycle"}
+- {payment: "3e9e548a", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "same amount paid again within days, breaking the cadence"}
 - {payment: "a22e6efc", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
-   reason: "same amount paid three times same day"}
-- {payment: "bfdb4386", rule: same_amount_close_dates, label: wrong, by: claude-sonnet-5-5,
-   reason: "weekly charge on a large batch contract"}
+   reason: "same amount paid repeatedly one day, no other date shows it"}
+- {payment: "bfdb4386", rule: same_amount_close_dates, label: right, by: claude-sonnet-5-5,
+   reason: "rare amount paid again a week later under another voucher"}
 - {payment: "38c83b1d", rule: over_award, label: right, by: claude-sonnet-5-5,
    reason: "single payment well above the contract award"}
 - {payment: "1b89b0ed", rule: over_award, label: right, by: claude-sonnet-5-5,
@@ -155,15 +157,15 @@
 - {payment: "c39809c1", rule: same_reference, label: right, by: claude-opus-5-5,
    reason: "same voucher paid again in full on a later date"}
 - {payment: "6cda88ec", rule: same_amount_close_dates, label: wrong, by: claude-opus-5-5,
-   reason: "separate vouchers in a large batch, amount recurs regularly"}
-- {payment: "a5900598", rule: same_amount_close_dates, label: wrong, by: claude-opus-5-5,
-   reason: "different vouchers on a high-volume contract, repeated rates common"}
+   reason: "amount recurs on other dates, a per-item charge"}
+- {payment: "a5900598", rule: same_amount_close_dates, label: right, by: claude-opus-5-5,
+   reason: "rare amount paid again next day on another voucher"}
 - {payment: "96417cc2", rule: same_reference, label: wrong, by: claude-opus-5-5,
    reason: "different amounts, lines of one voucher paid together"}
 - {payment: "572158e6", rule: same_reference, label: right, by: claude-opus-5-5,
    reason: "same voucher paid again in full days later"}
 - {payment: "863362e0", rule: same_amount_close_dates, label: wrong, by: claude-opus-5-5,
-   reason: "recurring monthly charge, separate vouchers, amount drifting slightly"}
+   reason: "recurring near-identical charge on its regular cadence"}
 - {payment: "1067bedf", rule: over_award, label: wrong, by: claude-opus-5-5,
    reason: "yearly total row, modest excess within a revised award"}
 - {payment: "000c5f52", rule: same_reference, label: right, by: claude-opus-5-5,
