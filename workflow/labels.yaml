@@ -129,7 +129,7 @@
 - {payment: "711fd0ff", rule: over_award, label: right, by: claude-sonnet-5-5,
    reason: "payments well past the contract award"}
 - {payment: "94fb57de", rule: over_award, label: right, by: claude-sonnet-5-5,
-   reason: "same amount paid under two names, equals whole award"}
+   reason: "same amount paid twice, equals whole award"}
 - {payment: "00902620", rule: over_award, label: right, by: claude-sonnet-5-5,
    reason: "payments well past the contract award"}
 - {payment: "c78908a0", rule: over_award, label: right, by: claude-sonnet-5-5,

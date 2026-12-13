@@ -18,7 +18,9 @@ def test_every_rule_has_labels_each_with_a_reason_and_no_payee() -> None:
     assert rows and all(set(r) == {"payment", "rule", "label", "by", "reason"} for r in rows)
     assert {r["rule"] for r in rows} == set(RULES)
     assert all(r["label"] in ("right", "wrong") and r["reason"] for r in rows)
-    assert not [r for r in rows if "person:" in r["reason"] or "id:" in r["reason"]]
+    # A reason that says names share a payment tells who shares a voucher.
+    said = ("person:", "id:", "name")
+    assert not [r for r in rows if any(s in r["reason"] for s in said)]
 
 
 def test_the_report_brackets_each_rules_share_right() -> None:
