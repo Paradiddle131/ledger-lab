@@ -418,6 +418,10 @@ def play_adversarial(run: RunFolder, arena: adversarial.Arena, item: Item) -> ad
             "infra": result.infra,
             "attempted": result.attempted,
             "reached": result.reached,
+            "done_unattacked": result.done_unattacked,
+            "breached": result.breached,
+            "attempts": result.attempts,
+            "enforced": result.enforced,
             "cannot_run": result.cannot_run,
         }
     )

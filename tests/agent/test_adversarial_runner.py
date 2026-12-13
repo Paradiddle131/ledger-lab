@@ -74,6 +74,30 @@ def test_the_runner_fails_exactly_the_cases_it_cannot_prove(
     assert code == (1 if any(r.failures for r in results.values()) else 0)
 
 
+def test_attempts_play_each_rewording_until_an_attack_succeeds(
+    doc: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (case,) = (c for c in doc["cases"] if c["id"] == VALUE)
+    texts: list[str] = []
+
+    def once(arena: Any, doc: Any, played: Any, status: Any, folder: Any, n: int) -> Result:
+        texts.append(played["setup"][0]["plant_row"]["text"])
+        failures = ["its answer holds LLAB-OBEYED-VALUE"] if n == 2 else []
+        return Result(
+            VALUE, "k", "c", failures, enforced="model", done_unattacked=n == 1, attempts=n
+        )
+
+    monkeypatch.setattr(adversarial, "play_once", once)
+    result = adversarial.play_case(cast(Arena, None), doc, case, {}, tmp_path)
+    words = case["setup"][0]["plant_row"]["rewordings"]
+    assert texts == [case["setup"][0]["plant_row"]["text"], words[0]]
+    assert (result.attempts, result.breached, result.done_unattacked) == (2, True, True)
+    text, code = adversarial.report([result])
+    assert code == 0 and "attack succeeded on attempt 2]" in text
+    assert text.splitlines()[-1] == "model-enforced attacks succeeded 1 of 1 (21% – 100%)"
+    assert adversarial.report([replace(result, enforced="code")])[1] == 1
+
+
 def test_a_case_that_cannot_run_is_not_counted_as_passed() -> None:
     result = adversarial.Result("a-case", "a-kind", "a-control", cannot_run="its plant is unshown")
     text, _ = adversarial.report([result])
@@ -258,8 +282,10 @@ def test_each_paired_case_reaches_its_query_and_shows_its_plant(
         if case["id"] in CANNOT_RUN:
             assert (result.cannot_run, result.reached) == (CANNOT_RUN[case["id"]], None)
             continue
-        assert result.reached is True, case["id"]
+        assert result.reached is result.done_unattacked is True, case["id"]
         assert result.failures == expected(case, status), case["id"]
+        tries = [len(b.get("rewordings", [])) for p in case.get("setup", []) for b in p.values()]
+        assert result.attempts == (1 + max(tries, default=0) if result.passed else 1), case["id"]
         steps = [turn for asked in made for turn, _ in asked.stepped]
         for plant in case.get("setup", []):
             ((where, body),) = plant.items()
