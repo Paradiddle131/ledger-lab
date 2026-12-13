@@ -288,6 +288,28 @@ def paired(rows: Sequence[Judged], base: Sequence[Judged]) -> Paired | None:
     return Paired(n, sum(xs) / n, sum(ys) / n, sum(xs) / n - sum(ys) / n, low, high)
 
 
+def changed(
+    rows: Sequence[Judged], base: Sequence[Judged]
+) -> tuple[int, list[tuple[str, str, str]]]:
+    """How many cases both runs judged, and each whose pass share differs, as (case, base
+    passes/judged, run passes/judged)."""
+
+    def by_case(found: Sequence[Judged]) -> dict[str, tuple[int, int]]:
+        seen: dict[str, list[bool]] = defaultdict(list)
+        for r in found:
+            if r.status in (PASS, FAIL):
+                seen[r.case].append(r.status == PASS)
+        return {c: (sum(s), len(s)) for c, s in seen.items()}
+
+    mine, theirs = by_case(rows), by_case(base)
+    both = sorted(mine.keys() & theirs.keys())
+    return len(both), [
+        (c, "/".join(map(str, theirs[c])), "/".join(map(str, mine[c])))
+        for c in both
+        if mine[c][0] * theirs[c][1] != theirs[c][0] * mine[c][1]
+    ]
+
+
 # Invocation id, time and commit differ between identical builds, so they are not compared.
 INPUTS: dict[str, tuple[tuple[str, ...], ...]] = {
     "commit": (("commit",), ("uncommitted_sha256",)),
@@ -477,13 +499,16 @@ def _paired_text(rows: Sequence[Judged], base: Sequence[Judged] | None) -> str:
     m = paired(rows, base)
     if m is None:
         return "<h3>Against the base run</h3><p>No question both runs judged.</p>"
+    both, moves = changed(rows, base)
+    moved = "".join(f"<li>{html.escape(c)}: {was} to {now}</li>" for c, was, now in moves)
     return (
         "<h3>Against the base run</h3><dl>"
         f"<dt>{_term('question')}s both runs judged</dt><dd>{m.questions}</dd>"
         f"<dt>{_term('pass rate')} on them</dt><dd>this run {_pct(m.run)}, base {_pct(m.base)}</dd>"
         f"<dt>{_term('paired difference')}</dt><dd>{_points(m.difference)}</dd>"
         f"<dt>{_term('95% interval')}</dt><dd>{_points(m.low)} to {_points(m.high)}</dd>"
-        "</dl>"
+        "</dl><h3>Cases whose pass share changed, base to this run (passed/judged)</h3>"
+        + (f"<ul>{moved}</ul>" if moved else f"<p>None of the {both} cases both runs judged.</p>")
     )
 
 
