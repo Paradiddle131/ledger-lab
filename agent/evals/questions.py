@@ -1,8 +1,8 @@
 """Real written questions to the UK Department for Transport, scored as answered or refused.
 
-`--draw <term>...` prints a seeded draw of its answered Commons questions holding any term, to
-label in `questions.yaml`; `--share` prints each draw's share asking a payments-made figure;
-without either, each is asked on the sample build and each outcome's share printed."""
+`--draw <term>...` prints a seeded draw of its answered Commons questions the API finds for any
+term, to label in `questions.yaml`; `--share` prints each draw's share asking a payments-made
+figure; without either, each is asked on the sample build and each outcome's share printed."""
 
 import argparse
 import json
@@ -47,8 +47,8 @@ def draw(
     seed: int = 0,
     drawn: Collection[str] = (),
 ) -> list[dict[str, Any]]:
-    """A seeded sample of questions holding any term and not `drawn` before, each with its full
-    text: the listing cuts it short."""
+    """A seeded sample of questions the API finds for any term (it searches answers too), not
+    `drawn` before, each with its full text: the listing cuts it short."""
     listed: dict[str, dict[str, Any]] = {}
     for term in terms:
         seen = 0
