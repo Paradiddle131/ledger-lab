@@ -25,8 +25,23 @@ def payments(tmp_path: Path, *rows: tuple[str, str, float, str, str]) -> Path:
     return warehouse
 
 
-def test_the_sample_vendors_cadence_explains_its_same_amount_payments(warehouse: Path) -> None:
-    assert flags(warehouse) == []
+def test_the_sample_vendors_short_history_flags_each_close_repeat(warehouse: Path) -> None:
+    assert [(f.paid_on, f.rules) for f in flags(warehouse)] == [
+        (day, ("same_amount_close_dates",)) for day in ("2026-06-30", "2026-07-30", "2026-08-24")
+    ]
+
+
+def test_a_burst_a_short_history_or_a_latest_extra_payment_still_flags(tmp_path: Path) -> None:
+    burst = [
+        (f"b{n}", "B", 500.0, day, f"B{n}") for n, day in enumerate(("01-01", "01-10", "01-20"))
+    ]
+    short = [
+        (f"s{n}", "S", 70.0, day, f"S{n}") for n, day in enumerate(("01-05", "02-05", "02-20"))
+    ]
+    monthly = [(f"m{n}", "M", 40.0, f"{n:02}-05", f"M{n}") for n in range(1, 7)]
+    rows = [(k, v, a, f"2026-{day}", d) for k, v, a, day, d in [*burst, *short, *monthly]]
+    warehouse = payments(tmp_path, *rows, ("tail", "M", 40.0, "2026-06-25", "T"))
+    assert sorted(f.payment for f in flags(warehouse)) == ["b1", "b2", "s2", "tail"]
 
 
 def test_a_payment_matching_several_earlier_ones_is_flagged_once(tmp_path: Path) -> None:

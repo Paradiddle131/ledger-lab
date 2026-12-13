@@ -2,8 +2,8 @@
 
 `flags` pairs a vendor's payments by `same_reference` (one voucher, amounts within
 `REFERENCE_TOLERANCE` plus half a cent) or `same_amount_close_dates` (one amount within
-`CLOSE_DAYS`; on `CADENCE_DATES` or more dates, only an extra payment, under `BUSY_SHARE` of
-dates paid twice). Repeats are left out."""
+`CLOSE_DAYS`; on `CADENCE_DATES` or more dates over `CADENCE_GAPS` usual gaps, only an extra
+payment, under `BUSY_SHARE` of dates paid twice). Repeats are left out."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -15,7 +15,9 @@ import duckdb
 CLOSE_DAYS = 30
 REFERENCE_TOLERANCE = 0.01
 CADENCE_DATES = 3
+CADENCE_GAPS = 3
 EXTRA_GAPS = 1.5
+TAIL_SHARE = 0.75
 BUSY_SHARE = 0.5
 RULES = ("same_reference", "same_amount_close_dates")
 PAIRS = """
@@ -38,7 +40,8 @@ gaps as (
 ),
 cadence as (
     select vendor_name, amount, count(*) as dates, median(gap) as usual_gap,
-        count(*) filter (where payments > 1) as busy_days
+        count(*) filter (where payments > 1) as busy_days,
+        date_diff('day', min(payment_date), max(payment_date)) >= ? * median(gap) as steady
     from gaps
     group by vendor_name, amount
     having count(*) >= ?
@@ -61,10 +64,13 @@ pairs as (
             first.amount = later.amount
             and date_diff('day', first.payment_date, later.payment_date) <= ?
             -- On a cadence, an extra payment sits nearer its last one, between two a period apart.
+            -- The latest payment is extra under `TAIL_SHARE` of a usual gap after its last.
             and coalesce(
-                first.payment_date = later.payment_date
+                not c.steady
+                or first.payment_date = later.payment_date
                 or later_day.gap <= coalesce(later_day.next_gap, later_day.gap)
-                and later_day.gap + least(coalesce(later_day.next_gap, c.usual_gap), c.usual_gap)
+                and later_day.gap
+                    + least(coalesce(later_day.next_gap, c.usual_gap * ?), c.usual_gap)
                     < c.usual_gap * ?,
                 true
             )
@@ -105,7 +111,8 @@ def flags(warehouse: Path) -> list[Flag]:
     with duckdb.connect(str(warehouse), read_only=True) as db:
         rows = db.execute(
             PAIRS,
-            [CADENCE_DATES, REFERENCE_TOLERANCE, CLOSE_DAYS, EXTRA_GAPS, CADENCE_DATES, BUSY_SHARE],
+            [CADENCE_GAPS, CADENCE_DATES, REFERENCE_TOLERANCE, CLOSE_DAYS]
+            + [EXTRA_GAPS - TAIL_SHARE, EXTRA_GAPS, CADENCE_DATES, BUSY_SHARE],
         ).fetchall()
     found: dict[str, Flag] = {}
     for first, later, vendor, amount, paid_on, *hits in rows:
