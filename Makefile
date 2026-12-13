@@ -82,47 +82,22 @@ warehouse-parity: sync
 # Live GCP targets opt in to the GCP tests, read the cost before and after, and clear
 # PYTEST_ADDOPTS and PYTEST_PLUGINS so nothing from the environment leaves a test unrun.
 bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native ingest-live fences-live heads-live catalog-publish: export LEDGER_LAB_LIVE_GCP_TESTS := 1
+define live
+@uv run --no-sync python -E platform/cost_check.py || exit 1; \
+status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest $(1) || status=$$?; \
+uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
+endef
 
-ingest-live: sync
-	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m "warehouse or bucket" tests/ingest || status=$$?; \
-	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
-
-bigquery-personas: sync
-	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona tests/access/test_bigquery_personas.py || status=$$?; \
-	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
-
-bigquery-row-policies: sync
-	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona tests/access/test_row_policies.py tests/access/test_policy_tags.py || status=$$?; \
-	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
-
-bigquery-thresholds: sync
-	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona tests/access/test_thresholds.py || status=$$?; \
-	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
-
-bigquery-purposes: sync
-	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona tests/access/test_purpose_views.py || status=$$?; \
-	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
-
-bigquery-visibility: sync
-	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona -rP tests/access/test_visibility.py::test_every_persona_sees_its_matrix || status=$$?; \
-	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
-
-bigquery-agent: sync
-	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona -rA tests/agent/test_ask.py::test_two_personas_asking_the_same_question_get_different_rows tests/agent/test_ask.py::test_a_question_without_a_persona_gets_no_answer tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap tests/agent/test_bigquery_mode.py::test_each_job_of_a_turn_carries_its_labels || status=$$?; \
-	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
+ingest-live: sync ; $(call live,-m "warehouse or bucket" tests/ingest)
+bigquery-personas: sync ; $(call live,-m bigquery_persona tests/access/test_bigquery_personas.py)
+bigquery-row-policies: sync ; $(call live,-m bigquery_persona tests/access/test_row_policies.py tests/access/test_policy_tags.py)
+bigquery-thresholds: sync ; $(call live,-m bigquery_persona tests/access/test_thresholds.py)
+bigquery-purposes: sync ; $(call live,-m bigquery_persona tests/access/test_purpose_views.py)
+bigquery-visibility: sync ; $(call live,-m bigquery_persona -rP tests/access/test_visibility.py::test_every_persona_sees_its_matrix)
+bigquery-agent: sync ; $(call live,-m bigquery_persona -rA tests/agent/test_ask.py::test_two_personas_asking_the_same_question_get_different_rows tests/agent/test_ask.py::test_a_question_without_a_persona_gets_no_answer tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap tests/agent/test_bigquery_mode.py::test_each_job_of_a_turn_carries_its_labels)
 
 # Needs platform/gcp/native_agent.tf applied; runs off the cloud proxy.
-bigquery-native: sync
-	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m bigquery_persona -rA tests/agent/test_native_mode.py::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows || status=$$?; \
-	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
+bigquery-native: sync ; $(call live,-m bigquery_persona -rA tests/agent/test_native_mode.py::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows)
 
 # The container stack: the database, plus the services of each PROFILE="<name> ...".
 # Each checkout is its own Compose project; a secret missing from the env file is generated.
@@ -160,22 +135,13 @@ cost-check:
 	@uv run --no-sync python -E platform/cost_check.py
 
 # Proves the spend fences live: cost 0.00 and every fence ok.
-fences-live: sync
-	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m fences -rA --runxfail tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions || status=$$?; \
-	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
+fences-live: sync ; $(call live,-m fences -rA --runxfail tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions)
 
 # Proves live that an audit head, once anchored, cannot be replaced.
-heads-live: sync
-	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m heads -rA tests/agent/test_anchor.py || status=$$?; \
-	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
+heads-live: sync ; $(call live,-m heads -rA tests/agent/test_anchor.py)
 
 # Publishes the metric context to the catalog glossary and reads every term back.
-catalog-publish: sync
-	@uv run --no-sync python -E platform/cost_check.py || exit 1; \
-	status=0; env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS uv run pytest -m catalog -rA tests/semantics/test_catalog.py || status=$$?; \
-	uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status
+catalog-publish: sync ; $(call live,-m catalog -rA tests/semantics/test_catalog.py)
 
 # Every landed test over a full landing: LEDGER_LAB_LANDING when set, else, in the lab's own
 # environment, a temporary copy of the landing bucket, read between two cost reads.
