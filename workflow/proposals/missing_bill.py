@@ -55,7 +55,7 @@ left join int_chicago__contracts as c on c.contract_number = s.contract_number
 where s.usual_gap between $shortest and $longest
     and date_diff('day', s.first_on, s.last_on) >= $gaps * s.usual_gap
     and date_diff('day', s.last_on, $first) <= $late * s.usual_gap
-    and coalesce(c.last_ends_on >= $first, true)
+    and coalesce(c.last_ends_on >= $first, true) = not $ended
     and not exists (
         select 1 from history as h
         where h.vendor_name = s.vendor_name and abs(h.amount - s.amount) <= $repriced * s.amount
@@ -73,12 +73,14 @@ class Due:
     bills: tuple[str, ...]
 
 
-def due(warehouse: Path, month: str) -> list[Due]:
+def due(warehouse: Path, month: str, ended: bool = False) -> list[Due]:
+    """`ended` lists instead the vendors whose last contract ended before the month."""
     last = accrual.dates(month)[0]
     values = {"first": last.replace(day=1), "last": last, "cited": CADENCE_DATES}
     values |= {"shortest": MONTHLY[0], "longest": MONTHLY[1], "gaps": CADENCE_GAPS}
     with duckdb.connect(str(warehouse), read_only=True) as db:
-        rows = db.execute(DUE, values | {"late": LATE_GAPS, "repriced": REPRICED}).fetchall()
+        values |= {"late": LATE_GAPS, "repriced": REPRICED, "ended": ended}
+        rows = db.execute(DUE, values).fetchall()
     return [Due(v, format(a.normalize(), "f"), month, tuple(b)) for v, a, b in rows]
 
 
