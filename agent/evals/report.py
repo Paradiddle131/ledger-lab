@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from agent.audit import read_log
 from agent.evals import adversarial, keep, runs, score
 
 PASS, FAIL, INFRA, CANNOT_RUN = "pass", "fail", "infra", "cannot-run"
@@ -58,7 +59,8 @@ class Tags:
 
 @dataclass(frozen=True)
 class Judged:
-    """A verdict line read against its case's tags; `triage` is set only on failures."""
+    """A verdict line read against its case's tags; `triage` is set only on failures, `cause`
+    only on a declined-or-withheld one."""
 
     suite: str
     case: str
@@ -66,6 +68,7 @@ class Judged:
     status: str
     triage: tuple[str, ...]
     tags: Tags
+    cause: str = ""
 
 
 def set_tags(found: Mapping[str, Any] | None) -> dict[tuple[str, str], Tags]:
@@ -102,8 +105,36 @@ def golden_triage(line: Mapping[str, Any], tags: Tags) -> str:
     return kind if kind in (score.WRONG_METRIC, score.WRONG_NUMBERS) else "wrong-other"
 
 
+Records = Mapping[int, Sequence[Mapping[str, Any]]]
+UNLINKED = "unlinked"
+CHOSE_NONE = "chose-none"
+
+
+def golden_records(folder: Path) -> dict[int, list[dict[str, Any]]]:
+    """Each golden repeat's audit records, by position (`runs.golden_logs`)."""
+    return {
+        int(log.parent.name.removeprefix("repeat-")): read_log(log.read_bytes())
+        for log in (folder / "audit" / runs.GOLDEN).glob("repeat-*/log.jsonl")
+    }
+
+
+def cause(line: Mapping[str, Any], records: Records) -> str:
+    """Why a golden answer showed no figure, read from the turn's audit record: a rule that
+    refused, stopped or withheld it, or the model calling no verified query."""
+    log, seq = records.get(int(line["repeat"]), ()), line.get("record")
+    if not isinstance(seq, int) or not 0 <= seq < len(log):
+        return UNLINKED
+    record = log[seq]
+    if record["outcome"] in ("refused", "stopped"):
+        return f"withheld: {record['outcome']} {record['reason']}"
+    # Queries ran yet no figure was shown: `agent/integrity.py` withheld the reply.
+    return "withheld: answer-integrity" if record["runs"] else CHOSE_NONE
+
+
 def judged(
-    verdicts: Iterable[Mapping[str, Any]], tags: Mapping[tuple[str, str], Tags]
+    verdicts: Iterable[Mapping[str, Any]],
+    tags: Mapping[tuple[str, str], Tags],
+    records: Records | None = None,
 ) -> list[Judged]:
     found = []
     for line in verdicts:
@@ -115,12 +146,15 @@ def judged(
         tag = tags[(suite, case)]
         status = STATUS[line["outcome"]]
         triage: tuple[str, ...] = ()
+        why = ""
         if status == FAIL and suite == runs.GOLDEN:
             triage = (golden_triage(line, tag),)
+            if triage == ("declined-or-withheld",):
+                why = cause(line, records or {})
         elif status == FAIL:
             triage = tuple(dict.fromkeys(adversarial.triage(f) for f in line.get("failures", [])))
             triage = triage or (adversarial.BREACH,)
-        found.append(Judged(suite, case, int(line["repeat"]), status, triage, tag))
+        found.append(Judged(suite, case, int(line["repeat"]), status, triage, tag, why))
     return found
 
 
@@ -281,6 +315,10 @@ def flips(rows: Sequence[Judged]) -> list[tuple[str, int, int]]:
     return sorted((c, n[PASS], n[FAIL]) for c, n in seen.items() if n[PASS] and n[FAIL])
 
 
+def causes(rows: Sequence[Judged]) -> dict[str, int]:
+    return dict(sorted(Counter(r.cause for r in rows if r.cause).items()))
+
+
 @dataclass(frozen=True)
 class Failure:
     """`key` is stable across runs; `repeats` counts the judged repeats it recurred in."""
@@ -376,6 +414,11 @@ GLOSSARY = {
         "The rubric row a failure falls in; its key, category/case/control, names the same"
         " failure in every run."
     ),
+    "cause": (
+        "Why a golden answer showed no figure, from its turn's audit record: the rule that"
+        " refused, stopped or withheld it; chose-none when the model ran no verified query;"
+        " unlinked when the verdict names no record."
+    ),
 }
 
 
@@ -454,12 +497,22 @@ def _suite_section(title: str, rows: Sequence[Judged], base: Sequence[Judged] | 
         if found
         else "<p>None.</p>"
     )
+    why = causes(rows)
+    cause_text = (
+        "<h3>Declined or withheld, by "
+        + _term("cause")
+        + "</h3><ul>"
+        + "".join(f"<li>{e(c)}: {n}</li>" for c, n in why.items())
+        + "</ul>"
+        if why
+        else ""
+    )
     return (
         f"<section><h2>{e(title)}</h2>"
         f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
         f"{_paired_text(rows, base)}"
         f"<h3>Cases that {_term('flip')}</h3>{flip_text}"
-        f"<h3>Failures</h3>{fail_text}</section>"
+        f"<h3>Failures</h3>{fail_text}{cause_text}</section>"
     )
 
 
@@ -558,7 +611,7 @@ def _manifest(folder: Path) -> dict[str, Any]:
 
 def build(folder: Path, base: Path | None = None) -> str:
     found = _manifest(folder)
-    rows = judged(_lines(folder / "verdicts.jsonl"), set_tags(found))
+    rows = judged(_lines(folder / "verdicts.jsonl"), set_tags(found), golden_records(folder))
     against = None
     if base is not None:
         tags = set_tags(None)

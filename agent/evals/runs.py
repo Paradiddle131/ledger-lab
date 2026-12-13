@@ -311,11 +311,8 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
     from tests.models.dbt_build import build_data
 
     folder = golden_logs(run, item)
-    audit = Audit(
-        FileLog(folder / "log.jsonl", folder / "kept"),
-        _git("rev-parse", "HEAD"),
-        build_data(warehouse.parent),
-    )
+    log = FileLog(folder / "log.jsonl", folder / "kept")
+    audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
     (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
     with score.personas_over(warehouse) as as_persona:
         (scored,) = score.score(
@@ -328,7 +325,7 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
             {"outcome": "infra", "reason": scored.infra}
             if v is None
             else {"outcome": "right" if v.right else "wrong", "sure": v.sure, "reason": v.reason}
-            | {"kind": v.kind}
+            | {"kind": v.kind, "record": _last(log)}
         )
     )
     return scored
@@ -385,8 +382,14 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
         line
         | {"outcome": "right" if verdict.right else "wrong", "sure": verdict.sure}
         | {"reason": verdict.reason, "kind": verdict.kind, "jobs": _jobs(log)}
+        | {"record": _last(log)}
     )
     return score.Scored(case, verdict)
+
+
+def _last(log: FileLog) -> int:
+    """The position of the turn's record: the case's turn is the log's last."""
+    return log.records()[-1]["seq"]
 
 
 def _jobs(log: FileLog) -> dict[str, str] | None:
