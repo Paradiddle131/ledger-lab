@@ -25,12 +25,8 @@ def payments(tmp_path: Path, *rows: tuple[str, str, float, str, str]) -> Path:
     return warehouse
 
 
-def test_the_sample_vendor_paid_monthly_flags_only_its_fortnight_early_payment(
-    warehouse: Path,
-) -> None:
-    assert [(f.paid_on, f.rules) for f in flags(warehouse)] == [
-        ("2026-06-30", ("same_amount_close_dates",))
-    ]
+def test_the_sample_vendors_cadence_explains_its_same_amount_payments(warehouse: Path) -> None:
+    assert flags(warehouse) == []
 
 
 def test_a_payment_matching_several_earlier_ones_is_flagged_once(tmp_path: Path) -> None:
@@ -96,8 +92,25 @@ def test_a_charge_paid_again_mid_period_or_twice_a_day_still_flags(tmp_path: Pat
     doubled = [(f"d{n}", "D", 80.0, f"2026-{n:02}-05", f"D{n}") for n in range(1, 7)]
     doubled += [(f"e{n}", "D", 80.0, f"2026-{n:02}-05", f"E{n}") for n in (2, 4, 6)]
     warehouse = payments(tmp_path, *mid, ("mid", "U", 500.0, "2026-03-20", "X"), *doubled)
-    # The regular payment after the extra one pairs with it too.
-    assert sorted(f.payment for f in flags(warehouse)) == ["e2", "e4", "e6", "mid", "u4"]
+    assert sorted(f.payment for f in flags(warehouse)) == ["e2", "e4", "e6", "mid"]
+
+
+def test_a_late_payment_or_a_charge_paid_twice_in_a_few_months_is_judged_by_its_neighbours(
+    tmp_path: Path,
+) -> None:
+    dates = ["2025-10-30", "2025-11-30", "2025-12-30", "2026-01-12", "2026-01-30", "2026-03-30"]
+    late = [(f"l{n}", "L", 500.0, day, f"L{n}") for n, day in enumerate(dates)]
+    twice = [(f"t{n}", "T", 90.0, f"2025-{n:02}-10", f"T{n}") for n in range(1, 13)]
+    twice += [(f"x{n}", "T", 90.0, f"2025-{n:02}-10", f"X{n}") for n in (2, 5, 8, 11)]
+    warehouse = payments(tmp_path, *late, *twice)
+    # The payment between two a month apart is an extra one; the one after it is not.
+    assert [(f.payment, f.earlier) for f in flags(warehouse)] == [
+        ("x2", ("t2",)),
+        ("x5", ("t5",)),
+        ("x8", ("t8",)),
+        ("x11", ("t11",)),
+        ("l3", ("l2",)),
+    ]
 
 
 def test_a_unit_price_paid_twice_a_day_on_enough_other_days_is_skipped(tmp_path: Path) -> None:
