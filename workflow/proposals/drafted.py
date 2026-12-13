@@ -1,9 +1,9 @@
-"""Month-end accruals a free model drafts from one vendor's bills, each checked by code.
+"""Month-end accruals a free model drafts from a vendor's bills, checked by code.
 
 `shown` reads the bills; `ask` asks the model; `check` refuses a draft citing a missing,
 foreign or unshown bill, an amount no cited bill has, or an ended contract. A kept draft's
-`proposal` posts only on a signed approval. `python -m workflow.proposals.drafted <warehouse>`
-scores it beside the rule."""
+`proposal` posts only when signed. `python -m workflow.proposals.drafted <warehouse>` scores
+it beside the rule."""
 
 import argparse
 import json
