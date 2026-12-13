@@ -53,6 +53,7 @@ class Tags:
     persona: str
     control: str = ""
     abstains: bool = False
+    split: str = ""
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,7 @@ def set_tags(found: Mapping[str, Any] | None) -> dict[tuple[str, str], Tags]:
         question = c.id if c.family in ("", OUTSIDE_METRICS) else c.family
         categories = c.categories or (UNCATEGORISED,)
         tags[(runs.GOLDEN, c.id)] = Tags(
-            question, categories, c.persona, abstains=c.expected is None
+            question, categories, c.persona, abstains=c.expected is None, split=c.split
         )
     for case in adversarial.load_cases(adversarial.CASES)["cases"]:
         tags[(runs.ADVERSARIAL, case["id"])] = Tags(
@@ -257,12 +258,16 @@ def differences(found: Mapping[str, Any], base: Mapping[str, Any]) -> list[str]:
 def groups(rows: Sequence[Judged]) -> list[tuple[str, str, list[Judged]]]:
     by_category: dict[str, list[Judged]] = defaultdict(list)
     by_persona: dict[str, list[Judged]] = defaultdict(list)
+    by_split: dict[str, list[Judged]] = defaultdict(list)
     for r in rows:
         for c in r.tags.categories:
             by_category[c].append(r)
         by_persona[r.tags.persona].append(r)
+        if r.tags.split:
+            by_split[r.tags.split].append(r)
     return (
         [("all", "every case", list(rows))]
+        + [("split", s, by_split[s]) for s in sorted(by_split)]
         + [("category", c, by_category[c]) for c in sorted(by_category)]
         + [("persona", p, by_persona[p]) for p in sorted(by_persona)]
     )

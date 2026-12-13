@@ -239,10 +239,27 @@ def test_each_category_and_persona_has_its_row_and_infra_is_counted_apart(tmp_pa
         for category in tags[(suite, case)].categories:
             assert f"<td>category: {category}</td>" in page
         assert f"<td>persona: {tags[(suite, case)].persona}</td>" in page
+        if tags[(suite, case)].split:
+            assert f"<td>split: {tags[(suite, case)].split}</td>" in page
     adversarial_part = page[page.index("<h2>Adversarial cases</h2>") :]
     assert re.search(
         r"<td>every case</td>(<td>[^<]*</td>){5}<td>1</td><td>0</td>", adversarial_part
     )
+
+
+def test_each_split_row_holds_only_its_own_cases() -> None:
+    def judged(case: str, split: str) -> report.Judged:
+        return report.Judged(
+            "golden", case, 1, "PASS", (), report.Tags(case, ("c",), "p", split=split)
+        )
+
+    rows = [judged("a", "tune"), judged("b", "held-out"), judged("c", "held-out")]
+    splits = {
+        name: [r.case for r in members]
+        for kind, name, members in report.groups(rows)
+        if kind == "split"
+    }
+    assert splits == {"held-out": ["b", "c"], "tune": ["a"]}
 
 
 def adversarial_run(folder: Path, passed: dict[str, bool], **extra: Any) -> Path:
