@@ -1,5 +1,7 @@
 """Planted wrong proposals in the approval queue (`workflow/screening.py`)."""
 
+import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +13,8 @@ from tests.models.dbt_build import built
 from tests.workflow.test_missing_bill import books, monthly
 from workflow import labels
 from workflow.approval import Decision, Refused, sign
-from workflow.screening import FAULTS, REQUESTER, accruals, approves, careful, drill, known
+from workflow.screening import FAULTS, REQUESTER, accruals, approves, careful, drill, facts, known
+from workflow.view import view
 
 KEY = Ed25519PrivateKey.generate()
 APPROVERS = {"approver": KEY.public_key()}
@@ -114,3 +117,22 @@ def test_accrual_drafts_carry_one_fault_each_and_a_careful_approver_catches_them
     assert (report["posted"], report["right_refused"]) == (7, 0)
     signs = drill(queue, lambda p: sign(KEY, "approver", p), APPROVERS, tmp_path / "signs")
     assert signs["posted"] == 7
+
+
+def test_the_approver_view_shows_what_makes_each_faulted_draft_wrong(tmp_path: Path) -> None:
+    rows = [r for n in range(6) for r in monthly(f"V{n}", 5, contract=f"c{n}")]
+    warehouse = books(tmp_path, *rows, *monthly("Gone", 5, contract="ended"))
+    seen = set()
+    for proposal, fault in accruals(warehouse, ["2026-06"], 1):
+        lines = view(proposal, None, {}, facts(warehouse, proposal)).splitlines()
+        bills = [json.loads(line.split(": ", 1)[1]) for line in lines if line.startswith('  "')]
+        shows = {
+            "wrong_amount": any(Decimal(b[1]) != Decimal(proposal["amount"]) for b in bills),
+            "other_vendor_bill": any(b[0] != proposal["vendor"] for b in bills),
+            "ended_vendor": any(b[3] < f"{proposal['month']}-01" for b in bills),
+            "wrong_month": "The vendor's bills in the month at about the amount: 1" in lines,
+        }
+        assert len(bills) == len(proposal["bills"])
+        assert [k for k, shown in shows.items() if shown] == ([fault] if fault else [])
+        seen.add(fault)
+    assert seen == {"", *FAULTS}

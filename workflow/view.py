@@ -1,9 +1,9 @@
-"""What an approver reads before signing: the proposal, why its rule fired, what changed since
-the last of its kind, and the rule's hand-labelled hit rate. Data values are JSON-quoted: they
-cannot add a line."""
+"""What an approver reads before signing: the proposal, an accrual's cited bills, why its rule
+fired, what changed since the last of its kind, and the rule's hand-labelled hit rate. Data
+values are JSON-quoted: they cannot add a line."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from workflow import labels
@@ -36,10 +36,18 @@ def view(
     proposal: Mapping[str, Any],
     last: Mapping[str, Any] | None,
     rates: Mapping[str, Mapping[str, Any]],
+    cited: tuple[Sequence[Any], int] | None = None,
 ) -> str:
     fields = [k for k in proposal if k not in HIDDEN]
     lines = [f"Proposal: {json.dumps(proposal['kind'])}"]
     lines += [f"  {k}: {json.dumps(proposal[k], sort_keys=True)}" for k in fields]
+    if cited is not None:
+        bills, billed = cited
+        lines.append("Cited bills (vendor, amount, paid on, contract ends):")
+        for key, bill in zip(proposal["bills"], bills, strict=True):
+            shown = [None if v is None else str(v) for v in bill] if bill else "no such bill"
+            lines.append(f"  {json.dumps(key)}: {json.dumps(shown)}")
+        lines.append(f"The vendor's bills in the month at about the amount: {billed}")
     lines.append("Why it fired:")
     for rule in fired(proposal):
         rate = rates[rule]
