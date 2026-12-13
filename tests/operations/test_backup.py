@@ -2,6 +2,7 @@
 and the ERP come back whole after a wipe (`make stack-test`)."""
 
 import os
+import stat
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -11,6 +12,7 @@ import psycopg
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agent.audit import FileLog
 from agent.model import Exchange
 from agent.sessions import Sessions
 from operations import backup
@@ -43,7 +45,7 @@ def test_a_wiped_audit_log_sessions_database_and_erp_come_back_from_their_backup
     store.connection.close()
     vendor = f"Backup drill {uuid.uuid4().hex[:8]}"
     odoo.admin().execute("res.partner", "create", {"name": vendor})
-    records = log.records()
+    records, kept = log.records(), sorted(os.listdir(log.kept))
 
     backup.save(tmp_path / "backup", log)
     log.path.unlink()
@@ -54,6 +56,8 @@ def test_a_wiped_audit_log_sessions_database_and_erp_come_back_from_their_backup
     backup.restore(tmp_path / "backup", log)
 
     assert log.records() == records
+    assert sorted(os.listdir(log.kept)) == kept
+    assert stat.S_IMODE(log.kept.stat().st_mode) == 0o700
     store = Sessions.connect()
     assert store.history(session, PERSONA) == (Exchange(1, "asked", "answered"),)
     store.connection.close()
@@ -64,3 +68,16 @@ def test_a_wiped_audit_log_sessions_database_and_erp_come_back_from_their_backup
             "select has_database_privilege('public', %s, 'connect')", [backup.SESSIONS]
         ).fetchone() or (None,)
     assert allowed is False
+
+
+@pytest.mark.stack
+def test_a_backup_that_is_not_whole_is_refused_before_anything_is_wiped(
+    libpq: str, tmp_path: Path
+) -> None:
+    folder = tmp_path / "backup"
+    folder.mkdir()
+    (folder / "log.jsonl").write_text("")
+    log = FileLog(tmp_path / "audit.log", tmp_path / "kept")
+    with pytest.raises(FileNotFoundError, match="erp.zip"):
+        backup.restore(folder, log)
+    assert odoo.DATABASE in odoo.rpc("db", "list")

@@ -8,6 +8,7 @@ import base64
 import os
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 
 from agent.audit import FileLog
@@ -39,7 +40,20 @@ def save(folder: Path, log: FileLog) -> None:
     (folder / "erp.zip").write_bytes(base64.b64decode(zipped))
 
 
+def check(folder: Path) -> None:
+    """Refuses a backup that is not whole, before any store is wiped."""
+    missing = [
+        n for n in ("log.jsonl", "kept", f"{SESSIONS}.dump", "erp.zip") if not (folder / n).exists()
+    ]
+    if missing:
+        raise FileNotFoundError(f"the backup lacks {', '.join(missing)}")
+    if not zipfile.is_zipfile(folder / "erp.zip"):
+        raise ValueError("the ERP backup is not a zip")
+    in_db("pg_restore --list > /dev/null", (folder / f"{SESSIONS}.dump").read_bytes())
+
+
 def restore(folder: Path, log: FileLog) -> None:
+    check(folder)
     shutil.copy2(folder / "log.jsonl", log.path)
     shutil.rmtree(log.kept, ignore_errors=True)
     shutil.copytree(folder / "kept", log.kept)
