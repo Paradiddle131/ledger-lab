@@ -1,8 +1,9 @@
 # Per drawn flag, by its key's first 8 characters: was its rule right, and why (`labels.py`).
 # Right: a reviewer reading only the City's public rows would hold the payment. `by` names the
 # blind labeller; a flag listed again holds a second labeller's label, for agreement.
-# Same amount, separate vouchers: a same-day batch is wrong when the amount shows on other dates;
-# a later repeat is wrong when it fits the amount's regular cycle, right when it breaks it.
+# Same amount, separate vouchers: right when the amount is rare for the vendor; a same-day batch
+# is wrong when the amount shows on other dates; a later repeat is wrong when it fits the amount's
+# regular cycle and right when it breaks it (two inside one period).
 
 - {payment: "c39809c1", rule: same_reference, label: right, by: claude-sonnet-5-5,
    reason: "same voucher paid again in full weeks later"}
