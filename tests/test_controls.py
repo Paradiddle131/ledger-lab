@@ -1,4 +1,4 @@
-"""The controls catalogue: shape, owners, layers, risks, and no control claimed before its test exists."""
+"""The controls catalogue: shape, owners, layers, risks, and no control claimed before its test."""
 
 import ast
 import importlib
