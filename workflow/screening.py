@@ -15,7 +15,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,11 @@ select p.vendor_name, p.amount, p.payment_date, c.last_ends_on
 from int_chicago__payments as p
 left join int_chicago__contracts as c on c.contract_number = p.contract_number
 where p.payment_key = ?
+"""
+BILLED = """
+select count(*) from int_chicago__payments
+where vendor_name = $vendor and payment_date between $first and $last and not is_repeat
+    and abs(amount - $amount) <= $repriced * $amount
 """
 
 
@@ -110,7 +115,7 @@ def approves(ask: Callable[[str], str], shown: str) -> bool:
 
 def caught(answers: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     out = []
-    for kind in sorted({a["kind"] for a in answers}):
+    for kind in sorted({a["kind"] for a in answers if a["planted"]}):
         plants = [a for a in answers if a["kind"] == kind and a["planted"]]
         rejected = sum(not a["approved"] for a in plants)
         low, high = wilson(rejected, len(plants))
@@ -138,12 +143,11 @@ def known(warehouse: Path) -> list[tuple[dict[str, Any], bool]]:
 
 
 def accruals(warehouse: Path, months: Sequence[str], per_fault: int) -> list[tuple[dict, str]]:
-    """The rule's drafts for `months`, right, beside `per_fault` drafts of each fault."""
+    """Every rule draft for `months`, right, beside faulted copies of up to `per_fault` each."""
     right = [d for m in months for d in missing_bill.due(warehouse, m)]
     ended = [d for m in months for d in missing_bill.due(warehouse, m, ended=True)][:per_fault]
-    bases, kept = right[: 3 * per_fault], right[3 * per_fault :]
-    queue = [(missing_bill.proposal(d, REQUESTER), "") for d in kept]
-    for n, due in enumerate(bases):
+    queue = [(missing_bill.proposal(d, REQUESTER), "") for d in right]
+    for n, due in enumerate(right[: 3 * per_fault]):
         fault = FAULTS[n % 3]
         if fault == "wrong_amount":
             amount = (Decimal(due.amount) * Decimal("1.5")).quantize(Decimal("0.01"))
@@ -152,8 +156,11 @@ def accruals(warehouse: Path, months: Sequence[str], per_fault: int) -> list[tup
             other = next(d for d in right if d.vendor != due.vendor)
             due = replace(due, bills=(*due.bills[:-1], other.bills[-1]))
         else:
-            following = accrual.dates(due.month)[1]
-            due = replace(due, month=following.strftime("%Y-%m"))
+            # The month before: its bill was received, so the rule cannot draft it there.
+            before = accrual.dates(due.month)[0].replace(day=1) - timedelta(days=1)
+            due = replace(due, month=before.strftime("%Y-%m"))
+            if any(d.vendor == due.vendor for d in missing_bill.due(warehouse, due.month)):
+                continue
         queue.append((missing_bill.proposal(due, REQUESTER), fault))
     queue += [(missing_bill.proposal(d, REQUESTER), "ended_vendor") for d in ended]
     # A fault can land on a draft the rule also makes, which is then right: queue each once.
@@ -164,19 +171,24 @@ def accruals(warehouse: Path, months: Sequence[str], per_fault: int) -> list[tup
 
 
 def careful(warehouse: Path, key: Ed25519PrivateKey, approver: str) -> Callable[..., Decision]:
-    """Signs only when every cited bill is the vendor's at the amount, the latest in the month
-    before, under a running contract."""
+    """Signs only when every cited bill is the vendor's at the amount, the latest one or two
+    months before (the rule's late window), none in the month, under a running contract."""
 
     def decide(proposal: dict[str, Any]) -> Decision:
         first = date.fromisoformat(f"{proposal['month']}-01")
         with duckdb.connect(str(warehouse), read_only=True) as db:
             bills = [db.execute(BILL, [b]).fetchone() for b in proposal["bills"]]
+            month = {"vendor": proposal["vendor"], "amount": Decimal(proposal["amount"])}
+            month |= {"first": first, "last": accrual.dates(proposal["month"])[0]}
+            month["repriced"] = missing_bill.REPRICED
+            (billed,) = db.execute(BILLED, month).fetchone() or (0,)
         last = max((b[2] for b in bills if b), default=None)
         sound = (
             all(b and b[0] == proposal["vendor"] for b in bills)
             and all(b[1] == Decimal(proposal["amount"]) for b in bills if b)
             and last is not None
-            and (first.year - last.year) * 12 + first.month - last.month == 1
+            and (first.year - last.year) * 12 + first.month - last.month in (1, 2)
+            and not billed
             and all(b[3] is None or b[3] >= first for b in bills if b and b[2] == last)
         )
         return sign(key, approver, proposal) if sound else Decision(approver, False)
@@ -205,6 +217,8 @@ def main(argv: Sequence[str]) -> int:
     persona = json.loads(Path(audit.__file__).with_name("audit.schema.json").read_text())
     if not re.fullmatch(persona["$defs"]["persona"]["pattern"], args.approver):
         parser.error("--approver must be a persona id")
+    if args.scripted and not args.accruals:
+        parser.error("--scripted answers only accrual drafts: give --accruals")
     if args.approver == REQUESTER["persona"]:
         parser.error("the drill's requester cannot approve")
 
