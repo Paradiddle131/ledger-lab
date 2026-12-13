@@ -33,6 +33,7 @@ select payment_key, vendor_name, amount, payment_date, document_number
 from int_chicago__payments
 where not is_repeat and not vendor_is_hashed and payment_date is not null and amount >= 1
     and document_number is not null and document_number <> 'Multiple'
+    and strftime(payment_date, '%Y-%m') like ?
 order by hash(payment_key || ?), payment_key
 limit ?
 """
@@ -62,7 +63,7 @@ regular as (
 )
 select vendor_name, amount, payment_date, contract_before
 from regular
-where monthly
+where monthly and strftime(payment_date, '%Y-%m') like ?
 qualify row_number() over (partition by vendor_name order by hash(payment_date::text || ?)) = 1
 order by hash(vendor_name || ?), vendor_name
 """
@@ -164,7 +165,7 @@ def plant_accruals(
     db: duckdb.DuckDBPyConnection, per_shape: int, seed: int
 ) -> list[tuple[str, tuple[Any, ...], str, set[str]]]:
     """Each plant's shape, seed row (vendor, amount, date, contract), month and earlier keys."""
-    rows = db.execute(MONTHLY_SEEDS, [str(seed), str(seed)]).fetchall()
+    rows = db.execute(MONTHLY_SEEDS, ["%", str(seed), str(seed)]).fetchall()
     # Only a contract can say a vendor ended, so ended plants take seeds with one first.
     ended = [r for r in rows if r[3] is not None][:per_shape]
     rest = [r for r in rows if r not in ended][: 2 * per_shape]
@@ -210,7 +211,7 @@ def measure(warehouse: Path, per_shape: int, seed: int) -> dict[str, Any]:
         shutil.copyfile(warehouse, copy)
         with duckdb.connect(str(copy)) as db:
             wanted = per_shape * (len(DUPLICATE_SHAPES) + len(OVER_SHAPES))
-            rows = db.execute(SEEDS, [str(seed), wanted]).fetchall()
+            rows = db.execute(SEEDS, ["%", str(seed), wanted]).fetchall()
             shapes = [*DUPLICATE_SHAPES, *OVER_SHAPES]
             # One case per seed: a shared-day contract counts once, found when both are held.
             planted: dict[str, list[tuple[list[str], str]]] = {shape: [] for shape in shapes}

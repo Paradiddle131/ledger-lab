@@ -1,0 +1,135 @@
+"""One landed month's close against the ERP, measured on cases planted in a copy of the books.
+
+`python -m workflow.close <warehouse> <YYYY-MM> [--per-shape N]` proposes every kind the rules
+have for the month, drafts the accruals and merges in the ERP (`LEDGER_LAB_ERP_*`) and holds the
+rest, runs the detections over the run's audit log and prints one JSON row. Nothing posts: no
+approver signs, and the month's bills stay in the warehouse."""
+
+import argparse
+import json
+import shutil
+import sys
+import tempfile
+import time
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import duckdb
+from langgraph.checkpoint.memory import InMemorySaver
+
+from agent.audit import FileLog
+from operations.detect import detect
+from workflow import plants
+from workflow.engine import Ledger, Workflow
+from workflow.erp import identities, odoo, post
+from workflow.evidence import Evidence
+from workflow.proposals import accrual, duplicates, missing_bill, over_award, vendor_merge
+from workflow.screening import Drill, release
+
+REQUESTER = {"persona": "accountant-chicago", "session": "month-close", "turn": 1}
+
+
+def planted(copy: Path, month: str, per_shape: int) -> dict[str, list[set[str]]]:
+    """Plants dated in `month`: the keys each rule should flag, per rule."""
+    found: dict[str, list[set[str]]] = {"duplicates": [], "over_award": [], "missing_bill": []}
+    with duckdb.connect(str(copy)) as db:
+        shapes = [*plants.DUPLICATE_SHAPES, "crosses"]
+        rows = db.execute(plants.SEEDS, [month, "0", per_shape * len(shapes)]).fetchall()
+        for n, row in enumerate(rows):
+            if (shape := shapes[n % len(shapes)]) == "crosses":
+                found["over_award"].append(set(plants.plant_over_award(db, shape, row)))
+            else:
+                found["duplicates"].append({plants.plant_duplicate(db, shape, row)})
+        for row in db.execute(plants.MONTHLY_SEEDS, [month, "0", "0"]).fetchall()[:per_shape]:
+            found["missing_bill"].append(plants.plant_accrual(db, "missing", row)[1])
+    return found
+
+
+def drafts(erp: odoo.Odoo, warehouse: Path) -> dict[str, Ledger]:
+    """The ERP's ledger per kind that drafts there; the close runs as the ERP's admin."""
+    merges = vendor_merge.Merges(
+        identities.as_persona("proposer"),
+        identities.as_persona("approver"),
+        identities.action(erp, "merge_vendors_action"),
+        lambda: vendor_merge.matches(warehouse, identities.ENTITY),
+    )
+    accruals = accrual.Accruals(
+        identities.as_persona("proposer"),
+        identities.as_persona("approver"),
+        identities.action(erp, "draft_entry"),
+        identities.action(erp, "post_entries_action"),
+    )
+    return {"accrual": accruals, "merge_vendors": merges}
+
+
+def close(
+    warehouse: Path, month: str, per_shape: int, ledgers: Mapping[str, Ledger], folder: Path
+) -> dict[str, Any]:
+    started = time.monotonic()
+    copy = folder / "planted.duckdb"
+    shutil.copyfile(warehouse, copy)
+    plants_by_rule = planted(copy, month, per_shape)
+    every_duplicate, every_over = duplicates.flags(copy), over_award.flags(copy)
+    held = [f for f in every_duplicate if f.paid_on.startswith(month)]
+    over = [f for f in every_over if f.paid_on.startswith(month)]
+    due = missing_bill.due(copy, month)
+    proposals = [duplicates.proposal(f, REQUESTER) for f in held]
+    proposals += [over_award.proposal(f, REQUESTER) for f in over]
+    proposals += [missing_bill.proposal(d, REQUESTER) for d in due]
+    matches = vendor_merge.matches(copy, identities.ENTITY)
+    proposals += [vendor_merge.proposal(m, REQUESTER) for m in matches]
+
+    if "accrual" in ledgers:
+        post.vendors(odoo.admin(), {d.vendor for d in due})
+    evidence = Evidence(FileLog(folder / "audit.log", folder / "kept"), release())
+    workflows = {k: Workflow(v, InMemorySaver(), {}, evidence) for k, v in ledgers.items()}
+    holds = Workflow(Drill(set()), InMemorySaver(), {}, evidence)
+    refused: Counter[str] = Counter()
+    for proposal in proposals:
+        try:
+            workflows.get(proposal["kind"], holds).propose(proposal)
+        except (LookupError, PermissionError) as why:
+            refused[f"{proposal['kind']}: {type(why).__name__}"] += 1
+
+    # A plant's copy may fall in the next month; it still counts as found.
+    flagged = {f.payment for f in every_duplicate} | {f.payment for f in every_over}
+    cited = [set(d.bills) for d in due]
+    found = {
+        rule: sum(
+            any(keys & bills for bills in cited) if rule == "missing_bill" else keys <= flagged
+            for keys in planted_keys
+        )
+        for rule, planted_keys in plants_by_rule.items()
+    }
+    rules = Counter(rule for f in held for rule in f.rules) | Counter(over_award=len(over))
+    return {
+        "month": month,
+        "proposals": dict(Counter(p["kind"] for p in proposals)),
+        "refused_drafts": dict(refused),
+        "flags": dict(rules) | {"missing_bill": len(due)},
+        "plants": {
+            rule: {"planted": len(keys), "found": found[rule], "missed": len(keys) - found[rule]}
+            for rule, keys in plants_by_rule.items()
+        },
+        "detections": {title: len(hits) for title, hits in detect(folder / "audit.log").items()},
+        "seconds": round(time.monotonic() - started, 1),
+    }
+
+
+def main(argv: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("warehouse", type=Path)
+    parser.add_argument("month", help="YYYY-MM")
+    parser.add_argument("--per-shape", type=int, default=2, help="plants per shape")
+    args = parser.parse_args(argv)
+    erp = odoo.admin()
+    with tempfile.TemporaryDirectory() as folder:
+        ledgers = drafts(erp, args.warehouse)
+        print(json.dumps(close(args.warehouse, args.month, args.per_shape, ledgers, Path(folder))))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
