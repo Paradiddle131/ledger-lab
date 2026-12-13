@@ -102,8 +102,9 @@ def micros(at: str) -> int:
     return int(moment.timestamp()) * 1_000_000 + moment.microsecond
 
 
-def tampered(rows: Sequence[Row], heads: anchor.Heads) -> list[str]:
-    """Where one run's rows, as `BigQuery.copy` reads them, no longer rebuild its anchored heads."""
+def tampered(rows: Sequence[Row], heads: anchor.Heads, newest: bool = True) -> list[str]:
+    """Where one run's rows, as `BigQuery.copy` reads them, no longer rebuild these anchored heads;
+    against the newest anchor, every row must also lie on a chain."""
     by_digest = {r["digest"]: r for r in rows}
     found: list[str] = []
     chained: set[str] = set()
@@ -120,14 +121,14 @@ def tampered(rows: Sequence[Row], heads: anchor.Heads) -> list[str]:
         try:
             records = [load_record(r["record"]) for r in chain]
             verify_chain(records)
-        except (ChainBroken, ValueError) as error:
-            found.append(f"{log}: {error}")
+        except (ChainBroken, ValueError):
+            found.append(f"{log}: the rows do not rebuild a valid chain")
             continue
         for row, record in zip(chain, records, strict=True):
             want = {**record_row(record), "at": micros(record["at"])}
             if any(row[k] != want[k] for k in REPEATED):
                 found.append(f"{log}: record {record['seq']}: a column differs from its record")
-    if extra := len(rows) - len(chained):
+    if newest and (extra := len(rows) - len(chained)):
         found.append(f"{extra} rows on no anchored chain")
     return found
 
@@ -239,20 +240,28 @@ def load(folders: Sequence[Path], warehouse: Any) -> dict[str, int]:
 
 
 def check(runs: Sequence[str], warehouse: Any, env: Mapping[str, str]) -> int:
-    """Print each run's tampering and those with no anchor; 1 if any run is tampered."""
-    tampered_runs = 0
-    for run in runs or warehouse.runs():
+    """Check each run against every anchor; 1 if any fails or nothing is checked. Unnamed, the
+    runs are the table's and the bucket's; a table run older than the first anchor is named."""
+    anchored = [r for r in anchor.runs(env) if RUN_ID.fullmatch(r)]
+    named = list(runs) or sorted(set(warehouse.runs()) | set(anchored))
+    failed = checked = 0
+    for run in named:
         try:
-            heads = list(anchor.anchors(run, env).values())[-1]
+            found = list(anchor.anchors(run, env).values())
         except anchor.AnchorError as error:
-            print(f"{run}: {error}")
+            before = not runs and anchored and run < anchored[0]
+            print(f"{run}: {'before anchoring began' if before else error}")
+            failed += not before
             continue
-        if found := tampered(warehouse.copy(run), heads):
-            tampered_runs += 1
-            print(f"{run}: " + "; ".join(found), file=sys.stderr)
+        rows = warehouse.copy(run)
+        problems = [p for heads in found[:-1] for p in tampered(rows, heads, newest=False)]
+        if problems := problems + tampered(rows, found[-1]):
+            failed += 1
+            print(f"{run}: " + "; ".join(dict.fromkeys(problems)), file=sys.stderr)
         else:
-            print(f"{run}: rebuilds its newest anchor")
-    return 1 if tampered_runs else 0
+            checked += 1
+            print(f"{run}: rebuilds its {len(found)} anchors")
+    return 1 if failed or not checked else 0
 
 
 def main(argv: Sequence[str]) -> int:

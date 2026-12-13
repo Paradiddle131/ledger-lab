@@ -184,6 +184,8 @@ class Warehouse:
                 self.db.execute(f'create view {name}."_{dataset}".{table} as {select}')
         for dataset in readable(who):
             self.db.execute(f"create schema {name}.{dataset}")
+            if dataset == "ledger" and FAULT == "ledger-leak":
+                self.db.execute(f"create table {name}.ledger.uk_transport_entries as select 1 as x")
             if dataset == "audit_log":
                 self.db.execute(
                     f"create table {name}.audit_log.records as select 'a' as digest,"

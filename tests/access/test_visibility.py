@@ -619,11 +619,11 @@ def observe(engine: Engine, matrix: Doc, persona: str) -> list[Seen]:
     inventory = Seen(
         persona, "tables", "only its purposes' tables and the aggregate tables", len(sight.held)
     )
-    # A product without tables is granted as a whole dataset: what its readers hold there is theirs.
+    # A group product without tables is granted as a whole dataset: what its readers hold is theirs.
     whole = {
         product.replace("-", "_")
-        for product, _, cell in cells_of(sight.row)
-        if not tables_of[product] and cell != "denied"
+        for product, cell in sight.row["products"].items()
+        if not tables_of[product] and isinstance(cell, str) and cell != "denied"
     }
     unlisted = sorted(n for n in set(sight.held) - listed if n.partition(".")[0] not in whole)
     if unlisted:

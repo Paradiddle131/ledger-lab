@@ -11,7 +11,7 @@ import pytest
 import sqlglot
 
 from agent import anchor, audit_load
-from agent.audit import ChainBroken, read_log
+from agent.audit import GENESIS, ChainBroken, canonical, read_log, record_digest
 from agent.evals import runs
 from ingest.load import LoadError
 from tests.agent.test_eval_runs import GOLDEN_CASE
@@ -207,18 +207,72 @@ class Copies:
         return sorted(self.rows)
 
     def copy(self, run: str) -> list[dict[str, Any]]:
-        return self.rows[run]
+        return self.rows.get(run, [])
 
 
-def test_the_check_fails_on_a_tampered_run_and_names_an_unanchored_one(
+def anchored(
+    monkeypatch: pytest.MonkeyPatch, by_run: dict[str, dict[str, Any]], listed: Sequence[str] = ()
+) -> None:
+    def anchors(run: str, env: Any) -> dict[str, Any]:
+        if run not in by_run:
+            raise anchor.AnchorError(f"{run} has no anchor")
+        return by_run[run]
+
+    monkeypatch.setattr(anchor, "anchors", anchors)
+    monkeypatch.setattr(anchor, "runs", lambda env: sorted({*by_run, *listed}))
+
+
+def rechained(run: Path) -> None:
+    """Record 0 of the first log rewritten, the log re-chained and one record added."""
+    log = sorted((run / "audit").rglob("log.jsonl"))[0]
+    records = read_log(log.read_bytes())
+    records = [{**records[0], "reason": "forged"}, *records[1:], records[-1]]
+    prev = GENESIS
+    for seq, r in enumerate(records):
+        r.update(seq=seq, prev=prev)
+        r["digest"] = prev = record_digest(r)
+    log.write_bytes(b"".join(canonical(r) + b"\n" for r in records))
+
+
+def test_the_check_passes_only_runs_that_rebuild_every_anchor(
     run: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    anchored = {"0" * 9 + ".json": anchor.heads(run)}
-    monkeypatch.setattr(anchor, "anchors", lambda r, env: anchored)
-    rows = copied(run)
+    rows, heads = copied(run), anchor.heads(run)
+    anchored(monkeypatch, {run.name: {"000000001.json": heads}})
     assert audit_load.check([], Copies({run.name: rows}), {}) == 0
+    assert f"{run.name}: rebuilds its 1 anchors" in capsys.readouterr().out
     assert audit_load.check([], Copies({run.name: rows[1:]}), {}) == 1
-    assert f"{run.name}: rebuilds its newest anchor" in capsys.readouterr().out
+    assert audit_load.check([], Copies({}), {}) == 1, "an anchored run deleted from the table"
+    anchored(monkeypatch, {})
+    assert audit_load.check([], Copies({run.name: rows}), {}) == 1, "nothing was checked"
+    rechained(run)
+    anchored(
+        monkeypatch, {run.name: {"000000001.json": heads, "000000002.json": anchor.heads(run)}}
+    )
+    assert audit_load.check([], Copies({run.name: copied(run)}), {}) == 1, "re-chained, re-anchored"
+
+
+def test_a_run_without_an_anchor_fails_unless_it_predates_anchoring(
+    run: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = copied(run)
+    anchored(monkeypatch, {run.name: {"000000001.json": anchor.heads(run)}})
+    forged = Copies({run.name: rows, "29991231T000000Z-abcdef": rows})
+    assert audit_load.check([], forged, {}) == 1
+    older = Copies({run.name: rows, "20000101T000000Z-abcdef": rows})
+    assert audit_load.check([], older, {}) == 0
+    assert "20000101T000000Z-abcdef: before anchoring began" in capsys.readouterr().out
+    assert audit_load.check(["20000101T000000Z-abcdef"], older, {}) == 1
+
+
+def test_the_check_command_exits_with_the_checks_answer(
+    run: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    anchored(monkeypatch, {run.name: {"000000001.json": anchor.heads(run)}})
+    monkeypatch.setattr(audit_load, "BigQuery", lambda env: Copies({run.name: copied(run)[1:]}))
+    assert audit_load.main(["--check"]) == 1
+    monkeypatch.setattr(audit_load, "BigQuery", lambda env: Copies({run.name: copied(run)}))
+    assert audit_load.main(["--check"]) == 0
 
 
 def test_the_auditors_query_counts_the_declined_answers_in_its_window(run: Path) -> None:
@@ -226,6 +280,8 @@ def test_the_auditors_query_counts_the_declined_answers_in_its_window(run: Path)
     answers = [r for r in rows if r["kind"] == "answer"]
     for r, outcome in zip(answers, ("abstained", "refused", "refused", "answered"), strict=False):
         r["outcome"] = outcome
+    # One declined answer after the window, one declined record that is no answer.
+    rows += [{**answers[0], "at": "2999-06-01T00:00:00Z"}, {**answers[1], "kind": "approval"}]
     db = duckdb.connect()
     db.execute("create schema audit_log")
     columns = 'kind text, "at" timestamptz, persona text, outcome text, reason text'

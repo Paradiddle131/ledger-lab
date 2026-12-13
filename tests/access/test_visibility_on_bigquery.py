@@ -154,6 +154,14 @@ def test_a_persona_served_the_audit_log_it_is_not_granted_turns_both_live_tests_
     assert "observed 1 more: audit_log.records" in report, report[-3000:]
 
 
+def test_a_table_in_an_entity_products_dataset_is_still_an_unlisted_table(
+    tmp_path: Path, warehouse: Path, sample_tally: dict[str, dict[str, int]]
+) -> None:
+    code, report, _ = run_over_stub(tmp_path, warehouse, sample_tally, "ledger-leak")
+    assert code == pytest.ExitCode.TESTS_FAILED, report[-3000:]
+    assert "observed 1 more: ledger.uk_transport_entries" in report, report[-3000:]
+
+
 def test_the_live_tally_is_the_landed_builds_with_the_invented_cells_left() -> None:
     proven = live_proven()
     assert set(proven) == set(PERSONAS)

@@ -73,16 +73,28 @@ def anchor(folder: Path, env: Mapping[str, str], fs: Any = None) -> str | None:
     return name
 
 
-def anchors(run: str, env: Mapping[str, str], fs: Any = None) -> dict[str, Heads]:
+def _listed(env: Mapping[str, str], fs: Any, under: str, what: str) -> tuple[Any, list[str]]:
     root = bucket(env)
     if root is None:
         raise AnchorError("anchors are read only in the lab's own environment")
     try:
         fs = cloud_storage() if fs is None else fs
         try:
-            paths = sorted(fs.ls(f"{root}/{run}", detail=False))
+            return fs, sorted(fs.ls(f"{root}/{under}".rstrip("/"), detail=False))
         except FileNotFoundError:
-            paths = []
+            return fs, []
+    except Exception as error:
+        raise AnchorError(f"cannot read {what} ({keep.cause(error)})") from None
+
+
+def runs(env: Mapping[str, str], fs: Any = None) -> list[str]:
+    _, paths = _listed(env, fs, "", "the anchored runs")
+    return sorted(path.rstrip("/").rsplit("/", 1)[-1] for path in paths)
+
+
+def anchors(run: str, env: Mapping[str, str], fs: Any = None) -> dict[str, Heads]:
+    fs, paths = _listed(env, fs, run, f"the anchors of {run}")
+    try:
         found = {path.rsplit("/", 1)[-1]: json.loads(fs.cat_file(path)) for path in paths}
     except Exception as error:
         raise AnchorError(f"cannot read the anchors of {run} ({keep.cause(error)})") from None
