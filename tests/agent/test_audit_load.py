@@ -18,8 +18,6 @@ ENV = {"LEDGER_LAB_GCP_PROJECT": "example-lab", "LEDGER_LAB_BQ_LOCATION": "us-ce
 
 
 class Tables:
-    """`audit_log` in memory, keyed as BigQuery's tables are."""
-
     def __init__(self) -> None:
         self.rows: dict[str, list[dict[str, Any]]] = {}
 
@@ -45,7 +43,6 @@ def run(made: Path, tmp_path: Path) -> Path:
 
 
 def leaves(value: Any) -> Iterator[str]:
-    """Every string and number inside a value, JSON text decoded."""
     if isinstance(value, str):
         try:
             decoded = json.loads(value)
@@ -67,13 +64,12 @@ def leaves(value: Any) -> Iterator[str]:
 
 
 def leaked(folder: Path, rows: Any) -> list[str]:
-    """Kept (sealed) values that are a row cell or a leaf of one; three characters or fewer
-    occur anywhere, so they are left out."""
+    """Kept values found as a row cell or a leaf of one; short ones occur anywhere."""
     kept = {
         leaf
         for path in folder.rglob("kept/*.json")
         for _, value in json.loads(path.read_text()).values()
-        # A result's column names are its metric's, which the record names in clear.
+        # A result's column names are its metric's, named in clear.
         for leaf in leaves(value["rows"] if isinstance(value, dict) and "rows" in value else value)
         if len(leaf) > 3
     }
@@ -132,7 +128,7 @@ def test_a_folder_that_is_no_run_is_refused(tmp_path: Path) -> None:
 
 
 class Bq:
-    """`bq` answering as BigQuery does: tables listed, INT64 values as text."""
+    """`bq` as BigQuery answers: INT64 values as text."""
 
     def __init__(self) -> None:
         self.stored: dict[str, list[dict[str, Any]]] = {}
