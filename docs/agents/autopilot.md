@@ -7,8 +7,8 @@ Standing permission: push the item branches and the branch of an open agent PR b
 
 ## Merge policy
 
-The owner merges a PR that changes `AGENTS.md § Guardrails`, a grant (`access/`, IAM in `platform/gcp/`) or spends money; the wake labels it `owner-merges` and never removes that label.
-An `owner-machine` PR carries `needs-local-verify`.
+The owner merges a PR that changes `AGENTS.md § Guardrails` or spends money; the wake labels it `owner-merges` and never removes that label.
+An `owner-machine` item's PR carries `needs-local-verify`.
 Every other PR is the wake's to merge once its gates and review records pass.
 
 ## Digest
@@ -22,7 +22,7 @@ Steering lines at the top of the open issue titled `Autopilot digest`, which onl
 2. Any other `ready` issue, oldest first.
 
 Labels: `ready` is the skill's `agent:ready`; `blocked` stands for its `blocked: *`; `owner-machine` work runs only on the owner's computer, so wakes skip it.
-Review nits stay on the PR's review record, unfiled.
+A review's nits stay on the PR's review record; they are not filed as issues.
 
 ## Environment holds
 
