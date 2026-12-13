@@ -119,6 +119,7 @@ select
             when d.candidate_count = 1 then 0.7
         end as {{ dbt.type_float() }}
     ) as match_score,
-    coalesce(d.candidate_count, 0) as candidate_count
+    coalesce(d.candidate_count, 0) as candidate_count,
+    case when not n.hashed then {{ vendor_legal_form('n.match_key') }} end as legal_form
 from names as n
 left join decided as d on n.entity_id = d.entity_id and n.vendor_name = d.vendor_name

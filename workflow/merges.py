@@ -42,6 +42,8 @@ def read(path: Path = LABELS) -> dict[str, str]:
 def compare(
     labels: dict[str, str], names: dict[str, list[str]], first: Callable[[str], str | None]
 ) -> dict[str, Any]:
+    dropped = {lei: label for lei, label in labels.items() if lei not in names}
+    labels = {lei: label for lei, label in labels.items() if lei in names}
     gleif = {lei: verdict(names[lei], first) for lei in labels}
     right = list(labels.values()).count("right")
     low, high = wilson(right, len(labels))
@@ -53,6 +55,7 @@ def compare(
         "gleif": {v: list(gleif.values()).count(v) for v in ("right", "wrong", "no answer")},
         "disagree": sorted(k for k, v in labels.items() if gleif[k] not in (v, "no answer")),
         "unresolved": sorted(k for k in labels if gleif[k] == "no answer"),
+        "dropped": dict(sorted(dropped.items())),
     }
 
 
