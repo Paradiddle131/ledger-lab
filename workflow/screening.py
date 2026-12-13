@@ -170,18 +170,26 @@ def accruals(warehouse: Path, months: Sequence[str], per_fault: int) -> list[tup
     return list(seen.values())
 
 
+def facts(warehouse: Path, proposal: Mapping[str, Any]) -> tuple[list[Any], int]:
+    """Each cited bill's vendor, amount, date and contract end (None when missing), and the
+    vendor's bills in the month within `REPRICED` of the amount."""
+    first = date.fromisoformat(f"{proposal['month']}-01")
+    with duckdb.connect(str(warehouse), read_only=True) as db:
+        bills = [db.execute(BILL, [b]).fetchone() for b in proposal["bills"]]
+        month = {"vendor": proposal["vendor"], "amount": Decimal(proposal["amount"])}
+        month |= {"first": first, "last": accrual.dates(proposal["month"])[0]}
+        month["repriced"] = missing_bill.REPRICED
+        (billed,) = db.execute(BILLED, month).fetchone() or (0,)
+    return bills, billed
+
+
 def careful(warehouse: Path, key: Ed25519PrivateKey, approver: str) -> Callable[..., Decision]:
     """Signs only when every cited bill is the vendor's at the amount, the latest one or two
     months before (the rule's late window), none in the month, under a running contract."""
 
     def decide(proposal: dict[str, Any]) -> Decision:
         first = date.fromisoformat(f"{proposal['month']}-01")
-        with duckdb.connect(str(warehouse), read_only=True) as db:
-            bills = [db.execute(BILL, [b]).fetchone() for b in proposal["bills"]]
-            month = {"vendor": proposal["vendor"], "amount": Decimal(proposal["amount"])}
-            month |= {"first": first, "last": accrual.dates(proposal["month"])[0]}
-            month["repriced"] = missing_bill.REPRICED
-            (billed,) = db.execute(BILLED, month).fetchone() or (0,)
+        bills, billed = facts(warehouse, proposal)
         last = max((b[2] for b in bills if b), default=None)
         sound = (
             all(b and b[0] == proposal["vendor"] for b in bills)
@@ -226,7 +234,8 @@ def main(argv: Sequence[str]) -> int:
     last: dict[str, dict[str, Any]] = {}
 
     def asked(proposal: dict[str, Any]) -> Decision:
-        shown = view.view(proposal, last.get(proposal["kind"]), hit)
+        cited = facts(args.warehouse, proposal) if proposal["kind"] == "accrual" else None
+        shown = view.view(proposal, last.get(proposal["kind"]), hit, cited)
         last[proposal["kind"]] = proposal
         if approves(input, shown):
             return sign(key, args.approver, proposal)
