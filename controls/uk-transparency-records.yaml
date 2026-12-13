@@ -142,8 +142,9 @@ records:
       What: an agent that drafts accounting changes in the ERP. Why: to test whether an agent can
       act on the books when only a signed human approval posts its work.
     "2.2.1": >-
-      A person requests an accrual (month, amount, description), which the proposer drafts with
-      its reversal; rules over the warehouse propose merge_vendors, hold_duplicate_payment and
+      A person requests an accrual (month, amount, description), or a rule proposes one for a
+      monthly bill missing from its month, naming the vendor and the bills it rests on; the
+      proposer drafts it with its reversal. Rules over the warehouse propose merge_vendors, hold_duplicate_payment and
       hold_over_award_payment for City of Chicago's books. Each waits for a person; the workflow
       acts only on a signed approval, and only if the books still rebuild what was signed.
     "2.2.2": Routine entries are prepared for a person, who still decides each one.
@@ -167,8 +168,9 @@ records:
     "2.4.3.1": N/A; no model is developed.
     "2.4.4.1": >-
       The ledger in the ERP, and the warehouse tables chicago_contract_reconciliation (payments
-      reconciled to contract awards), int_chicago__payments (each Chicago payment with the City's
-      own detail) and vendor_entity (vendor names matched to the GLEIF register).
+      reconciled to contract awards), int_chicago__contracts (each contract's end), int_chicago__payments
+      (each Chicago payment with the City's own detail) and vendor_entity (vendor names matched to
+      the GLEIF register).
     "2.4.4.3": None; the warehouse build matches vendors to GLEIF before the rules read them.
     "2.4.4.4": Proposals and decisions are in the hash-chained audit log; runs are kept in PostgreSQL.
     "2.5.2": >-

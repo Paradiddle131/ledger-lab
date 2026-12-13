@@ -43,6 +43,8 @@ def test_a_monthly_bill_missing_from_its_month_is_due_with_the_bills_it_rests_on
         tmp_path,
         *monthly("Missing", 5),
         *monthly("Billed", 6),
+        *monthly("Repriced", 5),
+        ("Repriced", "42.00", "2026-06-05", False, "open"),
         *monthly("Hashed", 5, hashed=True),
         *monthly("Ended", 5, contract="ended"),
         *monthly("No contract", 5, contract=None),
@@ -62,3 +64,4 @@ def test_its_proposal_carries_the_vendor_and_the_cited_bills(tmp_path: Path) -> 
     asked = proposal(found, ACCRUAL["requester"])
     assert (asked["kind"], asked["month"], asked["amount"]) == ("accrual", "2026-06", "40")
     assert (asked["vendor"], asked["bills"]) == ("Missing", ["a", "b", "c"])
+    assert asked["description"].endswith("usual bills a, b, c")

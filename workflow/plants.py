@@ -2,8 +2,7 @@
 
 `python -m workflow.plants <warehouse> [--per-shape N] [--seed S]` prints JSON per rule and shape.
 Duplicates follow commercial checkers' patterns: all fields equal, then one off at a time. Seeds
-are real payments to named vendors, one shape each, so plants never match one another. Accrual
-plants remove a monthly bill, in a copy of their own."""
+are real payments to named vendors, one shape each. Accrual plants remove a monthly bill."""
 
 import argparse
 import json
@@ -131,11 +130,21 @@ def plant_over_award(db: duckdb.DuckDBPyConnection, shape: str, row: tuple[Any, 
     return [key for key, _, _ in payments[1:]]
 
 
-def plant_accrual(db: duckdb.DuckDBPyConnection, shape: str, row: tuple[Any, ...]) -> str:
-    """Remove a monthly bill (all later ones, for an ended contract); returns its month."""
+def plant_accrual(
+    db: duckdb.DuckDBPyConnection, shape: str, row: tuple[Any, ...]
+) -> tuple[str, set[str]]:
+    """Remove a monthly bill (all later ones, for an ended contract); returns its month and the
+    keys of the series' earlier bills."""
     vendor, amount, paid_on, contract = row
     month = paid_on.strftime("%Y-%m")
     first, last = paid_on.replace(day=1), accrual.dates(month)[0]
+    earlier = "select payment_key from int_chicago__payments where vendor_name = ? and amount = ?"
+    keys = {
+        k
+        for (k,) in db.execute(
+            earlier + " and payment_date < ?", [vendor, amount, first]
+        ).fetchall()
+    }
     db.execute(REMOVE, [vendor, amount, first, shape == "ended", last])
     if shape == "ended":
         ends = "update int_chicago__contracts set last_ends_on = ? where contract_number = ?"
@@ -148,7 +157,7 @@ def plant_accrual(db: duckdb.DuckDBPyConnection, shape: str, row: tuple[Any, ...
             where vendor_name = ? and amount = ? and payment_date < ?""",
             [vendor, amount, first],
         )
-    return month
+    return month, keys
 
 
 def measure_accruals(warehouse: Path, per_shape: int, seed: int) -> dict[str, Any]:
@@ -163,17 +172,12 @@ def measure_accruals(warehouse: Path, per_shape: int, seed: int) -> dict[str, An
             rest = [r for r in rows if r not in ended][: 2 * per_shape]
             shapes = [("ended", r) for r in ended]
             shapes += [(("missing", "drifting")[n % 2], r) for n, r in enumerate(rest)]
-            planted = [(shape, r[:2], plant_accrual(db, shape, r)) for shape, r in shapes]
-        months = {month for _, _, month in planted}
+            planted = [(shape, *plant_accrual(db, shape, r)) for shape, r in shapes]
+        months = {month for _, month, _ in planted}
         due = [d for m in months for d in missing_bill.due(copy, m)]
 
-    def proposed(shape: str, series: tuple[str, Decimal], month: str) -> bool:
-        # A drifting series has no one amount to match.
-        drifts = shape == "drifting"
-        return any(
-            (d.vendor, d.month) == (series[0], month) and (drifts or Decimal(d.amount) == series[1])
-            for d in due
-        )
+    def proposed(shape: str, month: str, keys: set[str]) -> bool:
+        return any(d.month == month and keys.intersection(d.bills) for d in due)
 
     counts = {
         shape: (

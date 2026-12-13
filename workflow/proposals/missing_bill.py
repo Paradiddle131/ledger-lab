@@ -1,8 +1,8 @@
 """Month-end accruals, by rule, for monthly bills missing from a month.
 
-`due(warehouse, month)` lists each vendor billed one amount on a monthly cadence (the cadence
-test of `duplicates`) with no bill of it in the month, and the bills it relied on. Hashed payees
-and vendors whose last contract ended before the month are left out."""
+`due(warehouse, month)` lists each vendor billed one amount on a monthly cadence (`duplicates`'
+cadence test) with no bill within `REPRICED` of it in the month, and the bills it relied on.
+Hashed payees and vendors whose last contract ended before the month are left out."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -17,6 +17,7 @@ from workflow.proposals.duplicates import CADENCE_DATES, CADENCE_GAPS
 
 MONTHLY = (25, 35)
 LATE_GAPS = 1.5
+REPRICED = 0.1
 DUE = """
 with history as (
     select payment_key, vendor_name, amount, payment_date, contract_number
@@ -57,7 +58,7 @@ where s.usual_gap between $shortest and $longest
     and coalesce(c.last_ends_on >= $first, true)
     and not exists (
         select 1 from history as h
-        where h.vendor_name = s.vendor_name and h.amount = s.amount
+        where h.vendor_name = s.vendor_name and abs(h.amount - s.amount) <= $repriced * s.amount
             and h.payment_date between $first and $last
     )
 order by s.vendor_name, s.amount
@@ -77,12 +78,14 @@ def due(warehouse: Path, month: str) -> list[Due]:
     values = {"first": last.replace(day=1), "last": last, "cited": CADENCE_DATES}
     values |= {"shortest": MONTHLY[0], "longest": MONTHLY[1], "gaps": CADENCE_GAPS}
     with duckdb.connect(str(warehouse), read_only=True) as db:
-        rows = db.execute(DUE, values | {"late": LATE_GAPS}).fetchall()
+        rows = db.execute(DUE, values | {"late": LATE_GAPS, "repriced": REPRICED}).fetchall()
     return [Due(v, format(a.normalize(), "f"), month, tuple(b)) for v, a, b in rows]
 
 
 def proposal(found: Due, requester: Mapping[str, Any]) -> dict[str, Any]:
-    description = f"monthly bill not received by {found.month} end"
+    # The draft's line names the cited bills, so the approver's rebuild compares them too.
+    cited = ", ".join(bill[:8] for bill in found.bills)
+    description = f"monthly bill not received by {found.month} end; usual bills {cited}"
     return accrual.proposal(
         requester, found.month, Decimal(found.amount), description, found.vendor, found.bills
     )
