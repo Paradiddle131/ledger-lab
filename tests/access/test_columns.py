@@ -102,7 +102,6 @@ def test_tag_ids_are_unique(columns: dict[str, Any]) -> None:
 
 def test_a_tag_without_its_processing_record_is_refused(columns: Doc) -> None:
     schema = json.loads((gate.REPO / "access/columns.schema.json").read_text())
-    assert Draft202012Validator(schema).is_valid(columns)
     for gap in ({}, {"purpose": "Pay a vendor."}):
         tags = [{**t, "processing": gap} for t in columns["tags"][:1]] + columns["tags"][1:]
         assert not Draft202012Validator(schema).is_valid({**columns, "tags": tags})

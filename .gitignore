@@ -62,3 +62,6 @@ logs/
 .terraform/
 *.tfstate
 *.tfstate.*
+# The access review's signing key and its records file never enter the tree.
+*.pem
+access-reviews.jsonl
