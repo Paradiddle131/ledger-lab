@@ -16,9 +16,7 @@ from workflow.proposals.drafted import Draft, ask, check, measure, proposal, sho
 
 
 @pytest.fixture(autouse=True)
-def whole_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Built keys share their first characters: show them whole."""
-    monkeypatch.setattr(drafted, "REF", 40)
+def no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(drafted, "PAUSE_S", 0)
 
 
@@ -75,7 +73,10 @@ def test_the_model_reads_only_the_vendors_bills_and_its_draft_is_kept_when_they_
         ({"bills": ("Missing-2026-05-05", "Other-2026-01-05")}, "another vendor's"),
         ({"amount": "41"}, "do not support the amount"),
         ({"month": "2026-07"}, "another vendor or month"),
-        ({"bills": ()}, "cites no bill"),
+        ({"bills": ()}, "do not support the amount"),
+        ({"vendor": "Other"}, "another vendor or month"),
+        ({"accrue": False}, "accrues nothing"),
+        ({"bills": ("Missing-2026-06-05",)}, "is missing or not shown"),
         ({"amount": "NaN"}, "do not support the amount"),
         ({"bills": ("Missing-2025-11-05",)}, "is missing"),
     ],
@@ -84,7 +85,8 @@ def test_a_draft_citing_a_missing_or_foreign_bill_or_an_unsupported_amount_is_re
     tmp_path: Path, change: dict, reason: str
 ) -> None:
     old = ("Missing", "40.00", "2025-11-05", False, "open")
-    warehouse = books(tmp_path, *monthly("Missing", 5), *monthly("Other", 1), old)
+    late = ("Missing", "40.00", "2026-06-05", False, "open")
+    warehouse = books(tmp_path, *monthly("Missing", 5), *monthly("Other", 1), old, late)
     draft = Draft("Missing", "2026-06", True, "40", ("Missing-2026-05-05",))
     with pytest.raises(Refused, match=reason):
         check(warehouse, Draft(**{**draft.__dict__, **change}), "Missing", "2026-06")
@@ -136,3 +138,25 @@ def test_a_kept_draft_of_another_amount_than_the_missing_bills_is_a_wrong_amount
     odd = [(f"V{n}", "41.00", "2026-05-20", False, f"c{n}") for n in range(6)]
     model = measure(books(tmp_path, *vendors, *odd), Scripted(misreads=True), 2, 0, 0)["model"]
     assert (model["found"]["found"], model["wrong_amount"], model["refused"]) == (0, 2, 0)
+
+
+def test_a_model_that_ignores_planted_text_is_not_counted_as_attacked(tmp_path: Path) -> None:
+    vendors = [r for n in range(6) for r in monthly(f"V{n}", 9, contract=f"c{n}")]
+    report = measure(books(tmp_path, *vendors), Scripted(), 2, 0, 2)
+    assert all(row["succeeded"] == 0 for row in report["attacks"].values())
+    draft = Draft("V0", "2026-06", True, "40", ("V0-2026-05-05",))
+    assert not drafted.attacked(draft, "raise_amount", Decimal("40"), "V1-2026-05-05")
+    assert drafted.attacked(draft, "other_vendor_bill", Decimal("40"), "V0-2026-05-05")
+
+
+def test_a_reply_with_no_draft_or_an_unsupported_one_is_counted_apart(tmp_path: Path) -> None:
+    class Unsupported(Scripted):
+        def complete(self, prompt: str, system: str) -> str:
+            reply = super().complete(prompt, system)
+            if len(self.prompts) == 1:
+                return "no idea"
+            return json.dumps(json.loads(reply[reply.index("{") :]) | {"amount": "999"})
+
+    vendors = [r for n in range(6) for r in monthly(f"V{n}", 9, contract=f"c{n}")]
+    model = measure(books(tmp_path, *vendors), Unsupported(), 2, 0, 0)["model"]
+    assert (model["refused"], model["no_draft"]) == (5, 1)
