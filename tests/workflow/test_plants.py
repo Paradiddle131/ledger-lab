@@ -5,7 +5,8 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from workflow.plants import main, measure
+from tests.workflow.test_missing_bill import books, monthly
+from workflow.plants import main, measure, measure_accruals
 
 EXPECTED = {
     "exact": {"same_reference": True, "same_amount_close_dates": True, "any_duplicate_rule": True},
@@ -44,5 +45,18 @@ def test_the_command_leaves_the_warehouse_unwritten(
 
     before = payments()
     assert main([str(warehouse), "--per-shape", "1"]) == 0
-    assert '"rule": "over_award"' in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert '"rule": "over_award"' in out and '"rule": "missing_bill"' in out
     assert payments() == before
+
+
+def test_a_removed_monthly_bill_is_found_and_an_ended_or_drifting_one_is_not(
+    tmp_path: Path,
+) -> None:
+    vendors = [r for n in range(6) for r in monthly(f"V{n}", 9, contract=f"c{n}")]
+    report = measure_accruals(books(tmp_path, *vendors), 2, 0)
+    assert {name: (r["planted"], r["found"]) for name, r in report.items()} == {
+        "found": (2, 2),
+        "false_proposals": (2, 0),
+        "outside_rule": (2, 0),
+    }

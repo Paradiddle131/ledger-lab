@@ -4,7 +4,7 @@
 proposer drafts the accrual on the month's last day and its reversal on the next month's first,
 and only the approver posts the two."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
@@ -19,14 +19,22 @@ LOCKS = ["fiscalyear_lock_date", "hard_lock_date"]
 
 
 def proposal(
-    requester: Mapping[str, Any], month: str, amount: Decimal, description: str
+    requester: Mapping[str, Any],
+    month: str,
+    amount: Decimal,
+    description: str,
+    vendor: str | None = None,
+    bills: Sequence[str] = (),
 ) -> dict[str, Any]:
+    """`vendor` puts the vendor on both lines; `bills` names the bills the amount rests on."""
     return {
         "kind": "accrual",
         "requester": dict(requester),
         "month": month,
         "amount": format(amount, "f"),
         "description": description,
+        "vendor": vendor,
+        "bills": list(bills),
     }
 
 
@@ -55,8 +63,17 @@ def targets(erp: Odoo) -> tuple[int, int, int]:
     return journal, debit, credit
 
 
+def partner(erp: Odoo, proposal: Mapping[str, Any]) -> Any:
+    """The proposal's vendor in the books, or False for an accrual with none."""
+    if not (vendor := proposal.get("vendor")):
+        return False
+    if not (found := erp.execute("res.partner", "search", [("name", "=", vendor)], limit=1)):
+        raise Refused("the accrual's vendor is not in the books")
+    return found[0]
+
+
 def _entries(
-    proposal: Mapping[str, Any], journal: int, debit: int, credit: int
+    proposal: Mapping[str, Any], journal: int, debit: int, credit: int, vendor: Any
 ) -> list[tuple[int, str, list[Line]]]:
     """Each entry's journal, date and lines, as `Accruals.draft` writes them."""
     amount, name = float(Decimal(proposal["amount"])), proposal["description"]
@@ -64,7 +81,9 @@ def _entries(
         (
             journal,
             day.isoformat(),
-            sorted([(to, False, name, amount, 0.0, None), (back, False, name, 0.0, amount, None)]),
+            sorted(
+                [(to, vendor, name, amount, 0.0, None), (back, vendor, name, 0.0, amount, None)]
+            ),
         )
         for day, (to, back) in zip(
             dates(proposal["month"]), ((debit, credit), (credit, debit)), strict=True
@@ -84,12 +103,15 @@ class Accruals:
         erp = self.proposer
         ids = []
         refs = (f"accrual {run}", f"accrual {run} reversal")
-        for ref, (journal, day, lines) in zip(refs, _entries(proposal, *targets(erp)), strict=True):
+        entries = _entries(proposal, *targets(erp), partner(erp, proposal))
+        for ref, (journal, day, lines) in zip(refs, entries, strict=True):
             if drafted := erp.execute("account.move", "search", [("ref", "=", ref)]):
                 ids += drafted
                 continue
             written = [
-                {"account_id": a, "name": n, "debit": d, "credit": c} for a, _, n, d, c, _ in lines
+                {"account_id": a, "name": n, "debit": d, "credit": c}
+                | ({"partner_id": p} if p else {})
+                for a, p, n, d, c, _ in lines
             ]
             entry = {"journal_id": journal, "date": day, "ref": ref, "lines": written}
             ids.append(identities.draft(erp, self.drafting, entry))
@@ -97,7 +119,7 @@ class Accruals:
 
     def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
         """The proposal, refused once posted, in a closed month, or unlike what `draft` writes in
-        any journal, date, account, partner, name, amount or analytic."""
+        any journal, date, account, vendor, name, amount or analytic."""
         erp = self.approver
         ids = [int(i) for i in draft.split("/")]
         fields = ["date", "state", "company_id", "journal_id"]
@@ -118,7 +140,7 @@ class Accruals:
             )
             for m in moves
         ]
-        if found != _entries(asked, *targets(erp)):
+        if found != _entries(asked, *targets(erp), partner(erp, asked)):
             raise Refused("the drafted entries are not the accrual and reversal it drafts")
         return dict(asked)
 

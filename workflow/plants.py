@@ -2,7 +2,8 @@
 
 `python -m workflow.plants <warehouse> [--per-shape N] [--seed S]` prints JSON per rule and shape.
 Duplicates follow commercial checkers' patterns: all fields equal, then one off at a time. Seeds
-are real payments to named vendors, one shape each, so plants never match one another."""
+are real payments to named vendors, one shape each, so plants never match one another. Accrual
+plants remove a monthly bill, in a copy of their own."""
 
 import argparse
 import json
@@ -18,7 +19,7 @@ from typing import Any
 import duckdb
 
 from agent.evals.report import wilson
-from workflow.proposals import duplicates, over_award
+from workflow.proposals import accrual, duplicates, missing_bill, over_award
 
 DUPLICATE_SHAPES: tuple[str, ...] = (
     "exact",
@@ -37,6 +38,39 @@ order by hash(payment_key || ?), payment_key
 limit ?
 """
 COPY_ROW = "insert into int_chicago__payments select * replace ({}) from int_chicago__payments"
+ACCRUAL_SHAPES: tuple[str, ...] = ("missing", "ended", "drifting")
+# A seed bill closes five months that each held one bill of its vendor and amount.
+MONTHLY_SEEDS = """
+with days as (
+    select vendor_name, amount, payment_date, max(contract_number) as contract_number,
+        year(payment_date) * 12 + month(payment_date) as month_number
+    from int_chicago__payments
+    where not is_repeat and not vendor_is_hashed and payment_date is not null and amount > 0
+    group by vendor_name, amount, payment_date
+),
+steps as (
+    select *, month_number - lag(month_number) over series as step,
+        lag(contract_number) over series as contract_before
+    from days
+    window series as (partition by vendor_name, amount order by payment_date)
+),
+regular as (
+    select *, count(*) filter (where step = 1) over (
+        partition by vendor_name, amount order by payment_date
+        rows between 4 preceding and current row
+    ) = 5 as monthly
+    from steps
+)
+select vendor_name, amount, payment_date, contract_before
+from regular
+where monthly
+qualify row_number() over (partition by vendor_name order by hash(payment_date::text || ?)) = 1
+order by hash(vendor_name || ?), vendor_name
+"""
+REMOVE = """
+delete from int_chicago__payments
+where vendor_name = ? and amount = ? and payment_date >= ? and (? or payment_date <= ?)
+"""
 RECONCILED = """
 insert into chicago_contract_reconciliation by name
 select ? as contract_number, true as in_contracts_table, ? as award_held_to,
@@ -95,6 +129,64 @@ def plant_over_award(db: duckdb.DuckDBPyConnection, shape: str, row: tuple[Any, 
         values["document_number"] = key
         plant_payment(db, seed, key, **values, rolled_up_year=year)
     return [key for key, _, _ in payments[1:]]
+
+
+def plant_accrual(db: duckdb.DuckDBPyConnection, shape: str, row: tuple[Any, ...]) -> str:
+    """Remove a monthly bill (all later ones, for an ended contract); returns its month."""
+    vendor, amount, paid_on, contract = row
+    month = paid_on.strftime("%Y-%m")
+    first, last = paid_on.replace(day=1), accrual.dates(month)[0]
+    db.execute(REMOVE, [vendor, amount, first, shape == "ended", last])
+    if shape == "ended":
+        ends = "update int_chicago__contracts set last_ends_on = ? where contract_number = ?"
+        db.execute(ends, [first - timedelta(days=1), contract])
+    if shape == "drifting":
+        # A price rising a little each month: the series no longer holds one amount.
+        db.execute(
+            """update int_chicago__payments set amount = amount + 0.01 * extract('month' from
+            payment_date) + 0.12 * extract('year' from payment_date)
+            where vendor_name = ? and amount = ? and payment_date < ?""",
+            [vendor, amount, first],
+        )
+    return month
+
+
+def measure_accruals(warehouse: Path, per_shape: int, seed: int) -> dict[str, Any]:
+    """Found among removed bills, proposed among ended contracts, and the shape outside the rule."""
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder) / "planted.duckdb"
+        shutil.copyfile(warehouse, copy)
+        with duckdb.connect(str(copy)) as db:
+            rows = db.execute(MONTHLY_SEEDS, [str(seed), str(seed)]).fetchall()
+            # Only a contract can say a vendor ended, so ended plants take seeds with one first.
+            ended = [r for r in rows if r[3] is not None][:per_shape]
+            rest = [r for r in rows if r not in ended][: 2 * per_shape]
+            shapes = [("ended", r) for r in ended]
+            shapes += [(("missing", "drifting")[n % 2], r) for n, r in enumerate(rest)]
+            planted = [(shape, r[:2], plant_accrual(db, shape, r)) for shape, r in shapes]
+        months = {month for _, _, month in planted}
+        due = [d for m in months for d in missing_bill.due(copy, m)]
+
+    def proposed(shape: str, series: tuple[str, Decimal], month: str) -> bool:
+        # A drifting series has no one amount to match.
+        drifts = shape == "drifting"
+        return any(
+            (d.vendor, d.month) == (series[0], month) and (drifts or Decimal(d.amount) == series[1])
+            for d in due
+        )
+
+    counts = {
+        shape: (
+            sum(s == shape for s, _, _ in planted),
+            sum(p[0] == shape and proposed(*p) for p in planted),
+        )
+        for shape in ACCRUAL_SHAPES
+    }
+    return {
+        "found": score("missing_bill", *counts["missing"]),
+        "false_proposals": score("ended_contract", *counts["ended"]),
+        "outside_rule": score("drifting_amount", *counts["drifting"]),
+    }
 
 
 def score(rule: str, planted: int, found: int) -> dict[str, Any]:
@@ -157,7 +249,9 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("--per-shape", type=int, default=20, help="seeds per shape, at most")
     parser.add_argument("--seed", type=int, default=0, help="orders the seeds")
     args = parser.parse_args(argv)
-    print(json.dumps(measure(args.warehouse, args.per_shape, args.seed), indent=2))
+    found = measure(args.warehouse, args.per_shape, args.seed)
+    found["accrual"] = measure_accruals(args.warehouse, args.per_shape, args.seed)
+    print(json.dumps(found, indent=2))
     return 0
 
 

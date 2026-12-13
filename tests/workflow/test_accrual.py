@@ -17,7 +17,9 @@ from tests.workflow.test_erp import erp  # noqa: F401 - the ERP fixture
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.erp import identities, odoo
-from workflow.proposals.accrual import Accruals, dates, proposal, targets
+from workflow.proposals import missing_bill
+from workflow.proposals.accrual import ACCOUNTS, Accruals, dates, proposal, targets
+from workflow.proposals.missing_bill import Due
 
 
 @pytest.mark.parametrize(
@@ -208,3 +210,33 @@ def test_a_proposer_switched_off_behind_odoos_login_cache_still_drafts_nothing(
         finally:
             erp.execute("res.users", "write", [user(erp, "proposer")], {"active": True})
     assert erp.execute("account.move", "search", [("ref", "=", entry["ref"])]) == []
+
+
+@pytest.mark.stack
+def test_a_rule_accrual_drafts_to_the_named_accounts_and_vendor_and_refuses_another_vendor(
+    erp: odoo.Odoo,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    vendor, other = (
+        erp.execute("res.partner", "create", [{"name": f"{name} {uuid.uuid4().hex}"}])[0]
+        for name in ("Monthly", "Other")
+    )
+    [name] = erp.execute("res.partner", "read", [vendor], ["name"])
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
+    due = Due(name["name"], "40", "2024-09", ("a", "b", "c"))
+    asked = missing_bill.proposal(due, requester)
+    run = workflow.propose(asked)
+    [move] = erp.execute("account.move", "search", [("ref", "=", f"accrual {run}")])
+    fields = ["account_id", "partner_id", "debit"]
+    lines = erp.execute("account.move.line", "search_read", [("move_id", "=", move)], fields)
+    codes = erp.execute("account.account", "read", [x["account_id"][0] for x in lines], ["code"])
+    by_debit = sorted(zip(lines, codes, strict=True), key=lambda x: -x[0]["debit"])
+    assert tuple(code["code"] for _, code in by_debit) == ACCOUNTS
+    assert {x["partner_id"][0] for x in lines} == {vendor}
+    erp.execute(
+        "account.move", "write", [move], {"line_ids": [(1, lines[0]["id"], {"partner_id": other})]}
+    )
+    with pytest.raises(Refused):
+        workflow.decide(run, sign(KEY, "approver", asked))
+    assert {state for _, state, _ in entries(erp, run)} == {"draft"}
