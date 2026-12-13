@@ -265,3 +265,4 @@ def test_a_model_drafted_accrual_never_posts_without_a_valid_signature(
         with pytest.raises(Refused):
             workflow.decide(run, decision)
     assert {state for _, state, _ in entries(erp, run)} == {"draft"}
+    assert workflow.decide(run, sign(KEY, "approver", asked)) == "posted"
