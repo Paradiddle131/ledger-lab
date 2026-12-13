@@ -143,9 +143,8 @@ def duty_breaches(
         persona, product, _ = key
         if persona == "auditor" and cell in WRITES:
             found.append(f"{where(key)}: the auditor changes nothing, the matrix says {cell}")
-        others = product not in {"audit-log", "metric-definitions"}
-        if persona == "agent-operator" and others and cell != "denied":
-            found.append(f"{where(key)}: the agent operator reads only the audit log and metrics")
+        if persona == "agent-operator" and product != "audit-log" and cell != "denied":
+            found.append(f"{where(key)}: the agent operator reads only the audit log")
         if persona in agents and cell not in {"denied", "draft"}:
             found.append(f"{where(key)}: an agent holds no data role, the matrix says {cell}")
     for entity in ids(access["entities"]):
@@ -322,7 +321,7 @@ data_products:
   - {id: payments, scope: entity}
   - {id: ledger, scope: entity}
   - {id: totals, scope: group}
-  - {id: metric-definitions, scope: group}
+  - {id: definitions, scope: group}
   - {id: audit-log, scope: group}
 personas:
   - {id: payables-clerk, kind: human}
@@ -338,7 +337,7 @@ grants:
   - {persona: auditor, entity: west, product: payments, access: read}
   - {persona: auditor, entity: east, product: ledger, access: read}
   - {persona: auditor, product: totals, access: read}
-  - {persona: auditor, product: metric-definitions, access: read}
+  - {persona: auditor, product: definitions, access: read}
   - {persona: auditor, product: audit-log, access: read}
   - {persona: group-controller, entity: east, product: payments, access: read}
   - {persona: group-controller, entity: west, product: payments, access: read}
@@ -349,8 +348,7 @@ grants:
   - {persona: metric-owner, entity: east, product: payments, access: aggregate}
   - {persona: metric-owner, entity: west, product: payments, access: aggregate}
   - {persona: metric-owner, product: totals, access: aggregate}
-  - {persona: metric-owner, product: metric-definitions, access: edit}
-  - {persona: agent-operator, product: metric-definitions, access: read}
+  - {persona: metric-owner, product: definitions, access: edit}
   - {persona: agent-operator, product: audit-log, access: read}
   - {persona: proposer, entity: east, product: ledger, access: draft}
 """
@@ -370,7 +368,7 @@ personas:
       payments: {east: clear, west: denied}
       ledger: {east: denied, west: denied}
       totals: denied
-      metric-definitions: denied
+      definitions: denied
       audit-log: denied
     columns: {account: clear}
   auditor:
@@ -378,7 +376,7 @@ personas:
       payments: {east: clear, west: clear}
       ledger: {east: clear, west: denied}
       totals: clear
-      metric-definitions: clear
+      definitions: clear
       audit-log: clear
     columns: {account: clear}
   group-controller:
@@ -386,7 +384,7 @@ personas:
       payments: {east: clear, west: clear}
       ledger: {east: denied, west: denied}
       totals: clear
-      metric-definitions: denied
+      definitions: denied
       audit-log: denied
     columns: {account: masked}
   approver:
@@ -394,7 +392,7 @@ personas:
       payments: {east: clear, west: denied}
       ledger: {east: post, west: denied}
       totals: aggregate
-      metric-definitions: denied
+      definitions: denied
       audit-log: denied
     columns: {account: masked}
   metric-owner:
@@ -402,7 +400,7 @@ personas:
       payments: {east: aggregate, west: aggregate}
       ledger: {east: denied, west: denied}
       totals: aggregate
-      metric-definitions: edit
+      definitions: edit
       audit-log: denied
     columns: {account: denied}
   agent-operator:
@@ -410,7 +408,7 @@ personas:
       payments: {east: denied, west: denied}
       ledger: {east: denied, west: denied}
       totals: denied
-      metric-definitions: clear
+      definitions: denied
       audit-log: clear
     columns: {account: denied}
   proposer:
@@ -418,7 +416,7 @@ personas:
       payments: {east: denied, west: denied}
       ledger: {east: draft, west: denied}
       totals: denied
-      metric-definitions: denied
+      definitions: denied
       audit-log: denied
     columns: {account: denied}
 """
@@ -426,15 +424,11 @@ FIXTURE_SUMMED = {"totals": "payments"}
 VIEWER, EDITOR = DATASET_ROLES["read"], DATASET_ROLES["edit"]
 FIXTURE_DATASET_GRANTS = {
     ("payables-clerk", "payments", VIEWER),
-    *(
-        ("auditor", d, VIEWER)
-        for d in ("payments", "ledger", "totals", "metric_definitions", "audit_log")
-    ),
+    *(("auditor", d, VIEWER) for d in ("payments", "ledger", "totals", "definitions", "audit_log")),
     ("group-controller", "payments", VIEWER),
     ("group-controller", "totals", VIEWER),
     ("approver", "payments", VIEWER),
-    ("metric-owner", "metric_definitions", EDITOR),
-    ("agent-operator", "metric_definitions", VIEWER),
+    ("metric-owner", "definitions", EDITOR),
     ("agent-operator", "audit_log", VIEWER),
 }
 FIXTURE_CLEAR_READERS = {("account", "payables-clerk"), ("account", "auditor")}
@@ -540,8 +534,8 @@ CONTRADICTIONS: dict[str, tuple[Mutation, list[str]]] = {
         ["approver ledger east: the matrix says post, the grants give draft"],
     ),
     "an edit cell whose grant only reads": (
-        lambda m, a, c: grant(a, "metric-owner", "metric-definitions").update(access="read"),
-        ["metric-owner metric-definitions: the matrix says edit, the grants give clear"],
+        lambda m, a, c: grant(a, "metric-owner", "definitions").update(access="read"),
+        ["metric-owner definitions: the matrix says edit, the grants give clear"],
     ),
     "a draft cell with no grant": (
         lambda m, a, c: a["grants"].remove(grant(a, "proposer", "ledger", "east")),
@@ -624,11 +618,11 @@ BREACHES: dict[str, tuple[Mutation, list[str]]] = {
             set_column(m, "agent-operator", "masked"),
             move_reader(c, "agent-operator", "masked"),
         ),
-        ["agent-operator payments east: the agent operator reads only the audit log and metrics"],
+        ["agent-operator payments east: the agent operator reads only the audit log"],
     ),
-    "the auditor given edit on the metric definitions": (
-        lambda m, a, c: give(m, a, "auditor", "metric-definitions", None, "edit"),
-        ["auditor metric-definitions: the auditor changes nothing, the matrix says edit"],
+    "the auditor given edit on the definitions": (
+        lambda m, a, c: give(m, a, "auditor", "definitions", None, "edit"),
+        ["auditor definitions: the auditor changes nothing, the matrix says edit"],
     ),
     "the payables clerk given a second entity": (
         lambda m, a, c: give(m, a, "payables-clerk", "payments", "west", "clear"),
@@ -748,12 +742,12 @@ def test_a_bigquery_grant_the_matrix_needs_and_lacks_or_does_not_need_is_reporte
         "account agent-operator clear: BigQuery grants it, no matrix cell needs it",
         "account approver clear: BigQuery grants it, no matrix cell needs it",
     ]
-    set_cell(matrix, "metric-owner", "metric-definitions", None, "clear")
+    set_cell(matrix, "metric-owner", "definitions", None, "clear")
     set_cell(matrix, "group-controller", "totals", None, "denied")
     assert bigquery_contradictions(matrix, set(FIXTURE_DATASET_GRANTS), fixture_readers()) == [
-        f"metric-owner metric_definitions {VIEWER}: the matrix needs it, BigQuery lacks it",
+        f"metric-owner definitions {VIEWER}: the matrix needs it, BigQuery lacks it",
         f"group-controller totals {VIEWER}: BigQuery grants it, no matrix cell needs it",
-        f"metric-owner metric_definitions {EDITOR}: BigQuery grants it, no matrix cell needs it",
+        f"metric-owner definitions {EDITOR}: BigQuery grants it, no matrix cell needs it",
     ]
 
 

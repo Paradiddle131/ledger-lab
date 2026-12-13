@@ -92,7 +92,7 @@ conflicts:
     not_checkable: No grant creates or pays a vendor. Vendors arrive with the landed public records, the approver's post grant only merges active vendors with bills, none a user or a company, and the payables clerk reads the payments its duty processes.
   - id: make-and-deploy-change
     duties: [make change, deploy change]
-    not_checkable: Editing the metric definitions is a grant, but deploying a change is merging it and applying platform/gcp, rights on the repository and the project that no catalogue records.
+    not_checkable: Metric definitions live in `semantics/` and the catalog glossary, so making a change and deploying it are merging it and applying platform/gcp, rights on the repository and the project that no catalogue records.
   - id: administer-access-and-run-transactions
     duties: [administer access, run transactions]
     not_checkable: Drafting and posting entries are grants, but administering access is changing the catalogues and applying them, which no catalogue records; no persona holds it, and the agent account's row-policy grantees and its tokens for every persona are shown in its section instead.
