@@ -7,7 +7,7 @@ with same_payment as (
     group by document_number, amount, payment_date, rolled_up_year, contract_number, vendor_name
     having
         sum(case when repeat_kind = 'rolled_up_itemised' then 1 else 0 end) = 0
-        and sum(case when repeat_kind = 'without_department_other_name' then 1 else 0 end) = 0
+        and sum(case when repeat_kind like '%other_name%' then 1 else 0 end) = 0
 ),
 
 other_name as (
@@ -17,7 +17,7 @@ other_name as (
     from {{ ref('int_chicago__payments') }}
     group by document_number, amount, payment_date, rolled_up_year, contract_number
     having
-        sum(case when repeat_kind = 'without_department_other_name' then 1 else 0 end) > 0
+        sum(case when repeat_kind like '%other_name%' then 1 else 0 end) > 0
         and sum(case when repeat_kind = 'rolled_up_itemised' then 1 else 0 end) = 0
 ),
 
