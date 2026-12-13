@@ -51,56 +51,56 @@
    reason: "same voucher paid again in full on a later date"}
 - {payment: "d61c10ce", rule: same_reference, label: wrong,
    reason: "lines of one voucher paid in parts the same day"}
-- {payment: "6a0a2609", rule: same_amount_close_dates, label: wrong,
-   reason: "routine recurring charge of a similar size"}
-- {payment: "775c2dbb", rule: same_amount_close_dates, label: wrong,
-   reason: "routine recurring charge of a similar size"}
-- {payment: "7daab144", rule: same_amount_close_dates, label: right,
-   reason: "same voucher paid again"}
-- {payment: "e2b7c3da", rule: same_amount_close_dates, label: wrong,
-   reason: "routine recurring charge of a similar size"}
-- {payment: "bdf71d07", rule: same_amount_close_dates, label: right,
-   reason: "lone same-day repeat of the same bill"}
-- {payment: "e320e138", rule: same_amount_close_dates, label: wrong,
-   reason: "unit price paid often"}
-- {payment: "9abb195a", rule: same_amount_close_dates, label: wrong,
-   reason: "routine recurring charge of a similar size"}
-- {payment: "bea4c6ad", rule: same_amount_close_dates, label: wrong,
-   reason: "batch of separate equal payments on one day"}
-- {payment: "6b82c495", rule: same_amount_close_dates, label: wrong,
-   reason: "unit price paid often"}
-- {payment: "bc8ac3b0", rule: same_amount_close_dates, label: wrong,
-   reason: "unit price paid often"}
-- {payment: "c844e4c7", rule: same_amount_close_dates, label: wrong,
-   reason: "unit price paid often"}
-- {payment: "d61e1aca", rule: same_amount_close_dates, label: wrong,
-   reason: "unit price paid often"}
-- {payment: "51c461b5", rule: same_amount_close_dates, label: right,
-   reason: "odd amount repeated at once among varied bills"}
-- {payment: "11114166", rule: same_amount_close_dates, label: wrong,
-   reason: "batch of separate equal payments on one day"}
-- {payment: "4342feda", rule: same_amount_close_dates, label: wrong,
-   reason: "routine recurring charge of a similar size"}
-- {payment: "67204994", rule: same_amount_close_dates, label: wrong,
-   reason: "routine recurring charge of a similar size"}
-- {payment: "dd5f16a7", rule: same_amount_close_dates, label: wrong,
-   reason: "batch of separate equal payments on one day"}
-- {payment: "dbaa4bc4", rule: same_amount_close_dates, label: wrong,
-   reason: "unit price paid often"}
-- {payment: "6ecc32da", rule: same_amount_close_dates, label: right,
-   reason: "lone same-day repeat of the same bill"}
-- {payment: "1f3e1d54", rule: same_amount_close_dates, label: right,
-   reason: "odd amount repeated at once among varied bills"}
-- {payment: "fe02bedd", rule: same_amount_close_dates, label: wrong,
-   reason: "batch of separate equal payments on one day"}
-- {payment: "8bf73e69", rule: same_amount_close_dates, label: wrong,
-   reason: "unit price paid often"}
-- {payment: "1c790eb8", rule: same_amount_close_dates, label: right,
-   reason: "odd amount repeated at once among varied bills"}
-- {payment: "5c3d9728", rule: same_amount_close_dates, label: right,
-   reason: "odd amount repeated within days off its usual cadence"}
-- {payment: "11c1de10", rule: same_amount_close_dates, label: wrong,
-   reason: "unit price paid often"}
+- {payment: "9f17da19", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often under the same contract"}
+- {payment: "b2d4e10f", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often under the same contract"}
+- {payment: "bb9d47f2", rule: same_amount_close_dates, label: wrong,
+   reason: "batch of separate bills of the same size"}
+- {payment: "e7b59657", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of the same size"}
+- {payment: "a18eec94", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often under the same contract"}
+- {payment: "7a7bd5ea", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often under the same contract"}
+- {payment: "1b075eb2", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of the same size"}
+- {payment: "64a52918", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of the same size"}
+- {payment: "9aa319f7", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of the same size"}
+- {payment: "a67139c5", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of the same size"}
+- {payment: "2e45e994", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often under the same contract"}
+- {payment: "d19f0a8f", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often under the same contract"}
+- {payment: "2a1d11ff", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often under the same contract"}
+- {payment: "8a6daf69", rule: same_amount_close_dates, label: wrong,
+   reason: "batch of separate bills of the same size"}
+- {payment: "1c5f6076", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of the same size"}
+- {payment: "fe6ac38d", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of the same size"}
+- {payment: "57b9dc2d", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often under the same contract"}
+- {payment: "a4c699a5", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of the same size"}
+- {payment: "ab8d519e", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of the same size"}
+- {payment: "7ed28630", rule: same_amount_close_dates, label: right,
+   reason: "same bill entered again on a separate voucher"}
+- {payment: "01ebfde1", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of the same size"}
+- {payment: "a62640ff", rule: same_amount_close_dates, label: right,
+   reason: "same bill entered again on a separate voucher"}
+- {payment: "22bf0ae9", rule: same_amount_close_dates, label: right,
+   reason: "same bill entered again on a separate voucher"}
+- {payment: "e638e5ca", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of the same size"}
+- {payment: "eace29ae", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often under the same contract"}
 - {payment: "d8de0920", rule: over_award, label: right,
    reason: "the row the City lumps several years into is over every recorded award revision"}
 - {payment: "21e69bea", rule: over_award, label: right,

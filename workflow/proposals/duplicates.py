@@ -2,8 +2,8 @@
 
 `flags` pairs a vendor's payments by `same_reference` (one voucher, amounts within
 `REFERENCE_TOLERANCE` plus half a cent) or `same_amount_close_dates` (one amount within
-`CLOSE_DAYS`, skipped on a cadence: `CADENCE_DATES` dates with the pair half the usual gap
-apart, or that many days paid twice). `is_repeat` rows are left out."""
+`CLOSE_DAYS`, off its cadence: `CADENCE_DATES` dates, the pair `CADENCE_SHARE` of the usual gap
+apart, or that many other days paid twice). Repeats are left out."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -15,6 +15,7 @@ import duckdb
 CLOSE_DAYS = 30
 REFERENCE_TOLERANCE = 0.01
 CADENCE_DATES = 3
+CADENCE_SHARE = 0.75
 RULES = ("same_reference", "same_amount_close_dates")
 PAIRS = """
 with payments as (
@@ -58,16 +59,21 @@ pairs as (
             and date_diff('day', first.payment_date, later.payment_date) <= ?
             and not coalesce(
                 c.dates >= ?
-                and date_diff('day', first.payment_date, later.payment_date) >= c.usual_gap / 2,
+                and date_diff('day', first.payment_date, later.payment_date)
+                    >= c.usual_gap * ?,
                 false
             )
-            and c.busy_days < ?, false
+            -- The pair's own day is left out, so repeats cannot hide themselves.
+            and c.busy_days - (later_day.payments > 1)::int < ?, false
         ) as same_amount_close_dates
     from payments as first
     join payments as later
         on first.vendor_name = later.vendor_name
         and (first.payment_date, first.payment_key) < (later.payment_date, later.payment_key)
     left join cadence as c on c.vendor_name = later.vendor_name and c.amount = later.amount
+    left join days as later_day
+        on later_day.vendor_name = later.vendor_name and later_day.amount = later.amount
+        and later_day.payment_date = later.payment_date
 )
 select * from pairs
 where same_reference or same_amount_close_dates
@@ -89,7 +95,7 @@ def flags(warehouse: Path) -> list[Flag]:
     """One flag per payment: every earlier payment it matches, and every rule that matched."""
     with duckdb.connect(str(warehouse), read_only=True) as db:
         rows = db.execute(
-            PAIRS, [REFERENCE_TOLERANCE, CLOSE_DAYS, CADENCE_DATES, CADENCE_DATES]
+            PAIRS, [REFERENCE_TOLERANCE, CLOSE_DAYS, CADENCE_DATES, CADENCE_SHARE, CADENCE_DATES]
         ).fetchall()
     found: dict[str, Flag] = {}
     for first, later, vendor, amount, paid_on, *hits in rows:
