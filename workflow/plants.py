@@ -160,37 +160,42 @@ def plant_accrual(
     return month, keys
 
 
+def plant_accruals(
+    db: duckdb.DuckDBPyConnection, per_shape: int, seed: int
+) -> list[tuple[str, tuple[Any, ...], str, set[str]]]:
+    """Each plant's shape, seed row (vendor, amount, date, contract), month and earlier keys."""
+    rows = db.execute(MONTHLY_SEEDS, [str(seed), str(seed)]).fetchall()
+    # Only a contract can say a vendor ended, so ended plants take seeds with one first.
+    ended = [r for r in rows if r[3] is not None][:per_shape]
+    rest = [r for r in rows if r not in ended][: 2 * per_shape]
+    shapes = [("ended", r) for r in ended]
+    shapes += [(("missing", "drifting")[n % 2], r) for n, r in enumerate(rest)]
+    return [(shape, r, *plant_accrual(db, shape, r)) for shape, r in shapes]
+
+
+def accrual_scores(name: str, hits: list[tuple[str, bool]]) -> dict[str, Any]:
+    """Found among removed bills, proposed among ended contracts, and the shape outside reach."""
+    counts = {shape: [hit for s, hit in hits if s == shape] for shape in ACCRUAL_SHAPES}
+    return {
+        "found": score(name, len(counts["missing"]), sum(counts["missing"])),
+        "false_proposals": score("ended_contract", len(counts["ended"]), sum(counts["ended"])),
+        "outside_rule": score("drifting_amount", len(counts["drifting"]), sum(counts["drifting"])),
+    }
+
+
 def measure_accruals(warehouse: Path, per_shape: int, seed: int) -> dict[str, Any]:
-    """Found among removed bills, proposed among ended contracts, and the shape outside the rule."""
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder) / "planted.duckdb"
         shutil.copyfile(warehouse, copy)
         with duckdb.connect(str(copy)) as db:
-            rows = db.execute(MONTHLY_SEEDS, [str(seed), str(seed)]).fetchall()
-            # Only a contract can say a vendor ended, so ended plants take seeds with one first.
-            ended = [r for r in rows if r[3] is not None][:per_shape]
-            rest = [r for r in rows if r not in ended][: 2 * per_shape]
-            shapes = [("ended", r) for r in ended]
-            shapes += [(("missing", "drifting")[n % 2], r) for n, r in enumerate(rest)]
-            planted = [(shape, *plant_accrual(db, shape, r)) for shape, r in shapes]
-        months = {month for _, month, _ in planted}
+            planted = plant_accruals(db, per_shape, seed)
+        months = {month for _, _, month, _ in planted}
         due = [d for m in months for d in missing_bill.due(copy, m)]
-
-    def proposed(shape: str, month: str, keys: set[str]) -> bool:
-        return any(d.month == month and keys.intersection(d.bills) for d in due)
-
-    counts = {
-        shape: (
-            sum(s == shape for s, _, _ in planted),
-            sum(p[0] == shape and proposed(*p) for p in planted),
-        )
-        for shape in ACCRUAL_SHAPES
-    }
-    return {
-        "found": score("missing_bill", *counts["missing"]),
-        "false_proposals": score("ended_contract", *counts["ended"]),
-        "outside_rule": score("drifting_amount", *counts["drifting"]),
-    }
+    hits = [
+        (shape, any(d.month == month and keys.intersection(d.bills) for d in due))
+        for shape, _, month, keys in planted
+    ]
+    return accrual_scores("missing_bill", hits)
 
 
 def score(rule: str, planted: int, found: int) -> dict[str, Any]:

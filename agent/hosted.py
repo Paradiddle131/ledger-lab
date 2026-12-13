@@ -124,11 +124,15 @@ class HostedModel:
                 method, url, headers=self._headers, follow_redirects=False, **kwargs
             )
 
-    def _complete(self, prompt: str) -> str:
+    def complete(self, prompt: str, system: str) -> str:
+        """One completion under `system`, checked as the agent's own are."""
+        return self._complete(prompt, system)
+
+    def _complete(self, prompt: str, system: str = SYSTEM) -> str:
         body = {
             "model": self.model_id,
             "messages": [
-                {"role": "system", "content": SYSTEM},
+                {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
             ],
             "temperature": TEMPERATURE,

@@ -15,10 +15,10 @@ def books(tmp_path: Path, *rows: tuple[str, str, str, bool, str | None]) -> Path
         db.execute(
             "create table int_chicago__payments (payment_key varchar, vendor_name varchar,"
             " amount decimal(18, 2), payment_date date, contract_number varchar,"
-            " vendor_is_hashed boolean, is_repeat boolean default false)"
+            " vendor_is_hashed boolean, is_repeat boolean default false, department_name varchar)"
         )
         db.executemany(
-            "insert into int_chicago__payments values (?, ?, ?, ?, ?, ?, false)",
+            "insert into int_chicago__payments values (?, ?, ?, ?, ?, ?, false, 'V')",
             [(f"{v}-{d}", v, a, d, c, h) for v, a, d, h, c in rows],
         )
         db.execute(

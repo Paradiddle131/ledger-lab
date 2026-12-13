@@ -17,8 +17,9 @@ from tests.workflow.test_erp import erp  # noqa: F401 - the ERP fixture
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.erp import identities, odoo
-from workflow.proposals import missing_bill
+from workflow.proposals import drafted, missing_bill
 from workflow.proposals.accrual import ACCOUNTS, Accruals, dates, proposal, targets
+from workflow.proposals.drafted import Draft
 from workflow.proposals.missing_bill import Due
 
 
@@ -245,3 +246,23 @@ def test_a_rule_accrual_posts_to_the_named_accounts_and_vendor_unless_either_mov
     with pytest.raises(Refused):
         workflow.decide(run, sign(KEY, "approver", asked))
     assert {state for _, state, _ in entries(erp, run)} == {"draft"}
+
+
+@pytest.mark.stack
+def test_a_model_drafted_accrual_never_posts_without_a_valid_signature(
+    erp: odoo.Odoo,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    [vendor] = erp.execute("res.partner", "create", [{"name": f"Drafted {uuid.uuid4().hex}"}])
+    [name] = erp.execute("res.partner", "read", [vendor], ["name"])
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
+    draft = Draft(name["name"], "2024-10", True, "40", ("a", "b"))
+    asked = drafted.proposal(draft, ("a1", "b1"), requester)
+    run = workflow.propose(asked)
+    other = asked | {"amount": "4000"}
+    for decision in (Decision("approver", True), sign(KEY, "approver", other)):
+        with pytest.raises(Refused):
+            workflow.decide(run, decision)
+    assert {state for _, state, _ in entries(erp, run)} == {"draft"}
+    assert workflow.decide(run, sign(KEY, "approver", asked)) == "posted"
