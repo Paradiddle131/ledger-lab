@@ -13,8 +13,8 @@ from workflow.approval import Refused
 from workflow.erp import identities
 from workflow.erp.odoo import Odoo
 
-# Debit the expense, credit what is owed; the reversal swaps them.
-ACCOUNTS = ("expense", "liability_current")
+# Debit expenses, credit bills to receive; the reversal swaps them.
+ACCOUNTS = ("600000", "211100")
 LOCKS = ["fiscalyear_lock_date", "hard_lock_date"]
 
 
@@ -49,9 +49,9 @@ def _line(line: Mapping[str, Any]) -> Line:
 def targets(erp: Odoo) -> tuple[int, int, int]:
     """The general journal and the debit and credit accounts an accrual is drafted to."""
     [journal] = erp.execute("account.journal", "search", [("type", "=", "general")], limit=1)
-    kinds = [("account_type", "in", list(ACCOUNTS))]
-    found = erp.execute("account.account", "search_read", kinds, fields=["account_type"])
-    debit, credit = ({a["account_type"]: a["id"] for a in found}[kind] for kind in ACCOUNTS)
+    codes = [("code", "in", list(ACCOUNTS))]
+    found = erp.execute("account.account", "search_read", codes, fields=["code"])
+    debit, credit = ({a["code"]: a["id"] for a in found}[code] for code in ACCOUNTS)
     return journal, debit, credit
 
 

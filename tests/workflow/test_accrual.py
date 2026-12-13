@@ -34,17 +34,17 @@ def test_an_accrual_falls_on_its_months_end_and_reverses_on_the_next_months_firs
 
 
 def entries(admin: odoo.Odoo, run: str) -> list[tuple[str, str, dict[str, float]]]:
-    """The run's accrual and reversal: date, state and each account kind's debit less credit."""
+    """The run's accrual and reversal: date, state and each account's debit less credit."""
     found = []
     for ref in (f"accrual {run}", f"accrual {run} reversal"):
         [move] = admin.execute(
             "account.move", "search_read", [("ref", "=", ref)], ["date", "state"]
         )
-        fields = ["account_type", "debit", "credit"]
+        fields = ["account_id", "debit", "credit"]
         lines = admin.execute(
             "account.move.line", "search_read", [("move_id", "=", move["id"])], fields
         )
-        net = {x["account_type"]: x["debit"] - x["credit"] for x in lines}
+        net = {x["account_id"][1]: x["debit"] - x["credit"] for x in lines}
         found.append((move["date"], move["state"], net))
     return found
 
@@ -113,8 +113,8 @@ def test_only_an_approved_accrual_posts_with_its_reversal_next_month(
     ledger = accruals(erp)
     workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
     requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
-    booked = {"expense": 1250.0, "liability_current": -1250.0}
-    reversal = {"expense": -1250.0, "liability_current": 1250.0}
+    booked = {"600000 Expenses": 1250.0, "211100 Bills to receive": -1250.0}
+    reversal = {"600000 Expenses": -1250.0, "211100 Bills to receive": 1250.0}
 
     rejected = proposal(requester, "2024-06", Decimal("1250.00"), "audit fieldwork")
     run = workflow.propose(rejected)
