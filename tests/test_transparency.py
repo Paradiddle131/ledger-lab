@@ -48,7 +48,7 @@ def test_the_data_agent_names_the_products_its_verified_queries_read(
     tables = set(re.findall(r"\b(?:from|join)\s+(\w+)", queries))
     owner = {t: p["id"] for p in personas["data_products"] for t in p.get("tables", [])}
     assert tables <= set(owner)
-    assert named(records, "data-agent") == {owner[t] for t in tables} | {"metric-definitions"}
+    assert named(records, "data-agent") == {owner[t] for t in tables}
 
 
 def test_the_data_agent_changes_nothing(records: dict[str, Any]) -> None:

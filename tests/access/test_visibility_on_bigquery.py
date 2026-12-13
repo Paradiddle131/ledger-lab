@@ -148,7 +148,7 @@ def test_the_live_tally_is_the_landed_builds_with_the_invented_cells_left() -> N
     counted = Counter[str]()
     for kinds in proven.values():
         counted.update(kinds)
-    assert sum(n for k, n in counted.items() if k.endswith("left to the local engine")) == 81
+    assert sum(n for k, n in counted.items() if k.endswith("left to the local engine")) == 71
     assert sum(n for k, n in counted.items() if not k.endswith("left to the local engine")) == 39
 
 

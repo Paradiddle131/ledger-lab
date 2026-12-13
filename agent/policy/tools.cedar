@@ -4,7 +4,7 @@
 
 // Running a governed metric's query is permitted to the personas of access/personas.yaml that hold
 // a read or aggregate grant on a data product holding figures (payments, ledger, group totals);
-// the metric definitions and the audit log hold none, so a grant on them alone does not count.
+// the audit log holds none, so a grant on it alone does not count.
 // Which rows a query returns is the warehouse's grants' business, not this policy's.
 // tests/agent/test_tool_policy.py holds this list equal to the one the catalogue gives.
 @id("run-metric-query")

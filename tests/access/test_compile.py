@@ -747,7 +747,6 @@ def test_an_all_entity_table_without_an_entity_column_is_refused(
 def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
     access: Doc, columns: Doc, aggregates: Doc, warehouse: Path, tmp_path: Path
 ) -> None:
-    # Invented: the ledger, metric definitions and audit log as tables in a copy.
     source = tmp_path / "invented.duckdb"
     with duckdb.connect(str(source)) as db:
         db.execute(f"attach '{warehouse}' as sample (read_only)")
@@ -759,12 +758,10 @@ def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
         entities = [e["id"] for e in access["entities"]]
         db.execute("create or replace table ledger (entity_id varchar, entry varchar)")
         db.executemany("insert into ledger values (?, 'invented')", [[e] for e in entities])
-        db.execute("create table metric_definitions as select 'invented' as metric")
         db.execute("create table audit_log as select 'invented' as answer")
     catalogue = copy.deepcopy(access)
     invented = {
         "ledger": "ledger",
-        "metric-definitions": "metric_definitions",
         "audit-log": "audit_log",
     }
     for product in catalogue["data_products"]:
@@ -780,10 +777,9 @@ def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
             and g["access"] in {"read", "edit"}
         }
 
-    # Invented: one purpose per invented product, for its row readers.
+    # Invented: a purpose per product, for its row readers.
     whole = {
         "ledger": ["entity_id", "entry"],
-        "metric_definitions": ["metric"],
         "audit_log": ["answer"],
     }
     wider = copy.deepcopy(PURPOSES)
@@ -823,8 +819,6 @@ def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
     for persona, (ledger, audit) in expected.items():
         assert reads(persona, "ledger") == ledger, persona
         assert bool(reads(persona, "audit-log")) == audit, persona
-    readers = {g["persona"] for g in access["grants"] if g["product"] == "metric-definitions"}
-    assert readers == {p["id"] for p in access["personas"]} - {"proposer"}
 
 
 def escapes(warehouse: Path, data_file: Path) -> list[str]:
