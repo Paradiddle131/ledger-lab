@@ -1,8 +1,9 @@
-"""Likely duplicate payments, each a proposal to hold the later one for review.
+"""Likely duplicate payments, each a proposal to hold the later one.
 
 `flags` pairs a vendor's payments by `same_reference` (one voucher, amounts within
-`REFERENCE_TOLERANCE` plus half a cent of rounding) or `same_amount_close_dates` (one amount
-within `CLOSE_DAYS`). Rows marked `is_repeat` are left out: the warehouse counts them once."""
+`REFERENCE_TOLERANCE` plus half a cent) or `same_amount_close_dates` (one amount within
+`CLOSE_DAYS`; on a cadence, only an extra payment; not a unit price paid twice a day on enough
+other dates). Repeats are left out."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -13,12 +14,38 @@ import duckdb
 
 CLOSE_DAYS = 30
 REFERENCE_TOLERANCE = 0.01
+CADENCE_DATES = 3
+CADENCE_GAPS = 3
+EXTRA_GAPS = 1.5
+TAIL_SHARE = 0.75
+BUSY_SHARE = 0.5
+UNIT_GAP = 14
 RULES = ("same_reference", "same_amount_close_dates")
 PAIRS = """
 with payments as (
     select payment_key, vendor_name, amount, payment_date, document_number
     from int_chicago__payments
     where not is_repeat
+),
+days as (
+    select vendor_name, amount, payment_date, count(*) as payments
+    from payments
+    group by vendor_name, amount, payment_date
+),
+gaps as (
+    select *,
+        date_diff('day', lag(payment_date) over series, payment_date) as gap,
+        date_diff('day', payment_date, lead(payment_date) over series) as next_gap
+    from days
+    window series as (partition by vendor_name, amount order by payment_date)
+),
+cadence as (
+    select vendor_name, amount, count(*) as dates, median(gap) as usual_gap,
+        count(*) filter (where payments > 1) as busy_days,
+        date_diff('day', min(payment_date), max(payment_date)) >= ? * median(gap) as steady
+    from gaps
+    group by vendor_name, amount
+    having count(*) >= ?
 ),
 pairs as (
     select
@@ -36,12 +63,34 @@ pairs as (
         ) as same_reference,
         coalesce(
             first.amount = later.amount
-            and date_diff('day', first.payment_date, later.payment_date) <= ?, false
+            and date_diff('day', first.payment_date, later.payment_date) <= ?
+            -- On a cadence, an extra payment sits nearer its last one, between two a period apart.
+            -- The latest payment is extra under `TAIL_SHARE` of a usual gap after its last.
+            and coalesce(
+                not c.steady
+                or first.payment_date = later.payment_date
+                or later_day.gap <= coalesce(later_day.next_gap, later_day.gap)
+                and later_day.gap
+                    + least(coalesce(later_day.next_gap, c.usual_gap * ?), c.usual_gap)
+                    < c.usual_gap * ?,
+                true
+            )
+            -- The pair's own day is left out, so repeats cannot hide themselves.
+            and not coalesce(
+                c.busy_days - (later_day.payments > 1)::int
+                    >= greatest(?, if(c.usual_gap < ?, 0, ? * (c.dates - 1))),
+                false
+            ),
+            false
         ) as same_amount_close_dates
     from payments as first
     join payments as later
         on first.vendor_name = later.vendor_name
         and (first.payment_date, first.payment_key) < (later.payment_date, later.payment_key)
+    left join cadence as c on c.vendor_name = later.vendor_name and c.amount = later.amount
+    left join gaps as later_day
+        on later_day.vendor_name = later.vendor_name and later_day.amount = later.amount
+        and later_day.payment_date = later.payment_date
 )
 select * from pairs
 where same_reference or same_amount_close_dates
@@ -62,7 +111,11 @@ class Flag:
 def flags(warehouse: Path) -> list[Flag]:
     """One flag per payment: every earlier payment it matches, and every rule that matched."""
     with duckdb.connect(str(warehouse), read_only=True) as db:
-        rows = db.execute(PAIRS, [REFERENCE_TOLERANCE, CLOSE_DAYS]).fetchall()
+        rows = db.execute(
+            PAIRS,
+            [CADENCE_GAPS, CADENCE_DATES, REFERENCE_TOLERANCE, CLOSE_DAYS]
+            + [EXTRA_GAPS - TAIL_SHARE, EXTRA_GAPS, CADENCE_DATES, UNIT_GAP, BUSY_SHARE],
+        ).fetchall()
     found: dict[str, Flag] = {}
     for first, later, vendor, amount, paid_on, *hits in rows:
         rules = {rule for rule, hit in zip(RULES, hits, strict=True) if hit}

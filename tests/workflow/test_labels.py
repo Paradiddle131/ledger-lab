@@ -1,12 +1,15 @@
 """Hand labels of real flags (`workflow/labels.py`), checked against the landing when landed."""
 
+import shutil
 from pathlib import Path
 
+import duckdb
 import pytest
 
 from ingest.fetch import landing_path
 from tests.models.dbt_build import built
 from workflow.labels import RULES, draw, flagged, read, report
+from workflow.plants import SEEDS, plant_duplicate
 
 
 def test_every_rule_has_labels_each_with_a_reason_and_no_payee() -> None:
@@ -29,7 +32,15 @@ def test_the_report_brackets_each_rules_share_right() -> None:
     assert by_rule["same_reference"]["right"] == by_rule["same_amount_close_dates"]["labelled"] == 0
 
 
-def test_a_draw_is_the_same_for_one_seed_and_only_holds_flags(warehouse: Path) -> None:
+def test_a_draw_is_the_same_for_one_seed_and_only_holds_flags(
+    warehouse: Path, tmp_path: Path
+) -> None:
+    copy = tmp_path / "planted.duckdb"
+    shutil.copyfile(warehouse, copy)
+    with duckdb.connect(str(copy)) as db:
+        for row in db.execute(SEEDS, ["0", 3]).fetchall():
+            plant_duplicate(db, "exact", row)
+    warehouse = copy
     found = flagged(warehouse)
     first = draw(warehouse, 3, 0)
     assert first == draw(warehouse, 3, 0)

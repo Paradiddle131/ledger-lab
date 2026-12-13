@@ -14,7 +14,8 @@ WHY = {
         "an earlier payment to this vendor carries the same voucher and about its amount"
     ),
     "same_amount_close_dates": (
-        f"an earlier payment to this vendor has the same amount within {CLOSE_DAYS} days"
+        f"an earlier payment to this vendor has the same amount within {CLOSE_DAYS} days,"
+        " off the vendor's usual cadence for it"
     ),
     "over_award": "the contract's payments pass its award from this payment on",
 }
