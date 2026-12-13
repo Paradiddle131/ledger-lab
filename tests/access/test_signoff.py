@@ -46,8 +46,19 @@ def test_a_signed_current_review_passes() -> None:
             NOW,
             "changed",
         ),
+        ([sign(KEY, "review", NOW + timedelta(days=1))], "review", NOW, "future"),
+        ([{"at": NOW.isoformat(), "review": "x"}], "review", NOW, "signature"),
     ],
-    ids=["unsigned", "another key", "date moved", "grants changed", "overdue", "newest outdated"],
+    ids=[
+        "unsigned",
+        "another key",
+        "date moved",
+        "grants changed",
+        "overdue",
+        "newest outdated",
+        "dated ahead",
+        "no signature",
+    ],
 )
 def test_a_stale_or_forged_review_is_refused(
     records: list[dict[str, str]], review: str, at: datetime, message: str

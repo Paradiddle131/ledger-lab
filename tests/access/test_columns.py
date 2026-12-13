@@ -106,6 +106,9 @@ def test_a_tag_without_its_processing_record_is_refused(columns: Doc) -> None:
     for gap in ({}, {"purpose": "Pay a vendor."}):
         tags = [{**t, "processing": gap} for t in columns["tags"][:1]] + columns["tags"][1:]
         assert not Draft202012Validator(schema).is_valid({**columns, "tags": tags})
+    unrecorded = [{k: v for k, v in columns["tags"][0].items() if k != "processing"}]
+    tags = unrecorded + columns["tags"][1:]
+    assert not Draft202012Validator(schema).is_valid({**columns, "tags": tags})
 
 
 def test_masking_rule_ids_stay_unique_once_hyphens_become_underscores(

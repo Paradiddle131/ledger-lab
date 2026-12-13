@@ -42,14 +42,18 @@ def verify(
     if not records:
         raise Stale("no access review is signed")
     newest = records[-1]
-    body = {"at": newest["at"], "review": newest["review"]}
     try:
+        body = {"at": newest["at"], "review": newest["review"]}
         key.verify(bytes.fromhex(newest["signature"]), rfc8785.dumps(body))
-    except (InvalidSignature, ValueError):
+        signed = datetime.fromisoformat(newest["at"])
+        age = at - signed
+    except (InvalidSignature, ValueError, KeyError, TypeError):
         raise Stale("the newest access review's signature does not match") from None
     if newest["review"] != digest(review):
         raise Stale("the grants changed since the newest signed access review")
-    if at - datetime.fromisoformat(newest["at"]) > INTERVAL:
+    if age < timedelta(0):
+        raise Stale("the newest signed access review is dated in the future")
+    if age > INTERVAL:
         raise Stale(f"the newest signed access review is older than {INTERVAL.days} days")
 
 
@@ -73,8 +77,8 @@ def main(argv: Sequence[str]) -> int:
         raise TypeError("the key must be Ed25519")
     lines = a.records.read_text().splitlines() if a.records.is_file() else []
     try:
-        verify(public, [json.loads(line) for line in lines], report(), now)
-    except Stale as refused:
+        verify(public, [json.loads(lines[-1])] if lines else [], report(), now)
+    except (Stale, json.JSONDecodeError) as refused:
         print(f"access review refused: {refused}", file=sys.stderr)
         return 1
     print("access review signed and current")
