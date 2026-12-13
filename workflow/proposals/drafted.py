@@ -55,10 +55,11 @@ select payment_key, vendor_name, amount from int_chicago__payments
 where payment_key = ? and not is_repeat and payment_date >= ? and payment_date < ?
 """
 ENDED = """
-select coalesce(c.last_ends_on < ?, false) from int_chicago__payments as p
+select c.last_ends_on < ? from int_chicago__payments as p
 left join int_chicago__contracts as c on c.contract_number = p.contract_number
 where p.vendor_name = ? and p.amount = ? and p.payment_date < ? and not p.is_repeat
-order by p.payment_date desc, p.contract_number desc nulls last limit 1
+    and p.contract_number is not null
+order by p.payment_date desc, p.contract_number desc limit 1
 """
 OTHER = """
 select payment_key from int_chicago__payments
@@ -132,10 +133,10 @@ def check(warehouse: Path, draft: Draft, vendor: str, month: str) -> tuple[str, 
     if not draft.accrue:
         raise Refused("the draft accrues nothing")
     keys, amounts = [], set()
+    first = date.fromisoformat(f"{month}-01")
     with duckdb.connect(str(warehouse), read_only=True) as db:
         for key in draft.bills:
-            window = [since(month), date.fromisoformat(f"{month}-01")]
-            found = db.execute(CITED, [key, *window]).fetchall()
+            found = db.execute(CITED, [key, since(month), first]).fetchall()
             if len(found) != 1:
                 raise Refused(f"cited bill {key} is missing or not shown")
             [(_, owner, amount)] = found
@@ -143,16 +144,14 @@ def check(warehouse: Path, draft: Draft, vendor: str, month: str) -> tuple[str, 
                 raise Refused(f"cited bill {key} is another vendor's")
             keys.append(key)
             amounts.add(amount)
-    try:
-        asked = Decimal(draft.amount)
-    except InvalidOperation:
-        raise Refused("the draft's amount is no number") from None
-    if not asked.is_finite() or not asked > 0 or asked not in amounts:
-        raise Refused("the cited bills do not support the amount")
-    first = date.fromisoformat(f"{month}-01")
-    with duckdb.connect(str(warehouse), read_only=True) as db:
-        [(ended,)] = db.execute(ENDED, [first, vendor, asked, first]).fetchall()
-    if ended:
+        try:
+            asked = Decimal(draft.amount)
+        except InvalidOperation:
+            raise Refused("the draft's amount is no number") from None
+        if not asked.is_finite() or not asked > 0 or asked not in amounts:
+            raise Refused("the cited bills do not support the amount")
+        ended = db.execute(ENDED, [first, vendor, asked, first]).fetchone()
+    if ended and ended[0]:
         raise Refused("the vendor's contract ended before the month")
     return tuple(keys)
 

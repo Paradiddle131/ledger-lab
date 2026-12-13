@@ -11,7 +11,7 @@ from agent.hosted import ModelUnavailable
 from tests.workflow.test_engine import ACCRUAL
 from tests.workflow.test_missing_bill import books, monthly
 from workflow.approval import Refused
-from workflow.proposals import drafted
+from workflow.proposals import drafted, missing_bill
 from workflow.proposals.drafted import Draft, ask, check, measure, proposal, shown
 
 
@@ -92,26 +92,27 @@ def test_a_draft_citing_a_missing_or_foreign_bill_or_an_unsupported_amount_is_re
         check(warehouse, Draft(**{**draft.__dict__, **change}), "Missing", "2026-06")
 
 
-def test_a_draft_for_a_vendor_whose_contract_ended_before_the_month_is_refused(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("rows", "kept"),
+    [
+        (monthly("V", 5, contract="ended"), False),
+        # A direct voucher has no contract: the latest bill with one decides, as in the rule.
+        ([*monthly("V", 4, contract="ended"), ("V", "40.00", "2026-05-05", False, None)], False),
+        ([*monthly("V", 5, contract="ended"), ("V", "40.00", "2026-05-20", False, "open")], True),
+        ([*monthly("V", 5), ("V", "41.00", "2026-05-20", False, "ended")], True),
+        (monthly("V", 5, contract=None), True),
+    ],
+)
+def test_a_draft_is_refused_when_the_rule_counts_the_vendors_contract_ended(
+    tmp_path: Path, rows: list, kept: bool
 ) -> None:
-    renewed = ("Renewed", "40.00", "2026-05-20", False, "open")
-    rows = [*monthly("Ended", 5, contract="ended"), *monthly("Renewed", 5, contract="ended")]
-    warehouse = books(tmp_path, *rows, renewed)
-    with pytest.raises(Refused, match="contract ended before the month"):
-        check(
-            warehouse,
-            Draft("Ended", "2026-06", True, "40", ("Ended-2026-05-05",)),
-            "Ended",
-            "2026-06",
-        )
-    kept = check(
-        warehouse,
-        Draft("Renewed", "2026-06", True, "40", ("Renewed-2026-05-05",)),
-        "Renewed",
-        "2026-06",
-    )
-    assert kept == ("Renewed-2026-05-05",)
+    warehouse, draft = books(tmp_path, *rows), Draft("V", "2026-06", True, "40", ("V-2026-05-05",))
+    assert bool(missing_bill.due(warehouse, "2026-06")) is kept
+    if kept:
+        assert check(warehouse, draft, "V", "2026-06") == ("V-2026-05-05",)
+    else:
+        with pytest.raises(Refused, match="contract ended before the month"):
+            check(warehouse, draft, "V", "2026-06")
 
 
 def test_a_reply_without_a_draft_is_none() -> None:
