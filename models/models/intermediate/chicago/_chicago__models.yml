@@ -191,7 +191,9 @@ unit_tests:
   - name: a_name_whose_every_row_on_a_contract_repeats_another_names_is_a_repeat
     description: >
       Name B repeats both of name A's rows on contract 1; name C repeats one row of name D on
-      contract 2 and has one of its own; name F's lone row repeats name E's.
+      contract 2 and has one of its own; name F's lone row repeats name E's; name Y repeats two of
+      name Z's three rows on contract 4, so Y goes though it sorts first; direct vouchers never
+      form a series.
     model: int_chicago__payments
     given:
       - input: ref('stg_chicago__payments')
@@ -205,6 +207,15 @@ unit_tests:
           - {payment_key: d1, voucher_number: PV3, amount: 300, payment_date: 2025-03-01, contract_number: "2", vendor_name: D, vendor_is_hashed: false, copy_number: 1}
           - {payment_key: e1, voucher_number: PV5, amount: 500, payment_date: 2025-03-01, contract_number: "3", vendor_name: E, vendor_is_hashed: false, copy_number: 1}
           - {payment_key: f1, voucher_number: PV5, amount: 500, payment_date: 2025-03-01, contract_number: "3", vendor_name: F, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: z1, voucher_number: PV6, amount: 600, payment_date: 2025-03-01, contract_number: "4", vendor_name: Z, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: z2, voucher_number: PV7, amount: 700, payment_date: 2025-04-01, contract_number: "4", vendor_name: Z, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: z3, voucher_number: PV8, amount: 800, payment_date: 2025-05-01, contract_number: "4", vendor_name: Z, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: y1, voucher_number: PV6, amount: 600, payment_date: 2025-03-01, contract_number: "4", vendor_name: Y, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: y2, voucher_number: PV7, amount: 700, payment_date: 2025-04-01, contract_number: "4", vendor_name: Y, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: g1, voucher_number: PV9, amount: 900, payment_date: 2025-03-01, contract_number: DV, vendor_name: G, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: g2, voucher_number: PV10, amount: 950, payment_date: 2025-04-01, contract_number: DV, vendor_name: G, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: h1, voucher_number: PV9, amount: 900, payment_date: 2025-03-01, contract_number: DV, vendor_name: H, vendor_is_hashed: false, copy_number: 1}
+          - {payment_key: h2, voucher_number: PV10, amount: 950, payment_date: 2025-04-01, contract_number: DV, vendor_name: H, vendor_is_hashed: false, copy_number: 1}
       - input: ref('fiscal_periods')
         rows: []
       - input: ref('fiscal_calendar')
@@ -222,3 +233,12 @@ unit_tests:
         - {payment_key: d1, is_repeat: false, repeat_kind: null}
         - {payment_key: e1, is_repeat: false, repeat_kind: null}
         - {payment_key: f1, is_repeat: false, repeat_kind: null}
+        - {payment_key: z1, is_repeat: false, repeat_kind: null}
+        - {payment_key: z2, is_repeat: false, repeat_kind: null}
+        - {payment_key: z3, is_repeat: false, repeat_kind: null}
+        - {payment_key: y1, is_repeat: true, repeat_kind: other_name_series}
+        - {payment_key: y2, is_repeat: true, repeat_kind: other_name_series}
+        - {payment_key: g1, is_repeat: false, repeat_kind: null}
+        - {payment_key: g2, is_repeat: false, repeat_kind: null}
+        - {payment_key: h1, is_repeat: false, repeat_kind: null}
+        - {payment_key: h2, is_repeat: false, repeat_kind: null}

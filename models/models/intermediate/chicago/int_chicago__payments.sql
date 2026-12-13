@@ -29,7 +29,7 @@ twins as (
 series as (
     select
         *,
-        contract_number is not null
+        coalesce(contract_number, 'DV') <> 'DV'
         and count(*) over (partition by contract_number, vendor_name) > 1
         and bool_and(twinned) over (partition by contract_number, vendor_name) as all_twinned
     from twins
