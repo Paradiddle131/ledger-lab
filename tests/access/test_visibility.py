@@ -10,6 +10,7 @@ import shutil
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
@@ -33,6 +34,7 @@ from access.compile import (
     schema_of,
     source_schema,
 )
+from agent.audit_load import DECLINES
 from tests.access.test_compile import LANDED_SOURCES, all_entity, sha256_rendered
 from tests.conftest import landed_file, load_access
 
@@ -1053,6 +1055,28 @@ def test_only_the_granted_personas_read_the_loaded_audit_log(
     )
     if breaches := audit_log_breaches(readers, rows):
         pytest.fail("audit log unlike the policy: " + "; ".join(breaches))
+
+
+@pytest.mark.bigquery_persona
+def test_the_auditor_lists_last_weeks_declines_and_an_accountant_is_refused(
+    request: pytest.FixtureRequest,
+) -> None:
+    if lab_project_or_none() is None:
+        pytest.skip("LEDGER_LAB_GCP_PROJECT is unset: the lab has no BigQuery to act in")
+    from gcp_project import lab_project
+
+    session = request.getfixturevalue("as_persona_on_bigquery")
+    until = datetime.now(UTC)
+    since = until - timedelta(days=7)
+    window = {"since": since.isoformat(), "until": until.isoformat()}
+    sql = DECLINES.format(project=lab_project())
+    answer = session("auditor").query(sql, parameters=window)
+    print(f"\n{sum(int(r[-1]) for r in answer.rows)} declined turns since {since:%Y-%m-%dT%H:%MZ}:")
+    for row in answer.rows:
+        print("  " + ", ".join(str(v) for v in row))
+    with pytest.raises(PersonaQueryError) as refused:
+        session("accountant-chicago").query(sql, parameters=window)
+    assert refused.value.status in (403, 404)
 
 
 class AuditLogSessions:

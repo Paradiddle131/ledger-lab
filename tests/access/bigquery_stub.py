@@ -185,7 +185,11 @@ class Warehouse:
         for dataset in readable(who):
             self.db.execute(f"create schema {name}.{dataset}")
             if dataset == "audit_log":
-                self.db.execute(f"create table {name}.audit_log.records as select 'a' as digest")
+                self.db.execute(
+                    f"create table {name}.audit_log.records as select 'a' as digest,"
+                    " 'answer' as kind, now() as at, 'auditor' as persona,"
+                    " 'refused' as outcome, 'policy' as reason"
+                )
             for table in BASE.get(dataset, []):
                 hidden = f'{name}."_{dataset}".{table}'
                 self.db.execute(

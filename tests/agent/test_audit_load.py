@@ -6,9 +6,11 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pytest
+import sqlglot
 
-from agent import audit_load
+from agent import anchor, audit_load
 from agent.audit import ChainBroken, read_log
 from agent.evals import runs
 from ingest.load import LoadError
@@ -161,3 +163,83 @@ def test_bigquery_loads_by_batch_job_once_and_never_by_streaming_insert(run: Pat
     bq.sent.clear()
     assert audit_load.load([run], audit_load.BigQuery(ENV, bq)) == dict.fromkeys(first, 0)
     assert not [c for c in bq.sent if "load" in c]
+
+
+def copied(run: Path) -> list[dict[str, Any]]:
+    """The run's rows as `BigQuery.copy` reads them back."""
+    keys = (*audit_load.REPEATED, "record")
+    return [
+        {k: audit_load.micros(r[k]) if k == "at" else r[k] for k in keys}
+        for r in audit_load.record_rows(run)
+    ]
+
+
+def forged(row: dict[str, Any]) -> dict[str, Any]:
+    record = json.loads(row["record"])
+    return {**row, "reason": "forged", "record": json.dumps({**record, "reason": "forged"})}
+
+
+TAMPERING = {
+    "a repeated column": lambda rows: [{**rows[0], "reason": "forged"}, *rows[1:]],
+    "a record body": lambda rows: [forged(rows[0]), *rows[1:]],
+    "a digest": lambda rows: [{**rows[0], "digest": "f" * 64}, *rows[1:]],
+    "a deleted row": lambda rows: rows[1:],
+    "a copied row": lambda rows: [*rows, rows[-1]],
+    "an inserted row": lambda rows: [*rows, {**rows[-1], "digest": "e" * 64}],
+}
+
+
+@pytest.mark.parametrize("change", sorted(TAMPERING))
+def test_a_row_changed_in_the_table_no_longer_rebuilds_the_anchored_heads(
+    run: Path, change: str
+) -> None:
+    heads = anchor.heads(run)
+    rows = copied(run)
+    assert audit_load.tampered(rows, heads) == []
+    assert audit_load.tampered(TAMPERING[change](rows), heads) != []
+
+
+class Copies:
+    def __init__(self, rows: dict[str, list[dict[str, Any]]]) -> None:
+        self.rows = rows
+
+    def runs(self) -> list[str]:
+        return sorted(self.rows)
+
+    def copy(self, run: str) -> list[dict[str, Any]]:
+        return self.rows[run]
+
+
+def test_the_check_fails_on_a_tampered_run_and_names_an_unanchored_one(
+    run: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    anchored = {"0" * 9 + ".json": anchor.heads(run)}
+    monkeypatch.setattr(anchor, "anchors", lambda r, env: anchored)
+    rows = copied(run)
+    assert audit_load.check([], Copies({run.name: rows}), {}) == 0
+    assert audit_load.check([], Copies({run.name: rows[1:]}), {}) == 1
+    assert f"{run.name}: rebuilds its newest anchor" in capsys.readouterr().out
+
+
+def test_the_auditors_query_counts_the_declined_answers_in_its_window(run: Path) -> None:
+    rows = audit_load.record_rows(run)
+    answers = [r for r in rows if r["kind"] == "answer"]
+    for r, outcome in zip(answers, ("abstained", "refused", "refused", "answered"), strict=False):
+        r["outcome"] = outcome
+    db = duckdb.connect()
+    db.execute("create schema audit_log")
+    columns = 'kind text, "at" timestamptz, persona text, outcome text, reason text'
+    db.execute(f"create table audit_log.records ({columns})")
+    db.executemany(
+        "insert into audit_log.records values (?, ?, ?, ?, ?)",
+        [[r["kind"], r["at"], r["persona"], r["outcome"], r["reason"]] for r in rows],
+    )
+    since, until = min(r["at"] for r in rows), "2999-01-01T00:00:00Z"
+    sql = audit_load.DECLINES.format(project="p").replace(
+        "`p.audit_log.records`", "audit_log.records"
+    )
+    sql = sql.replace("@since", f"'{since}'").replace("@until", f"'{until}'")
+    found = db.execute(sqlglot.transpile(sql, read="bigquery", write="duckdb")[0]).fetchall()
+    want = [r for r in answers if r["outcome"] in ("abstained", "refused")]
+    assert sum(n for *_, n in found) == len(want) > 0
+    assert {o for _, o, _, _ in found} == {"abstained", "refused"}

@@ -109,7 +109,8 @@ def test_the_bigquery_engine_proves_the_local_engines_cells_and_leaves_its_inven
 ) -> None:
     code, report, served = run_over_stub(tmp_path, warehouse, sample_tally)
     assert code == pytest.ExitCode.OK, report[-3000:]
-    assert "2 passed" in report, report[-3000:]
+    assert "3 passed" in report, report[-3000:]
+    assert "1 declined turns since " in report, report[-3000:]
     assert "refused for 8 personas: " in report, report[-3000:]
     proven = sum(n for t in sample_tally.values() for k, n in t.items() if "invented" not in k)
     left = sum(n for t in sample_tally.values() for k, n in t.items() if "invented" in k)
@@ -197,9 +198,10 @@ def test_an_entity_filter_outside_its_shape_is_refused() -> None:
 def test_the_live_test_carries_its_marker_and_the_target_runs_it_alone() -> None:
     arguments = recipe_pytest_arguments()
     assert arguments[:2] == ["-m", "bigquery_persona"]
-    assert arguments[-2:] == [
+    assert arguments[-3:] == [
         "tests/access/test_visibility.py::test_every_persona_sees_its_matrix",
         "tests/access/test_visibility.py::test_only_the_granted_personas_read_the_loaded_audit_log",
+        "tests/access/test_visibility.py::test_the_auditor_lists_last_weeks_declines_and_an_accountant_is_refused",
     ]
     from tests.access import test_visibility
 

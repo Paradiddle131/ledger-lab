@@ -93,7 +93,7 @@ bigquery-personas: sync ; $(call live,-m bigquery_persona tests/access/test_bigq
 bigquery-row-policies: sync ; $(call live,-m bigquery_persona tests/access/test_row_policies.py tests/access/test_policy_tags.py)
 bigquery-thresholds: sync ; $(call live,-m bigquery_persona tests/access/test_thresholds.py)
 bigquery-purposes: sync ; $(call live,-m bigquery_persona tests/access/test_purpose_views.py)
-bigquery-visibility: sync ; $(call live,-m bigquery_persona -rP tests/access/test_visibility.py::test_every_persona_sees_its_matrix tests/access/test_visibility.py::test_only_the_granted_personas_read_the_loaded_audit_log)
+bigquery-visibility: sync ; $(call live,-m bigquery_persona -rP tests/access/test_visibility.py::test_every_persona_sees_its_matrix tests/access/test_visibility.py::test_only_the_granted_personas_read_the_loaded_audit_log tests/access/test_visibility.py::test_the_auditor_lists_last_weeks_declines_and_an_accountant_is_refused)
 bigquery-agent: sync ; $(call live,-m bigquery_persona -rA tests/agent/test_ask.py::test_two_personas_asking_the_same_question_get_different_rows tests/agent/test_ask.py::test_a_question_without_a_persona_gets_no_answer tests/agent/test_cost.py::test_runaway_join_stops_at_the_cap tests/agent/test_bigquery_mode.py::test_each_job_of_a_turn_carries_its_labels)
 
 # Needs platform/gcp/native_agent.tf applied; runs off the cloud proxy.

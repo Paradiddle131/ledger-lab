@@ -132,7 +132,10 @@ LIVE_PYTEST = {
     "bigquery-purposes": "run pytest -m bigquery_persona tests/access/test_purpose_views.py",
     "bigquery-visibility": (
         "run pytest -m bigquery_persona -rP "
-        "tests/access/test_visibility.py::test_every_persona_sees_its_matrix"
+        "tests/access/test_visibility.py::test_every_persona_sees_its_matrix "
+        "tests/access/test_visibility.py::test_only_the_granted_personas_read_the_loaded_audit_log "
+        "tests/access/test_visibility.py"
+        "::test_the_auditor_lists_last_weeks_declines_and_an_accountant_is_refused"
     ),
     "bigquery-agent": (
         "run pytest -m bigquery_persona -rA "

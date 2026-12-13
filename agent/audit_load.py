@@ -1,18 +1,22 @@
 """Load eval runs' audit records and verdicts into the `audit_log` dataset by batch load jobs.
 
-`python -m agent.audit_load <run folder>...`, or `--kept <run id>...` to read kept runs back first.
-A row is a copy, keyed by its digest, so a reload after a resume adds only new records."""
+`python -m agent.audit_load <run folder>...`, or `--kept <run id>...` for kept runs.
+A row is keyed by its digest, so a reload after a resume adds only new records.
+The agent can rewrite the copy: `--check [<run id>...]` rebuilds each run's newest anchor."""
 
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from agent.audit import canonical, read_log, verify_chain
+from agent import anchor
+from agent.audit import GENESIS, ChainBroken, canonical, load_record, read_log, verify_chain
 from agent.evals import keep
 from ingest.load import LoadError, Runner, _query, bq, call, lab, run_tool
 
@@ -47,6 +51,16 @@ TABLES: dict[str, tuple[tuple[str, str], ...]] = {
 KEYS = {RECORDS: ("run", "digest"), SCORES: ("run", "line")}
 
 Row = dict[str, Any]
+RUN_ID = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$")
+# The auditor's question: declined turns between two times, given as TIMESTAMP text.
+DECLINES = (
+    "SELECT persona, outcome, reason, COUNT(*) AS turns FROM `{project}.audit_log.records`"
+    " WHERE kind = 'answer' AND outcome IN ('abstained', 'refused')"
+    " AND `at` >= TIMESTAMP(@since) AND `at` < TIMESTAMP(@until)"
+    " GROUP BY persona, outcome, reason ORDER BY turns DESC, persona, outcome, reason"
+)
+# The columns a row repeats from its record; `at` as microseconds, as the check reads it back.
+REPEATED = ("seq", "prev", "digest", "kind", "at", "persona", "outcome", "reason")
 
 
 def persona(record: Mapping[str, Any]) -> str | None:
@@ -64,23 +78,58 @@ def record_rows(folder: Path) -> list[Row]:
     for log in sorted(audit.rglob("log.jsonl")):
         records = read_log(log.read_bytes())
         verify_chain(records)
-        for r in records:
-            rows.append(
-                {
-                    "run": folder.name,
-                    "log": log.relative_to(audit).as_posix(),
-                    "seq": r["seq"],
-                    "prev": r["prev"],
-                    "digest": r["digest"],
-                    "kind": r["kind"],
-                    "at": r["at"],
-                    "persona": persona(r),
-                    "outcome": r.get("outcome"),
-                    "reason": r.get("reason"),
-                    "record": canonical(r).decode(),
-                }
-            )
+        path = log.relative_to(audit).as_posix()
+        rows += [{"run": folder.name, "log": path, **record_row(r)} for r in records]
     return rows
+
+
+def record_row(r: Mapping[str, Any]) -> Row:
+    return {
+        "seq": r["seq"],
+        "prev": r["prev"],
+        "digest": r["digest"],
+        "kind": r["kind"],
+        "at": r["at"],
+        "persona": persona(r),
+        "outcome": r.get("outcome"),
+        "reason": r.get("reason"),
+        "record": canonical(r).decode(),
+    }
+
+
+def micros(at: str) -> int:
+    moment = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    return int(moment.timestamp()) * 1_000_000 + moment.microsecond
+
+
+def tampered(rows: Sequence[Row], heads: anchor.Heads) -> list[str]:
+    """Where one run's rows, as `BigQuery.copy` reads them, no longer rebuild its anchored heads."""
+    by_digest = {r["digest"]: r for r in rows}
+    found: list[str] = []
+    chained: set[str] = set()
+    for log, head in sorted(heads.items()):
+        chain, digest = [], head["digest"]
+        while digest != GENESIS and digest in by_digest and len(chain) <= head["seq"]:
+            chain.append(by_digest[digest])
+            digest = chain[-1]["prev"]
+        chain.reverse()
+        chained.update(r["digest"] for r in chain)
+        if len(chain) != head["seq"] + 1:
+            found.append(f"{log}: {len(chain)} of its {head['seq'] + 1} anchored records")
+            continue
+        try:
+            records = [load_record(r["record"]) for r in chain]
+            verify_chain(records)
+        except (ChainBroken, ValueError) as error:
+            found.append(f"{log}: {error}")
+            continue
+        for row, record in zip(chain, records, strict=True):
+            want = {**record_row(record), "at": micros(record["at"])}
+            if any(row[k] != want[k] for k in REPEATED):
+                found.append(f"{log}: record {record['seq']}: a column differs from its record")
+    if extra := len(rows) - len(chained):
+        found.append(f"{extra} rows on no anchored chain")
+    return found
 
 
 def score_rows(folder: Path) -> list[Row]:
@@ -139,6 +188,21 @@ class BigQuery:
             tuple(int(r[k]) if types[k] == "INT64" else r[k] for k in KEYS[table]) for r in found
         }
 
+    def runs(self) -> list[str]:
+        sql = f"SELECT DISTINCT run FROM `{self.project}.{DATASET}.{RECORDS}` ORDER BY run"  # noqa: S608
+        return [r["run"] for r in _query(self.project, self.where, sql, self.run)]
+
+    def copy(self, run: str) -> list[Row]:
+        """The run's record rows, `at` as microseconds."""
+        if not RUN_ID.fullmatch(run):
+            raise LoadError("not a run id")
+        columns = ", ".join(
+            "UNIX_MICROS(`at`) AS `at`" if c == "at" else c for c in (*REPEATED, "record")
+        )
+        sql = f"SELECT {columns} FROM `{self.project}.{DATASET}.{RECORDS}` WHERE run = '{run}'"  # noqa: S608
+        found = _query(self.project, self.where, sql, self.run)
+        return [{**r, "seq": int(r["seq"]), "at": int(r["at"])} for r in found]
+
     def append(self, table: str, rows: Sequence[Row]) -> None:
         schema = ",".join(f"{name}:{kind}" for name, kind in TABLES[table])
         with tempfile.TemporaryDirectory() as scratch:
@@ -174,11 +238,37 @@ def load(folders: Sequence[Path], warehouse: Any) -> dict[str, int]:
     return added
 
 
+def check(runs: Sequence[str], warehouse: Any, env: Mapping[str, str]) -> int:
+    """Print each run's tampering and those with no anchor; 1 if any run is tampered."""
+    tampered_runs = 0
+    for run in runs or warehouse.runs():
+        try:
+            heads = list(anchor.anchors(run, env).values())[-1]
+        except anchor.AnchorError as error:
+            print(f"{run}: {error}")
+            continue
+        if found := tampered(warehouse.copy(run), heads):
+            tampered_runs += 1
+            print(f"{run}: " + "; ".join(found), file=sys.stderr)
+        else:
+            print(f"{run}: rebuilds its newest anchor")
+    return 1 if tampered_runs else 0
+
+
 def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description="load eval runs into the audit_log dataset")
-    parser.add_argument("runs", nargs="+", help="run folders, or run ids with --kept")
+    parser.add_argument("runs", nargs="*", help="run folders, or run ids with --kept or --check")
     parser.add_argument("--kept", action="store_true", help="read the runs back from the bucket")
+    parser.add_argument("--check", action="store_true", help="check the copy against the anchors")
     args = parser.parse_args(argv)
+    if args.check:
+        try:
+            return check(args.runs, BigQuery(os.environ), os.environ)
+        except (LoadError, anchor.AnchorError) as error:
+            print(f"audit_load: {error}", file=sys.stderr)
+            return 1
+    if not args.runs:
+        parser.error("name the runs to load")
     try:
         with tempfile.TemporaryDirectory() as scratch:
             folders = (
