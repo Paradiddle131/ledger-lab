@@ -55,10 +55,14 @@ def test_a_voucher_flags_only_a_line_that_repeats_its_amount(tmp_path: Path) -> 
             " ('a', 'V', 100.00, date '2026-01-01', 'D1', false),"
             " ('b', 'V', 250.00, date '2026-01-01', 'D1', false),"
             " ('c', 'V', 101.00, date '2026-03-01', 'D1', false),"
-            " ('d', 'V', 102.00, date '2026-05-01', 'D1', false))"
+            " ('d', 'V', 102.00, date '2026-05-01', 'D1', false),"
+            " ('e', 'V', 103.60, date '2026-07-01', 'D1', false),"
+            " ('f', 'W', 1.59, date '2026-01-01', 'D2', false),"
+            " ('g', 'W', 1.61, date '2026-01-01', 'D2', false))"
             " as t(payment_key, vendor_name, amount, payment_date, document_number, is_repeat)"
         )
     assert [(f.payment, f.earlier, f.rules) for f in flags(warehouse)] == [
+        ("g", ("f",), ("same_reference",)),
         ("c", ("a",), ("same_reference",)),
         ("d", ("c",), ("same_reference",)),
     ]
