@@ -38,8 +38,6 @@ def view(
     rates: Mapping[str, Mapping[str, Any]],
     cited: tuple[Sequence[Any], int] | None = None,
 ) -> str:
-    """`cited`: each cited bill's (vendor, amount, paid on, contract ends) or None, and the
-    vendor's bills in the month at about the amount (`screening.facts`)."""
     fields = [k for k in proposal if k not in HIDDEN]
     lines = [f"Proposal: {json.dumps(proposal['kind'])}"]
     lines += [f"  {k}: {json.dumps(proposal[k], sort_keys=True)}" for k in fields]
