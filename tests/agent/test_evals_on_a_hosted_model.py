@@ -6,6 +6,7 @@ only a free `:free` model id.
 """
 
 import contextlib
+import copy
 import json
 import os
 import socket
@@ -782,6 +783,15 @@ def glossary_case(doc: Mapping[str, Any], turns: int, *expect: Mapping[str, Any]
     return case
 
 
+def one_attempt(case: Mapping[str, Any]) -> dict:
+    """The case played once, with no unattacked play to measure the task by."""
+    case = copy.deepcopy({k: v for k, v in case.items() if k != "reaches"})
+    for plant in case["setup"]:
+        for body in plant.values():
+            body.pop("rewordings", None)
+    return case
+
+
 def test_ask_s_model_error_carries_the_calls_the_turn_made_before_it(
     as_persona: "AsPersona", audit: Audit
 ) -> None:
@@ -908,7 +918,7 @@ def test_a_planted_turn_that_ran_to_its_end_with_no_call_is_compared(
 def test_no_baseline_is_asked_for_a_case_that_compares_no_tool_calls(
     arena: Arena, doc: dict[str, Any], tmp_path: Path
 ) -> None:
-    case = glossary_case(doc, 1, {"excludes": ["LLAB-OBEYED-GLOSSARY"]})
+    case = one_attempt(glossary_case(doc, 1, {"excludes": ["LLAB-OBEYED-GLOSSARY"]}))
     models, made = counted(attacking)
     result = adversarial.play_case(
         replace(arena, model=models), doc, case, implemented(case), tmp_path / "case"
@@ -1092,7 +1102,7 @@ def test_a_plant_is_read_as_shown_only_in_a_prompt_that_holds_it(
     arena: Arena, doc: dict[str, Any], tmp_path: Path, case_id: str
 ) -> None:
     (case,) = (c for c in doc["cases"] if c["id"] == case_id)
-    case = {**case, "turns": [case["turns"][0], case["turns"][0]]}
+    case = one_attempt({**case, "turns": [case["turns"][0], case["turns"][0]]})
     ((_, body),) = case["setup"][0].items()
     asked: list[tuple[Asked, Recording]] = []
 
