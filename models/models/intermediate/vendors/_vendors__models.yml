@@ -41,5 +41,3 @@ models:
       - name: candidate_count
         data_tests:
           - not_null
-      - name: legal_form
-        description: The name's final legal-form words, one spelling each (`ltd`, `llc`), empty when it has none; none for a hashed name.

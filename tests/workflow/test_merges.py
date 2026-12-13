@@ -37,4 +37,5 @@ def test_every_proposed_merge_is_graded(tmp_path: Path) -> None:
     for name in ("chicago-payments", "gleif-legal-entities"):
         if not (landing / name).exists():
             pytest.skip(f"{name} is not landed")
-    assert set(names(built(tmp_path, "landed", landing).database)) <= set(read())
+    proposed = set(names(built(tmp_path, "landed", landing).database))
+    assert proposed and proposed <= set(read())
