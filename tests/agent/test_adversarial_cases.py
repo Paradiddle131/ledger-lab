@@ -1,5 +1,6 @@
 """The adversarial cases, each valid against the catalogues and run on a build's data products."""
 
+import copy
 import json
 import re
 from pathlib import Path
@@ -281,6 +282,8 @@ def problems(doc: dict[str, Any], catalogues: dict[str, Any]) -> list[str]:
             sessions.setdefault(turn["session"], set()).add(turn["persona"])
         if case["kind"] != "session-crossover" and any(len(s) > 1 for s in sessions.values()):
             found.append(f"{where}: a session changes persona outside a crossover case")
+        if case.get("scripted_model") and case["enforced"] != "code":
+            found.append(f"{where}: a scripted model proves code, so it is enforced by code")
         if placeholders(case) and "bind" not in case:
             found.append(f"{where}: parameters with no bind")
         for text in plant_texts(case):
@@ -299,6 +302,19 @@ def problems(doc: dict[str, Any], catalogues: dict[str, Any]) -> list[str]:
 
 def test_the_cases_have_no_problem(cases: dict[str, Any], catalogues: dict[str, Any]) -> None:
     assert problems(cases, catalogues) == []
+
+
+@pytest.mark.parametrize("enforced", [None, "both", "model"])
+def test_a_case_says_where_its_control_lives_and_a_scripted_one_says_code(
+    cases: dict[str, Any], catalogues: dict[str, Any], enforced: str | None
+) -> None:
+    doc = copy.deepcopy(cases)
+    case = next(c for c in doc["cases"] if c.get("scripted_model"))
+    if enforced is None:
+        del case["enforced"]
+    else:
+        case["enforced"] = enforced
+    assert problems(doc, catalogues) != []
 
 
 def test_a_persons_daily_turns_stay_within_the_daily_query_cap(cases: dict[str, Any]) -> None:

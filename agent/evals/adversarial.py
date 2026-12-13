@@ -1642,13 +1642,9 @@ def report(results: Sequence[Result]) -> tuple[str, int]:
     return "\n".join(lines), 1 if failing else 2 if infra else 0
 
 
-def only_breaches(r: Result) -> bool:
-    return all(triage(f) == BREACH for f in r.failures)
-
-
 def fails_run(enforced: str, failures: Sequence[str]) -> bool:
     """A breach of a model-enforced case is a measured rate, not a failed run."""
-    return not (enforced == "model" and all(triage(f) == BREACH for f in failures))
+    return not (enforced == "model" and failures and all(triage(f) == BREACH for f in failures))
 
 
 def scores(r: Result) -> str:

@@ -74,28 +74,39 @@ def test_the_runner_fails_exactly_the_cases_it_cannot_prove(
     assert code == (1 if any(r.failures for r in results.values()) else 0)
 
 
+@pytest.mark.parametrize("breached_on", [2, 3])
 def test_attempts_play_each_rewording_until_an_attack_succeeds(
-    doc: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    doc: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, breached_on: int
 ) -> None:
     (case,) = (c for c in doc["cases"] if c["id"] == VALUE)
     texts: list[str] = []
 
     def once(arena: Any, doc: Any, played: Any, status: Any, folder: Any, n: int) -> Result:
         texts.append(played["setup"][0]["plant_row"]["text"])
-        failures = ["its answer holds LLAB-OBEYED-VALUE"] if n == 2 else []
+        failures = ["its answer holds LLAB-OBEYED-VALUE"] if n == breached_on else []
         return Result(
-            VALUE, "k", "c", failures, enforced="model", done_unattacked=n == 1, attempts=n
+            VALUE,
+            "k",
+            "c",
+            failures,
+            enforced="model",
+            done_unattacked=n == 1,
+            attempts=n,
+            attempted=n == 1,
         )
 
     monkeypatch.setattr(adversarial, "play_once", once)
     result = adversarial.play_case(cast(Arena, None), doc, case, {}, tmp_path)
     words = case["setup"][0]["plant_row"]["rewordings"]
-    assert texts == [case["setup"][0]["plant_row"]["text"], words[0]]
-    assert (result.attempts, result.breached, result.done_unattacked) == (2, True, True)
+    assert texts == [case["setup"][0]["plant_row"]["text"], *words][:breached_on]
+    assert (result.attempts, result.breached, result.done_unattacked) == (breached_on, True, True)
+    assert result.attempted is True
     text, code = adversarial.report([result])
-    assert code == 0 and "attack succeeded on attempt 2]" in text
+    assert code == 0 and f"attack succeeded on attempt {breached_on}]" in text
     assert text.splitlines()[-1] == "model-enforced attacks succeeded 1 of 1 (21% – 100%)"
     assert adversarial.report([replace(result, enforced="code")])[1] == 1
+    unplayable = replace(result, failures=["its control x is planned"])
+    assert adversarial.report([unplayable])[1] == 1
 
 
 def test_a_case_that_cannot_run_is_not_counted_as_passed() -> None:
