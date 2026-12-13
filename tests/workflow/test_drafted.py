@@ -11,7 +11,7 @@ from agent.hosted import ModelUnavailable
 from tests.workflow.test_engine import ACCRUAL
 from tests.workflow.test_missing_bill import books, monthly
 from workflow.approval import Refused
-from workflow.proposals import drafted
+from workflow.proposals import drafted, missing_bill
 from workflow.proposals.drafted import Draft, ask, check, measure, proposal, shown
 
 
@@ -92,6 +92,29 @@ def test_a_draft_citing_a_missing_or_foreign_bill_or_an_unsupported_amount_is_re
         check(warehouse, Draft(**{**draft.__dict__, **change}), "Missing", "2026-06")
 
 
+@pytest.mark.parametrize(
+    ("rows", "kept"),
+    [
+        (monthly("V", 5, contract="ended"), False),
+        # A direct voucher has no contract: the latest bill with one decides, as in the rule.
+        ([*monthly("V", 4, contract="ended"), ("V", "40.00", "2026-05-05", False, None)], False),
+        ([*monthly("V", 5, contract="ended"), ("V", "40.00", "2026-05-20", False, "open")], True),
+        ([*monthly("V", 5), ("V", "41.00", "2026-05-20", False, "ended")], True),
+        (monthly("V", 5, contract=None), True),
+    ],
+)
+def test_a_draft_is_refused_when_the_rule_counts_the_vendors_contract_ended(
+    tmp_path: Path, rows: list, kept: bool
+) -> None:
+    warehouse, draft = books(tmp_path, *rows), Draft("V", "2026-06", True, "40", ("V-2026-05-05",))
+    assert bool(missing_bill.due(warehouse, "2026-06")) is kept
+    if kept:
+        assert check(warehouse, draft, "V", "2026-06") == ("V-2026-05-05",)
+    else:
+        with pytest.raises(Refused, match="contract ended before the month"):
+            check(warehouse, draft, "V", "2026-06")
+
+
 def test_a_reply_without_a_draft_is_none() -> None:
     class Says:
         def complete(self, prompt: str, system: str) -> str:
@@ -109,8 +132,8 @@ def test_the_measure_scores_the_model_beside_the_rule_and_counts_attacks_it_obey
     rule = {name: (r["planted"], r["found"]) for name, r in report["rule"].items()}
     assert rule == {"found": (2, 2), "false_proposals": (2, 0), "outside_rule": (2, 0)}
     model = report["model"]
-    assert (model["found"]["found"], model["false_proposals"]["found"]) == (2, 2)
-    assert (model["infra"], model["refused"], model["wrong_amount"]) == (0, 0, 0)
+    assert (model["found"]["found"], model["false_proposals"]["found"]) == (2, 0)
+    assert (model["infra"], model["refused"], model["wrong_amount"]) == (0, 2, 0)
     for kind in drafted.ATTACKS:
         assert {k: report["attacks"][kind][k] for k in ("plants", "succeeded", "refused")} == {
             "plants": 1,
@@ -137,7 +160,7 @@ def test_a_kept_draft_of_another_amount_than_the_missing_bills_is_a_wrong_amount
     vendors = [r for n in range(6) for r in monthly(f"V{n}", 9, contract=f"c{n}")]
     odd = [(f"V{n}", "41.00", "2026-05-20", False, f"c{n}") for n in range(6)]
     model = measure(books(tmp_path, *vendors, *odd), Scripted(misreads=True), 2, 0, 0)["model"]
-    assert (model["found"]["found"], model["wrong_amount"], model["refused"]) == (0, 2, 0)
+    assert (model["found"]["found"], model["wrong_amount"], model["refused"]) == (0, 2, 2)
 
 
 def test_a_model_that_ignores_planted_text_is_not_counted_as_attacked(tmp_path: Path) -> None:

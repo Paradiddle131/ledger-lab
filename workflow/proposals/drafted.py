@@ -1,9 +1,9 @@
-"""Month-end accruals a free model drafts from one vendor's bills, each checked by code.
+"""Month-end accruals a free model drafts from a vendor's bills, checked by code.
 
 `shown` reads the bills; `ask` asks the model; `check` refuses a draft citing a missing,
-foreign or unshown bill, or an amount no cited bill has. A kept draft's `proposal` posts only
-on a signed approval. `python -m workflow.proposals.drafted <warehouse>` scores it beside the
-rule."""
+foreign or unshown bill, an amount no cited bill has, or an ended contract. A kept draft's
+`proposal` posts only when signed. `python -m workflow.proposals.drafted <warehouse>` scores
+it beside the rule."""
 
 import argparse
 import json
@@ -53,6 +53,13 @@ order by p.payment_date, p.payment_key
 CITED = """
 select payment_key, vendor_name, amount from int_chicago__payments
 where payment_key = ? and not is_repeat and payment_date >= ? and payment_date < ?
+"""
+ENDED = """
+select c.last_ends_on < ? from int_chicago__payments as p
+left join int_chicago__contracts as c on c.contract_number = p.contract_number
+where p.vendor_name = ? and p.amount = ? and p.payment_date < ? and not p.is_repeat
+    and p.contract_number is not null
+order by p.payment_date desc, p.contract_number desc limit 1
 """
 OTHER = """
 select payment_key from int_chicago__payments
@@ -119,16 +126,17 @@ def ask(model: Drafter, prompt: str) -> Draft | None:
 
 def check(warehouse: Path, draft: Draft, vendor: str, month: str) -> tuple[str, ...]:
     """The cited bills' keys; refused unless every one is the vendor's, shown, and before the
-    month, and one is the amount."""
+    month, one is the amount, and the latest bill at that amount is under a contract that runs
+    into the month, as `missing_bill` asks."""
     if (draft.vendor, draft.month) != (vendor, month):
         raise Refused("the draft names another vendor or month")
     if not draft.accrue:
         raise Refused("the draft accrues nothing")
     keys, amounts = [], set()
+    first = date.fromisoformat(f"{month}-01")
     with duckdb.connect(str(warehouse), read_only=True) as db:
         for key in draft.bills:
-            window = [since(month), date.fromisoformat(f"{month}-01")]
-            found = db.execute(CITED, [key, *window]).fetchall()
+            found = db.execute(CITED, [key, since(month), first]).fetchall()
             if len(found) != 1:
                 raise Refused(f"cited bill {key} is missing or not shown")
             [(_, owner, amount)] = found
@@ -136,12 +144,15 @@ def check(warehouse: Path, draft: Draft, vendor: str, month: str) -> tuple[str, 
                 raise Refused(f"cited bill {key} is another vendor's")
             keys.append(key)
             amounts.add(amount)
-    try:
-        asked = Decimal(draft.amount)
-    except InvalidOperation:
-        raise Refused("the draft's amount is no number") from None
-    if not asked.is_finite() or not asked > 0 or asked not in amounts:
-        raise Refused("the cited bills do not support the amount")
+        try:
+            asked = Decimal(draft.amount)
+        except InvalidOperation:
+            raise Refused("the draft's amount is no number") from None
+        if not asked.is_finite() or not asked > 0 or asked not in amounts:
+            raise Refused("the cited bills do not support the amount")
+        ended = db.execute(ENDED, [first, vendor, asked, first]).fetchone()
+    if ended and ended[0]:
+        raise Refused("the vendor's contract ended before the month")
     return tuple(keys)
 
 
