@@ -1,56 +1,56 @@
 # Per drawn flag, by its key's first 8 characters: was its rule right, and why (`labels.py`).
 # Right: a reviewer reading only the City's public rows would hold the payment.
 
-- {payment: "6f4f27cb", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "7aeced44", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "8bed3e92", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "e5c80017", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "f8927298", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "529a8645", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "98a87a49", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "df63998c", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "54f99123", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "7e8466cc", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "ef17d7fc", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "ab6d0cc5", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "bdf208db", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "080312e8", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "89b15973", rule: same_reference, label: wrong,
-   reason: "the voucher paid again days later for another amount: one bill in instalments"}
-- {payment: "d36827a3", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "989d186b", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "3b0364b9", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "a5b26a76", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "9c1e824d", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "8d151b18", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "b302dc3f", rule: same_reference, label: wrong,
-   reason: "the voucher paid again days later for another amount: one bill in instalments"}
-- {payment: "3b5923ab", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "b139c3b8", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
-- {payment: "15d65431", rule: same_reference, label: wrong,
-   reason: "another line of the voucher, paid that day for another amount: one voucher in parts"}
+- {payment: "6ded5824", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "7b0d1ff9", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "8bc25159", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "e778aa9c", rule: same_reference, label: wrong,
+   reason: "lines of one voucher paid in parts the same day"}
+- {payment: "fa0c04db", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "50280f0e", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "97cef5a2", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "e0fbf8b4", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "51dbd804", rule: same_reference, label: wrong,
+   reason: "unit-priced lines of one voucher billed over time"}
+- {payment: "7f20c8b5", rule: same_reference, label: wrong,
+   reason: "regular instalments of a standing voucher"}
+- {payment: "f06dc4ce", rule: same_reference, label: wrong,
+   reason: "lines of one voucher paid in parts the same day"}
+- {payment: "ab85438e", rule: same_reference, label: wrong,
+   reason: "lines of one voucher paid in parts the same day"}
+- {payment: "bd736171", rule: same_reference, label: wrong,
+   reason: "lines of one voucher paid in parts the same day"}
+- {payment: "0466d4b8", rule: same_reference, label: wrong,
+   reason: "routine fixed charge reusing a standing reference"}
+- {payment: "89dd2019", rule: same_reference, label: wrong,
+   reason: "lines of one voucher paid in parts with differing amounts"}
+- {payment: "d48dafee", rule: same_reference, label: wrong,
+   reason: "routine fixed charge reusing a standing reference"}
+- {payment: "35d0ee7b", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "a5f49b7b", rule: same_reference, label: wrong,
+   reason: "lines of one voucher paid in parts the same day"}
+- {payment: "9ba56f11", rule: same_reference, label: wrong,
+   reason: "lines of one voucher paid in parts the same day"}
+- {payment: "8cc7d647", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "b2fdd637", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "35ecf4f6", rule: same_reference, label: wrong,
+   reason: "routine fixed charge reusing a standing reference"}
+- {payment: "b124e670", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "102c68fc", rule: same_reference, label: right,
+   reason: "same voucher paid again in full on a later date"}
+- {payment: "d61c10ce", rule: same_reference, label: wrong,
+   reason: "lines of one voucher paid in parts the same day"}
 - {payment: "5e91e23c", rule: same_amount_close_dates, label: right,
    reason: "several payments of this amount on one day, on separate vouchers; rare otherwise"}
 - {payment: "6be0a5ca", rule: same_amount_close_dates, label: wrong,

@@ -10,7 +10,9 @@ from workflow import labels
 from workflow.proposals.duplicates import CLOSE_DAYS
 
 WHY = {
-    "same_reference": "an earlier payment to this vendor carries the same voucher",
+    "same_reference": (
+        "an earlier payment to this vendor carries the same voucher and about its amount"
+    ),
     "same_amount_close_dates": (
         f"an earlier payment to this vendor has the same amount within {CLOSE_DAYS} days"
     ),

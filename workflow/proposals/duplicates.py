@@ -1,9 +1,8 @@
 """Likely duplicate payments, each a proposal to hold the later one for review.
 
-`flags` pairs a vendor's payments that one rule or more matches: `same_reference` (one voucher)
-or `same_amount_close_dates` (one amount, paid within `CLOSE_DAYS`). Rows the warehouse marks
-`is_repeat` are left out: it already counts them once. `proposal` turns a flag into a workflow
-proposal."""
+`flags` pairs a vendor's payments by `same_reference` (one voucher, amounts within
+`REFERENCE_TOLERANCE` plus half a cent of rounding) or `same_amount_close_dates` (one amount
+within `CLOSE_DAYS`). Rows marked `is_repeat` are left out: the warehouse counts them once."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -13,6 +12,7 @@ from typing import Any
 import duckdb
 
 CLOSE_DAYS = 30
+REFERENCE_TOLERANCE = 0.01
 RULES = ("same_reference", "same_amount_close_dates")
 PAIRS = """
 with payments as (
@@ -29,7 +29,10 @@ pairs as (
         later.payment_date,
         coalesce(
             first.document_number = later.document_number
-            and later.document_number <> 'Multiple', false
+            and later.document_number <> 'Multiple'
+            and abs(first.amount - later.amount)
+                <= ? * greatest(abs(first.amount), abs(later.amount)) + 0.005,
+            false
         ) as same_reference,
         coalesce(
             first.amount = later.amount
@@ -59,7 +62,7 @@ class Flag:
 def flags(warehouse: Path) -> list[Flag]:
     """One flag per payment: every earlier payment it matches, and every rule that matched."""
     with duckdb.connect(str(warehouse), read_only=True) as db:
-        rows = db.execute(PAIRS, [CLOSE_DAYS]).fetchall()
+        rows = db.execute(PAIRS, [REFERENCE_TOLERANCE, CLOSE_DAYS]).fetchall()
     found: dict[str, Flag] = {}
     for first, later, vendor, amount, paid_on, *hits in rows:
         rules = {rule for rule, hit in zip(RULES, hits, strict=True) if hit}

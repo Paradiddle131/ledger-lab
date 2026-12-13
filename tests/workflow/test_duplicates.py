@@ -15,7 +15,6 @@ PERSON = "person:591e3b3f9a35ab9d3e90e97b2d4eb7308c2b64f0277c2be2a3e7d08d4dec7b7
 
 def test_flags_name_the_rule_that_matched(warehouse: Path) -> None:
     assert [(f.vendor, f.amount, f.paid_on, f.rules) for f in flags(warehouse)] == [
-        ("UNITED AIRLINES INC", "565883.46", "2025-01-03", ("same_reference",)),
         (PERSON, "280000", "2026-06-30", ("same_amount_close_dates",)),
         (PERSON, "280000", "2026-07-30", ("same_amount_close_dates",)),
         (PERSON, "280000", "2026-08-24", ("same_amount_close_dates",)),
@@ -23,12 +22,12 @@ def test_flags_name_the_rule_that_matched(warehouse: Path) -> None:
     assert proposal(flags(warehouse)[0], ACCRUAL["requester"]) == {
         "kind": "hold_duplicate_payment",
         "requester": ACCRUAL["requester"],
-        "payment": "79ed7d5166e6494004ce5629378188ba",  # pragma: allowlist secret
-        "earlier": ["34402781e34b75daee6dd025d8b871a2"],  # pragma: allowlist secret
-        "vendor": "UNITED AIRLINES INC",
-        "amount": "565883.46",
-        "paid_on": "2025-01-03",
-        "rules": ["same_reference"],
+        "payment": "3a4af49f95be1058d46d4a88cf3c495b",  # pragma: allowlist secret
+        "earlier": ["764e17f9b4bf381b2838b728d8f2678e"],  # pragma: allowlist secret
+        "vendor": PERSON,
+        "amount": "280000",
+        "paid_on": "2026-06-30",
+        "rules": ["same_amount_close_dates"],
     }
 
 
@@ -45,6 +44,27 @@ def test_a_payment_matching_several_earlier_ones_is_flagged_once(tmp_path: Path)
     assert [(f.payment, f.earlier, f.rules) for f in flags(warehouse)] == [
         ("b", ("a",), ("same_amount_close_dates",)),
         ("c", ("a", "b"), ("same_reference", "same_amount_close_dates")),
+    ]
+
+
+def test_a_voucher_flags_only_a_line_that_repeats_its_amount(tmp_path: Path) -> None:
+    warehouse = tmp_path / "payments.duckdb"
+    with duckdb.connect(str(warehouse)) as db:
+        db.execute(
+            "create table int_chicago__payments as select * from (values"
+            " ('a', 'V', 100.00, date '2026-01-01', 'D1', false),"
+            " ('b', 'V', 250.00, date '2026-01-01', 'D1', false),"
+            " ('c', 'V', 101.00, date '2026-03-01', 'D1', false),"
+            " ('d', 'V', 102.00, date '2026-05-01', 'D1', false),"
+            " ('e', 'V', 103.60, date '2026-07-01', 'D1', false),"
+            " ('f', 'W', 1.59, date '2026-01-01', 'D2', false),"
+            " ('g', 'W', 1.61, date '2026-01-01', 'D2', false))"
+            " as t(payment_key, vendor_name, amount, payment_date, document_number, is_repeat)"
+        )
+    assert [(f.payment, f.earlier, f.rules) for f in flags(warehouse)] == [
+        ("g", ("f",), ("same_reference",)),
+        ("c", ("a",), ("same_reference",)),
+        ("d", ("c",), ("same_reference",)),
     ]
 
 
