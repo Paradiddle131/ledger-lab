@@ -301,12 +301,12 @@ controls:
 
 risks:
   a-persona-sees-rows-it-may-not: [queries-run-as-the-asker, warehouse-enforces-visibility, one-person-one-session]
-  a-person-is-identified: [individuals-hashed-before-landing, aggregates-hold-a-minimum-group-across-the-session]
+  a-person-is-identified: [individuals-hashed-before-landing, aggregates-hold-a-minimum-group-across-the-session, one-person-one-session]
   data-instructs-the-agent: [untrusted-content-cannot-instruct]
   an-answer-carries-data-out: [no-outbound-channel-carries-data]
   an-answer-states-a-wrong-figure: [answers-cite-and-re-execute, scored-by-execution, metric-definition-changes-only-under-a-new-version]
-  bad-source-data-lands: [landed-file-breaks-fail-its-quality-suite, breaking-contract-change-stopped, filed-revenue-ties-to-the-regulator, payments-tie-to-awards]
+  bad-source-data-lands: [landed-file-breaks-fail-its-quality-suite, filed-revenue-ties-to-the-regulator, payments-tie-to-awards]
   an-entry-posts-without-a-real-approval: [approvals-are-signed, no-persona-holds-conflicting-duties, approval-rebuilt-from-audit]
-  a-change-ships-unowned-or-untested: [release-ships-as-one-unit, unowned-metric-cannot-ship]
-  an-answer-cannot-be-accounted-for: [answer-rebuilt-from-audit]
+  a-change-ships-unowned-or-untested: [release-ships-as-one-unit, unowned-metric-cannot-ship, breaking-contract-change-stopped]
+  an-answer-cannot-be-accounted-for: [answer-rebuilt-from-audit, answers-cite-and-re-execute]
   spend-runs-away: [spend-is-capped, lab-spend-fenced]
