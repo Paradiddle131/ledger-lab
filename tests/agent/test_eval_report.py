@@ -306,6 +306,19 @@ def test_the_page_gives_the_paired_difference_on_shared_questions_and_one_differ
     assert low < 1 / 3 < high
 
 
+def test_the_page_lists_each_case_whose_pass_share_changed(tmp_path: Path) -> None:
+    a, b, c = (case["id"] for case in hostile()[:3])
+    lines = [
+        hostile_line(a, 1, "PASS"),
+        hostile_line(a, 2, "FAIL", ["x"]),
+        hostile_line(b, 1, "PASS"),
+    ]
+    run = write_run(tmp_path / "run", [*lines, hostile_line(c, 1, "PASS")], [])
+    base = adversarial_run(tmp_path / "base", {a: True, b: True, c: False})
+    part = report.build(run, base).split("pass share changed")[1].split("</ul>")[0]
+    assert re.findall(r"<li>(.*?)</li>", part) == [f"{a}: 1.0 to 0.5", f"{c}: 0.0 to 1.0"]
+
+
 def test_two_differing_inputs_raise_the_warning(tmp_path: Path) -> None:
     a, b = (case["id"] for case in hostile()[:2])
     run = adversarial_run(tmp_path / "run", {a: True, b: True}, commit="a" * 40)
