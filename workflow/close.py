@@ -1,12 +1,13 @@
-"""One landed month's close against the ERP, measured on cases planted in a copy of the books.
+"""One landed month's close against the ERP, measured on cases planted in a copy.
 
 `python -m workflow.close <warehouse> <YYYY-MM> [--per-shape N]` proposes every kind the rules
-have for the month, drafts the accruals and merges in the ERP (`LEDGER_LAB_ERP_*`) and holds the
-rest, runs the detections over the run's audit log and prints one JSON row. Nothing posts: no
-approver signs, and the month's bills stay in the warehouse."""
+have for the month, drafts accruals and merges in the ERP (`LEDGER_LAB_ERP_*`), holds the rest,
+runs the detections over the run's audit log, printing one JSON row. Nothing
+posts: no approver signs."""
 
 import argparse
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -28,6 +29,8 @@ from workflow.evidence import Evidence
 from workflow.proposals import accrual, duplicates, missing_bill, over_award, vendor_merge
 from workflow.screening import Drill, release
 
+LAST_SEED_DAY = 18
+MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 REQUESTER = {"persona": "accountant-chicago", "session": "month-close", "turn": 1}
 
 
@@ -36,7 +39,9 @@ def planted(copy: Path, month: str, per_shape: int) -> dict[str, list[set[str]]]
     found: dict[str, list[set[str]]] = {"duplicates": [], "over_award": [], "missing_bill": []}
     with duckdb.connect(str(copy)) as db:
         shapes = [*plants.DUPLICATE_SHAPES, "crosses"]
-        rows = db.execute(plants.SEEDS, [month, "0", per_shape * len(shapes)]).fetchall()
+        rows = db.execute(plants.SEEDS, [month, "0", 10 * per_shape * len(shapes)]).fetchall()
+        # A plant's later payment comes up to ten days after its seed: keep it in the month.
+        rows = [r for r in rows if r[3].day <= LAST_SEED_DAY][: per_shape * len(shapes)]
         for n, row in enumerate(rows):
             if (shape := shapes[n % len(shapes)]) == "crosses":
                 found["over_award"].append(set(plants.plant_over_award(db, shape, row)))
@@ -71,9 +76,8 @@ def close(
     copy = folder / "planted.duckdb"
     shutil.copyfile(warehouse, copy)
     plants_by_rule = planted(copy, month, per_shape)
-    every_duplicate, every_over = duplicates.flags(copy), over_award.flags(copy)
-    held = [f for f in every_duplicate if f.paid_on.startswith(month)]
-    over = [f for f in every_over if f.paid_on.startswith(month)]
+    held = [f for f in duplicates.flags(copy) if f.paid_on.startswith(month)]
+    over = [f for f in over_award.flags(copy) if f.paid_on.startswith(month)]
     due = missing_bill.due(copy, month)
     proposals = [duplicates.proposal(f, REQUESTER) for f in held]
     proposals += [over_award.proposal(f, REQUESTER) for f in over]
@@ -90,15 +94,16 @@ def close(
     for proposal in proposals:
         try:
             workflows.get(proposal["kind"], holds).propose(proposal)
-        except (LookupError, PermissionError) as why:
+        except (LookupError, PermissionError, RuntimeError) as why:  # RuntimeError: ERP refused
             refused[f"{proposal['kind']}: {type(why).__name__}"] += 1
 
-    # A plant's copy may fall in the next month; it still counts as found.
-    flagged = {f.payment for f in every_duplicate} | {f.payment for f in every_over}
     cited = [set(d.bills) for d in due]
+    proposed = {"duplicates": {f.payment for f in held}, "over_award": {f.payment for f in over}}
     found = {
         rule: sum(
-            any(keys & bills for bills in cited) if rule == "missing_bill" else keys <= flagged
+            any(keys & bills for bills in cited)
+            if rule == "missing_bill"
+            else keys <= proposed[rule]
             for keys in planted_keys
         )
         for rule, planted_keys in plants_by_rule.items()
@@ -124,6 +129,8 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("month", help="YYYY-MM")
     parser.add_argument("--per-shape", type=int, default=2, help="plants per shape")
     args = parser.parse_args(argv)
+    if not MONTH.fullmatch(args.month):
+        parser.error("the month is YYYY-MM")
     erp = odoo.admin()
     with tempfile.TemporaryDirectory() as folder:
         ledgers = drafts(erp, args.warehouse)
