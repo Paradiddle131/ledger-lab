@@ -4,6 +4,7 @@ import uuid
 from pathlib import Path
 from typing import cast
 
+import duckdb
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -21,6 +22,24 @@ def test_names_matched_to_one_lei_are_a_match_with_their_evidence(warehouse: Pat
     deloitte = [("DELOITTE LLP", "exact", 1.0), ("Deloitte LLP", "exact", 1.0)]
     assert matches(warehouse, "uk-transport") == [Match("uk-transport", LEI, tuple(deloitte))]
     assert matches(warehouse, "chicago") == []
+
+
+def test_names_with_two_legal_forms_are_never_a_match(warehouse: Path, tmp_path: Path) -> None:
+    with duckdb.connect(str(warehouse), read_only=True) as db:
+        forms = db.execute(
+            "select distinct legal_form from vendor_entity where vendor_name ilike 'deloitte llp'"
+        ).fetchall()
+    assert forms == [("llp",)]
+    built = tmp_path / "vendors.duckdb"
+    with duckdb.connect(str(built)) as db:
+        db.execute(
+            "create table vendor_entity as select *, 'chicago' as entity_id, 'matched' as"
+            " match_status, 'legal_form_dropped' as match_rule, 0.7 as match_score from (values"
+            " ('A', 'EXAMPLE LLC', 'llc'), ('A', 'EXAMPLE INC', 'inc'),"
+            " ('B', 'OTHER LLC', 'llc'), ('B', 'OTHER', ''))"
+            " as t(lei, vendor_name, legal_form)"
+        )
+    assert [m.lei for m in matches(built, "chicago")] == ["B"]
 
 
 def vendors(admin: odoo.Odoo, names: list[str]) -> list[int]:

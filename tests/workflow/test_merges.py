@@ -24,16 +24,17 @@ def test_gleif_backs_a_merge_only_when_it_finds_every_name_under_one_lei() -> No
 def test_the_report_lists_where_the_hand_grade_and_gleif_differ() -> None:
     labels = {"L1": "right", "L2": "wrong", "L3": "right", "L4": "wrong"}
     found = {"L1": ["a", "b"], "L2": ["a", "b"], "L3": ["z"], "L4": ["a", "z"]}
-    report = compare(labels, found, {"a": "L7", "b": "L7"}.get)
+    report = compare(labels | {"L5": "wrong"}, found, {"a": "L7", "b": "L7"}.get)
     assert report["gleif"] == {"right": 2, "wrong": 0, "no answer": 2}
     assert (report["disagree"], report["unresolved"]) == (["L2"], ["L3", "L4"])
     assert (report["right"], report["low"], report["high"]) == (2, 0.15, 0.85)
+    assert report["dropped"] == {"L5": "wrong"}
 
 
 @pytest.mark.landed
-def test_every_graded_merge_is_still_proposed(tmp_path: Path) -> None:
+def test_every_proposed_merge_is_graded(tmp_path: Path) -> None:
     landing = landing_path().resolve()
     for name in ("chicago-payments", "gleif-legal-entities"):
         if not (landing / name).exists():
             pytest.skip(f"{name} is not landed")
-    assert set(read()) == set(names(built(tmp_path, "landed", landing).database))
+    assert set(names(built(tmp_path, "landed", landing).database)) <= set(read())

@@ -1,7 +1,7 @@
 """Vendor records matched to one legal entity (LEI), each a proposal to merge them in the ERP.
 
-`matches` reads `vendor_entity` matches with their rule and score, leaving out an LEI with over
-three names (the ERP merges three at most). `Merges` is the proposals' ledger: drafting only
+`matches` reads `vendor_entity` matches with their rule and score, skipping an LEI with two legal
+forms or over three names (the ERP's cap). `Merges` is the proposals' ledger: drafting only
 reads; posting merges as the approver."""
 
 from collections.abc import Callable, Iterable, Mapping
@@ -20,7 +20,7 @@ select lei, list((vendor_name, match_rule, match_score) order by vendor_name)
 from vendor_entity
 where entity_id = ? and match_status = 'matched'
 group by lei
-having count(*) between 2 and 3
+having count(*) between 2 and 3 and count(distinct nullif(legal_form, '')) <= 1
 order by lei
 """
 
