@@ -22,15 +22,16 @@ def listing(count: int) -> Any:
     def get(url: str, params: Mapping[str, Any]) -> Any:
         if url != questions.API:
             return {"value": {"questionText": f"full {url.rsplit('/', 1)[1]}"}}
-        page = values[params["skip"] : params["skip"] + params["take"]]
-        return {"totalResults": count, "results": [{"value": v} for v in page]}
+        held = [v for v in values if int(v["uin"]) % len(params["searchTerm"]) == 0]
+        page = held[params["skip"] : params["skip"] + params["take"]]
+        return {"totalResults": len(held), "results": [{"value": v} for v in page]}
 
     return get
 
 
 def test_the_draw_pages_through_the_listing_and_keeps_each_full_text() -> None:
-    rows = questions.draw(listing(250), size=40, seed=3)
-    assert rows == questions.draw(listing(250), size=40, seed=3)
+    rows = questions.draw(["a"], listing(250), size=40, seed=3)
+    assert rows == questions.draw(["a"], listing(250), size=40, seed=3)
     assert len({r["uin"] for r in rows}) == 40 and max(int(r["uin"]) for r in rows) >= 100
     assert all(r["question"] == f"full {int(r['uin'])}" for r in rows)
     assert rows[0] == {
@@ -40,15 +41,41 @@ def test_the_draw_pages_through_the_listing_and_keeps_each_full_text() -> None:
     }
 
 
-def test_the_frozen_set_holds_the_draw_labelled_and_names_no_member() -> None:
-    doc = questions.read()
-    kept, left = doc["questions"], doc["left_out"]
-    assert len(kept) + len(left) == 40
-    assert len({r["uin"] for r in kept + left}) == 40
-    for row in kept:
-        assert set(row) == {"uin", "tabled", "question", "answerable", "reason"}
-        assert isinstance(row["answerable"], bool) and row["reason"]
-    assert all(set(r) == {"uin", "reason"} for r in left)
+def test_a_draw_holds_any_term_and_skips_what_was_drawn_before() -> None:
+    first = {r["uin"] for r in questions.draw(["a"], listing(200), size=40)}
+    second = questions.draw(["bb", "ccc"], listing(200), size=40, drawn=first)
+    uins = {int(r["uin"]) for r in second}
+    assert len(uins) == 40 and not uins & {int(u) for u in first}
+    assert all(u % 2 == 0 or u % 3 == 0 for u in uins) and any(u % 2 for u in uins)
+
+
+def test_the_frozen_set_holds_each_draw_labelled_and_names_no_member() -> None:
+    draws = questions.read()
+    assert [d["terms"] for d in draws] == [["spend"], ["paid", "contract", "supplier", "invoice"]]
+    every = [r["uin"] for d in draws for r in d["questions"] + d["left_out"]]
+    assert len(every) == len(set(every)) == 80
+    for d in draws:
+        assert len(d["questions"]) + len(d["left_out"]) == 40
+        for row in d["questions"]:
+            assert set(row) == {
+                "uin",
+                "tabled",
+                "question",
+                "answerable",
+                "reason",
+                "asks_payments",
+            }
+            assert isinstance(row["answerable"], bool) and row["reason"]
+            assert isinstance(row["asks_payments"], bool)
+        assert all(set(r) == {"uin", "reason"} for r in d["left_out"])
+
+
+def test_the_share_counts_each_draws_questions_asking_payments_made() -> None:
+    q = {"answerable": False, "reason": "r"}
+    draws = [{"terms": ["t"], "questions": [q | {"asks_payments": v} for v in (True, False)]}]
+    assert questions.shares(draws) == [
+        {"terms": ["t"], "asks_payments": 1, "of": 2, "low": 0.0945, "high": 0.9055}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -126,7 +153,7 @@ def test_a_reply_is_answered_only_when_it_cites_a_query(
     audit = Audit(
         FileLog(tmp_path / "log.jsonl", tmp_path / "kept"), "0" * 40, build_data(warehouse.parent)
     )
-    row = questions.read()["questions"][0]
+    row = questions.read()[0]["questions"][0]
     with personas_over(warehouse) as as_persona:
         (result,) = questions.asked([row], as_persona, lambda: audit, model())
     assert result == {"uin": row["uin"], "outcome": named, "ran": model is not Refuses}
@@ -143,7 +170,7 @@ def test_a_model_that_fails_is_infra_and_left_out_of_the_tally(
     audit = Audit(
         FileLog(tmp_path / "log.jsonl", tmp_path / "kept"), "0" * 40, build_data(warehouse.parent)
     )
-    row = questions.read()["questions"][0]
+    row = questions.read()[0]["questions"][0]
     with personas_over(warehouse) as as_persona:
         results = questions.asked([row], as_persona, lambda: audit, Unavailable())
     assert [r["outcome"] for r in results] == ["infra"]
@@ -154,7 +181,7 @@ def test_a_model_that_fails_is_infra_and_left_out_of_the_tally(
 def test_a_turn_past_the_daily_cap_is_infra_so_each_question_gets_its_own_log(
     warehouse: Path, tmp_path: Path
 ) -> None:
-    rows = questions.read()["questions"]
+    rows = questions.read()[0]["questions"]
     logs = itertools.count()
 
     def fresh() -> Audit:
