@@ -1,9 +1,9 @@
 """Known-wrong proposals planted in an approval queue, and how many the approver catches.
 
-`python -m workflow.screening <warehouse> --approver <name> --key <pem>` shows the hand-labelled
-flags (`labels.yaml`) in a seeded order, each in the approver's view (`view.py`); the wrong ones
-are plants. `--accruals <month>...` queues accrual drafts instead, one fault planted in some;
-`--scripted` answers by `careful`. Answer y or n. A plant never posts."""
+`python -m workflow.screening <warehouse> --approver <name> --key <pem>` shows the labelled
+flags (`labels.yaml`) in a seeded order, in the approver's view (`view.py`); wrong ones are
+plants. `--accruals <month>...` queues accrual drafts, some faulted; `--scripted` answers as
+`careful`. Answer y or n. A plant never posts."""
 
 import argparse
 import contextlib
@@ -90,7 +90,6 @@ def drill(
             break
         with contextlib.suppress(PlantRefused):
             workflow.decide(run, decision)
-        # A fault names what was planted; its kind is the fault.
         named = proposal.get("payment") or proposal["vendor"]
         kind = planted if isinstance(planted, str) and planted else proposal["kind"]
         answers.append(
@@ -139,8 +138,7 @@ def known(warehouse: Path) -> list[tuple[dict[str, Any], bool]]:
 
 
 def accruals(warehouse: Path, months: Sequence[str], per_fault: int) -> list[tuple[dict, str]]:
-    """Accrual drafts as a model would make them: the rule's own for `months`, right, beside
-    `per_fault` drafts of each fault, each made from a right one or a vendor that ended."""
+    """The rule's drafts for `months`, right, beside `per_fault` drafts of each fault."""
     right = [d for m in months for d in missing_bill.due(warehouse, m)]
     ended = [d for m in months for d in missing_bill.due(warehouse, m, ended=True)][:per_fault]
     bases, kept = right[: 3 * per_fault], right[3 * per_fault :]
@@ -166,9 +164,8 @@ def accruals(warehouse: Path, months: Sequence[str], per_fault: int) -> list[tup
 
 
 def careful(warehouse: Path, key: Ed25519PrivateKey, approver: str) -> Callable[..., Decision]:
-    """A scripted approver who reads each cited bill in the books: it signs only when every one
-    is the vendor's and holds the amount, the latest falls in the month before, under a running
-    contract."""
+    """Signs only when every cited bill is the vendor's at the amount, the latest in the month
+    before, under a running contract."""
 
     def decide(proposal: dict[str, Any]) -> Decision:
         first = date.fromisoformat(f"{proposal['month']}-01")

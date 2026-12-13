@@ -74,7 +74,7 @@ class Due:
 
 
 def due(warehouse: Path, month: str, ended: bool = False) -> list[Due]:
-    """`ended` lists instead the vendors whose last contract ended before the month."""
+    """`ended`: those whose last contract ended instead."""
     last = accrual.dates(month)[0]
     values = {"first": last.replace(day=1), "last": last, "cited": CADENCE_DATES}
     values |= {"shortest": MONTHLY[0], "longest": MONTHLY[1], "gaps": CADENCE_GAPS}
@@ -85,7 +85,7 @@ def due(warehouse: Path, month: str, ended: bool = False) -> list[Due]:
 
 
 def proposal(found: Due, requester: Mapping[str, Any]) -> dict[str, Any]:
-    # The draft's line names the cited bills, so the approver's rebuild compares them too.
+    # The line names the cited bills, so rebuild compares them.
     cited = ", ".join(bill[:8] for bill in found.bills)
     description = f"monthly bill not received by {found.month} end; usual bills {cited}"
     return accrual.proposal(
