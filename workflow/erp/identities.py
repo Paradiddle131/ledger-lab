@@ -25,8 +25,8 @@ if not env.cr.fetchone()[0]:
     raise UserError('A revoked user drafts nothing.')
 entry = env.context.get('entry') or {}
 lines = entry.get('lines') or []
-if set(entry) - {'journal_id', 'date', 'ref', 'lines'} \\
-        or any(set(line) - {'account_id', 'name', 'debit', 'credit'} for line in lines):
+fields = {'account_id', 'partner_id', 'name', 'debit', 'credit'}
+if set(entry) - {'journal_id', 'date', 'ref', 'lines'} or any(set(x) - fields for x in lines):
     raise UserError('A draft holds a journal, a date, a reference and lines only.')
 values = {k: v for k, v in entry.items() if k != 'lines'}
 values |= {'move_type': 'entry', 'line_ids': [(0, 0, line) for line in lines]}
