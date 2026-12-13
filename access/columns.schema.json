@@ -33,7 +33,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "marks", "masking", "clear", "masked"],
+        "required": ["id", "marks", "masking", "clear", "masked", "processing"],
         "properties": {
           "id": {
             "description": "The policy tag's name.",
@@ -43,7 +43,21 @@
           "marks": {"type": "string", "minLength": 1},
           "masking": {"enum": ["nullify", "hash", "last-four"]},
           "clear": {"$ref": "#/$defs/personas"},
-          "masked": {"$ref": "#/$defs/personas"}
+          "masked": {"$ref": "#/$defs/personas"},
+          "processing": {
+            "description": "Why and how the columns under this tag are processed.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["purpose", "basis", "retention", "controller", "dpia", "profiling"],
+            "properties": {
+              "purpose": {"type": "string", "minLength": 1},
+              "basis": {"type": "string", "minLength": 1},
+              "retention": {"type": "string", "minLength": 1},
+              "controller": {"type": "string", "minLength": 1},
+              "dpia": {"description": "The screening's outcome.", "type": "string", "minLength": 1},
+              "profiling": {"type": "string", "minLength": 1}
+            }
+          }
         }
       }
     },

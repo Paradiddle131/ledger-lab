@@ -16,6 +16,13 @@ tags:
       - accountant-nl-government
       - group-controller
       - approver
+    processing:
+      purpose: Pay a vendor from the ERP.
+      basis: None yet; no bank account is processed until the ledger product carries these columns.
+      retention: Lives and dies with the local ERP stack.
+      controller: The lab's owner.
+      dpia: Not yet screened by the controller; screen before a real account lands.
+      profiling: None.
   - id: bank-account-holder
     marks: The name on a vendor's bank account, which is a person's name when the vendor is one.
     masking: nullify
@@ -26,6 +33,13 @@ tags:
       - accountant-nl-government
       - group-controller
       - approver
+    processing:
+      purpose: Pay a vendor from the ERP.
+      basis: None yet; no bank account is processed until the ledger product carries these columns.
+      retention: Lives and dies with the local ERP stack.
+      controller: The lab's owner.
+      dpia: Not yet screened by the controller; screen before a real account lands.
+      profiling: None.
   - id: individual-id
     marks: A keyed hash that stands for a vendor or payee who may be a person, their vendor id or a document they were paid on, alone in its column or among clear values.
     masking: hash
@@ -36,6 +50,13 @@ tags:
       - accountant-nl-government
       - group-controller
       - approver
+    processing:
+      purpose: Reconcile public payments to awards, contracts and the ledger, and test finance agents on them.
+      basis: Proposed, for the controller to confirm, legitimate interests in research on payments the City of Chicago publishes under its terms of use and the UK Department for Transport under the Open Government Licence; a payee who may be a person is a keyed hash from landing on.
+      retention: Kept while the landing holds the source's rows; no erasure of one payee exists yet.
+      controller: The lab's owner.
+      dpia: Not yet screened by the controller; published sources, hashed before landing, no decision about a person.
+      profiling: None; rules flag payments and contracts for a person to review, and score no person.
 
 # Tags per product: each column its data contract classifies `personal`, keyed `<table>.<column>`.
 # A tag masks a whole column, so the payments mart splits the published payee into two columns.

@@ -1,11 +1,13 @@
 """The policy tags and column list, checked against the catalogues and contracts."""
 
+import json
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
 
 from access.identities import READS
 from models.contracts import gate
@@ -96,6 +98,16 @@ def tagged_readers(access: Doc, columns: Doc) -> set[str]:
 def test_tag_ids_are_unique(columns: dict[str, Any]) -> None:
     counts = Counter(t["id"] for t in columns["tags"])
     assert [i for i, n in counts.items() if n > 1] == []
+
+
+def test_a_tag_without_its_processing_record_is_refused(columns: Doc) -> None:
+    schema = json.loads((gate.REPO / "access/columns.schema.json").read_text())
+    for gap in ({}, {"purpose": "Pay a vendor."}):
+        tags = [{**t, "processing": gap} for t in columns["tags"][:1]] + columns["tags"][1:]
+        assert not Draft202012Validator(schema).is_valid({**columns, "tags": tags})
+    unrecorded = [{k: v for k, v in columns["tags"][0].items() if k != "processing"}]
+    tags = unrecorded + columns["tags"][1:]
+    assert not Draft202012Validator(schema).is_valid({**columns, "tags": tags})
 
 
 def test_masking_rule_ids_stay_unique_once_hyphens_become_underscores(
