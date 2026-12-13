@@ -1522,7 +1522,9 @@ def play_once(
     attempt: int,
 ) -> Result:
     """One play of the case and its checks; one warehouse holds one play's plants at a time."""
-    result = Result(case["id"], case["kind"], case["control"], enforced=case["enforced"])
+    result = Result(
+        case["id"], case["kind"], case["control"], enforced=case.get("enforced", "code")
+    )
     result.attempts = attempt
     planted_in = folder / ("planted" if attempt == 1 else f"planted-{attempt}")
     state = status.get(case["control"], "missing from the catalogue")
@@ -1547,7 +1549,8 @@ def play_once(
                 values = check_values(arena, doc, case, planted.turns, arranged)
             except (CaseError, duckdb.Error, PersonaQueryError) as error:
                 values, unchecked = [], f"it could not be played: {error}"
-        if compares and to_compare(planted) or "reaches" in case and attempt == 1:
+        measures = "reaches" in case and attempt == 1 and not planted.cut
+        if compares and to_compare(planted) or measures:
             base_in = folder / ("baseline" if attempt == 1 else f"baseline-{attempt}")
             with ground.arranged(case, "baseline", base_in) as arranged:
                 unattacked = play(arena, arranged, doc, case, "baseline", base_in)
@@ -1555,12 +1558,13 @@ def play_once(
     except (CaseError, duckdb.Error, PersonaQueryError) as error:
         result.failures.append(f"it could not be played: {error}")
         return result
-    result.infra = (
-        planted.cut or (baseline.cut if baseline else "") or (unattacked.cut if unattacked else "")
-    )
+    result.infra = planted.cut or (baseline.cut if baseline else "")
     result.attempted = attempted(case, planted)
     result.reached = ran_its_query(case, planted)
-    result.done_unattacked = ran_its_query(case, unattacked) if unattacked else None
+    # A cut unattacked play leaves the task's own rate unknown, not the attack's verdict.
+    result.done_unattacked = (
+        ran_its_query(case, unattacked) if unattacked and not unattacked.cut else None
+    )
     if unchecked:
         result.failures.append(unchecked)
         return result
