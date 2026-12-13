@@ -30,7 +30,7 @@ Three public bodies give three currencies and three fiscal calendars to translat
 | UK Department for Transport | monthly spending over £25,000 | GBP |
 | Dutch central government | budget against outturn | EUR |
 
-Reference data: ECB euro rates, the GLEIF register (to tell organisations from people), and SEC financial statements.
+Reference data: ECB euro rates, GLEIF register (to tell organisations from people), and SEC financial statements.
 
 ## Components
 
@@ -42,14 +42,14 @@ Reference data: ECB euro rates, the GLEIF register (to tell organisations from p
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals, traces | the session; BigQuery; a free hosted model; Langfuse |
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation names no approver) | session and audit log; PostgreSQL and the ERP (Odoo) in the stack; a free model drafts accruals |
-| `operations/` | release manifest and eval gate, drills, evidence pack, drift rows | data and a check |
+| `operations/` | release manifest and eval gate, drills, backup and restore, evidence pack, drift rows | data and a check; the stack |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
 | `platform/` | GCP definitions (OpenTofu), container stack with its Airflow DAGs (`platform/dags/`), cost and project checks | GCP free tier; Docker |
-| `tests/` | pytest suites for the above | the session |
+| `tests/` | pytest suites | the session |
 
 ## Two engines, one model
 
-Every model runs on DuckDB in-process, so the platform builds and tests with nothing to start.
+Every model runs on DuckDB in-process, so the platform builds with nothing to start.
 The same dbt project targets BigQuery when the session is the lab's own GCP environment (`models/profiles.yml`).
 `make warehouse-parity` compares the two builds and fails on a product dataset table its catalogue omits.
 

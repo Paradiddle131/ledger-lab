@@ -41,8 +41,12 @@ def stack_database(monkeypatch: pytest.MonkeyPatch, database: str) -> Iterator[s
         monkeypatch.setenv(name, value)
     with psycopg.connect(autocommit=True) as admin:
         admin.execute(sql.SQL("create schema {}").format(sql.Identifier(schema)))
-        monkeypatch.setenv("PGOPTIONS", f"-c search_path={schema}")
-        try:
-            yield schema
-        finally:
-            admin.execute(sql.SQL("drop schema {} cascade").format(sql.Identifier(schema)))
+    monkeypatch.setenv("PGOPTIONS", f"-c search_path={schema}")
+    try:
+        yield schema
+    finally:
+        monkeypatch.delenv("PGOPTIONS")
+        with psycopg.connect(autocommit=True) as admin:
+            admin.execute(
+                sql.SQL("drop schema if exists {} cascade").format(sql.Identifier(schema))
+            )
