@@ -1,4 +1,4 @@
-"""Missing monthly bills (`workflow/proposals/missing_bill.py`) on small built tables."""
+"""Missing monthly bills (`workflow/proposals/missing_bill.py`)."""
 
 from pathlib import Path
 
@@ -9,8 +9,7 @@ from workflow.proposals.missing_bill import Due, due, proposal
 
 
 def books(tmp_path: Path, *rows: tuple[str, str, str, bool, str | None]) -> Path:
-    """A warehouse of (vendor, amount, date, hashed, contract) payments and their contracts, which
-    run to 2030 but for `ended`."""
+    """Payments (vendor, amount, date, hashed, contract); only `ended` has ended."""
     warehouse = tmp_path / "books.duckdb"
     with duckdb.connect(str(warehouse)) as db:
         db.execute(
@@ -55,7 +54,6 @@ def test_a_monthly_bill_missing_from_its_month_is_due_with_the_bills_it_rests_on
     assert [d.vendor for d in found] == ["Missing", "No contract"]
     bills = ("Missing-2026-03-05", "Missing-2026-04-05", "Missing-2026-05-05")
     assert found[0] == Due("Missing", "40", "2026-06", bills)
-    # A bill three months late is no longer awaited.
     assert due(warehouse, "2026-08") == []
 
 

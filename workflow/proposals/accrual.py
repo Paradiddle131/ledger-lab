@@ -26,7 +26,6 @@ def proposal(
     vendor: str | None = None,
     bills: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """`vendor` puts the vendor on both lines; `bills` names the bills the amount rests on."""
     return {
         "kind": "accrual",
         "requester": dict(requester),
@@ -64,7 +63,7 @@ def targets(erp: Odoo) -> tuple[int, int, int]:
 
 
 def partner(erp: Odoo, proposal: Mapping[str, Any]) -> Any:
-    """The proposal's vendor in the books, or False for an accrual with none."""
+    """The vendor's partner, False for none."""
     if not (vendor := proposal.get("vendor")):
         return False
     if not (found := erp.execute("res.partner", "search", [("name", "=", vendor)], limit=1)):
