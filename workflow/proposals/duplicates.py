@@ -1,8 +1,9 @@
 """Likely duplicate payments, each a proposal to hold the later one for review.
 
 `flags` pairs a vendor's payments by `same_reference` (one voucher, amounts within
-`REFERENCE_TOLERANCE` plus half a cent of rounding) or `same_amount_close_dates` (one amount
-within `CLOSE_DAYS`). Rows marked `is_repeat` are left out: the warehouse counts them once."""
+`REFERENCE_TOLERANCE` plus half a cent) or `same_amount_close_dates` (one amount within
+`CLOSE_DAYS`, skipped on a cadence: `CADENCE_DATES` dates with the pair half the usual gap
+apart, or that many days paid twice). `is_repeat` rows are left out."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -13,12 +14,30 @@ import duckdb
 
 CLOSE_DAYS = 30
 REFERENCE_TOLERANCE = 0.01
+CADENCE_DATES = 3
 RULES = ("same_reference", "same_amount_close_dates")
 PAIRS = """
 with payments as (
     select payment_key, vendor_name, amount, payment_date, document_number
     from int_chicago__payments
     where not is_repeat
+),
+days as (
+    select vendor_name, amount, payment_date, count(*) as payments
+    from payments
+    group by vendor_name, amount, payment_date
+),
+gaps as (
+    select *, date_diff('day', lag(payment_date) over (
+        partition by vendor_name, amount order by payment_date
+    ), payment_date) as gap
+    from days
+),
+cadence as (
+    select vendor_name, amount, count(*) as dates, median(gap) as usual_gap,
+        count(*) filter (where payments > 1) as busy_days
+    from gaps
+    group by vendor_name, amount
 ),
 pairs as (
     select
@@ -36,12 +55,19 @@ pairs as (
         ) as same_reference,
         coalesce(
             first.amount = later.amount
-            and date_diff('day', first.payment_date, later.payment_date) <= ?, false
+            and date_diff('day', first.payment_date, later.payment_date) <= ?
+            and not coalesce(
+                c.dates >= ?
+                and date_diff('day', first.payment_date, later.payment_date) >= c.usual_gap / 2,
+                false
+            )
+            and c.busy_days < ?, false
         ) as same_amount_close_dates
     from payments as first
     join payments as later
         on first.vendor_name = later.vendor_name
         and (first.payment_date, first.payment_key) < (later.payment_date, later.payment_key)
+    left join cadence as c on c.vendor_name = later.vendor_name and c.amount = later.amount
 )
 select * from pairs
 where same_reference or same_amount_close_dates
@@ -62,7 +88,9 @@ class Flag:
 def flags(warehouse: Path) -> list[Flag]:
     """One flag per payment: every earlier payment it matches, and every rule that matched."""
     with duckdb.connect(str(warehouse), read_only=True) as db:
-        rows = db.execute(PAIRS, [REFERENCE_TOLERANCE, CLOSE_DAYS]).fetchall()
+        rows = db.execute(
+            PAIRS, [REFERENCE_TOLERANCE, CLOSE_DAYS, CADENCE_DATES, CADENCE_DATES]
+        ).fetchall()
     found: dict[str, Flag] = {}
     for first, later, vendor, amount, paid_on, *hits in rows:
         rules = {rule for rule, hit in zip(RULES, hits, strict=True) if hit}

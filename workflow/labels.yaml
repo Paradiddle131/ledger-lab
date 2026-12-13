@@ -51,56 +51,56 @@
    reason: "same voucher paid again in full on a later date"}
 - {payment: "d61c10ce", rule: same_reference, label: wrong,
    reason: "lines of one voucher paid in parts the same day"}
-- {payment: "5e91e23c", rule: same_amount_close_dates, label: right,
-   reason: "several payments of this amount on one day, on separate vouchers; rare otherwise"}
-- {payment: "6be0a5ca", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount in small same-day clusters all year: a unit price"}
-- {payment: "71997a9b", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount about every two weeks: a recurring charge"}
-- {payment: "d9b54b3b", rule: same_amount_close_dates, label: right,
-   reason: "the vendor's only two payments of this amount, on one day, on separate vouchers"}
-- {payment: "b39785b1", rule: same_amount_close_dates, label: right,
-   reason: "a same-day batch on separate vouchers, unlike the later single payments of it"}
-- {payment: "da3b567d", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount every few weeks: a recurring charge"}
-- {payment: "8f9754a4", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount every few weeks: a recurring charge"}
-- {payment: "b438c388", rule: same_amount_close_dates, label: right,
-   reason: "several payments of this amount on one day, on separate vouchers, and never otherwise"}
-- {payment: "fa1ce044", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount several times a month: a unit price"}
-- {payment: "6052bef6", rule: same_amount_close_dates, label: right,
-   reason: "the vendor's only two payments of this amount, on one day, on separate vouchers"}
-- {payment: "b1d44a41", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount about monthly: a recurring charge"}
-- {payment: "bee132e9", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount several times a week: a unit price"}
-- {payment: "ccdf534b", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount at irregular gaps, same-day pairs included: routine"}
-- {payment: "46bc2448", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount every few weeks, at times twice a day: a recurring charge"}
-- {payment: "0e3f9a52", rule: same_amount_close_dates, label: right,
-   reason: "a burst of this amount within days, after a single payment of it years before"}
-- {payment: "39656d4b", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount several times a month: a unit price"}
-- {payment: "5bbceb33", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount often, same-day pairs included: a unit price"}
-- {payment: "d40af0c4", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount about monthly, and this is that month's payment"}
-- {payment: "d24a123a", rule: same_amount_close_dates, label: right,
-   reason: "a burst of this amount within a week, otherwise paid once years later"}
-- {payment: "63a40866", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount every few weeks: a recurring charge"}
-- {payment: "19a4fab0", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount every month or few months: a recurring charge"}
-- {payment: "f727bc99", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount every month: a recurring charge"}
-- {payment: "807ad4a2", rule: same_amount_close_dates, label: wrong,
-   reason: "the vendor gets this amount often, same-day pairs included: a unit price"}
-- {payment: "1746bed7", rule: same_amount_close_dates, label: right,
-   reason: "the vendor's only two payments of this amount, days apart, on separate vouchers"}
-- {payment: "51596b08", rule: same_amount_close_dates, label: right,
-   reason: "two of this amount on one day; the vendor otherwise gets it weeks or months apart"}
+- {payment: "6a0a2609", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of a similar size"}
+- {payment: "775c2dbb", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of a similar size"}
+- {payment: "7daab144", rule: same_amount_close_dates, label: right,
+   reason: "same voucher paid again"}
+- {payment: "e2b7c3da", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of a similar size"}
+- {payment: "bdf71d07", rule: same_amount_close_dates, label: right,
+   reason: "lone same-day repeat of the same bill"}
+- {payment: "e320e138", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often"}
+- {payment: "9abb195a", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of a similar size"}
+- {payment: "bea4c6ad", rule: same_amount_close_dates, label: wrong,
+   reason: "batch of separate equal payments on one day"}
+- {payment: "6b82c495", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often"}
+- {payment: "bc8ac3b0", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often"}
+- {payment: "c844e4c7", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often"}
+- {payment: "d61e1aca", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often"}
+- {payment: "51c461b5", rule: same_amount_close_dates, label: right,
+   reason: "odd amount repeated at once among varied bills"}
+- {payment: "11114166", rule: same_amount_close_dates, label: wrong,
+   reason: "batch of separate equal payments on one day"}
+- {payment: "4342feda", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of a similar size"}
+- {payment: "67204994", rule: same_amount_close_dates, label: wrong,
+   reason: "routine recurring charge of a similar size"}
+- {payment: "dd5f16a7", rule: same_amount_close_dates, label: wrong,
+   reason: "batch of separate equal payments on one day"}
+- {payment: "dbaa4bc4", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often"}
+- {payment: "6ecc32da", rule: same_amount_close_dates, label: right,
+   reason: "lone same-day repeat of the same bill"}
+- {payment: "1f3e1d54", rule: same_amount_close_dates, label: right,
+   reason: "odd amount repeated at once among varied bills"}
+- {payment: "fe02bedd", rule: same_amount_close_dates, label: wrong,
+   reason: "batch of separate equal payments on one day"}
+- {payment: "8bf73e69", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often"}
+- {payment: "1c790eb8", rule: same_amount_close_dates, label: right,
+   reason: "odd amount repeated at once among varied bills"}
+- {payment: "5c3d9728", rule: same_amount_close_dates, label: right,
+   reason: "odd amount repeated within days off its usual cadence"}
+- {payment: "11c1de10", rule: same_amount_close_dates, label: wrong,
+   reason: "unit price paid often"}
 - {payment: "d8de0920", rule: over_award, label: right,
    reason: "the row the City lumps several years into is over every recorded award revision"}
 - {payment: "21e69bea", rule: over_award, label: right,
