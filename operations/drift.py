@@ -76,7 +76,6 @@ def suite(rows: Sequence[report.Judged]) -> dict[str, Any]:
         "infra": measured.infra,
         "cannot_run": measured.cannot_run,
         "failures": dict(sorted(Counter(c for r in rows for c in r.triage).items())),
-        "causes": report.causes(rows),
     }
 
 
@@ -113,7 +112,7 @@ def detections(folder: Path) -> dict[str, int]:
 def row(folder: Path) -> dict[str, Any]:
     found = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     verdicts, calls = (lines(folder / name) for name in ("verdicts.jsonl", "calls.jsonl"))
-    judged = report.judged(verdicts, report.set_tags(found), report.golden_records(folder))
+    judged = report.judged(verdicts, report.set_tags(found), report.turns(folder))
     used = report.usage(calls)
     return {
         "run": found["run"],

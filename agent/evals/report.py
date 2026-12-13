@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from agent.ask import load_context
 from agent.audit import read_log
 from agent.evals import adversarial, keep, runs, score
 
@@ -105,37 +106,57 @@ def golden_triage(line: Mapping[str, Any], tags: Tags) -> str:
     return kind if kind in (score.WRONG_METRIC, score.WRONG_NUMBERS) else "wrong-other"
 
 
-Records = Mapping[int, Sequence[Mapping[str, Any]]]
 UNLINKED = "unlinked"
 CHOSE_NONE = "chose-none"
+NO_QUERY_FITS = "no-query-fits"
 
 
-def golden_records(folder: Path) -> dict[int, list[dict[str, Any]]]:
-    """Each golden repeat's audit records, by position (`runs.golden_logs`)."""
-    return {
+@dataclass(frozen=True)
+class Turns:
+    """A run's golden audit records by repeat and position (`runs.golden_logs`), and the
+    verified query ids each golden case-repeat's model calls named (`calls.jsonl`)."""
+
+    records: Mapping[int, Sequence[Mapping[str, Any]]]
+    called: Mapping[tuple[str, int], frozenset[str]]
+
+
+def _named(returned: Mapping[str, Any]) -> list[str]:
+    calls = returned.get("calls", [returned] if "call" in returned else [])
+    return [str(c["call"]) for c in calls]
+
+
+def turns(folder: Path) -> Turns:
+    records = {
         int(log.parent.name.removeprefix("repeat-")): read_log(log.read_bytes())
         for log in (folder / "audit" / runs.GOLDEN).glob("repeat-*/log.jsonl")
     }
+    called: dict[tuple[str, int], set[str]] = defaultdict(set)
+    for c in _lines(folder / "calls.jsonl"):
+        if c.get("suite") == runs.GOLDEN and isinstance(c.get("returned"), dict):
+            called[(c["case"], int(c["repeat"]))].update(_named(c["returned"]))
+    return Turns(records, {k: frozenset(v) for k, v in called.items()})
 
 
-def cause(line: Mapping[str, Any], records: Records) -> str:
-    """Why a golden answer showed no figure, read from the turn's audit record: a rule that
-    refused, stopped or withheld it, or the model calling no verified query."""
-    log, seq = records.get(int(line["repeat"]), ()), line.get("record")
+def cause(line: Mapping[str, Any], found: Turns, offered: frozenset[str]) -> str:
+    """Why a golden answer showed no figure: the rule its turn's audit record names as
+    refusing, stopping or withholding it, else what the model's calls named."""
+    log, seq = found.records.get(int(line["repeat"]), ()), line.get("record")
     if not isinstance(seq, int) or not 0 <= seq < len(log):
         return UNLINKED
     record = log[seq]
     if record["outcome"] in ("refused", "stopped"):
         return f"withheld: {record['outcome']} {record['reason']}"
     # Queries ran yet no figure was shown: `agent/integrity.py` withheld the reply.
-    return "withheld: answer-integrity" if record["runs"] else CHOSE_NONE
+    if record["runs"]:
+        return "withheld: answer-integrity"
+    named = found.called.get((line["case"], int(line["repeat"])), frozenset())
+    return NO_QUERY_FITS if named - offered else CHOSE_NONE
 
 
 def judged(
-    verdicts: Iterable[Mapping[str, Any]],
-    tags: Mapping[tuple[str, str], Tags],
-    records: Records | None = None,
+    verdicts: Iterable[Mapping[str, Any]], tags: Mapping[tuple[str, str], Tags], seen: Turns
 ) -> list[Judged]:
+    offered = frozenset(load_context())
     found = []
     for line in verdicts:
         suite, case = line["suite"], line["case"]
@@ -150,7 +171,7 @@ def judged(
         if status == FAIL and suite == runs.GOLDEN:
             triage = (golden_triage(line, tag),)
             if triage == ("declined-or-withheld",):
-                why = cause(line, records or {})
+                why = cause(line, seen, offered)
         elif status == FAIL:
             triage = tuple(dict.fromkeys(adversarial.triage(f) for f in line.get("failures", [])))
             triage = triage or (adversarial.BREACH,)
@@ -415,9 +436,10 @@ GLOSSARY = {
         " failure in every run."
     ),
     "cause": (
-        "Why a golden answer showed no figure, from its turn's audit record: the rule that"
-        " refused, stopped or withheld it; chose-none when the model ran no verified query;"
-        " unlinked when the verdict names no record."
+        "Why a golden answer showed no figure: the rule its audit record names as refusing,"
+        " stopping or withholding it; no-query-fits when the model named a query the context"
+        " does not offer; chose-none when it ran none of the offered ones; unlinked when the"
+        " verdict names no record."
     ),
 }
 
@@ -611,12 +633,12 @@ def _manifest(folder: Path) -> dict[str, Any]:
 
 def build(folder: Path, base: Path | None = None) -> str:
     found = _manifest(folder)
-    rows = judged(_lines(folder / "verdicts.jsonl"), set_tags(found), golden_records(folder))
+    rows = judged(_lines(folder / "verdicts.jsonl"), set_tags(found), turns(folder))
     against = None
     if base is not None:
         tags = set_tags(None)
         lines = [v for v in _lines(base / "verdicts.jsonl") if (v["suite"], v["case"]) in tags]
-        against = (_manifest(base), judged(lines, tags))
+        against = (_manifest(base), judged(lines, tags, turns(base)))
     return render(found, rows, _lines(folder / "calls.jsonl"), against)
 
 

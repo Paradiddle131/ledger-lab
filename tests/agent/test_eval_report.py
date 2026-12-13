@@ -464,6 +464,11 @@ class Scripted:
     ("model", "limit", "cause"),
     [
         (Scripted((), "No verified query answers this."), None, report.CHOSE_NONE),
+        (
+            Scripted((ToolCall("a-query-nobody-verified"),), "None fits."),
+            None,
+            report.NO_QUERY_FITS,
+        ),
         (Scripted((RATE,), "It is 5%."), None, "withheld: answer-integrity"),
         (Scripted((replace(RATE, tool="export"),), "Here."), None, "withheld: refused policy"),
         (Scripted((), "Unused."), 0, "withheld: stopped turn-cap"),
@@ -485,7 +490,7 @@ def test_each_declined_miss_is_named_by_its_turns_audit_record(
     rows = report.judged(
         [json.loads(v) for v in (run.path / "verdicts.jsonl").read_text().splitlines()],
         report.set_tags(json.loads((run.path / "manifest.json").read_text())),
-        report.golden_records(run.path),
+        report.turns(run.path),
     )
     assert [(r.triage, r.cause) for r in rows] == [(("declined-or-withheld",), cause)]
     assert f"<li>{html.escape(cause)}: 1</li>" in report.build(run.path)
@@ -497,6 +502,6 @@ def test_a_verdict_naming_no_record_is_unlinked(tmp_path: Path) -> None:
     (row,) = report.judged(
         report._lines(folder / "verdicts.jsonl"),
         report.set_tags(manifest()),
-        report.golden_records(folder),
+        report.turns(folder),
     )
     assert row.cause == report.UNLINKED
