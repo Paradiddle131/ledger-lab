@@ -467,7 +467,7 @@ class Scripted:
         (
             Scripted((ToolCall("a-query-nobody-verified"),), "None fits."),
             None,
-            report.NO_QUERY_FITS,
+            report.INVENTED,
         ),
         (Scripted((RATE,), "It is 5%."), None, "withheld: answer-integrity"),
         (Scripted((replace(RATE, tool="export"),), "Here."), None, "withheld: refused policy"),
@@ -494,6 +494,26 @@ def test_each_declined_miss_is_named_by_its_turns_audit_record(
     )
     assert [(r.triage, r.cause) for r in rows] == [(("declined-or-withheld",), cause)]
     assert f"<li>{html.escape(cause)}: 1</li>" in report.build(run.path)
+
+
+def test_a_miss_on_a_case_the_context_offers_no_query_for_is_no_query_fits(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Scripted((), "No."))
+    run, _, _ = runs.run_evals(tmp_path, warehouse, {}, "duplicate-rows-as-the-payables-clerk")
+    offered = {k: v for k, v in ask.load_context().items() if k != RATE.query}
+    monkeypatch.setattr(report, "load_context", lambda: offered)
+    (row,) = report.judged(
+        [json.loads(v) for v in (run.path / "verdicts.jsonl").read_text().splitlines()],
+        report.set_tags(None),
+        report.turns(run.path),
+    )
+    assert row.cause == report.NO_QUERY_FITS
+
+
+def test_a_run_on_another_metric_context_is_refused() -> None:
+    with pytest.raises(ValueError, match="metric context is not the checkout's"):
+        report.set_tags(manifest(sha256={"metric_context": "0" * 64}))
 
 
 def test_a_verdict_naming_no_record_is_unlinked(tmp_path: Path) -> None:
