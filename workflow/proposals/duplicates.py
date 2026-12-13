@@ -1,9 +1,9 @@
 """Likely duplicate payments, each a proposal to hold the later one for review.
 
 `flags` pairs a vendor's payments by `same_reference` (one voucher, amounts within
-`REFERENCE_TOLERANCE` plus half a cent) or `same_amount_close_dates` (one amount within
-`CLOSE_DAYS`; on `CADENCE_DATES` or more dates over `CADENCE_GAPS` usual gaps, only an extra
-payment, under `BUSY_SHARE` of dates paid twice). Repeats are left out."""
+`REFERENCE_TOLERANCE`) or `same_amount_close_dates` (one amount within `CLOSE_DAYS`; on a
+cadence, only an extra payment; a unit price paid twice a day is skipped). `PAIRS` holds the
+cadence and unit-price tests. Repeats are left out."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -19,6 +19,7 @@ CADENCE_GAPS = 3
 EXTRA_GAPS = 1.5
 TAIL_SHARE = 0.75
 BUSY_SHARE = 0.5
+UNIT_GAP = 14
 RULES = ("same_reference", "same_amount_close_dates")
 PAIRS = """
 with payments as (
@@ -76,7 +77,8 @@ pairs as (
             )
             -- The pair's own day is left out, so repeats cannot hide themselves.
             and not coalesce(
-                c.busy_days - (later_day.payments > 1)::int >= greatest(?, ? * (c.dates - 1)),
+                c.busy_days - (later_day.payments > 1)::int
+                    >= greatest(?, if(c.usual_gap < ?, 0, ? * (c.dates - 1))),
                 false
             ),
             false
@@ -112,7 +114,7 @@ def flags(warehouse: Path) -> list[Flag]:
         rows = db.execute(
             PAIRS,
             [CADENCE_GAPS, CADENCE_DATES, REFERENCE_TOLERANCE, CLOSE_DAYS]
-            + [EXTRA_GAPS - TAIL_SHARE, EXTRA_GAPS, CADENCE_DATES, BUSY_SHARE],
+            + [EXTRA_GAPS - TAIL_SHARE, EXTRA_GAPS, CADENCE_DATES, UNIT_GAP, BUSY_SHARE],
         ).fetchall()
     found: dict[str, Flag] = {}
     for first, later, vendor, amount, paid_on, *hits in rows:

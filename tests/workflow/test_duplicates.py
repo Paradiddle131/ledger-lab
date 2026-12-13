@@ -135,6 +135,10 @@ def test_a_unit_price_paid_twice_a_day_on_enough_other_days_is_skipped(tmp_path:
     (tmp_path / "fewer").mkdir()
     fewer = {f.payment for f in flags(payments(tmp_path / "fewer", *rows[2:]))}
     assert {"p1b", "p2b", "p3b"} <= fewer
+    often = [(f"q{n}", "Q", 7.0, f"2026-03-{n:02}", f"Q{n}") for n in range(1, 29, 3)]
+    often += [(f"r{n}", "Q", 7.0, f"2026-03-{n:02}", f"R{n}") for n in (4, 10, 16, 22)]
+    (tmp_path / "often").mkdir()
+    assert flags(payments(tmp_path / "often", *often)) == []
 
 
 def test_only_an_approved_hold_reaches_the_erp(tmp_path: Path) -> None:
