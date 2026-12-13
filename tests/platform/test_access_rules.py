@@ -712,11 +712,8 @@ def test_each_tag_is_read_masked_by_the_pinned_readers_only() -> None:
 
 def test_the_metric_owner_and_the_agent_operator_read_no_group_totals_or_payments_dataset() -> None:
     grants = expected_dataset_grants()
-    assert {g for g in grants if g[0] == "metric-owner"} == {
-        ("metric-owner", "metric_definitions", DATASET_ROLES["edit"])
-    }
+    assert {g for g in grants if g[0] == "metric-owner"} == set()
     assert {g for g in grants if g[0] == "agent-operator"} == {
-        ("agent-operator", "metric_definitions", DATASET_ROLES["read"]),
         ("agent-operator", "audit_log", DATASET_ROLES["read"]),
     }
 
