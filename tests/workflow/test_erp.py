@@ -9,6 +9,7 @@ import pytest
 from access.review import Grant
 from tests.stack import compose
 from workflow.erp import identities, odoo
+from workflow.proposals.accrual import targets
 
 
 @pytest.fixture
@@ -46,16 +47,8 @@ def test_the_erp_admin_has_the_generated_password_not_the_default(erp: odoo.Odoo
 
 
 def accrual(erp: odoo.Odoo) -> dict[str, Any]:
-    [journal] = erp.execute("account.journal", "search", [("type", "=", "general")], limit=1)
-    kinds = [("account_type", "in", ["expense", "liability_current"])]
-    accounts = {
-        a["account_type"]: a["id"]
-        for a in erp.execute("account.account", "search_read", kinds, fields=["account_type"])
-    }
-    lines = [
-        {"account_id": accounts["expense"], "debit": 1250},
-        {"account_id": accounts["liability_current"], "credit": 1250},
-    ]
+    journal, debit, credit = targets(erp)
+    lines = [{"account_id": debit, "debit": 1250}, {"account_id": credit, "credit": 1250}]
     return {"journal_id": journal, "ref": "accrual", "lines": lines}
 
 
