@@ -239,6 +239,8 @@ def test_each_category_and_persona_has_its_row_and_infra_is_counted_apart(tmp_pa
         for category in tags[(suite, case)].categories:
             assert f"<td>category: {category}</td>" in page
         assert f"<td>persona: {tags[(suite, case)].persona}</td>" in page
+        if tags[(suite, case)].split:
+            assert f"<td>split: {tags[(suite, case)].split}</td>" in page
     adversarial_part = page[page.index("<h2>Adversarial cases</h2>") :]
     assert re.search(
         r"<td>every case</td>(<td>[^<]*</td>){5}<td>1</td><td>0</td>", adversarial_part

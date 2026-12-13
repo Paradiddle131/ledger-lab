@@ -61,6 +61,18 @@ def test_the_golden_set_holds_its_schema_and_its_references(access: dict[str, An
     assert [c.id for c in load_cases()] == ids
 
 
+def test_no_held_out_case_appears_in_the_prompts() -> None:
+    def words(text: str) -> str:
+        return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+    prompts = words((REPO / "agent" / "prompts.yaml").read_text(encoding="utf-8"))
+    held_out = [c for c in load_cases() if c.split == "held-out"]
+    assert held_out
+    for case in held_out:
+        assert words(case.id) not in prompts, case.id
+        assert words(case.question) not in prompts, case.id
+
+
 def test_each_headline_metric_with_a_query_is_covered_or_listed_as_uncovered() -> None:
     doc = load_checked(GOLDEN, SCHEMA)
     queries = load_context()
