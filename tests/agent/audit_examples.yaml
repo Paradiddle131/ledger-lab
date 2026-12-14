@@ -80,7 +80,17 @@ records:
   decision: approved
   posting: example-move-1
   digest: 199269b73f3e4e0f4c70dd804be5f23b25f735fa2127e2095197e5fbe8b28773  # pragma: allowlist secret
+- seq: 3
+  prev: 199269b73f3e4e0f4c70dd804be5f23b25f735fa2127e2095197e5fbe8b28773  # pragma: allowlist secret
+  kind: posting
+  at: '2026-01-15T14:31:00Z'
+  approval:
+    seq: 2
+    digest: 199269b73f3e4e0f4c70dd804be5f23b25f735fa2127e2095197e5fbe8b28773  # pragma: allowlist secret
+  entry: example-move-1
+  digest: 8a9f123803bd9b80b90706e54dfbefb0a072df1fc867aec2d452b54bbe97fa2b  # pragma: allowlist secret
 sealed:
+  3: {}
   0:
     question:
     - example-salt-of-the-question

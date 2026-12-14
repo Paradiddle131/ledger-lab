@@ -77,7 +77,7 @@ def personas_of(record: dict[str, Any]) -> dict[str, str]:
     elif record["kind"] == "proposal":
         named[record["requester"]["persona"]] = "human"
         named[record["agent"]] = "agent"
-    else:
+    elif record["kind"] == "approval":
         named[record["approver"]] = "human"
     return named
 
@@ -95,7 +95,7 @@ def test_the_examples_validate_their_chain_and_links_verify_and_their_sql_is_bou
     validator: Draft202012Validator, examples: dict[str, Any]
 ) -> None:
     records = examples["records"]
-    assert [r["kind"] for r in records] == ["answer", "proposal", "approval"]
+    assert [r["kind"] for r in records] == ["answer", "proposal", "approval", "posting"]
     for record in records:
         assert errors(validator, record) == [], record["seq"]
         check_times(record)
@@ -268,14 +268,33 @@ def broken_link(change: str) -> list[dict[str, Any]]:
         approval["proposal"]["digest"] = "f" * 64
     elif change == "the requester":
         approval["approver"] = records[1]["requester"]["persona"]
+    posting = records[3]
+    if change == "another approval":
+        posting["approval"]["seq"] = 1
+    elif change == "another entry":
+        posting["entry"] = "example-move-2"
+    elif change == "posted before approved":
+        posting["at"] = "2026-01-15T14:29:00Z"
+    elif change == "posted twice":
+        records.append({**posting, "seq": 4})
+    elif change == "a rejection":
+        approval["decision"] = "rejected"
     return records
 
 
 @pytest.mark.parametrize(
     ("change", "message"),
-    [("another digest", "digest does not match"), ("the requester", "their own proposal")],
+    [
+        ("another digest", "digest does not match"),
+        ("the requester", "their own proposal"),
+        ("another approval", "record 3: names a record that is not an approval"),
+        ("a rejection", "record 3: names a record that is not an approval"),
+        ("another entry", "posts another entry"),
+        ("posted before approved", "posted before it was approved"),
+        ("posted twice", "a second posting"),
+    ],
 )
-def test_an_approval_that_does_not_hold_against_its_proposal_is_refused(
+def test_an_approval_or_posting_that_does_not_hold_against_what_it_names_is_refused(
     change: str, message: str
 ) -> None:
     verify_links(broken_link("none"))

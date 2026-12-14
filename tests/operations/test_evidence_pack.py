@@ -31,14 +31,19 @@ def test_the_pack_holds_every_record_and_rebuilds_an_approval(
 
     population = evidence.pack(audit.log, tmp_path / "pack", APPROVERS)
 
-    assert population["by_kind"] == {"answer": len(QUESTIONS), "approval": 1, "proposal": 1}
+    assert population["by_kind"] == {
+        "answer": len(QUESTIONS),
+        "approval": 1,
+        "posting": 1,
+        "proposal": 1,
+    }
     assert population["commit"] == git_out("rev-parse", "HEAD")
     packed = FileLog(tmp_path / "pack" / "log.jsonl", tmp_path / "pack" / "kept")
     records = packed.records()
-    assert population["records"] == len(records) == len(QUESTIONS) + 2
+    assert population["records"] == len(records) == len(QUESTIONS) + 3
     assert json.loads((tmp_path / "pack" / "population.json").read_text()) == population
     approvers = evidence.approvers_from(tmp_path / "pack" / "approvers.json")
-    assert rebuild(packed, approvers, len(records) - 1) == (ACCRUAL, approval)
+    assert rebuild(packed, approvers, len(records) - 2) == (ACCRUAL, approval)
     for name in ("release.yaml", "access-review.md"):
         assert (tmp_path / "pack" / name).read_text()
 

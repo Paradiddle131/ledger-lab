@@ -224,7 +224,7 @@ def test_the_log_purge_refuses_a_missing_log_a_missing_folder_and_a_broken_chain
     log.path.write_bytes(lines[0] + lines[2])
     with pytest.raises(ChainBroken):
         log.purge(later)
-    assert sorted(p.name for p in log.kept.iterdir()) == ["0.json", "1.json", "2.json"]
+    assert sorted(p.name for p in log.kept.iterdir()) == ["0.json", "1.json", "2.json", "3.json"]
 
 
 def test_the_log_purge_refuses_a_folder_of_kept_values_open_to_others_or_a_link(
@@ -243,7 +243,7 @@ def test_the_log_purge_refuses_a_folder_of_kept_values_open_to_others_or_a_link(
     (tmp_path / "link").symlink_to(log.kept)
     with pytest.raises(KeptFolderRefused):
         FileLog(log.path, tmp_path / "link").purge(later)
-    assert sorted(p.name for p in log.kept.iterdir()) == ["0.json", "1.json", "2.json"]
+    assert sorted(p.name for p in log.kept.iterdir()) == ["0.json", "1.json", "2.json", "3.json"]
 
 
 def examples() -> tuple[list[dict[str, Any]], dict[int, dict[str, Any]]]:
@@ -261,8 +261,8 @@ def test_a_purge_removes_an_approvals_kept_draft_with_its_proposal(tmp_path: Pat
     assert at[0] < at[1] < at[2]
 
     assert log.purge(at[1]) == [0]
-    assert sorted(p.name for p in log.kept.iterdir()) == ["1.json", "2.json"]
-    assert log.purge(at[1] + timedelta(seconds=1)) == [1, 2]
+    assert sorted(p.name for p in log.kept.iterdir()) == ["1.json", "2.json", "3.json"]
+    assert log.purge(at[1] + timedelta(seconds=1)) == [1, 2, 3]
     assert list(log.kept.iterdir()) == []
     kept = read_log(log.path.read_bytes())
     verify_chain(kept)

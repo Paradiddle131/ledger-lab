@@ -10,6 +10,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agent.audit import verify_links
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
@@ -35,18 +36,20 @@ def test_an_approval_rebuilds_from_its_record_alone(workflow: Workflow, ledger: 
     assert workflow.decide(run, approval) == "posted"
     log = workflow.evidence.log
     records = log.records()
-    assert [(r["kind"], r.get("posting")) for r in records] == [
+    assert [(r["kind"], r.get("posting") or r.get("entry")) for r in records] == [
         ("proposal", None),
         ("approval", ledger.posted[0]),
+        ("posting", ledger.posted[0]),
     ]
+    verify_links(records)
     assert rebuild(log, APPROVERS, 1) == (ACCRUAL, approval)
     forged = sign(Ed25519PrivateKey.generate(), "approver", ACCRUAL)
     run = workflow.propose(ACCRUAL | {"amount": "9.99"})
     state = workflow.graph.get_state(workflow._config(run)).values
     workflow.evidence.decided(state["evidence"], state["proposal"], forged, state["draft"])
     with pytest.raises(Refused, match="signature"):
-        rebuild(log, APPROVERS, 3)
-    for position in (0, -1, 4):
+        rebuild(log, APPROVERS, 4)
+    for position in (0, -1, 2, 5):
         with pytest.raises(Refused, match="no approval"):
             rebuild(log, APPROVERS, position)
 
@@ -82,7 +85,8 @@ def test_a_run_stopped_after_its_record_keeps_that_decision(workflow: Workflow, 
             workflow.decide(run, decision)
     else:
         assert workflow.decide(run, decision) == status
-    assert [r["kind"] for r in workflow.evidence.log.records()] == ["proposal", "approval"]
+    kinds = ["proposal", "approval", "posting"] if then == "same" else ["proposal", "approval"]
+    assert [r["kind"] for r in workflow.evidence.log.records()] == kinds
 
 
 def test_two_decisions_at_once_record_and_apply_one(

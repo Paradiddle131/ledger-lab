@@ -31,7 +31,7 @@ data_products:
     tables: [group_totals, group_totals_left_out]
   - id: audit-log
     scope: group
-    holds: One record per agent answer and per approval.
+    holds: One record per agent answer, proposal, approval and posting.
 
 # draft proposes an entry and never posts it.
 personas:

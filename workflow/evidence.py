@@ -1,6 +1,7 @@
 """Each run's evidence in the audit log (`agent/audit.schema.json`): the proposal record when
-the entry is drafted, the decision record before it posts. A run whose record is not written
-stops there. `rebuild` reads one approval back from the log and its kept values alone."""
+the entry is drafted, the decision record before it posts, the posting record once it posted.
+A run whose record is not written stops there. `rebuild` reads one approval back from the log
+and its kept values alone."""
 
 import json
 from collections.abc import Mapping
@@ -64,6 +65,28 @@ class Evidence:
         if decision.approved:
             body |= {"posting": draft, "signature": decision.signature}
         self.log.append(body, {"seen": (proposed["salt"], dict(proposal))})
+
+    def posted(self, proposed: Mapping[str, Any], draft: str) -> None:
+        """Records the posting of the run's approval, once."""
+        records = self.log.records()
+        (approval,) = (
+            r
+            for r in records
+            if r["kind"] == "approval"
+            and r["proposal"]["seq"] == proposed["seq"]
+            and r["decision"] == "approved"
+        )
+        if any(r["kind"] == "posting" and r["approval"]["seq"] == approval["seq"] for r in records):
+            return
+        self.log.append(
+            {
+                "kind": "posting",
+                "at": now(),
+                "approval": {"seq": approval["seq"], "digest": approval["digest"]},
+                "entry": draft,
+            },
+            {},
+        )
 
 
 def rebuild(
