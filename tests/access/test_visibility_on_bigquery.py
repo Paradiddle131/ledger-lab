@@ -263,6 +263,28 @@ def test_a_refused_masking_check_says_so(
         engine.check_masks()
 
 
+@pytest.mark.parametrize("reason", ["accessDenied", "rateLimitExceeded"])
+def test_only_a_denial_reads_as_holding_nothing(
+    reason: str, access: Doc, columns: Doc, aggregates: Doc, purposes: Doc
+) -> None:
+    from access.bigquery import PersonaQueryError
+    from tests.access.visibility_on_bigquery import BigQueryEngine
+
+    class Refusing:
+        def tables(self, *place: str) -> None:
+            raise PersonaQueryError("BigQuery refused the metadata read", 403, reason)
+
+        table = tables
+
+    engine = BigQueryEngine(Catalogues(access, columns, aggregates, purposes), PROJECT, Refusing)  # type: ignore[arg-type]
+    engine.opened["auditor"] = Refusing()  # type: ignore[assignment]
+    if reason == "accessDenied":
+        engine.persona("auditor")
+    else:
+        with pytest.raises(PersonaQueryError):
+            engine.persona("auditor")
+
+
 def test_the_live_test_carries_its_marker_and_the_target_runs_it_alone() -> None:
     arguments = recipe_pytest_arguments()
     assert arguments[:2] == ["-m", "bigquery_persona"]
