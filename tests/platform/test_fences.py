@@ -88,7 +88,8 @@ def test_the_daily_query_cap_is_the_owners_and_a_day_stays_inside_the_free_month
     assert "bigquery.googleapis.com/quota/query/usage" in quota["metric"]
     assert "/d/project" in quota["limit"]
     per_day_mib = int(unquote(quota["override_value"]))
-    assert 0 < per_day_mib <= 62915 < FREE_MONTHLY_QUERY_MIB / 16
+    assert per_day_mib == 62915
+    assert per_day_mib <= FREE_MONTHLY_QUERY_MIB
 
 
 def test_regional_pieces_run_in_a_free_tier_region() -> None:

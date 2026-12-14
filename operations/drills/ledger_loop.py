@@ -1,9 +1,9 @@
 """Release drill: one accrual from the missing-bill rule's flag to the auditor's answer.
 
 `python -m operations.drills.ledger_loop <landing> <runs> [--bigquery]` copies `<landing>`, posts
-one accrual in the stack's ERP and prints each step's record into `<runs>/<run id>` (git-ignored);
-exit 1 on a failed step, record or cost read. `--bigquery` (off proxy) asks the auditor on
-BigQuery `ledger`, between two cost reads."""
+one accrual in the stack's ERP and prints each step's record into `<runs>/<run id>` (git-ignored),
+between two cost reads; exit 1 on a failed step, record or cost read. `--bigquery` (off proxy)
+asks the auditor on BigQuery `ledger`."""
 
 import json
 import os
@@ -273,11 +273,11 @@ def main(argv: Sequence[str], cost: Callable[[], bool] = cost_read) -> int:
     runs = Path(argv[1])
     if not ignored(runs):
         raise SystemExit(f"drill: {runs} is in the work tree and git does not ignore it")
-    if on_bigquery and not cost():
+    if not cost():
         print("drill: the cost check before the drill failed", file=sys.stderr)
         return 1
     failed = drill(Path(argv[0]), runs, say, on_bigquery)
-    if on_bigquery and not cost():
+    if not cost():
         failed.append("the cost check after the drill failed")
     for step in failed:
         print(f"step did not hold: {step}", file=sys.stderr)

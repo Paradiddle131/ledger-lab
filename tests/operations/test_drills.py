@@ -123,10 +123,10 @@ def test_ledger_is_rebuilt_from_landed_and_the_scratch_dropped_however_the_drill
     assert ran[-2:] == ["landed", "rm"]
 
 
-def test_the_bigquery_drill_runs_between_two_cost_reads(
+def test_the_drill_runs_between_two_cost_reads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    args = [str(tmp_path / "x"), str(tmp_path), "--bigquery"]
+    args = [str(tmp_path / "x"), str(tmp_path)]
     before = iter([False])
     assert ledger_loop.main(args, lambda: next(before)) == 1
     assert not any(tmp_path.iterdir())
@@ -134,15 +134,6 @@ def test_the_bigquery_drill_runs_between_two_cost_reads(
     for reads, code in (([True, True], 0), ([True, False], 1)):
         answers = iter(reads)
         assert ledger_loop.main(args, answers.__next__) == code
-
-
-def test_the_local_drill_reads_no_cost(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ledger_loop, "drill", lambda *args: [])
-
-    def cost() -> bool:
-        raise AssertionError("the local drill makes no GCP call, so it reads no cost")
-
-    assert ledger_loop.main([str(tmp_path / "x"), str(tmp_path)], cost) == 0
 
 
 @pytest.mark.parametrize(("code", "passed"), [(0, True), (1, False)])
