@@ -852,10 +852,21 @@ def as_login(project: str, where: str) -> Callable[[str], list[tuple[Any, ...]]]
     return run
 
 
-def reference_for(project: str, where: str) -> Callable[[View], Warehouse]:
+def governed(access: Doc) -> set[str]:
+    """The governed copies' datasets: row policies hide their rows from the login."""
+    from access.row_policies import entity_tables
+
+    return {dataset for dataset, _ in entity_tables(access)}
+
+
+def reference_for(project: str, where: str, access: Doc) -> Callable[[View], Warehouse]:
+    copies = governed(access)
+
     def reference(view: View) -> Warehouse:
-        governed = view.source_dataset == "payments"
-        return Live(project, as_publisher(project) if governed else as_login(project, where))
+        reader = (
+            as_publisher(project) if view.source_dataset in copies else as_login(project, where)
+        )
+        return Live(project, reader)
 
     return reference
 
@@ -871,6 +882,10 @@ def lab_catalogues() -> tuple[Doc, Doc, Doc, list[View]]:
     return access, columns, purposes, views(access, columns, purposes, load_aggregates())
 
 
+def test_the_governed_copies_are_read_back_as_the_publisher() -> None:
+    assert governed(lab_catalogues()[0]) == {"payments", "ledger"}
+
+
 @pytest.mark.bigquery_persona
 def test_each_persona_reads_through_its_purposes_exactly_its_rows_of_its_copy(
     as_persona_on_bigquery: Callable[[str], PersonaSession], human: str
@@ -881,7 +896,7 @@ def test_each_persona_reads_through_its_purposes_exactly_its_rows_of_its_copy(
     access, columns, purposes, found = lab_catalogues()
     session = persona_reads(as_persona_on_bigquery(human), project)
     failures = reads_through_purposes(
-        human, access, columns, found, purposes, session, reference_for(project, where)
+        human, access, columns, found, purposes, session, reference_for(project, where, access)
     )
     if failures:
         pytest.fail("; ".join(failures))
