@@ -263,6 +263,45 @@ def test_a_refused_masking_check_says_so(
         engine.check_masks()
 
 
+@pytest.mark.parametrize("site", ["tables", "table", "count"])
+@pytest.mark.parametrize("reason", ["accessDenied", "rateLimitExceeded", None])
+def test_only_a_denial_reads_as_holding_nothing(
+    site: str, reason: str | None, access: Doc, columns: Doc, aggregates: Doc, purposes: Doc
+) -> None:
+    from access.bigquery import PersonaQueryError
+    from tests.access.visibility_on_bigquery import BigQueryEngine, ours
+
+    engine = BigQueryEngine(Catalogues(access, columns, aggregates, purposes), PROJECT, None)  # type: ignore[arg-type]
+    persona, view = next(
+        (p, v)
+        for v in engine.purpose_views
+        for p in ("auditor", "approver")
+        if not ours(v, columns, p)
+    )
+    refusal = PersonaQueryError("BigQuery refused", 403, reason)
+
+    class Session:
+        def tables(self, dataset: str) -> list[tuple[str, str]]:
+            if site != "count":
+                raise refusal if site == "tables" else PersonaQueryError("", 403, "accessDenied")
+            return [(view.name, "VIEW")] if dataset == view.dataset else []
+
+        def table(self, dataset: str, name: str) -> tuple[str, list[tuple[str, str]], None]:
+            if site != "count":
+                raise refusal if site == "table" else PersonaQueryError("", 403, "accessDenied")
+            return "VIEW", [], None
+
+        def query(self, sql: str) -> None:
+            raise refusal
+
+    engine.opened[persona] = Session()  # type: ignore[assignment]
+    if reason == "accessDenied":
+        assert not engine.persona(persona).places
+    else:
+        with pytest.raises(PersonaQueryError):
+            engine.persona(persona)
+
+
 def test_the_live_test_carries_its_marker_and_the_target_runs_it_alone() -> None:
     arguments = recipe_pytest_arguments()
     assert arguments[:2] == ["-m", "bigquery_persona"]

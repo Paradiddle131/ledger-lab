@@ -16,17 +16,17 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
 2. **Load.** `ingest/load.py` loads the landing bucket's files into BigQuery's `landed` dataset.
 3. **Model.** A dbt project in `models/` builds staging, intermediate, reference and mart layers. Marts are the data products: `payments`, `ledger`, `group_totals` and `budget_against_outturn`.
 4. **Govern.** `semantics/` defines the finance metrics (MetricFlow), a glossary and verified queries. `access/` compiles who may read what.
-5. **Answer.** `agent/` takes a question from a persona, runs governed metric queries as that persona, and returns an answer whose every figure is cited.
+5. **Answer.** `agent/` takes a question from a persona, runs governed metric queries as that persona, and cites every figure it answers with.
 
-Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`).
+Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`); the GCP catalog's automatic lineage and quality scans are not free.
 
 ## Sources
 
-Three public bodies give three currencies and three fiscal calendars to translate and consolidate:
+Three public bodies give three currencies and fiscal calendars to consolidate:
 
 | Entity | Data | Currency |
 |---|---|---|
-| City of Chicago | contracts and payments (the only public contract-to-payment chain) | USD |
+| City of Chicago | contracts and payments | USD |
 | UK Department for Transport | monthly spending over £25,000 | GBP |
 | Dutch central government | budget against outturn | EUR |
 
@@ -72,7 +72,7 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 - writes a hash-chained audit record before answering.
 
 The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`); `agent/model.py` refuses anything else, and each eval verdict names the model that gave it.
-A native mode asks BigQuery's own data agent as the persona, for comparison.
+A native mode asks BigQuery's own data agent as the persona.
 Evals in `agent/evals/` play a golden set and adversarial cases through `agent/ask.py`; each run is kept, anchored where the agent can only create (`agent/anchor.py`), and copied to BigQuery `audit_log` (`agent/audit_load.py`).
 
 ## Rules that shape the design
@@ -87,4 +87,4 @@ Evals in `agent/evals/` play a golden set and adversarial cases through `agent/a
 
 `make check` runs lint, types, the test suite and the repository checks, all offline.
 GCP tests run only through their `make` targets in the lab's own environment.
-The sensitive areas keep every test; `REVIEW.md` lists them.
+`REVIEW.md` lists the sensitive areas, which keep every test.
