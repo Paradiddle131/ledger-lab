@@ -76,25 +76,34 @@ def test_the_ledger_loop_never_loads_into_the_real_landed_dataset() -> None:
 LINE = ("chicago", "MISC/1", 7, date(2026, 6, 30), "600000", 1, 0, "USD", "accrual r")
 
 
-@pytest.mark.parametrize("fails", ["cp", "interrupt", None])
+@pytest.mark.parametrize(
+    ("fails", "said"),
+    [
+        ((), None),
+        (("cp",), "^cannot copy the landed lines"),
+        (("interrupt",), None),
+        (("landed",), "^dbt could not build ledger from landed.*still holds the drill's lines$"),
+        (("landed", "rm"), "still holds the drill's lines; cannot drop the scratch dataset"),
+    ],
+)
 def test_ledger_is_rebuilt_from_landed_and_the_scratch_dropped_however_the_drill_ends(
-    monkeypatch: pytest.MonkeyPatch, fails: str | None
+    monkeypatch: pytest.MonkeyPatch, fails: tuple[str, ...], said: str | None
 ) -> None:
     ran: list[str] = []
     asks = iter([Decimal(0), Decimal(5)])
 
     def run_tool(command: list[str]) -> str:
         ran.append(command[5])
-        if command[5] == fails:
+        if command[5] in fails:
             raise subprocess.CalledProcessError(1, command)
         return ""
 
     def run_dbt(command: list[str], *args: object) -> subprocess.CompletedProcess[str]:
-        ran.append(json.loads(command[command.index("--vars") + 1])["landed_dataset"])
-        return subprocess.CompletedProcess([], 0)
+        ran.append(source := json.loads(command[command.index("--vars") + 1])["landed_dataset"])
+        return subprocess.CompletedProcess([], int(source in fails))
 
     def asked() -> Decimal:
-        if fails == "interrupt" and len(ran) > 3:
+        if "interrupt" in fails and len(ran) > 3:
             raise KeyboardInterrupt
         return next(asks)
 
@@ -102,11 +111,13 @@ def test_ledger_is_rebuilt_from_landed_and_the_scratch_dropped_however_the_drill
     monkeypatch.setattr(ledger_loop.load, "run_tool", run_tool)
     monkeypatch.setattr(ledger_loop, "run_dbt", run_dbt)
     monkeypatch.setattr(ledger_loop.row_policies, "main", lambda *args: 0)
-    if fails is None:
+    if not fails:
         assert ledger_loop.ledger_on_bigquery([LINE], "drill_run", asked) == Decimal(5)
+    elif said is None:
+        with pytest.raises(KeyboardInterrupt):
+            ledger_loop.ledger_on_bigquery([LINE], "drill_run", asked)
     else:
-        error = ledger_loop.load.LoadError if fails == "cp" else KeyboardInterrupt
-        with pytest.raises(error):
+        with pytest.raises(ledger_loop.load.LoadError, match=said):
             ledger_loop.ledger_on_bigquery([LINE], "drill_run", asked)
     assert ran[-2:] == ["landed", "rm"]
 

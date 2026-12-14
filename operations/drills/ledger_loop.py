@@ -200,11 +200,19 @@ def ledger_on_bigquery(
         if row_policies.main(["publish"], os.environ):
             raise load.LoadError(f"ledger built from {source} could not be published")
 
-    def restore() -> None:
+    def restore(first: BaseException | None) -> None:
+        """Tries both steps; one error names every failure, `first` included."""
+        problems = [] if first is None else [str(first) or type(first).__name__]
         try:
             build(load.DATASET)
-        finally:
+        except Exception as error:  # noqa: BLE001 - reported with the others
+            problems.append(f"{error}, so ledger still holds the drill's lines")
+        try:
             bq("drop the scratch dataset", "rm", "-r", "-f", "-d", f"{project}:{scratch}")
+        except Exception as error:  # noqa: BLE001 - reported with the others
+            problems.append(str(error))
+        if len(problems) > (first is not None):
+            raise load.LoadError("; ".join(problems))
 
     # A fresh stack restarts the ERP's line ids: negated, the drill's stay apart from landed's.
     apart = [(*line[:2], -line[2], *line[3:]) for line in lines]
@@ -216,7 +224,6 @@ def ledger_on_bigquery(
         "--dataset",
         f"{project}:{scratch}",
     )
-    failed: BaseException | None = None
     try:
         with tempfile.TemporaryDirectory() as folder:
             (parquet := Path(folder) / extract.NAME).write_bytes(extract.parquet(apart))
@@ -230,17 +237,12 @@ def ledger_on_bigquery(
                 str(parquet),
             )
         build(scratch)
-        return asked() - before
+        added = asked() - before
     except BaseException as error:
-        failed = error
+        restore(error)
         raise
-    finally:
-        try:
-            restore()
-        except Exception as also:
-            if failed is None:
-                raise
-            raise load.LoadError(f"{failed}; restoring ledger failed too: {also}") from None
+    restore(None)
+    return added
 
 
 def cost_read() -> bool:
