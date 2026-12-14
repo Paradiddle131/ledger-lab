@@ -1,11 +1,9 @@
 """Release drill: one accrual from the missing-bill rule's flag to the auditor's answer.
 
-`uv run python -m operations.drills.ledger_loop <landing> <runs> [--bigquery]` works on a scratch
-copy of the local `<landing>` and the stack's ERP (`LEDGER_LAB_ERP_*`), prints each step's record,
-and leaves the audit log in `<runs>/<run id>` for `agent.audit_load`. It exits 1 on a failed step
-or a missing record kind. `--bigquery` also asks the auditor on BigQuery `ledger`, built for the
-drill from a scratch dataset, and rebuilds `ledger` from `landed` after; it runs off the cloud
-proxy, as persona tokens do."""
+`python -m operations.drills.ledger_loop <landing> <runs> [--bigquery]` drills on a scratch copy of
+`<landing>` and the stack's ERP, printing each step's record; its audit log stays in
+`<runs>/<run id>`. Exit 1: a failed step or missing record. `--bigquery` (off the cloud proxy)
+asks the auditor on BigQuery `ledger`."""
 
 import json
 import os
