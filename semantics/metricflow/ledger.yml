@@ -1,0 +1,46 @@
+semantic_models:
+  - name: ledger
+    description: >
+      One row per journal line the ERP posted, as the ledger mart serves it, in the company
+      currency; debits and credits of each entry add up to the same total.
+    model: ref('ledger')
+    defaults:
+      agg_time_dimension: posting_date
+    entities:
+      - name: ledger_line
+        type: primary
+        expr: journal_line
+    dimensions:
+      - name: posting_date
+        type: time
+        type_params:
+          time_granularity: day
+      - name: entity_id
+        type: categorical
+      - name: account
+        type: categorical
+      - name: derived
+        type: categorical
+      - name: fiscal_year
+        type: categorical
+      - name: fiscal_period
+        type: categorical
+    measures:
+      - name: posted_amount
+        description: The lines' debits less their credits, in the company currency.
+        agg: sum
+        expr: debit - credit
+
+metrics:
+  - name: posted_amount
+    label: Posted amount
+    description: >
+      What the ERP posted to an account: its lines' debits less their credits, in the company
+      currency, accruals and their reversals included. Every entry balances, so over all accounts
+      it is 0; group by `ledger_line__account` and by month of `metric_time` for an account's
+      movement in a month, the trial balance's change.
+    type: simple
+    type_params:
+      measure: posted_amount
+    config:
+      meta: {owner: group-controller, term: trial-balance, role: headline, version: 1}

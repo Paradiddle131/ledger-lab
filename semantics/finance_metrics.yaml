@@ -25,3 +25,7 @@ finance_metrics:
     name: Constant-currency spend
     term: constant-currency
     metrics: [constant_currency_spend]
+  - id: posted-amount
+    name: Posted amount
+    term: trial-balance
+    metrics: [posted_amount]

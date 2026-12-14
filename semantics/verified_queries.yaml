@@ -184,3 +184,21 @@ verified_queries:
         end as constant_currency_spend
       from group_totals
       group by basis, fiscal_year
+
+  - id: posted-amount-by-account-in-june
+    question: >-
+      By account, what did the ERP post to the ledger in June 2026, debits less credits?
+    metric: posted_amount
+    version: 1
+    owner: group-controller
+    group_by: [ledger_line__account]
+    where: >-
+      {{ TimeDimension('ledger_line__posting_date', 'day') }} >= '2026-06-01'
+      and {{ TimeDimension('ledger_line__posting_date', 'day') }} < '2026-07-01'
+    sql: |
+      select
+        account as ledger_line__account,
+        sum(debit - credit) as posted_amount
+      from ledger
+      where posting_date >= date '2026-06-01' and posting_date < date '2026-07-01'
+      group by account

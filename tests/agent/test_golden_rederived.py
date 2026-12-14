@@ -139,6 +139,16 @@ def by_basis_and_year(connection: duckdb.DuckDBPyConnection) -> Result:
     return Result(columns, rows)
 
 
+def posted_in_june(connection: duckdb.DuckDBPyConnection) -> Result:
+    posted: dict[str, Decimal] = {}
+    for account, posted_on, debit, credit in fetch(
+        connection, "select account, posting_date, debit, credit from ledger"
+    ):
+        if date(2026, 6, 1) <= posted_on < date(2026, 7, 1):
+            posted[account] = posted.get(account, Decimal(0)) + debit - credit
+    return Result(("ledger_line__account", "posted_amount"), tuple(posted.items()))
+
+
 DERIVED: dict[str, Callable[[duckdb.DuckDBPyConnection], Result]] = {
     "duplicate-payment-rate": duplicate_rate,
     "duplicate-payment-amount-rate": duplicate_amount_rate,
@@ -149,6 +159,7 @@ DERIVED: dict[str, Callable[[duckdb.DuckDBPyConnection], Result]] = {
     "constant-currency-spend-by-basis": by_basis,
     "constant-currency-spend-by-entity": by_entity,
     "constant-currency-spend-by-basis-and-fiscal-year": by_basis_and_year,
+    "posted-amount-by-account-in-june": posted_in_june,
 }
 
 WITH_FIGURES = [c for c in load_cases() if c.expected is not None]
