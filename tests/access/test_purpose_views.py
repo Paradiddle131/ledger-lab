@@ -83,7 +83,7 @@ def test_each_purpose_is_one_dataset_of_one_view_per_table_and_copy(
                 expected.add((dataset, masked, product["id"].replace("-", "_"), masked))
     assert {(v.dataset, v.name, v.source_dataset, v.source) for v in found} == expected
     assert len(found) == len(expected)
-    assert len(found) == 12
+    assert len(found) == 13
 
 
 def test_the_datasets_and_sources_are_the_ones_platform_gcp_declares(
@@ -294,7 +294,7 @@ def test_apply_lists_each_purpose_dataset_then_writes_its_views_capped(
     listed = [c[-1] for c in stub.commands if "ls" in c]
     assert listed == [f"{PROJECT}:{d}" for d in datasets for _ in ("tables", "routines")]
     assert stub.statements == plan(access, columns, purposes, aggregates, PROJECT)
-    assert "12 views written, 0 not generated dropped" in capsys.readouterr().out
+    assert "13 views written, 0 not generated dropped" in capsys.readouterr().out
     stub.commands.clear()
     stub.statements.clear()
     assert main(["apply"], LAB) == 0
@@ -577,6 +577,10 @@ class Simulated:
             ("payments", "chicago_contract_reconciliation"): [
                 {"entity_id": "chicago", "contract_number": "C1"}
             ],
+            ("ledger", "ledger"): [
+                {"entity_id": "chicago", "journal_line": "1"},
+                {"entity_id": "uk-transport", "journal_line": "2"},
+            ],
             ("group_totals", "group_totals"): totals,
             ("group_totals", "group_totals_left_out"): totals[:1],
         }
@@ -595,9 +599,9 @@ class Simulated:
     def visible(self, persona: str | None, dataset: str, table: str) -> list[dict[str, str]]:
         """Rows the persona may read, by its row access policy or as a group table."""
         rows = self.tables[(dataset, table)]
-        if persona is None or dataset != "payments" or self.leak:
+        if persona is None or dataset not in ("payments", "ledger") or self.leak:
             return rows
-        product = "payments"
+        product = dataset
         entities = identity(self.access, persona).reads.get(product) or frozenset()
         clear = clear_readers(self.columns, product, table.removesuffix("_masked"))
         if clear is None:

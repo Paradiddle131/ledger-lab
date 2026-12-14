@@ -336,18 +336,13 @@ class LocalEngine:
             shutil.rmtree(built)
 
 
-# Invented, labelled `invented`: a ledger, an audit log, payments' bank columns, and rows
-# for every entity, so each has kept groups.
-INVENTED_TABLES = {
-    "ledger": "ledger",
-    "audit-log": "audit_log",
-}
+# Invented: an audit log, bank columns, and rows for every entity so each has kept groups.
+INVENTED_TABLES = {"audit-log": "audit_log"}
 INVENTED_BANK = {
     "payments.vendor_bank_account_number": "bank-account-number",
     "payments.vendor_bank_account_holder": "bank-account-holder",
 }
 INVENTED_COLUMNS = {
-    "ledger": ["entity_id", "entry_key", "account", "amount"],
     "audit_log": ["answer"],
 }
 INVENTED_BANK_PURPOSES = ("payment-review", "audit")
@@ -357,8 +352,6 @@ INVENTED_YEAR = 1999
 def invent(access: Doc) -> list[str]:
     """Statements that add the invented tables and rows to a copy of a build."""
     sql = [
-        "create or replace table ledger"
-        " (entity_id varchar, entry_key varchar, account varchar, amount int)",
         "create table audit_log as select 'invented answer' as answer",
         "alter table payments add column vendor_bank_account_number varchar",
         "alter table payments add column vendor_bank_account_holder varchar",
@@ -370,8 +363,9 @@ def invent(access: Doc) -> list[str]:
     ):
         # Invented values only; entity ids and currencies come from the catalogue.
         sql += [
-            f"insert into ledger select {entity}, 'invented-' || i, 'invented', i"  # noqa: S608
-            " from range(2) r(i)",
+            "insert into ledger by name select"  # noqa: S608
+            f" {entity} as entity_id, {INVENTED_YEAR} as fiscal_year, 'invented-' || i as"
+            f" journal_entry, 'invented' as account, {currency} as currency from range(2) r(i)",
             "insert into payments by name select"  # noqa: S608
             f" 'invented-' || {entity} || '-' || i as payment_key, {entity} as entity_id,"
             f" {currency} as currency, {INVENTED_YEAR} as fiscal_year, 1 as fiscal_period,"
@@ -950,12 +944,12 @@ def kinds(tally: Mapping[str, Counter[str]]) -> dict[str, int]:
 SAMPLE_PROVEN = {
     "aggregate": 6,
     "aggregate invented": 2,
-    "clear": 10,
-    "clear invented": 6,
-    "denied": 13,
-    "denied invented": 41,
-    "draft invented": 1,
-    "post invented": 1,
+    "clear": 11,
+    "clear invented": 5,
+    "denied": 20,
+    "denied invented": 34,
+    "draft": 1,
+    "post": 1,
     "tag clear": 2,
     "tag clear invented": 4,
     "tag denied": 3,
@@ -1594,37 +1588,38 @@ LANDED_PROVEN = {
     "accountant-chicago": {
         "aggregate": 1,
         "clear": 1,
-        "denied": 1,
-        "denied invented": 5,
+        "denied": 2,
+        "denied invented": 4,
         "tag masked": 1,
         "tag masked invented": 2,
     },
     "accountant-uk-transport": {
         "aggregate": 1,
         "clear": 1,
-        "denied": 1,
-        "denied invented": 5,
+        "denied": 2,
+        "denied invented": 4,
         "tag masked": 1,
         "tag masked invented": 2,
     },
     "accountant-nl-government": {
         "aggregate": 1,
         "clear invented": 1,
-        "denied": 2,
-        "denied invented": 4,
+        "denied": 3,
+        "denied invented": 3,
         "tag masked invented": 3,
     },
     "group-controller": {
         "clear": 3,
         "clear invented": 1,
-        "denied invented": 4,
+        "denied": 1,
+        "denied invented": 3,
         "tag masked": 1,
         "tag masked invented": 2,
     },
     "payables-clerk": {
         "clear": 1,
-        "denied": 2,
-        "denied invented": 5,
+        "denied": 3,
+        "denied invented": 4,
         "tag clear": 1,
         "tag clear invented": 2,
     },
@@ -1633,13 +1628,13 @@ LANDED_PROVEN = {
         "clear": 1,
         "denied": 1,
         "denied invented": 4,
-        "post invented": 1,
+        "post": 1,
         "tag masked": 1,
         "tag masked invented": 2,
     },
     "auditor": {
-        "clear": 3,
-        "clear invented": 3,
+        "clear": 4,
+        "clear invented": 2,
         "denied invented": 2,
         "tag clear": 1,
         "tag clear invented": 2,
@@ -1647,21 +1642,22 @@ LANDED_PROVEN = {
     "metric-owner": {
         "aggregate": 3,
         "aggregate invented": 1,
-        "denied invented": 4,
+        "denied": 1,
+        "denied invented": 3,
         "tag denied": 1,
         "tag denied invented": 2,
     },
     "agent-operator": {
         "clear invented": 1,
-        "denied": 3,
-        "denied invented": 4,
+        "denied": 4,
+        "denied invented": 3,
         "tag denied": 1,
         "tag denied invented": 2,
     },
     "proposer": {
         "denied": 3,
         "denied invented": 4,
-        "draft invented": 1,
+        "draft": 1,
         "tag denied": 1,
         "tag denied invented": 2,
     },

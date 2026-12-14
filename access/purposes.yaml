@@ -166,3 +166,16 @@ purposes:
         - payees
         - currency
         - amount
+      ledger:
+        - entity_id
+        - fiscal_year
+        - fiscal_period
+        - posting_date
+        - journal_entry
+        - journal_line
+        - account
+        - debit
+        - credit
+        - currency
+        - derived
+        - source_document_id

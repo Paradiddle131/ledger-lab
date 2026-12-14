@@ -427,6 +427,7 @@ def test_a_purposes_views_read_its_tables_products_and_never_the_marts() -> None
         ("group_close", "group_totals"),
         ("audit", "payments"),
         ("audit", "group_totals"),
+        ("audit", "ledger"),
     }
 
 
@@ -457,7 +458,7 @@ def test_no_persona_reads_a_product_with_tables_but_through_its_purposes() -> No
     assert not {d for _, d, _ in expected_dataset_grants()} & {
         dataset_id(p) for p in purpose_products()
     }
-    assert purpose_products() == {"payments", "group-totals"}
+    assert purpose_products() == {"payments", "ledger", "group-totals"}
 
 
 def test_grants_land_on_the_resource_their_map_names() -> None:
@@ -627,7 +628,7 @@ def test_tofu_generates_the_native_askers_as_the_personas_the_mode_shows_a_table
 
 def test_the_publisher_writes_the_governed_datasets_only() -> None:
     assert squash(local("governed")) == GOVERNED_FROM_FILE
-    assert expected_governed() == {"payments"}
+    assert expected_governed() == {"payments", "ledger"}
     assert "intermediate" not in expected_governed()
 
 

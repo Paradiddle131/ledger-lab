@@ -156,9 +156,9 @@ def test_a_persona_served_the_audit_log_it_is_not_granted_turns_both_live_tests_
 
 @pytest.mark.parametrize(
     ("fault", "table"),
-    [("ledger-leak", "ledger.uk_transport_entries"), ("group-stray", "group_totals.stray")],
+    [("purpose-stray", "audit.uk_transport_entries"), ("group-stray", "group_totals.stray")],
 )
-def test_a_stray_table_outside_a_tableless_group_products_dataset_is_still_unlisted(
+def test_a_stray_table_in_a_purpose_dataset_or_an_ungranted_group_dataset_is_unlisted(
     tmp_path: Path, warehouse: Path, sample_tally: dict[str, dict[str, int]], fault: str, table: str
 ) -> None:
     code, report, _ = run_over_stub(tmp_path, warehouse, sample_tally, fault)
@@ -172,8 +172,8 @@ def test_the_live_tally_is_the_landed_builds_with_the_invented_cells_left() -> N
     counted = Counter[str]()
     for kinds in proven.values():
         counted.update(kinds)
-    assert sum(n for k, n in counted.items() if k.endswith("left to the local engine")) == 71
-    assert sum(n for k, n in counted.items() if not k.endswith("left to the local engine")) == 39
+    assert sum(n for k, n in counted.items() if k.endswith("left to the local engine")) == 61
+    assert sum(n for k, n in counted.items() if not k.endswith("left to the local engine")) == 49
 
 
 def test_the_masking_sql_is_the_python_rules() -> None:
