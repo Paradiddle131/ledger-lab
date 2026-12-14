@@ -12,7 +12,7 @@ import httpx
 import httpx2
 import pytest
 
-from agent import claude, model
+from agent import audit_load, claude, model
 from agent import hosted as hosted_module
 from agent.evals import runs, score
 from agent.hosted import ModelUnavailable
@@ -245,7 +245,11 @@ def test_a_spent_model_hands_the_case_whole_to_the_next_and_each_line_names_its_
     assert {c["model"] for c in calls[1:]} == {"second/model:free"}
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert (verdict["model"], verdict["outcome"]) == ("second/model:free", "right")
-    assert drift.row(run.path)["model"] == "second/model:free"
+    row = drift.row(run.path)
+    assert (row["model"], list(row["by_model"])) == ("second/model:free", ["second/model:free"])
+    assert row["by_model"]["second/model:free"]["golden"]["rate"] == 1.0
+    (score_row,) = audit_load.score_rows(run.path)
+    assert json.loads(score_row["verdict"])["model"] == "second/model:free"
     shipped = {"model": "first/model:free", "golden_bar": 0.0}
     assert "the run asked second/model:free, not first/model:free" in release.blocked(
         shipped, run.path, found["commit"], []

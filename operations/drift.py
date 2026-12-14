@@ -1,9 +1,9 @@
 """One trend row per measured pass, so drift shows across days.
 
-`python -m operations.drift <run> [--sources] [--cost]` prints it as JSON: the run's model, sets,
-scores and failures (`agent/evals/report.py`), latency with a histogram (rows merge into true
-percentiles), tokens, infra failures and detection hits in its audit log; `--sources` adds which
-pins moved upstream (hashed in memory); `--cost`, month-to-date cost."""
+`python -m operations.drift <run> [--sources] [--cost]` prints it as JSON: the run's models,
+sets, scores per model and failures (`agent/evals/report.py`), latency with a histogram
+(merges into true percentiles), tokens, infra failures and detection hits;
+`--sources` adds which pins moved upstream (hashed in memory); `--cost`, month-to-date cost."""
 
 import argparse
 import io
@@ -121,6 +121,14 @@ def row(folder: Path) -> dict[str, Any]:
         "commit": found["commit"],
         "model": " + ".join(named) or found["model"]["id"],
         "models": named,
+        "by_model": {
+            model: {
+                name: suite([r for r in mine if r.suite == name])
+                for name in sorted({r.suite for r in mine})
+            }
+            for model, mine in report.by_model(judged).items()
+            if model
+        },
         "warehouse": found["warehouse"],
         "repeats": found["repeats"],
         "sets": {name: s["sha256"] for name, s in sorted(found["sets"].items())},
