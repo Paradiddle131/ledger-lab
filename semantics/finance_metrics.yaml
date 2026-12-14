@@ -15,8 +15,8 @@ finance_metrics:
     not_definable: >-
       Every public file serves one date per payment: Chicago's payments only the check date and
       the UK spend only the payment date, so no file holds the invoice or voucher date the days
-      are counted from, and MetricFlow defines a metric only over a model that exists; the ERP's
-      postings, which will hold both, are not built yet.
+      are counted from; the ERP's ledger cannot give it either, as `workflow/erp/post.py` dates each
+      bill on its payment date.
   - id: duplicate-payment-rate
     name: Duplicate-payment rate
     term: duplicate-payment-rate

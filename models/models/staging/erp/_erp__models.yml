@@ -2,7 +2,8 @@ models:
   - name: stg_erp__journal_lines
     description: >
       The ERP's posted journal lines for vendor bills and their payments, each keyed by the
-      `payment_key` of the source row it was posted from.
+      `payment_key` of the source row it was posted from, and for approved accruals and their
+      reversals, keyed by the accrual's ref.
     columns:
       - name: posting_date
         data_tests:

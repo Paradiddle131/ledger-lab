@@ -10,7 +10,7 @@ select
     lines.debit,
     lines.credit,
     lines.currency,
-    true as derived,
+    lines.source_document_id not like 'accrual %' as derived,
     lines.source_document_id
 from {{ ref('stg_erp__journal_lines') }} as lines
 inner join {{ ref('fiscal_calendar') }} as calendar

@@ -273,11 +273,12 @@ def test_a_name_no_landing_step_writes_is_refused_before_any_call(name: str) -> 
     assert not locked(fs) or name == LOCK
 
 
-def test_the_landed_names_are_the_eight_files_the_landing_steps_write() -> None:
+def test_the_landed_names_are_the_nine_files_the_landing_steps_and_the_erp_extract_write() -> None:
     assert landed_names() == {
         "chicago-contracts",
         "chicago-payments",
         "ecb-rates",
+        "erp-journal-lines",
         "gleif-legal-entities",
         "nl-government-budget",
         "sec-annual-filings",

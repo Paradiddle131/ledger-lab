@@ -31,19 +31,15 @@ models:
       +materialized: table
     reference:
       +materialized: table
-    # The ERP's lines and the filings tie-out run locally only: their SQL is the local engine's,
-    # and no load job brings the ERP's lines or the revenue frames to BigQuery yet.
+    # The filings tie-out runs locally only: its SQL is the local engine's, and no load job brings
+    # the revenue frames to BigQuery yet.
     staging:
-      erp:
-        +enabled: "{{ target.type != 'bigquery' }}"
       sec:
         +enabled: "{{ target.type != 'bigquery' }}"
     marts:
       +materialized: table
       group_totals:
         +schema: group_totals
-      ledger:
-        +enabled: "{{ target.type != 'bigquery' }}"
     reconciliations:
       +materialized: table
       listed_company_revenue_tieout:
