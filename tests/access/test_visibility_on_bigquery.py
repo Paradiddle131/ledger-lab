@@ -263,26 +263,43 @@ def test_a_refused_masking_check_says_so(
         engine.check_masks()
 
 
-@pytest.mark.parametrize("reason", ["accessDenied", "rateLimitExceeded"])
+@pytest.mark.parametrize("site", ["tables", "table", "count"])
+@pytest.mark.parametrize("reason", ["accessDenied", "rateLimitExceeded", None])
 def test_only_a_denial_reads_as_holding_nothing(
-    reason: str, access: Doc, columns: Doc, aggregates: Doc, purposes: Doc
+    site: str, reason: str | None, access: Doc, columns: Doc, aggregates: Doc, purposes: Doc
 ) -> None:
     from access.bigquery import PersonaQueryError
-    from tests.access.visibility_on_bigquery import BigQueryEngine
+    from tests.access.visibility_on_bigquery import BigQueryEngine, ours
 
-    class Refusing:
-        def tables(self, *place: str) -> None:
-            raise PersonaQueryError("BigQuery refused the metadata read", 403, reason)
+    engine = BigQueryEngine(Catalogues(access, columns, aggregates, purposes), PROJECT, None)  # type: ignore[arg-type]
+    persona, view = next(
+        (p, v)
+        for v in engine.purpose_views
+        for p in ("auditor", "approver")
+        if not ours(v, columns, p)
+    )
+    refusal = PersonaQueryError("BigQuery refused", 403, reason)
 
-        table = tables
+    class Session:
+        def tables(self, dataset: str) -> list[tuple[str, str]]:
+            if site != "count":
+                raise refusal if site == "tables" else PersonaQueryError("", 403, "accessDenied")
+            return [(view.name, "VIEW")] if dataset == view.dataset else []
 
-    engine = BigQueryEngine(Catalogues(access, columns, aggregates, purposes), PROJECT, Refusing)  # type: ignore[arg-type]
-    engine.opened["auditor"] = Refusing()  # type: ignore[assignment]
+        def table(self, dataset: str, name: str) -> tuple[str, list[tuple[str, str]], None]:
+            if site != "count":
+                raise refusal if site == "table" else PersonaQueryError("", 403, "accessDenied")
+            return "VIEW", [], None
+
+        def query(self, sql: str) -> None:
+            raise refusal
+
+    engine.opened[persona] = Session()  # type: ignore[assignment]
     if reason == "accessDenied":
-        engine.persona("auditor")
+        assert not engine.persona(persona).places
     else:
         with pytest.raises(PersonaQueryError):
-            engine.persona("auditor")
+            engine.persona(persona)
 
 
 def test_the_live_test_carries_its_marker_and_the_target_runs_it_alone() -> None:
