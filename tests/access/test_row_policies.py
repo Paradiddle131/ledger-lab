@@ -192,6 +192,7 @@ def test_the_owner_statements_grant_each_policy_to_exactly_its_accounts(
             publishers.add(table.group(1))
             continue
         entity = next(e for name, e in entities.items() if name in statement)
+        assert statement.endswith(f" FILTER USING (entity_id = '{entity}');"), statement
         held = readers(access, table.group(2) or table.group(3), entity)
         want = (
             held & clear(columns, "payments")
