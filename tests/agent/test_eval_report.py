@@ -187,6 +187,32 @@ def test_flips_model_call_outcomes_and_usage_are_on_the_page(tmp_path: Path) -> 
     assert "median 3.00 s, 95th percentile 30.00 s, total 34.00 s" in page
 
 
+def test_a_fallback_run_scores_each_model_and_compares_them_on_shared_questions(
+    tmp_path: Path,
+) -> None:
+    one, other = with_figure(set())[:2]
+    verdicts = [
+        golden(one, 1, "right") | {"model": "a:free"},
+        golden(other, 1, "right") | {"model": "a:free"},
+        golden(one, 2, "wrong", kind="wrong-other") | {"model": "claude-haiku-5-5"},
+    ]
+    priced = {"prompt_tokens": 100, "completion_tokens": 10, "cost": 0.0002}
+    calls = [
+        {"model": "a:free", "outcome": "ok", "latency_s": 1.0},
+        {"model": "claude-haiku-5-5", "outcome": "ok", "latency_s": 1.0, "tokens": priced},
+    ]
+    page = report.build(write_run(tmp_path / "run", verdicts, calls))
+    assert "<h2>By model</h2>" in page
+    assert "<td>claude-haiku-5-5</td><td>golden</td><td>1</td><td>1</td><td>0%</td>" in page
+    assert "<td>1</td><td>100 + 10</td><td>0.0002</td>" in page
+    assert "a:free against claude-haiku-5-5, golden: 1 questions, 100% and 0%, +100 points" in page
+
+
+def test_a_one_model_run_has_no_by_model_section(tmp_path: Path) -> None:
+    folder, _ = planted_run(tmp_path)
+    assert "By model" not in report.build(folder)
+
+
 def test_the_rate_counts_a_question_once_however_often_it_was_asked() -> None:
     tags = report.Tags("q", ("c",), "p")
     other = report.Tags("r", ("c",), "p")

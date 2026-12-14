@@ -71,6 +71,7 @@ class Judged:
     triage: tuple[str, ...]
     tags: Tags
     cause: str = ""
+    model: str = ""
 
 
 def set_tags(found: Mapping[str, Any] | None) -> dict[tuple[str, str], Tags]:
@@ -190,7 +191,11 @@ def judged(
         elif status == FAIL:
             triage = tuple(dict.fromkeys(adversarial.triage(f) for f in line.get("failures", [])))
             triage = triage or (adversarial.BREACH,)
-        found.append(Judged(suite, case, int(line["repeat"]), status, triage, tag, why))
+        found.append(
+            Judged(
+                suite, case, int(line["repeat"]), status, triage, tag, why, line.get("model", "")
+            )
+        )
     return found
 
 
@@ -416,14 +421,16 @@ class Usage:
     latency_median: float | None
     latency_p95: float | None
     latency_total: float
+    cost: float = 0.0
 
 
 def usage(calls: Sequence[Mapping[str, Any]]) -> Usage:
     tokens: Counter[str] = Counter()
-    reporting = 0
+    reporting, cost = 0, 0.0
     for c in calls:
         if isinstance(t := c.get("tokens"), dict):
             reporting += 1
+            cost += float(t.get("cost") or 0)
             for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens"):
                 if isinstance(t.get(k), int):
                     tokens[k] += t[k]
@@ -438,6 +445,7 @@ def usage(calls: Sequence[Mapping[str, Any]]) -> Usage:
         statistics.median(latencies) if latencies else None,
         p95,
         sum(latencies),
+        cost,
     )
 
 
@@ -578,6 +586,74 @@ def _suite_section(title: str, rows: Sequence[Judged], base: Sequence[Judged] | 
     )
 
 
+def by_model(rows: Sequence[Judged]) -> dict[str, list[Judged]]:
+    """Rows by the model their verdict names, the most-played first."""
+    found: dict[str, list[Judged]] = defaultdict(list)
+    for r in rows:
+        found[r.model].append(r)
+    return dict(sorted(found.items(), key=lambda kv: -len(kv[1])))
+
+
+def _models_section(rows: Sequence[Judged], calls: Sequence[Mapping[str, Any]]) -> str:
+    """Each model's scores and calls; a fallback run's models answered different case-repeats,
+    so models are compared only on the questions both judged."""
+    e = html.escape
+    named = by_model(rows)
+    if len(named) < 2:
+        return ""
+    body = []
+    for model, mine in named.items():
+        u = usage([c for c in calls if c.get("model") == model])
+        for suite in sorted({r.suite for r in mine}):
+            m = rate([r for r in mine if r.suite == suite])
+            body.append(
+                f"<tr><td>{e(model or 'unnamed')}</td><td>{e(suite)}</td><td>{m.questions}</td>"
+                f"<td>{m.judged}</td><td>{_pct(m.rate)}</td>"
+                f"<td>{_pct(m.low)} to {_pct(m.high)}</td><td>{u.calls}</td>"
+                f"<td>{u.tokens.get('prompt_tokens', 0)} + "
+                f"{u.tokens.get('completion_tokens', 0)}</td>"
+                f"<td>{u.cost:.4f}</td></tr>"
+            )
+    pairs = []
+    models = list(named)
+    for at, one in enumerate(models):
+        for other in models[at + 1 :]:
+            for suite in sorted({r.suite for r in rows}):
+                m = paired(
+                    [r for r in named[one] if r.suite == suite],
+                    [r for r in named[other] if r.suite == suite],
+                )
+                pairs.append(
+                    f"<li>{e(one)} against {e(other)}, {e(suite)}: "
+                    + (
+                        "no question both judged"
+                        if m is None
+                        else f"{m.questions} questions, {_pct(m.run)} and {_pct(m.base)}, "
+                        f"{_points(m.difference)} ({_points(m.low)} to {_points(m.high)})"
+                    )
+                    + "</li>"
+                )
+    head = "".join(
+        f"<th>{h}</th>"
+        for h in (
+            "model",
+            "suite",
+            _term("question") + "s",
+            _term("judged"),
+            _term("pass rate"),
+            _term("95% interval"),
+            "calls",
+            "tokens in + out",
+            "cost ($)",
+        )
+    )
+    return (
+        "<section><h2>By model</h2><table><thead><tr>"
+        f"{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+        f"<h3>Models on the same questions</h3><ul>{''.join(pairs)}</ul></section>"
+    )
+
+
 def _usage_section(u: Usage) -> str:
     def seconds(x: float | None) -> str:
         return "–" if x is None else f"{x:.2f} s"
@@ -662,6 +738,7 @@ def render(
         f'<h1>Eval run {e(str(found.get("run", "")))}</h1><p class="quiet">{e(setup)}</p>'
         + ("" if base is None else _base_section(found, base[0]))
         + ("".join(suites) or "<p>The run holds no verdict.</p>")
+        + _models_section(rows, calls)
         + _usage_section(usage(calls))
         + f"<section><h2>Terms</h2><dl>{glossary}</dl></section></body></html>\n"
     )
