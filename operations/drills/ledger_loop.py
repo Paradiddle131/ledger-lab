@@ -1,8 +1,8 @@
 """Release drill: one accrual from the missing-bill rule's flag to the auditor's answer.
 
-`python -m operations.drills.ledger_loop <landing> <runs> [--bigquery]` drills on a scratch copy of
-`<landing>` and the stack's ERP, printing each step's record; its audit log stays in
-`<runs>/<run id>`, between two cost reads. Exit 1: a failed step, record or cost read. `--bigquery` (off the cloud proxy)
+`python -m operations.drills.ledger_loop <landing> <runs> [--bigquery]` drills, between two cost
+reads, on a scratch copy of `<landing>` and the stack's ERP, printing each step's record into
+`<runs>/<run id>`; exit 1 on a failed step, record or cost read. `--bigquery` (off proxy)
 asks the auditor on BigQuery `ledger`."""
 
 import json
