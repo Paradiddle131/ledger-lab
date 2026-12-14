@@ -1,8 +1,8 @@
 """Lands a year of the ERP's posted journal lines from source rows, as `erp-journal-lines`.
 
 `python -m ingest.erp.extract --year <y>` reads, as the auditor, the year's posted bills keyed by a
-`payment_key` (`workflow/erp/post.py`) and the payments referencing that key. It lands their lines
-as Parquet in `LEDGER_LAB_LANDING`, replacing the year landed before."""
+`payment_key` (`workflow/erp/post.py`), the payments referencing that key and posted accruals. It
+lands their lines as Parquet in `LEDGER_LAB_LANDING`, replacing the year landed before."""
 
 import argparse
 import tempfile
@@ -17,6 +17,7 @@ from workflow.erp import identities, odoo
 from workflow.erp.post import BILL_TYPES, chunks
 
 NAME = "erp-journal-lines"
+ACCRUAL_REFS = "accrual %"
 # Reads through a persona that holds ledger read only, never the admin.
 READER = "auditor"
 COLUMNS = (
@@ -27,7 +28,7 @@ COLUMNS = (
 
 
 def moves(erp: odoo.Odoo, year: int) -> dict[int, tuple[str, str]]:
-    """Each kept entry's id: its name and source key."""
+    """Each kept entry's id: its name and source key (an accrual's is its ref)."""
     fields = ["name", "payment_reference"]
     dated = [
         ("state", "=", "posted"),
@@ -42,6 +43,9 @@ def moves(erp: odoo.Odoo, year: int) -> dict[int, tuple[str, str]]:
         domain = [*dated, ("move_type", "=", "entry"), ("ref", "in", list(part))]
         for p in erp.execute("account.move", "search_read", domain, fields=["name", "ref"]):
             kept[p["id"]] = (p["name"], p["ref"])
+    domain = [*dated, ("move_type", "=", "entry"), ("ref", "=like", ACCRUAL_REFS)]
+    for a in erp.execute("account.move", "search_read", domain, fields=["name", "ref"]):
+        kept[a["id"]] = (a["name"], a["ref"])
     return kept
 
 

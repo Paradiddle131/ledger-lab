@@ -2,8 +2,8 @@ models:
   - name: ledger
     description: >
       The ledger data product: the ERP's posted journal lines, one row per line as in a universal
-      journal. Every line is derived (the ERP posted it from a source row) and carries that row's
-      `payment_key` as its source document.
+      journal. A derived line was posted from a source row and carries its `payment_key`; an
+      approved accrual's and its reversal's lines carry the accrual's ref instead.
     columns:
       - name: entity_id
         description: The entity whose books the ERP keeps.
@@ -38,12 +38,16 @@ models:
               arguments:
                 values: [USD]
       - name: derived
-        description: Always true; the ERP posted the line from a source row.
+        description: True when the ERP posted the line from a source row, false for an accrual's.
       - name: source_document_id
-        description: The `payment_key` of the payment row the line's entry was posted from.
+        description: >
+          The `payment_key` of the payment row a derived line's entry was posted from, else the
+          accrual's ref (`accrual <run>` or `accrual <run> reversal`).
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('int_chicago__payments')
                 field: payment_key
+              config:
+                where: derived

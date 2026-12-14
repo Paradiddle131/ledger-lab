@@ -2,18 +2,26 @@
 
 import json
 import shutil
+import uuid
+from decimal import Decimal
 from pathlib import Path
 
 import duckdb
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 
 from ingest.erp import extract
 from tests.models.dbt_build import PROJECT, Build, dbt, query
+from tests.workflow.test_accrual import accruals
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, evidence
 from tests.workflow.test_erp_post import (
     YEAR,
     erp,  # noqa: F401 - the ERP fixture
 )
+from workflow.approval import Decision, sign
+from workflow.engine import Workflow
 from workflow.erp import identities, odoo, post
+from workflow.proposals.accrual import proposal
 
 SEED = PROJECT / "seeds" / "staging" / "erp" / "erp_journal_lines_sample.csv"
 # The ERP numbers entries and lines itself, so a fresh ERP gives other numbers.
@@ -106,3 +114,38 @@ def test_the_ledger_tests_fail_on_an_unbalanced_period_a_foreign_key_and_a_date_
         "the_trial_balance_nets_to_zero_each_period",
         "relationships_ledger_source_document_id__payment_key__ref_int_chicago__payments_",
     } <= failed
+
+
+@pytest.mark.stack
+def test_a_posted_accrual_and_its_reversal_are_landed_and_a_rejected_one_is_not(
+    erp: odoo.Odoo,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    records = tmp_path / "evidence"
+    records.mkdir()
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(records))
+    requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
+    month = f"{YEAR}-06"
+    approved = proposal(requester, month, Decimal("1250.00"), "audit fieldwork")
+    posted = workflow.propose(approved)
+    assert workflow.decide(posted, sign(KEY, "approver", approved)) == "posted"
+    rejected = proposal(requester | {"turn": 2}, month, Decimal("90.00"), "audit fieldwork")
+    left = workflow.propose(rejected)
+    assert workflow.decide(left, Decision("approver", False)) == "rejected"
+    landing = tmp_path / "landing"
+    landing.mkdir()
+    monkeypatch.setenv("LEDGER_LAB_LANDING", str(landing))
+    extract.main(["--year", str(YEAR)])
+    with duckdb.connect() as db:
+        landed = db.execute(
+            "select source_document_id, posting_date::varchar, sum(debit), sum(credit)"  # noqa: S608
+            f" from read_parquet('{landing / extract.NAME}')"
+            " where source_document_id like ? group by all order by all",
+            ["accrual %"],
+        ).fetchall()
+    landed = [row for row in landed if row[0].split()[1] in (posted, left)]
+    assert landed == [
+        (f"accrual {posted}", f"{YEAR}-06-30", Decimal("1250.00"), Decimal("1250.00")),
+        (f"accrual {posted} reversal", f"{YEAR}-07-01", Decimal("1250.00"), Decimal("1250.00")),
+    ]
