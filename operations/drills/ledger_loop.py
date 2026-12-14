@@ -1,11 +1,9 @@
 """Release drill: one accrual from the missing-bill rule's flag to the auditor's answer.
 
-`uv run python -m operations.drills.ledger_loop <landing> <runs>` copies the local `<landing>` to a
-scratch one and builds a scratch warehouse from it, plants a missing June bill, drafts its accrual
-in the stack's ERP (`LEDGER_LAB_ERP_*`), signs and posts it, lands the accrual's journal lines in
-the scratch landing, rebuilds, and asks the auditor what June posted. Each step prints its record;
-the run's audit log is left in `<runs>/<run id>` for `python -m agent.audit_load`. It exits 1 when
-a step fails or a record kind is missing."""
+`uv run python -m operations.drills.ledger_loop <landing> <runs>` works on a scratch copy of the
+local `<landing>` and the stack's ERP (`LEDGER_LAB_ERP_*`), prints each step's record, and leaves
+the audit log in `<runs>/<run id>` for `agent.audit_load`. It exits 1 on a failed step or a
+missing record kind."""
 
 import os
 import secrets
