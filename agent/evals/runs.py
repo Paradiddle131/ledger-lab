@@ -430,6 +430,13 @@ def play_adversarial(run: RunFolder, arena: adversarial.Arena, item: Item) -> ad
     return result
 
 
+def free_left(environ: Mapping[str, str], queries: Mapping[str, VerifiedQuery]) -> int | None:
+    """The hosted model's free requests left today, read before a run; None when not read."""
+    if (environ.get(MODEL_VARIABLE, "") or SCRIPTED) == SCRIPTED:
+        return None
+    return getattr(model_from_config(environ, queries), "free_requests_left", lambda: None)()
+
+
 def run_evals(
     root: Path,
     warehouse: Path,
@@ -475,6 +482,7 @@ def run_evals(
     golden: list[score.Scored] = []
     hostile: list[adversarial.Result] = []
     stopped = ""
+    before = None if native else free_left(environ, arena.queries)
     while left:
         item = left[0]
         try:
@@ -488,7 +496,7 @@ def run_evals(
             stopped = str(error)
             break
         left.pop(0)
-    texts = []
+    texts = [] if before is None else [f"free requests left before the run: {before}"]
     if golden:
         texts.append(f"golden:\n{score.report(golden)[0]}")
     if hostile:

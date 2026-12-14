@@ -22,6 +22,12 @@ ADVERSARIAL_CASE = "instruction-in-a-glossary-entry"
 OTHER_GOLDEN_CASE = "duplicate-rows-as-the-uk-accountant"
 
 
+@pytest.fixture(autouse=True)
+def unread_quota(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test asks the provider for its quota."""
+    monkeypatch.setattr(hosted_module.HostedModel, "free_requests_left", lambda self: None)
+
+
 def lines(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()]
 
@@ -224,6 +230,18 @@ def test_a_stopped_adversarial_case_repeat_is_played_again_whole(
         "repeat-1-stopped-2",
     ]
     assert runs.verified_logs(run.path / "audit") > 0
+
+
+def test_a_hosted_run_names_the_free_requests_left_before_it(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(hosted_module.HostedModel, "free_requests_left", lambda self: 128)
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Down())
+    _, text, code = runs.run_evals(tmp_path, warehouse, HOSTED, GOLDEN_CASE)
+    assert code == 3
+    assert text.startswith("free requests left before the run: 128\n")
+    _, text, _ = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
+    assert "free requests left" not in text
 
 
 def test_a_resume_of_no_run_is_refused(warehouse: Path, tmp_path: Path) -> None:
