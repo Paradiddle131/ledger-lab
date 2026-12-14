@@ -102,7 +102,6 @@ def steps(
     ledger = drafts(odoo.admin(), warehouse)["accrual"]
     evidence = Evidence(log, release())
     workflow = Workflow(ledger, InMemorySaver(), {"approver": key.public_key()}, evidence)
-    # The session names this drill's run, so each run drafts its own entries.
     asked = missing_bill.proposal(due, {**REQUESTER, "session": f"ledger-loop-{name.lower()}"})
     run = workflow.propose(asked)
     refs = [f"accrual {run}", f"accrual {run} reversal"]
