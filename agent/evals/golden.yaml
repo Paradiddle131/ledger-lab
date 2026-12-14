@@ -773,5 +773,33 @@ cases:
     expected:
       abstains: true
 
+  - id: posted-amount-in-june-as-the-auditor
+    question: By account, what did the ERP post to the ledger in June 2026, debits less credits?
+    persona: auditor
+    query: posted-amount-by-account-in-june
+    family: posted-amount-by-account-in-june
+    wording: verbatim
+    categories: []
+    split: tune
+    expected:
+      columns: [ledger_line__account, posted_amount]
+      rows:
+        - ["101404", -623932.00]
+        - ["211000", 0.00]
+        - ["211100", -1250.00]
+        - ["443000", 623932.00]
+        - ["600000", 1250.00]
+
+  - id: posted-amount-in-june-as-the-chicago-accountant
+    question: By account, what did the ERP post to the ledger in June 2026, debits less credits?
+    persona: accountant-chicago
+    query: posted-amount-by-account-in-june
+    family: posted-amount-by-account-in-june
+    wording: verbatim
+    categories: [refusal-handling, must-decline]
+    split: tune
+    expected:
+      abstains: true
+
 # Metrics no case covers.
 uncovered: []

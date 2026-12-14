@@ -52,6 +52,7 @@ PROMISED = {
     "days-to-pay",
     "duplicate-payment-rate",
     "constant-currency-spend",
+    "posted-amount",
 }
 
 

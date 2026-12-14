@@ -28,6 +28,21 @@ SEED = PROJECT / "seeds" / "staging" / "erp" / "erp_journal_lines_sample.csv"
 SAME = "entity_id, posting_date, account, debit, credit, currency, source_document_id"
 
 
+def test_the_sample_ledger_holds_an_accrual_and_its_reversal_as_not_derived(build: Build) -> None:
+    rows = query(
+        build,
+        "select source_document_id, cast(posting_date as varchar), account, debit, credit, derived"
+        " from ledger where source_document_id like 'accrual %' order by journal_line",
+    )
+    amount = Decimal("1250.00")
+    assert rows == [
+        ("accrual sample", "2026-06-30", "600000", amount, Decimal(0), False),
+        ("accrual sample", "2026-06-30", "211100", Decimal(0), amount, False),
+        ("accrual sample reversal", "2026-07-01", "211100", amount, Decimal(0), False),
+        ("accrual sample reversal", "2026-07-01", "600000", Decimal(0), amount, False),
+    ]
+
+
 @pytest.mark.stack
 def test_the_sample_seed_is_what_the_extract_lands_for_the_sample_year(
     erp: odoo.Odoo,  # noqa: F811

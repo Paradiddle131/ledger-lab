@@ -200,6 +200,7 @@ ALL_METRICS = sorted(
         "fixed_award",
         "paid_against_fixed_award",
         "paid_over_award",
+        "posted_amount",
         "remaining_commitment",
         "spend_against_award",
         "spend_bases_in_periods",
@@ -774,7 +775,7 @@ def test_the_command_exits_non_zero_on_a_break_and_zero_without(
     done = subprocess.run(command(same), cwd=same, capture_output=True, text=True, env=GATE_ENV)
     assert done.returncode == 0, done.stderr
     assert (
-        done.stdout == "metric-versions: 16 metrics compared with origin/main keep their versions\n"
+        done.stdout == "metric-versions: 17 metrics compared with origin/main keep their versions\n"
     )
 
     def cannot() -> tuple[bool, str]:

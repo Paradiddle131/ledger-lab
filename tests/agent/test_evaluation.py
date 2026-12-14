@@ -334,7 +334,7 @@ def test_metric_change_shows_as_drift(as_persona: AsPersona, audit: Audit, tmp_p
     lines, code = report(control)
     assert code == 1
     assert "wrong metric 0" in lines.splitlines()
-    assert "category refusal-handling: right 8 of 8" in lines.splitlines()
+    assert "category refusal-handling: right 9 of 9" in lines.splitlines()
 
     cases = [c for c in every if scripted_right(c)]
     assert {c.id for c in cases} > MOVED

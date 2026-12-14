@@ -488,6 +488,33 @@
       ],
       "version": 1
     },
+    "posted_amount": {
+      "description": "What the ERP posted to an account: its lines' debits less their credits, in the company currency, accruals and their reversals included. Every entry balances, so over all accounts it is 0; group by `ledger_line__account` and by month of `metric_time` for an account's movement in a month, the trial balance's change.",
+      "label": "Posted amount",
+      "owner": "group-controller",
+      "role": "headline",
+      "term": "trial-balance",
+      "type": "simple",
+      "type_params": {
+        "join_to_timespine": false,
+        "measure": {
+          "join_to_timespine": false,
+          "name": "posted_amount"
+        }
+      },
+      "verified_queries": [
+        {
+          "group_by": [
+            "ledger_line__account"
+          ],
+          "id": "posted-amount-by-account-in-june",
+          "question": "By account, what did the ERP post to the ledger in June 2026, debits less credits?",
+          "sql": "select\n  account as ledger_line__account,\n  sum(debit - credit) as posted_amount\nfrom ledger\nwhere posting_date >= date '2026-06-01' and posting_date < date '2026-07-01'\ngroup by account\n",
+          "where": "{{ TimeDimension('ledger_line__posting_date', 'day') }} >= '2026-06-01' and {{ TimeDimension('ledger_line__posting_date', 'day') }} < '2026-07-01'"
+        }
+      ],
+      "version": 1
+    },
     "remaining_commitment": {
       "description": "The part of the City of Chicago's fixed contract awards not yet paid: per contract with a fixed award (an award held to above 0), the award held to less what was paid against it, never below 0, summed; what contracts were paid beyond their award is `paid_over_award`, never netted here. It is what the awards still allow, not money owed or due, and it holds expired contracts: on the pinned files $71.38bn, of which $31.80bn sits on 63,490 contracts whose latest end date is before the files' cut-off (31 October 2026), $10.98bn on 19,116 that serve no end date and $28.60bn on 3,612 still running; filter on `contract__last_ends_on` for those. By `metric_time` it groups contracts by approval cohort (the day of their first revision): \"by year\" is what each year's newly awarded contracts still allow, not a balance at the end of that year.",
       "label": "Remaining commitment",
