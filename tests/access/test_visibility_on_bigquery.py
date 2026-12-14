@@ -156,9 +156,9 @@ def test_a_persona_served_the_audit_log_it_is_not_granted_turns_both_live_tests_
 
 @pytest.mark.parametrize(
     ("fault", "table"),
-    [("ledger-leak", "ledger.uk_transport_entries"), ("group-stray", "group_totals.stray")],
+    [("purpose-stray", "audit.uk_transport_entries"), ("group-stray", "group_totals.stray")],
 )
-def test_a_stray_table_outside_a_tableless_group_products_dataset_is_still_unlisted(
+def test_a_stray_table_in_a_purpose_or_a_tableless_group_products_dataset_is_unlisted(
     tmp_path: Path, warehouse: Path, sample_tally: dict[str, dict[str, int]], fault: str, table: str
 ) -> None:
     code, report, _ = run_over_stub(tmp_path, warehouse, sample_tally, fault)

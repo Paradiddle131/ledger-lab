@@ -191,8 +191,8 @@ class Warehouse:
             if (dataset, FAULT, who) == ("group_totals", "group-stray", "accountant-chicago"):
                 self.db.execute(f"create table {name}.group_totals.stray as select 1 as x")
                 continue
-            if dataset == "ledger" and FAULT == "ledger-leak":
-                self.db.execute(f"create table {name}.ledger.uk_transport_entries as select 1 as x")
+            if dataset == "audit" and FAULT == "purpose-stray":
+                self.db.execute(f"create table {name}.audit.uk_transport_entries as select 1 as x")
             if dataset == "audit_log":
                 self.db.execute(
                     f"create table {name}.audit_log.records as select 'a' as digest,"
