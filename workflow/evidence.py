@@ -67,17 +67,12 @@ class Evidence:
         self.log.append(body, {"seen": (proposed["salt"], dict(proposal))})
 
     def posted(self, proposed: Mapping[str, Any], draft: str) -> None:
-        """Records the posting of the run's approval, once."""
-        records = self.log.records()
+        """Records the posting of the run's approval."""
         (approval,) = (
             r
-            for r in records
-            if r["kind"] == "approval"
-            and r["proposal"]["seq"] == proposed["seq"]
-            and r["decision"] == "approved"
+            for r in self.log.records()
+            if r["kind"] == "approval" and r["proposal"]["seq"] == proposed["seq"]
         )
-        if any(r["kind"] == "posting" and r["approval"]["seq"] == approval["seq"] for r in records):
-            return
         self.log.append(
             {
                 "kind": "posting",

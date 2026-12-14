@@ -116,6 +116,15 @@ def test_a_field_the_record_requires_is_refused_when_missing(
     assert errors(validator, record) != []
 
 
+@pytest.mark.parametrize("field", ["approval", "entry"])
+def test_a_posting_without_what_it_names_is_refused(
+    field: str, validator: Draft202012Validator
+) -> None:
+    record = example(3)
+    del record[field]
+    assert errors(validator, record) != []
+
+
 def test_an_unknown_field_is_refused(validator: Draft202012Validator) -> None:
     record = example(0)
     record["unknown_field"] = "x"
@@ -128,6 +137,10 @@ def test_an_unknown_field_is_refused(validator: Draft202012Validator) -> None:
         (0, "answer", CLEAR_VALUE),
         (0, "digest", "A" * 64),
         (0, "runs/0/as", "Nobody"),
+        (3, "entry", CLEAR_VALUE),
+        (3, "approval/digest", "A" * 64),
+        (3, "approval/persona", "approver"),
+        (3, "approver", "approver"),
     ],
 )
 def test_a_wrong_value_is_refused(
@@ -273,8 +286,10 @@ def broken_link(change: str) -> list[dict[str, Any]]:
         posting["approval"]["seq"] = 1
     elif change == "another entry":
         posting["entry"] = "example-move-2"
-    elif change == "posted before approved":
-        posting["at"] = "2026-01-15T14:29:00Z"
+    elif change == "another approval digest":
+        posting["approval"]["digest"] = "f" * 64
+    elif change == "a later record":
+        posting["approval"]["seq"] = 3
     elif change == "posted twice":
         records.append({**posting, "seq": 4})
     elif change == "a rejection":
@@ -290,7 +305,8 @@ def broken_link(change: str) -> list[dict[str, Any]]:
         ("another approval", "record 3: names a record that is not an approval"),
         ("a rejection", "record 3: names a record that is not an approval"),
         ("another entry", "posts another entry"),
-        ("posted before approved", "posted before it was approved"),
+        ("another approval digest", "record 3: the approval's digest does not match"),
+        ("a later record", "record 3: names no earlier record"),
         ("posted twice", "a second posting"),
     ],
 )

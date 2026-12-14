@@ -262,7 +262,8 @@ def test_a_purge_removes_an_approvals_kept_draft_with_its_proposal(tmp_path: Pat
 
     assert log.purge(at[1]) == [0]
     assert sorted(p.name for p in log.kept.iterdir()) == ["1.json", "2.json", "3.json"]
-    assert log.purge(at[1] + timedelta(seconds=1)) == [1, 2, 3]
+    assert log.purge(at[1] + timedelta(seconds=1)) == [1, 2]
+    assert log.purge(at[3] + timedelta(seconds=1)) == [3]
     assert list(log.kept.iterdir()) == []
     kept = read_log(log.path.read_bytes())
     verify_chain(kept)

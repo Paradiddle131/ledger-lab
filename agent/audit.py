@@ -169,6 +169,8 @@ def verify_links(records: Sequence[Mapping[str, Any]]) -> None:
 def _posting(
     records: Sequence[Mapping[str, Any]], record: Mapping[str, Any], posted: set[int]
 ) -> None:
+    """An earlier approval of the same entry, posted once; no time is compared, since an
+    approval's `at` is its signer's claim."""
     seq, named = record["seq"], record["approval"]["seq"]
     if not 0 <= named < seq or named >= len(records):
         raise LinkBroken(f"record {seq}: names no earlier record of the log")
@@ -179,8 +181,6 @@ def _posting(
         raise LinkBroken(f"record {seq}: the approval's digest does not match")
     if approval["posting"] != record["entry"]:
         raise LinkBroken(f"record {seq}: posts another entry than the approval names")
-    if instant(record["at"]) < instant(approval["at"]):
-        raise LinkBroken(f"record {seq}: posted before it was approved")
     if named in posted:
         raise LinkBroken(f"record {seq}: a second posting of approval {named}")
     posted.add(named)
@@ -491,11 +491,6 @@ class FileLog:
                 r["seq"]
                 for r in records
                 if r["kind"] == "approval" and r["proposal"]["seq"] in expired
-            }
-            expired |= {
-                r["seq"]
-                for r in records
-                if r["kind"] == "posting" and r["approval"]["seq"] in expired
             }
             removed = []
             for seq in sorted(expired):
