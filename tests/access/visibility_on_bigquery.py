@@ -245,11 +245,6 @@ def generated_query(view: thresholds.View, project: str) -> str:
     return sql[sql.index(" as select ") + len(" as ") :]
 
 
-def denied(error: PersonaQueryError) -> bool:
-    """BigQuery's own denial or absence; a rate limit's 403 proves nothing is held."""
-    return (error.status, error.reason) in {(403, "accessDenied"), (404, "notFound")}
-
-
 @dataclass
 class BigQueryEngine:
     """BigQuery in the lab's project: `session(<persona>)` opens a persona's session."""
@@ -344,7 +339,7 @@ class BigQueryEngine:
             try:
                 entries = session.tables(dataset)
             except PersonaQueryError as error:
-                if denied(error):
+                if error.denied:
                     continue
                 raise
             listed.add(dataset)
@@ -362,7 +357,7 @@ class BigQueryEngine:
             try:
                 session.table(dataset, name)
             except PersonaQueryError as error:
-                if denied(error):
+                if error.denied:
                     continue
                 raise
             self._hold(reader, session, persona, dataset, name, purposes, aggregates)
@@ -394,7 +389,7 @@ class BigQueryEngine:
                 try:
                     rows = probe.count(own, None)
                 except PersonaQueryError as error:
-                    if not denied(error):
+                    if not error.denied:
                         raise
                     rows = 0
                 if rows == 0:

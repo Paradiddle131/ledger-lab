@@ -438,7 +438,7 @@ def test_each_human_persona_reads_only_its_entities_rows_of_its_copy(
     if granted is None:
         with pytest.raises(PersonaQueryError) as refused:
             session.query(f"SELECT DISTINCT entity_id FROM `{project}.payments.{table}`")  # noqa: S608
-        if refused.value.status != 403:
+        if refused.value.reason != "accessDenied":
             pytest.fail("a persona with no row grant on payments was not refused")
         return
     purposes = load_purposes()

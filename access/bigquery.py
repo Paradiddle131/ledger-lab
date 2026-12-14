@@ -39,6 +39,11 @@ class PersonaQueryError(RuntimeError):
         self.status = status
         self.reason = reason
 
+    @property
+    def denied(self) -> bool:
+        """BigQuery's own denial or absence; a rate limit's 403 proves nothing is held."""
+        return (self.status, self.reason) in {(403, "accessDenied"), (404, "notFound")}
+
 
 def service_account(account_id: str, project: str) -> str:
     return f"{account_id}@{project}.iam.gserviceaccount.com"
