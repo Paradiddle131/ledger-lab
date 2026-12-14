@@ -755,6 +755,10 @@ def test_the_ledger_and_the_audit_log_follow_their_grants(
         ).fetchall():
             db.execute(f'create table "{table}" as select * from sample.main."{table}"')  # noqa: S608
         db.execute("detach sample")
+        db.executemany(
+            "insert into ledger (entity_id, journal_entry) values (?, 'invented')",
+            [[e["id"]] for e in access["entities"]],
+        )
         db.execute("create table audit_log as select 'invented' as answer")
     catalogue = copy.deepcopy(access)
     for product in catalogue["data_products"]:
@@ -782,7 +786,7 @@ def test_the_ledger_and_the_audit_log_follow_their_grants(
     )
     with duckdb.connect(str(source), read_only=True) as db:
         entities = {e for (e,) in db.execute("select distinct entity_id from ledger").fetchall()}
-    assert entities == {"chicago"}
+    assert entities == {e["id"] for e in access["entities"]}
 
     for persona in (p["id"] for p in access["personas"]):
         directory = tmp_path / persona

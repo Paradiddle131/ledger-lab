@@ -50,7 +50,7 @@ accounts:
     kind: automation
     declared: google_service_account.publisher
     duties: Publishes each governed copy of an entity-scoped product (access/row_policies.py), replacing its rows from its mart in one transaction once its row access policies check out.
-    reach: Its row access policy grants it every row of each governed copy, and it reads every mart in the intermediate dataset, so it reads every entity's payments with their tagged columns as the marts hold them.
+    reach: Its row access policy grants it every row of each governed copy, and it reads every mart in the intermediate dataset, so it reads every entity's payments, with their tagged columns as the marts hold them, and ledger lines.
     limits:
       - It writes only the rows of the governed datasets' tables (its row publisher role reads a table and its data and writes its data), creates and deletes no table and sets no access or row access policy.
       - Its one other dataset grant reads the intermediate dataset, which no persona reads; its one project role runs jobs.
