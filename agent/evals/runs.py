@@ -1,8 +1,9 @@
-"""Run both eval suites and keep a record of the run in a run folder.
+"""Run both eval suites into a run folder.
 
 `python -m agent.evals.runs` (`make evals`) plays them on `LEDGER_LAB_AGENT_MODEL`'s chain: a
 case-repeat a spent model stops is replayed whole on the next. Exit 1: wrong or failed verdict;
-2: infra failure; 3: every model spent. `RESUME=<run id>` continues a stopped run."""
+2: infra failure; 3: every model spent. `RESUME=<run id>` continues a stopped run, read back
+from the eval runs bucket if absent."""
 
 import argparse
 import contextlib
@@ -487,6 +488,9 @@ def run_evals(
         agent = ask.AGENT if bq is None else bq.agent
         run.write_manifest(manifest(run.id, environ, warehouse, case, on, agent, suite, repeats))
     else:
+        # A fresh session holds no earlier session's runs: read the stopped one back first.
+        if not (root / resume / "manifest.json").is_file() and keep.bucket(environ) is not None:
+            keep.fetch(resume, root, environ)
         run = RunFolder(root, resume, resume=True)
         found = json.loads((run.path / "manifest.json").read_text(encoding="utf-8"))
         case, suite, repeats = found["case"], suite_of(found), int(found.get("repeats", 1))
