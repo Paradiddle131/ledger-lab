@@ -98,6 +98,12 @@ def fingerprint(columns: Sequence[str], apart: Mapping[str, str | None]) -> str:
     return f"FARM_FINGERPRINT(TO_JSON_STRING(STRUCT({fields})))"
 
 
+def statement_kind(sql: str) -> str:
+    """A statement's shape without its values or project, such as `COUNT` or `DISTINCT GROUP BY`."""
+    head = re.match(r"SELECT (DISTINCT\b|\w+(?=\())", sql)
+    return (head.group(1) if head else "column") + (" GROUP BY" if " GROUP BY " in sql else "")
+
+
 @dataclass
 class BigQueryReader:
     """One persona's connection, or the source: where each table it names sits."""
@@ -110,7 +116,12 @@ class BigQueryReader:
 
     def _run(self, table: str, sql: str) -> list[Row]:
         if (table, sql) not in self.remembered:
-            answer = self.places[table].session.query(sql)
+            place = self.places[table]
+            try:
+                answer = place.session.query(sql)
+            except PersonaQueryError as error:
+                on = f"{place.dataset}.{place.table}, a {statement_kind(sql)} query"
+                raise PersonaQueryError(f"{error} on {on}", error.status, error.reason) from None
             kinds = answer.types or ("",) * (len(answer.rows[0]) if answer.rows else 0)
             self.remembered[(table, sql)] = [
                 tuple(typed(k, v) for k, v in zip(kinds, row, strict=True)) for row in answer.rows

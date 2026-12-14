@@ -5,8 +5,9 @@ sources:
       place as Parquet when the `source_rows` var is `landed`; `python -m ingest.fetch <source>`
       lands each. With `sample`, the vendor seeds below stand in for them. On BigQuery each is the
       `landed` table its load job wrote, named with underscores for the file name's hyphens
-      (`identifier`); the external location is the local engine's only.
-    schema: landed
+      (`identifier`), in the `landed_dataset` var's dataset; the external location is the local
+      engine's only.
+    schema: "{{ var('landed_dataset', 'landed') }}"
     meta:
       external_location: "read_parquet('{{ env_var('LEDGER_LAB_LANDING', 'landing') }}/{name}')"
     tables:

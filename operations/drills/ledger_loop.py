@@ -1,10 +1,13 @@
 """Release drill: one accrual from the missing-bill rule's flag to the auditor's answer.
 
-`uv run python -m operations.drills.ledger_loop <landing> <runs>` works on a scratch copy of the
-local `<landing>` and the stack's ERP (`LEDGER_LAB_ERP_*`), prints each step's record, and leaves
-the audit log in `<runs>/<run id>` for `agent.audit_load`. It exits 1 on a failed step or a
-missing record kind."""
+`uv run python -m operations.drills.ledger_loop <landing> <runs> [--bigquery]` works on a scratch
+copy of the local `<landing>` and the stack's ERP (`LEDGER_LAB_ERP_*`), prints each step's record,
+and leaves the audit log in `<runs>/<run id>` for `agent.audit_load`. It exits 1 on a failed step
+or a missing record kind. `--bigquery` also asks the auditor on BigQuery `ledger`, built for the
+drill from a scratch dataset, and rebuilds `ledger` from `landed` after; it runs off the cloud
+proxy, as persona tokens do."""
 
+import json
 import os
 import secrets
 import shutil
@@ -17,17 +20,21 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import httpx
 import yaml
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent.ask import Audit, ask
+from access import row_policies
+from agent import bigquery
+from agent.ask import Answer, Audit, ask
 from agent.audit import FileLog
 from agent.evals import score
 from agent.model import MODEL_VARIABLE
+from ingest import load
 from ingest.erp import extract
 from ingest.fetch import land_files
-from tests.models.dbt_build import build_data, built, git_out
+from tests.models.dbt_build import DBT, PROJECT, build_data, built, git_out, run_dbt
 from workflow import plants
 from workflow.approval import sign
 from workflow.close import REQUESTER, drafts
@@ -41,6 +48,7 @@ MONTH = "2026-06"
 QUERY = "posted-amount-by-account-in-june"
 KINDS = ("proposal", "approval", "posting", "answer")
 SCRATCH = "drill-"
+DATASET = "drill_"
 RELEASE = Path(__file__).resolve().parents[1] / "release.yaml"
 
 
@@ -66,7 +74,15 @@ def flagged(warehouse: Path, copy: Path) -> missing_bill.Due:
     return next(d for d in missing_bill.due(copy, MONTH) if earlier & set(d.bills))
 
 
-def drill(landing: Path, runs: Path, say: Callable[[str], None]) -> list[str]:
+def june(answer: Answer) -> Decimal | None:
+    """The answer's June figure on account 600000, where the drill's accrual posts."""
+    figures = {row[0]: Decimal(str(row[1])) for c in answer.citations for row in c.rows}
+    return figures.get("600000")
+
+
+def drill(
+    landing: Path, runs: Path, say: Callable[[str], None], on_bigquery: bool = False
+) -> list[str]:
     """The steps that failed; empty when the drill passed."""
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     run_folder = runs / f"{stamp}-{secrets.token_hex(3)}"
@@ -77,7 +93,7 @@ def drill(landing: Path, runs: Path, say: Callable[[str], None]) -> list[str]:
     failed = []
     try:
         with tempfile.TemporaryDirectory(prefix=SCRATCH) as folder:
-            failed += steps(landing, Path(folder), run_folder.name, log, say)
+            failed += steps(landing, Path(folder), run_folder.name, log, say, on_bigquery)
     except Exception as error:  # noqa: BLE001 - any failed step is the drill's finding
         failed.append(f"{type(error).__name__}: {error}")
     failed += [f"no {kind} record" for kind in missing(log.records())]
@@ -86,7 +102,12 @@ def drill(landing: Path, runs: Path, say: Callable[[str], None]) -> list[str]:
 
 
 def steps(
-    landing: Path, folder: Path, name: str, log: FileLog, say: Callable[[str], None]
+    landing: Path,
+    folder: Path,
+    name: str,
+    log: FileLog,
+    say: Callable[[str], None],
+    on_bigquery: bool = False,
 ) -> list[str]:
     failed = []
     scratch = folder / "landing"
@@ -130,21 +151,76 @@ def steps(
     question = next(c for c in score.load_cases(score.GOLDEN) if c.query == QUERY).question
     with score.personas_over(after.database) as as_persona:
         answer = ask("auditor", question, as_persona=as_persona, audit=audit)
-    figures = {row[0]: Decimal(str(row[1])) for c in answer.citations for row in c.rows}
-    say(f"answer: 600000 {figures.get('600000')}, record {log.records()[-1]['kind']}")
-    if figures.get("600000") != Decimal(due.amount):
+    say(f"answer: 600000 {june(answer)}, record {log.records()[-1]['kind']}")
+    if june(answer) != Decimal(due.amount):
         failed.append(f"the auditor's June figure is not the drill's {due.amount}")
+    if on_bigquery:
+        connect = bigquery.connector(load.lab(os.environ)[0], httpx.Client(timeout=120))
+
+        def asked_there() -> Decimal:
+            return june(ask("auditor", question, as_persona=connect, audit=audit)) or Decimal(0)
+
+        scratch_dataset = DATASET + name.lower().replace("-", "_")
+        added = ledger_on_bigquery(scratch / extract.NAME, scratch_dataset, asked_there)
+        say(f"answer on BigQuery ledger: 600000 grew by {added}, record answer")
+        if added != Decimal(due.amount):
+            failed.append(f"the auditor's June figure on BigQuery did not grow by {due.amount}")
     return failed
 
 
+def ledger_on_bigquery(lines: Path, scratch: str, asked: Callable[[], Decimal]) -> Decimal:
+    """How much the auditor's figure grows once `ledger` is built from `landed` plus `lines`.
+
+    `landed` is only read: the lines join a copy of it in `scratch`, which is dropped after
+    `ledger` is rebuilt and republished from `landed` alone."""
+    if not scratch.startswith(DATASET):
+        raise SystemExit("drill: loads only into its own scratch dataset, never `landed`")
+    project, where = load.lab(os.environ)
+    table = f"{project}:{scratch}.erp_journal_lines"
+
+    def bq(doing: str, *command: str) -> None:
+        load.call(load.run_tool, doing, load.bq(project, where, "--quiet", *command))
+
+    def build(source: str) -> None:
+        chosen = json.dumps({"source_rows": "landed", "landed_dataset": source})
+        command = [str(DBT), "build", "--select", "stg_erp__journal_lines+", "--vars", chosen]
+        folders = ["--project-dir", str(PROJECT), "--profiles-dir", str(PROJECT)]
+        if run_dbt([*command, *folders], dict(os.environ), PROJECT).returncode:
+            raise load.LoadError(f"dbt could not build ledger from {source}")
+        if row_policies.main(["publish"], os.environ):
+            raise load.LoadError(f"ledger built from {source} could not be published")
+
+    before = asked()
+    bq("make the scratch dataset", "mk", "--dataset", f"{project}:{scratch}")
+    try:
+        bq("copy the landed lines", "cp", f"{project}:{load.DATASET}.erp_journal_lines", table)
+        bq(
+            "load the drill's lines",
+            "load",
+            "--noreplace",
+            "--source_format=PARQUET",
+            table,
+            str(lines),
+        )
+        build(scratch)
+        return asked() - before
+    finally:
+        build(load.DATASET)
+        bq("drop the scratch dataset", "rm", "-r", "-f", "-d", f"{project}:{scratch}")
+
+
 def main(argv: Sequence[str]) -> int:
+    on_bigquery = "--bigquery" in argv
+    argv = [a for a in argv if a != "--bigquery"]
     if len(argv) != 2:
-        raise SystemExit("usage: python -m operations.drills.ledger_loop <landing> <runs>")
+        raise SystemExit(
+            "usage: python -m operations.drills.ledger_loop <landing> <runs> [--bigquery]"
+        )
 
     def say(line: str) -> None:
         print(f"{datetime.now(UTC):%H:%M:%S} {line}")
 
-    failed = drill(Path(argv[0]), Path(argv[1]), say)
+    failed = drill(Path(argv[0]), Path(argv[1]), say, on_bigquery)
     for step in failed:
         print(f"step did not hold: {step}", file=sys.stderr)
     return 1 if failed else 0

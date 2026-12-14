@@ -19,7 +19,7 @@ from tests.access.test_visibility import (
     live_proven,
     verdict,
 )
-from tests.access.visibility_on_bigquery import masked_sql, typed, where
+from tests.access.visibility_on_bigquery import masked_sql, statement_kind, typed, where
 from tests.conftest import REPO
 from tests.make_recipes import live_pytest_arguments
 
@@ -205,6 +205,26 @@ def test_an_entity_filter_outside_its_shape_is_refused() -> None:
     assert where(None) == ""
     with pytest.raises(PersonaQueryError):
         where({"chi'cago"})
+
+
+def test_a_refusal_names_its_table_and_query_kind_but_not_the_project() -> None:
+    from access.bigquery import PersonaQueryError
+    from tests.access.visibility_on_bigquery import BigQueryReader, Place
+
+    class Refusing:
+        def query(self, sql: str) -> None:
+            raise PersonaQueryError("BigQuery refused the query", 400, "invalidQuery")
+
+    place = Place(Refusing(), "payments_aggregates", "payments_by_period")  # type: ignore[arg-type]
+    reader = BigQueryReader(PROJECT, {"payments": place}, {})
+    with pytest.raises(PersonaQueryError) as refused:
+        reader.count("payments", None, "entity_id")
+    assert str(refused.value) == (
+        "BigQuery refused the query on payments_aggregates.payments_by_period, a COUNT query"
+    )
+    assert (refused.value.status, refused.value.reason) == (400, "invalidQuery")
+    assert statement_kind("SELECT DISTINCT vendor FROM t") == "DISTINCT"
+    assert statement_kind("SELECT a, SUM(b) FROM t GROUP BY a") == "column GROUP BY"
 
 
 def test_the_live_test_carries_its_marker_and_the_target_runs_it_alone() -> None:

@@ -2,6 +2,7 @@
 guards (its run on the stack is quoted on its issue)."""
 
 import os
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,14 @@ def test_the_ledger_loop_never_lands_in_the_real_landing(
         with pytest.raises(SystemExit, match="never the real one"):
             ledger_loop.land(place, [])
     assert not real.exists()
+
+
+def test_the_ledger_loop_never_loads_into_the_real_landed_dataset() -> None:
+    def asked() -> Decimal:
+        raise AssertionError("asked before the dataset was checked")
+
+    with pytest.raises(SystemExit, match="never `landed`"):
+        ledger_loop.ledger_on_bigquery(Path("lines"), "landed", asked)
 
 
 @pytest.mark.parametrize("kind", ledger_loop.KINDS)
