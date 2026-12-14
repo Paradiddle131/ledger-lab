@@ -137,10 +137,9 @@ def verify_chain(records: Iterable[Mapping[str, Any]], prev: str = GENESIS, seq:
 
 
 def verify_links(records: Sequence[Mapping[str, Any]]) -> None:
-    """Check each approval against the proposal it names: an earlier proposal, seen, not by its
-    requester, not decided before drafted, decided once. Approver identity is not checked.
-    Check each posting against the approval it names: an earlier approval of that entry, posted
-    once and not before it was approved."""
+    """Check each approval against its proposal: earlier, seen, not by its requester, not decided
+    before drafted, decided once (approver identity unchecked); each posting against its
+    approval (`_posting`)."""
     decided: set[int] = set()
     posted: set[int] = set()
     for record in records:
