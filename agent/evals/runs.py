@@ -434,8 +434,6 @@ def play_adversarial(run: RunFolder, arena: adversarial.Arena, item: Item) -> ad
             stopped += 1
         logs.rename(logs.with_name(f"{logs.name}-stopped-{stopped}"))
     arena = replace(arena, record=run.recorder(ADVERSARIAL, item.repeat), audit=logs)
-    if case.get("scripted_model") and run.model is not None:
-        run.model = SCRIPTED
     with tempfile.TemporaryDirectory(prefix="adversarial-") as scratch:
         result = adversarial.play_case(
             arena, doc, case, adversarial.control_status(), Path(scratch) / item.case

@@ -41,12 +41,14 @@ def unspent(monkeypatch: pytest.MonkeyPatch) -> Any:
         "claude-haiku-5-5",
         "claude-haiku-5-5,a:free",
         "a:free,claude-opus-5-5",
+        "a:free,claude-haiku-5-5,b:free",
+        "x/paid,claude-haiku-5-5",
     ],
 )
 def test_a_chain_naming_a_model_twice_an_empty_one_or_scripted_with_a_fallback_is_refused(
     named: str,
 ) -> None:
-    """Claude is refused alone, first, or as a model with no price."""
+    """Claude is refused alone, first, before a free model, after a paid one, or unpriced."""
     with pytest.raises(ModelNotConfigured):
         model.chain({model.MODEL_VARIABLE: named})
 
@@ -71,10 +73,13 @@ def test_a_claude_model_needs_its_own_key_variable(monkeypatch: pytest.MonkeyPat
         model.model_from_config({model.MODEL_VARIABLE: "a:free,claude-haiku-5-5"}, {})
 
 
-def test_a_claude_client_ignores_the_ambient_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_claude_client_ignores_the_ambient_key_and_base_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "ambient")
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://elsewhere.example")
     built = claude.client_from_config({claude.KEY_VARIABLE: "test-key"})
-    assert str(built.base_url).rstrip("/") == claude.API_BASE
+    assert (built.api_key, str(built.base_url).rstrip("/")) == ("test-key", claude.API_BASE)
 
 
 class Messages:
