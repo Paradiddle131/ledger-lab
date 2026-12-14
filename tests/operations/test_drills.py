@@ -1,6 +1,7 @@
 """The drills (`operations/drills/`): the audit sink over the sample build; the ledger loop's
 guards (its run on the stack is quoted on its issue)."""
 
+import json
 import os
 import subprocess
 from datetime import date
@@ -75,25 +76,51 @@ def test_the_ledger_loop_never_loads_into_the_real_landed_dataset() -> None:
 LINE = ("chicago", "MISC/1", 7, date(2026, 6, 30), "600000", 1, 0, "USD", "accrual r")
 
 
-def test_a_failed_bigquery_step_is_reported_after_ledger_is_restored(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("fails", ["cp", "interrupt", None])
+def test_ledger_is_rebuilt_from_landed_and_the_scratch_dropped_however_the_drill_ends(
+    monkeypatch: pytest.MonkeyPatch, fails: str | None
 ) -> None:
     ran: list[str] = []
+    asks = iter([Decimal(0), Decimal(5)])
 
     def run_tool(command: list[str]) -> str:
         ran.append(command[5])
-        if command[5] == "cp":
+        if command[5] == fails:
             raise subprocess.CalledProcessError(1, command)
         return ""
 
-    built = subprocess.CompletedProcess[str]([], 0)
+    def run_dbt(command: list[str], *args: object) -> subprocess.CompletedProcess[str]:
+        ran.append(json.loads(command[command.index("--vars") + 1])["landed_dataset"])
+        return subprocess.CompletedProcess([], 0)
+
+    def asked() -> Decimal:
+        if fails == "interrupt" and len(ran) > 3:
+            raise KeyboardInterrupt
+        return next(asks)
+
     monkeypatch.setattr(ledger_loop.load, "lab", lambda env: ("the-lab", "us-west1"))
     monkeypatch.setattr(ledger_loop.load, "run_tool", run_tool)
-    monkeypatch.setattr(ledger_loop, "run_dbt", lambda *args: built)
+    monkeypatch.setattr(ledger_loop, "run_dbt", run_dbt)
     monkeypatch.setattr(ledger_loop.row_policies, "main", lambda *args: 0)
-    with pytest.raises(ledger_loop.load.LoadError, match="^cannot copy the landed lines"):
-        ledger_loop.ledger_on_bigquery([LINE], "drill_run", lambda: Decimal(0))
-    assert ran == ["mk", "cp", "rm"]
+    if fails is None:
+        assert ledger_loop.ledger_on_bigquery([LINE], "drill_run", asked) == Decimal(5)
+    else:
+        error = ledger_loop.load.LoadError if fails == "cp" else KeyboardInterrupt
+        with pytest.raises(error):
+            ledger_loop.ledger_on_bigquery([LINE], "drill_run", asked)
+    assert ran[-2:] == ["landed", "rm"]
+
+
+def test_the_drill_runs_between_two_cost_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = iter([False])
+    assert ledger_loop.main([str(tmp_path / "x"), str(tmp_path)], lambda: next(before)) == 1
+    assert not any(tmp_path.iterdir())
+    monkeypatch.setattr(ledger_loop, "drill", lambda *args: [])
+    for reads, code in (([True, True], 0), ([True, False], 1)):
+        answers = iter(reads)
+        assert ledger_loop.main([str(tmp_path / "x"), str(tmp_path)], answers.__next__) == code
 
 
 @pytest.mark.parametrize("kind", ledger_loop.KINDS)
@@ -106,7 +133,7 @@ def test_the_ledger_loop_fails_without_any_one_steps_record(kind: str) -> None:
 def test_a_failed_ledger_loop_step_exits_1_and_names_the_log(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert ledger_loop.main([str(tmp_path / "no-landing"), str(tmp_path)]) == 1
+    assert ledger_loop.main([str(tmp_path / "no-landing"), str(tmp_path)], lambda: True) == 1
     out, err = capsys.readouterr()
     assert "audit log:" in out
     assert "FileNotFoundError" in err

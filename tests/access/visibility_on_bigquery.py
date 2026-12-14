@@ -98,12 +98,6 @@ def fingerprint(columns: Sequence[str], apart: Mapping[str, str | None]) -> str:
     return f"FARM_FINGERPRINT(TO_JSON_STRING(STRUCT({fields})))"
 
 
-def statement_kind(sql: str) -> str:
-    """A statement's shape without its values or project, such as `COUNT` or `DISTINCT GROUP BY`."""
-    head = re.match(r"SELECT (DISTINCT\b|\w+(?=\())", sql)
-    return (head.group(1) if head else "column") + (" GROUP BY" if " GROUP BY " in sql else "")
-
-
 @dataclass
 class BigQueryReader:
     """One persona's connection, or the source: where each table it names sits."""
@@ -114,13 +108,13 @@ class BigQueryReader:
     foreign: set[str] = field(default_factory=set)
     remembered: dict[tuple[str, str], list[Row]] = field(default_factory=dict)
 
-    def _run(self, table: str, sql: str) -> list[Row]:
+    def _run(self, table: str, sql: str, kind: str) -> list[Row]:
         if (table, sql) not in self.remembered:
             place = self.places[table]
             try:
                 answer = place.session.query(sql)
             except PersonaQueryError as error:
-                on = f"{place.dataset}.{place.table}, a {statement_kind(sql)} query"
+                on = f"{place.dataset}.{place.table}, its {kind} query"
                 raise PersonaQueryError(f"{error} on {on}", error.status, error.reason) from None
             kinds = answer.types or ("",) * (len(answer.rows[0]) if answer.rows else 0)
             self.remembered[(table, sql)] = [
@@ -143,14 +137,16 @@ class BigQueryReader:
 
     def read(self, table: str, columns: Sequence[str]) -> list[Row]:
         checked(*columns)
-        return self._run(table, f"SELECT {', '.join(columns)} FROM {self._path(table)}")  # noqa: S608
+        sql = f"SELECT {', '.join(columns)} FROM {self._path(table)}"  # noqa: S608
+        return self._run(table, sql, "read")
 
     def count(self, table: str, entities: set[str] | None, column: str | None = None) -> int:
         what = "COUNT(*)"
         if column is not None:
             checked(column)
             what = f"COUNT({column})"
-        ((n,),) = self._run(table, f"SELECT {what} FROM {self._path(table)}{where(entities)}")  # noqa: S608
+        sql = f"SELECT {what} FROM {self._path(table)}{where(entities)}"  # noqa: S608
+        ((n,),) = self._run(table, sql, "count")
         return int(n)
 
     def digest(
@@ -166,7 +162,7 @@ class BigQueryReader:
             f"SELECT COUNT(*), CAST(SUM(CAST({printed} AS BIGNUMERIC)) AS STRING),"  # noqa: S608
             f" BIT_XOR({printed}) FROM {self._path(table)}{where(entities)}"
         )
-        (row,) = self._run(table, sql)
+        (row,) = self._run(table, sql, "digest")
         return tuple(row)
 
     def unique(self, table: str, column: str) -> bool:
@@ -174,6 +170,7 @@ class BigQueryReader:
         ((same,),) = self._run(
             table,
             f"SELECT COUNT(*) = COUNT(DISTINCT {column}) FROM {self._path(table)}",  # noqa: S608
+            "uniqueness",
         )
         return bool(same)
 
@@ -184,6 +181,7 @@ class BigQueryReader:
         ((n, longest),) = self._run(
             table,
             f"SELECT COUNT(DISTINCT {column}), MAX(BYTE_LENGTH({column})) FROM {source}",  # noqa: S608
+            "distinct-values size",
         )
         parts = max(1, math.ceil(int(n or 0) * (int(longest or 0) + ROW_FRAMING) / ANSWER_BYTES))
         found: set[Any] = set()
@@ -198,7 +196,11 @@ class BigQueryReader:
             )
             found |= {
                 row[0]
-                for row in self._run(table, f"SELECT DISTINCT {column} FROM {source}{bucket}")  # noqa: S608
+                for row in self._run(
+                    table,
+                    f"SELECT DISTINCT {column} FROM {source}{bucket}",  # noqa: S608
+                    "distinct values",
+                )
             }
         return found
 
@@ -222,7 +224,7 @@ class BigQueryReader:
         )
         return [
             (tuple(row[: len(keys)]), list(row[len(keys) : -1]), row[-1])
-            for row in self._run(table, sql)
+            for row in self._run(table, sql, "grouped totals")
         ]
 
     def rows(self, sql: str) -> list[Row]:

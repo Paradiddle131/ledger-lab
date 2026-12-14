@@ -2,13 +2,14 @@
 
 `python -m operations.drills.ledger_loop <landing> <runs> [--bigquery]` drills on a scratch copy of
 `<landing>` and the stack's ERP, printing each step's record; its audit log stays in
-`<runs>/<run id>`. Exit 1: a failed step or missing record. `--bigquery` (off the cloud proxy)
+`<runs>/<run id>`, between two cost reads. Exit 1: a failed step, record or cost read. `--bigquery` (off the cloud proxy)
 asks the auditor on BigQuery `ledger`."""
 
 import json
 import os
 import secrets
 import shutil
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
@@ -48,6 +49,7 @@ KINDS = ("proposal", "approval", "posting", "answer")
 SCRATCH = "drill-"
 DATASET = "drill_"
 RELEASE = Path(__file__).resolve().parents[1] / "release.yaml"
+COST_CHECK = Path(__file__).resolve().parents[2] / "platform" / "cost_check.py"
 
 
 def land(scratch: Path, lines: Sequence[tuple[Any, ...]]) -> None:
@@ -96,10 +98,11 @@ def drill(
         failed.append(f"{type(error).__name__}: {error}")
     failed += [f"no {kind} record" for kind in missing(log.records())]
     try:
-        say(f"audit log: {run_folder}, heads anchored as {anchor.anchor(run_folder, os.environ)}")
+        head = anchor.anchor(run_folder, os.environ)
     except anchor.AnchorError as error:
         failed.append(str(error))
-        say(f"audit log: {run_folder}")
+        head = None
+    say(f"audit log: {run_folder}" + (f", heads anchored as {head}" if head else ""))
     return failed
 
 
@@ -206,7 +209,14 @@ def ledger_on_bigquery(
     # A fresh stack restarts the ERP's line ids: negated, the drill's stay apart from landed's.
     apart = [(*line[:2], -line[2], *line[3:]) for line in lines]
     before = asked()
-    bq("make the scratch dataset", "mk", "--dataset", f"{project}:{scratch}")
+    bq(
+        "make the scratch dataset",
+        "mk",
+        "--default_table_expiration=86400",
+        "--dataset",
+        f"{project}:{scratch}",
+    )
+    failed: BaseException | None = None
     try:
         with tempfile.TemporaryDirectory() as folder:
             (parquet := Path(folder) / extract.NAME).write_bytes(extract.parquet(apart))
@@ -220,18 +230,26 @@ def ledger_on_bigquery(
                 str(parquet),
             )
         build(scratch)
-        added = asked() - before
-    except Exception as failed:
+        return asked() - before
+    except BaseException as error:
+        failed = error
+        raise
+    finally:
         try:
             restore()
-        except Exception as also:  # noqa: BLE001 - both failures are reported
+        except Exception as also:
+            if failed is None:
+                raise
             raise load.LoadError(f"{failed}; restoring ledger failed too: {also}") from None
-        raise
-    restore()
-    return added
 
 
-def main(argv: Sequence[str]) -> int:
+def cost_read() -> bool:
+    """The lab's cost check passed; outside the lab's environment it makes no call."""
+    command = [sys.executable, "-E", str(COST_CHECK)]
+    return subprocess.run(command, check=False).returncode == 0  # noqa: S603 - the repo's own script
+
+
+def main(argv: Sequence[str], cost: Callable[[], bool] = cost_read) -> int:
     on_bigquery = "--bigquery" in argv
     argv = [a for a in argv if a != "--bigquery"]
     if len(argv) != 2:
@@ -242,7 +260,12 @@ def main(argv: Sequence[str]) -> int:
     def say(line: str) -> None:
         print(f"{datetime.now(UTC):%H:%M:%S} {line}")
 
+    if not cost():
+        print("drill: the cost check before the drill failed", file=sys.stderr)
+        return 1
     failed = drill(Path(argv[0]), Path(argv[1]), say, on_bigquery)
+    if not cost():
+        failed.append("the cost check after the drill failed")
     for step in failed:
         print(f"step did not hold: {step}", file=sys.stderr)
     return 1 if failed else 0
