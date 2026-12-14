@@ -21,7 +21,7 @@ import yaml
 
 from access.identities import UnknownPersonaError, identity
 from agent import aggregates as minimum_group
-from agent import bigquery, integrity, tracing
+from agent import bigquery, integrity
 from agent.audit import (
     AuditLog,
     AuditWriteFailed,
@@ -659,7 +659,6 @@ def record(
     except Exception as error:
         failed = type(error).__name__
     else:
-        tracing.turn(written)
         return written
     raise AuditWriteFailed(
         f"the turn's audit record could not be written ({failed}), so no answer is given"
