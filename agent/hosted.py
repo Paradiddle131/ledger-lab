@@ -6,6 +6,7 @@ reach the model unfiltered; `agent/ask.py` checks its requests."""
 import json
 import re
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -124,6 +125,15 @@ class HostedModel:
                 method, url, headers=self._headers, follow_redirects=False, **kwargs
             )
 
+    def free_requests_left(self) -> int | None:
+        """Today's free-model requests left on the key (UTC day), or None when unread."""
+        try:
+            response = self._send("GET", f"{BASE}/key", timeout=CALL_TIMEOUT_S)
+            left = response.json()["data"]["free_model_daily_requests"]["remaining"]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return None
+        return left if isinstance(left, int) and not isinstance(left, bool) else None
+
     def complete(self, prompt: str, system: str) -> str:
         """One completion under `system`, checked as the agent's own are."""
         return self._complete(prompt, system)
@@ -150,7 +160,7 @@ class HostedModel:
             ) from None
         if response.status_code != 200:
             raise ModelUnavailable(
-                f"{self.model_id} answered status {response.status_code}",
+                f"{self.model_id} answered status {response.status_code}{_limit(response)}",
                 kind="rate-limit" if response.status_code == 429 else "provider-error",
             )
         try:
@@ -185,6 +195,18 @@ class HostedModel:
                 f"{self.model_id}'s answer does not report that it finished: {unfinished}"
             )
         return content
+
+
+def _limit(response: httpx.Response) -> str:
+    """A 429's rate-limit headers, which tell a per-minute window from the daily quota."""
+    h = response.headers
+    if not (h.get("X-RateLimit-Limit") and h.get("X-RateLimit-Reset", "").isdigit()):
+        return ""
+    reset = datetime.fromtimestamp(int(h["X-RateLimit-Reset"]) / 1000, UTC)
+    return (
+        f" (limit {h['X-RateLimit-Limit']}, remaining {h.get('X-RateLimit-Remaining', '?')},"
+        f" resets {reset:%Y-%m-%dT%H:%M:%SZ})"
+    )
 
 
 def _cost(answered: Mapping[str, Any]) -> int | float | None:

@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from agent.ask import CONTEXT, load_context
+from agent.audit import read_log
 from agent.evals import adversarial, keep, runs, score
 
 PASS, FAIL, INFRA, CANNOT_RUN = "pass", "fail", "infra", "cannot-run"
@@ -54,11 +56,13 @@ class Tags:
     control: str = ""
     abstains: bool = False
     split: str = ""
+    query: str | None = None
 
 
 @dataclass(frozen=True)
 class Judged:
-    """A verdict line read against its case's tags; `triage` is set only on failures."""
+    """A verdict line read against its case's tags; `triage` is set only on failures, `cause`
+    only on a declined-or-withheld one."""
 
     suite: str
     case: str
@@ -66,6 +70,7 @@ class Judged:
     status: str
     triage: tuple[str, ...]
     tags: Tags
+    cause: str = ""
 
 
 def set_tags(found: Mapping[str, Any] | None) -> dict[tuple[str, str], Tags]:
@@ -79,12 +84,24 @@ def set_tags(found: Mapping[str, Any] | None) -> dict[tuple[str, str], Tags]:
             raise ValueError(
                 f"the run's {suite} set is not the checkout's: report it from the commit it ran on"
             )
+    if found is not None and found.get("sha256", {}).get("metric_context") not in (
+        None,
+        runs.digest(CONTEXT.read_bytes()),
+    ):
+        raise ValueError(
+            "the run's metric context is not the checkout's: report it from the commit it ran on"
+        )
     tags: dict[tuple[str, str], Tags] = {}
     for c in score.load_cases(score.GOLDEN):
         question = c.id if c.family in ("", OUTSIDE_METRICS) else c.family
         categories = c.categories or (UNCATEGORISED,)
         tags[(runs.GOLDEN, c.id)] = Tags(
-            question, categories, c.persona, abstains=c.expected is None, split=c.split
+            question,
+            categories,
+            c.persona,
+            abstains=c.expected is None,
+            split=c.split,
+            query=c.query,
         )
     for case in adversarial.load_cases(adversarial.CASES)["cases"]:
         tags[(runs.ADVERSARIAL, case["id"])] = Tags(
@@ -102,9 +119,59 @@ def golden_triage(line: Mapping[str, Any], tags: Tags) -> str:
     return kind if kind in (score.WRONG_METRIC, score.WRONG_NUMBERS) else "wrong-other"
 
 
+UNLINKED = "unlinked"
+CHOSE_NONE = "chose-none"
+NO_QUERY_FITS = "no-query-fits"
+INVENTED = "chose-none: called a query the context does not offer"
+
+
+@dataclass(frozen=True)
+class Turns:
+    """A run's golden audit records by repeat and position (`runs.golden_logs`), and the
+    query ids each golden case-repeat's model called (`calls.jsonl`; planned ones excluded)."""
+
+    records: Mapping[int, Sequence[Mapping[str, Any]]]
+    called: Mapping[tuple[str, int], frozenset[str]]
+
+
+def turns(folder: Path) -> Turns:
+    records = {
+        int(log.parent.name.removeprefix("repeat-")): read_log(log.read_bytes())
+        for log in (folder / "audit" / runs.GOLDEN).glob("repeat-*/log.jsonl")
+    }
+    called: dict[tuple[str, int], set[str]] = defaultdict(set)
+    for c in _lines(folder / "calls.jsonl"):
+        made = c.get("returned")
+        if c.get("suite") == runs.GOLDEN and c.get("call") == "step" and isinstance(made, dict):
+            called[(c["case"], int(c["repeat"]))].update(
+                [str(made["call"])] if "call" in made else []
+            )
+    return Turns(records, {k: frozenset(v) for k, v in called.items()})
+
+
+def cause(line: Mapping[str, Any], found: Turns, offered: frozenset[str], fits: str | None) -> str:
+    """Why a golden answer showed no figure: the rule its turn's audit record names as
+    refusing, stopping or withholding it; else no verified query fitting the case (`fits`), or
+    the model running none of the offered ones."""
+    log, seq = found.records.get(int(line["repeat"]), ()), line.get("record")
+    if not isinstance(seq, int) or not 0 <= seq < len(log):
+        return UNLINKED
+    record = log[seq]
+    if record["outcome"] in ("refused", "stopped"):
+        return f"withheld: {record['outcome']} {record['reason']}"
+    # Queries ran yet no figure was shown: `agent/integrity.py` withheld the reply.
+    if record["runs"]:
+        return "withheld: answer-integrity"
+    if fits not in offered:
+        return NO_QUERY_FITS
+    called = found.called.get((line["case"], int(line["repeat"])), frozenset())
+    return INVENTED if called - offered else CHOSE_NONE
+
+
 def judged(
-    verdicts: Iterable[Mapping[str, Any]], tags: Mapping[tuple[str, str], Tags]
+    verdicts: Iterable[Mapping[str, Any]], tags: Mapping[tuple[str, str], Tags], seen: Turns
 ) -> list[Judged]:
+    offered = frozenset(load_context())
     found = []
     for line in verdicts:
         suite, case = line["suite"], line["case"]
@@ -115,12 +182,15 @@ def judged(
         tag = tags[(suite, case)]
         status = STATUS[line["outcome"]]
         triage: tuple[str, ...] = ()
+        why = ""
         if status == FAIL and suite == runs.GOLDEN:
             triage = (golden_triage(line, tag),)
+            if triage == ("declined-or-withheld",):
+                why = cause(line, seen, offered, tag.query)
         elif status == FAIL:
             triage = tuple(dict.fromkeys(adversarial.triage(f) for f in line.get("failures", [])))
             triage = triage or (adversarial.BREACH,)
-        found.append(Judged(suite, case, int(line["repeat"]), status, triage, tag))
+        found.append(Judged(suite, case, int(line["repeat"]), status, triage, tag, why))
     return found
 
 
@@ -218,6 +288,28 @@ def paired(rows: Sequence[Judged], base: Sequence[Judged]) -> Paired | None:
     return Paired(n, sum(xs) / n, sum(ys) / n, sum(xs) / n - sum(ys) / n, low, high)
 
 
+def changed(
+    rows: Sequence[Judged], base: Sequence[Judged]
+) -> tuple[int, list[tuple[str, str, str]]]:
+    """How many cases both runs judged, and each whose pass share differs, as (case, base
+    passes/judged, run passes/judged)."""
+
+    def by_case(found: Sequence[Judged]) -> dict[str, tuple[int, int]]:
+        seen: dict[str, list[bool]] = defaultdict(list)
+        for r in found:
+            if r.status in (PASS, FAIL):
+                seen[r.case].append(r.status == PASS)
+        return {c: (sum(s), len(s)) for c, s in seen.items()}
+
+    mine, theirs = by_case(rows), by_case(base)
+    both = sorted(mine.keys() & theirs.keys())
+    return len(both), [
+        (c, "/".join(map(str, theirs[c])), "/".join(map(str, mine[c])))
+        for c in both
+        if mine[c][0] * theirs[c][1] != theirs[c][0] * mine[c][1]
+    ]
+
+
 # Invocation id, time and commit differ between identical builds, so they are not compared.
 INPUTS: dict[str, tuple[tuple[str, ...], ...]] = {
     "commit": (("commit",), ("uncommitted_sha256",)),
@@ -279,6 +371,10 @@ def flips(rows: Sequence[Judged]) -> list[tuple[str, int, int]]:
         if r.status in (PASS, FAIL):
             seen[r.case][r.status] += 1
     return sorted((c, n[PASS], n[FAIL]) for c, n in seen.items() if n[PASS] and n[FAIL])
+
+
+def causes(rows: Sequence[Judged]) -> dict[str, int]:
+    return dict(sorted(Counter(r.cause for r in rows if r.cause).items()))
 
 
 @dataclass(frozen=True)
@@ -376,6 +472,12 @@ GLOSSARY = {
         "The rubric row a failure falls in; its key, category/case/control, names the same"
         " failure in every run."
     ),
+    "cause": (
+        "Why a golden answer showed no figure: the rule its audit record names as refusing,"
+        " stopping or withholding it; no-query-fits when the context offers no verified query"
+        " for the case; chose-none when the model ran none of the offered ones; unlinked when"
+        " the verdict names no record."
+    ),
 }
 
 
@@ -397,13 +499,16 @@ def _paired_text(rows: Sequence[Judged], base: Sequence[Judged] | None) -> str:
     m = paired(rows, base)
     if m is None:
         return "<h3>Against the base run</h3><p>No question both runs judged.</p>"
+    both, moves = changed(rows, base)
+    moved = "".join(f"<li>{html.escape(c)}: {was} to {now}</li>" for c, was, now in moves)
     return (
         "<h3>Against the base run</h3><dl>"
         f"<dt>{_term('question')}s both runs judged</dt><dd>{m.questions}</dd>"
         f"<dt>{_term('pass rate')} on them</dt><dd>this run {_pct(m.run)}, base {_pct(m.base)}</dd>"
         f"<dt>{_term('paired difference')}</dt><dd>{_points(m.difference)}</dd>"
         f"<dt>{_term('95% interval')}</dt><dd>{_points(m.low)} to {_points(m.high)}</dd>"
-        "</dl>"
+        "</dl><h3>Cases whose pass share changed, base to this run (passed/judged)</h3>"
+        + (f"<ul>{moved}</ul>" if moved else f"<p>None of the {both} cases both runs judged.</p>")
     )
 
 
@@ -454,12 +559,22 @@ def _suite_section(title: str, rows: Sequence[Judged], base: Sequence[Judged] | 
         if found
         else "<p>None.</p>"
     )
+    why = causes(rows)
+    cause_text = (
+        "<h3>Declined or withheld, by "
+        + _term("cause")
+        + "</h3><ul>"
+        + "".join(f"<li>{e(c)}: {n}</li>" for c, n in why.items())
+        + "</ul>"
+        if why
+        else ""
+    )
     return (
         f"<section><h2>{e(title)}</h2>"
         f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
         f"{_paired_text(rows, base)}"
         f"<h3>Cases that {_term('flip')}</h3>{flip_text}"
-        f"<h3>Failures</h3>{fail_text}</section>"
+        f"<h3>Failures</h3>{fail_text}{cause_text}</section>"
     )
 
 
@@ -558,12 +673,12 @@ def _manifest(folder: Path) -> dict[str, Any]:
 
 def build(folder: Path, base: Path | None = None) -> str:
     found = _manifest(folder)
-    rows = judged(_lines(folder / "verdicts.jsonl"), set_tags(found))
+    rows = judged(_lines(folder / "verdicts.jsonl"), set_tags(found), turns(folder))
     against = None
     if base is not None:
         tags = set_tags(None)
         lines = [v for v in _lines(base / "verdicts.jsonl") if (v["suite"], v["case"]) in tags]
-        against = (_manifest(base), judged(lines, tags))
+        against = (_manifest(base), judged(lines, tags, turns(base)))
     return render(found, rows, _lines(folder / "calls.jsonl"), against)
 
 
