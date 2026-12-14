@@ -1,6 +1,7 @@
 """Keeping run folders in the eval runs bucket (`agent/evals/keep.py`), in memory."""
 
 import io
+import json
 import re
 import tarfile
 from collections.abc import Iterator
@@ -231,3 +232,21 @@ def test_the_bucket_keep_writes_is_the_one_platform_gcp_declares() -> None:
     declared = unquote(blocks("resource")[("google_storage_bucket", "eval_runs")]["name"])
     assert declared == "${var.project}-eval-runs"
     assert keep.bucket({"LEDGER_LAB_GCP_PROJECT": "p"}) == declared.replace("${var.project}", "p")
+
+
+def test_a_stopped_run_is_read_back_from_the_bucket_and_resumed_in_a_fresh_session(
+    warehouse: Path, tmp_path: Path, memory: MemoryFileSystem, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    played = score.model_from_config
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Down())
+    run, _, code = runs.run_evals(tmp_path / "yesterday", warehouse, LAB, GOLDEN_CASE)
+    assert code == 3
+    monkeypatch.setattr(score, "model_from_config", played)
+    fresh = tmp_path / "today"
+    resumed, _, code = runs.run_evals(fresh, warehouse, LAB, resume=run.id)
+    assert (resumed.path, code) == (fresh / run.id, 0)
+    (verdict,) = [json.loads(line) for line in (resumed.path / "verdicts.jsonl").open()]
+    assert (verdict["case"], verdict["outcome"]) == (GOLDEN_CASE, "right")
+    assert runs.verified_logs(resumed.path / "audit") == 2
+    with pytest.raises(keep.KeepError, match="cannot read no-such-run.tar.gz"):
+        runs.run_evals(fresh, warehouse, LAB, resume="no-such-run")
