@@ -85,6 +85,10 @@ def readable(who: str) -> set[str]:
             found.add(f"{dataset}_aggregates")
         elif grant["access"] in ("read", "edit") and not tables[grant["product"]]:
             found.add(dataset)
+    if FAULT == "audit-log-open" and who == "accountant-chicago":
+        found.add("audit_log")
+    if FAULT == "group-stray" and who == "accountant-chicago":
+        found.add("group_totals")
     return found
 
 
@@ -182,6 +186,17 @@ class Warehouse:
                 self.db.execute(f'create view {name}."_{dataset}".{table} as {select}')
         for dataset in readable(who):
             self.db.execute(f"create schema {name}.{dataset}")
+            if (dataset, FAULT, who) == ("group_totals", "group-stray", "accountant-chicago"):
+                self.db.execute(f"create table {name}.group_totals.stray as select 1 as x")
+                continue
+            if dataset == "ledger" and FAULT == "ledger-leak":
+                self.db.execute(f"create table {name}.ledger.uk_transport_entries as select 1 as x")
+            if dataset == "audit_log":
+                self.db.execute(
+                    f"create table {name}.audit_log.records as select 'a' as digest,"
+                    " 'answer' as kind, now() as at, 'auditor' as persona,"
+                    " 'refused' as outcome, 'policy' as reason"
+                )
             for table in BASE.get(dataset, []):
                 hidden = f'{name}."_{dataset}".{table}'
                 self.db.execute(

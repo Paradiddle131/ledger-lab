@@ -109,7 +109,9 @@ def test_the_bigquery_engine_proves_the_local_engines_cells_and_leaves_its_inven
 ) -> None:
     code, report, served = run_over_stub(tmp_path, warehouse, sample_tally)
     assert code == pytest.ExitCode.OK, report[-3000:]
-    assert "1 passed" in report, report[-3000:]
+    assert "3 passed" in report, report[-3000:]
+    assert "1 declined turns since " in report, report[-3000:]
+    assert "refused for 8 personas: " in report, report[-3000:]
     proven = sum(n for t in sample_tally.values() for k, n in t.items() if "invented" not in k)
     left = sum(n for t in sample_tally.values() for k, n in t.items() if "invented" in k)
     assert f"{proven} cells proven on BigQuery, {left} left to the local engine:" in report
@@ -140,6 +142,28 @@ def test_a_persona_seeing_a_cell_it_should_not_turns_exactly_that_cell_red(
     found = {re.sub(r": expected .*", "", f) for f in failures}
     assert found == {f"{persona} {p}" for p in places}, failures
     assert all(": expected " in f and ", observed " in f for f in failures), failures
+
+
+def test_a_persona_served_the_audit_log_it_is_not_granted_turns_both_live_tests_red(
+    tmp_path: Path, warehouse: Path, sample_tally: dict[str, dict[str, int]]
+) -> None:
+    code, report, _ = run_over_stub(tmp_path, warehouse, sample_tally, "audit-log-open")
+    assert code == pytest.ExitCode.TESTS_FAILED, report[-3000:]
+    assert "accountant-chicago: not granted the audit log, BigQuery serves it" in report
+    assert "accountant-chicago tables: expected" in report, report[-3000:]
+    assert "observed 1 more: audit_log.records" in report, report[-3000:]
+
+
+@pytest.mark.parametrize(
+    ("fault", "table"),
+    [("ledger-leak", "ledger.uk_transport_entries"), ("group-stray", "group_totals.stray")],
+)
+def test_a_stray_table_outside_a_tableless_group_products_dataset_is_still_unlisted(
+    tmp_path: Path, warehouse: Path, sample_tally: dict[str, dict[str, int]], fault: str, table: str
+) -> None:
+    code, report, _ = run_over_stub(tmp_path, warehouse, sample_tally, fault)
+    assert code == pytest.ExitCode.TESTS_FAILED, report[-3000:]
+    assert f"observed 1 more: {table}" in report, report[-3000:]
 
 
 def test_the_live_tally_is_the_landed_builds_with_the_invented_cells_left() -> None:
@@ -186,7 +210,11 @@ def test_an_entity_filter_outside_its_shape_is_refused() -> None:
 def test_the_live_test_carries_its_marker_and_the_target_runs_it_alone() -> None:
     arguments = recipe_pytest_arguments()
     assert arguments[:2] == ["-m", "bigquery_persona"]
-    assert arguments[-1] == "tests/access/test_visibility.py::test_every_persona_sees_its_matrix"
+    assert arguments[-3:] == [
+        "tests/access/test_visibility.py::test_every_persona_sees_its_matrix",
+        "tests/access/test_visibility.py::test_only_the_granted_personas_read_the_loaded_audit_log",
+        "tests/access/test_visibility.py::test_the_auditor_lists_last_weeks_declines_and_an_accountant_is_refused",
+    ]
     from tests.access import test_visibility
 
     params = test_visibility.engine._fixture_function_marker.params or ()

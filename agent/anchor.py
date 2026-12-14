@@ -73,29 +73,44 @@ def anchor(folder: Path, env: Mapping[str, str], fs: Any = None) -> str | None:
     return name
 
 
-def verify(folder: Path, env: Mapping[str, str], fs: Any = None) -> list[str]:
-    """Check `folder` against every anchor of its run, and that the newest covers every record."""
+def _listed(env: Mapping[str, str], fs: Any, under: str, what: str) -> tuple[Any, list[str]]:
     root = bucket(env)
     if root is None:
         raise AnchorError("anchors are read only in the lab's own environment")
     try:
         fs = cloud_storage() if fs is None else fs
         try:
-            paths = sorted(fs.ls(f"{root}/{folder.name}", detail=False))
+            return fs, sorted(fs.ls(f"{root}/{under}".rstrip("/"), detail=False))
         except FileNotFoundError:
-            paths = []
-        anchors = {path.rsplit("/", 1)[-1]: json.loads(fs.cat_file(path)) for path in paths}
+            return fs, []
     except Exception as error:
-        raise AnchorError(
-            f"cannot read the anchors of {folder.name} ({keep.cause(error)})"
-        ) from None
-    if not anchors:
-        raise AnchorError(f"{folder.name} has no anchor")
-    for anchored in anchors.values():
+        raise AnchorError(f"cannot read {what} ({keep.cause(error)})") from None
+
+
+def runs(env: Mapping[str, str], fs: Any = None) -> list[str]:
+    _, paths = _listed(env, fs, "", "the anchored runs")
+    return sorted(path.rstrip("/").rsplit("/", 1)[-1] for path in paths)
+
+
+def anchors(run: str, env: Mapping[str, str], fs: Any = None) -> dict[str, Heads]:
+    fs, paths = _listed(env, fs, run, f"the anchors of {run}")
+    try:
+        found = {path.rsplit("/", 1)[-1]: json.loads(fs.cat_file(path)) for path in paths}
+    except Exception as error:
+        raise AnchorError(f"cannot read the anchors of {run} ({keep.cause(error)})") from None
+    if not found:
+        raise AnchorError(f"{run} has no anchor")
+    return dict(sorted(found.items()))
+
+
+def verify(folder: Path, env: Mapping[str, str], fs: Any = None) -> list[str]:
+    """Check `folder` against every anchor of its run, and that the newest covers every record."""
+    found = anchors(folder.name, env, fs)
+    for anchored in found.values():
         check(folder, anchored)
-    if heads(folder) != anchors[max(anchors)]:
+    if heads(folder) != found[max(found)]:
         raise ChainBroken(f"{folder.name} holds records or logs after its newest anchor")
-    return list(anchors)
+    return list(found)
 
 
 def main(argv: Sequence[str]) -> int:
