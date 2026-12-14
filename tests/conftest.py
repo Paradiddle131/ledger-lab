@@ -33,8 +33,12 @@ REPO = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(autouse=True)
 def scripted_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Clear `LEDGER_LAB_AGENT_MODEL` so no test calls a model provider unless it sets it."""
+    """No test calls a model provider unless it sets the model variables."""
+    from agent import hosted
+
     monkeypatch.delenv("LEDGER_LAB_AGENT_MODEL", raising=False)
+    monkeypatch.delenv("LEDGER_LAB_ANTHROPIC_KEY", raising=False)
+    monkeypatch.setattr(hosted, "listing", lambda model_id, key: None)
 
 
 def load_checked(data: Path, schema: Path) -> dict[str, Any]:

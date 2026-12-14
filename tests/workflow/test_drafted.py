@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from agent.hosted import ModelUnavailable
+from agent.model import MODEL_VARIABLE
 from tests.workflow.test_engine import ACCRUAL
 from tests.workflow.test_missing_bill import books, monthly
 from workflow.approval import Refused
@@ -183,3 +184,12 @@ def test_a_reply_with_no_draft_or_an_unsupported_one_is_counted_apart(tmp_path: 
     vendors = [r for n in range(6) for r in monthly(f"V{n}", 9, contract=f"c{n}")]
     model = measure(books(tmp_path, *vendors), Unsupported(), 2, 0, 0)["model"]
     assert (model["refused"], model["no_draft"]) == (5, 1)
+
+
+def test_drafting_refuses_a_fallback_chain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(MODEL_VARIABLE, "a/m:free,b/m:free")
+    with pytest.raises(SystemExit):
+        drafted.main([str(tmp_path / "warehouse.duckdb")])
+    assert "fallback chain" in capsys.readouterr().err

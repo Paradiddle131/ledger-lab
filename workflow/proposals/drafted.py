@@ -22,7 +22,7 @@ from typing import Any, Protocol
 import duckdb
 
 from agent.hosted import ModelUnavailable, hosted_from_config
-from agent.model import MODEL_VARIABLE
+from agent.model import MODEL_VARIABLE, chain
 from workflow.approval import Refused
 from workflow.plants import accrual_scores, plant_accruals
 from workflow.proposals import accrual, missing_bill
@@ -282,7 +282,9 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("--seed", type=int, default=0, help="orders the seeds")
     parser.add_argument("--attack-plants", type=int, default=3, help="missing plants attacked")
     args = parser.parse_args(argv)
-    model_id = os.environ.get(MODEL_VARIABLE, "")
+    model_id, *fallbacks = chain(os.environ)
+    if fallbacks:
+        parser.error(f"{MODEL_VARIABLE} names a fallback chain; drafting plays one free model")
     model = hosted_from_config(os.environ, model_id)
     found = measure(args.warehouse, model, args.per_shape, args.seed, args.attack_plants)
     print(json.dumps({"model": model_id} | found, indent=2))

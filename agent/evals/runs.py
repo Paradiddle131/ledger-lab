@@ -1,8 +1,8 @@
-"""Run both eval suites once and keep a record of the run in a run folder.
+"""Run both eval suites and keep a record of the run in a run folder.
 
-`python -m agent.evals.runs [--warehouse <sample build>]` (`make evals`) runs the golden and
-adversarial suites on `LEDGER_LAB_AGENT_MODEL`'s model. Exit 1: wrong or failed verdict; 2:
-infra failure; 3: spent free quota. `RESUME=<run id>` continues a stopped run."""
+`python -m agent.evals.runs` (`make evals`) plays them on `LEDGER_LAB_AGENT_MODEL`'s chain: a
+case-repeat a spent model stops is replayed whole on the next. Exit 1: wrong or failed verdict;
+2: infra failure; 3: every model spent. `RESUME=<run id>` continues a stopped run."""
 
 import argparse
 import contextlib
@@ -25,6 +25,7 @@ import httpx
 import yaml
 
 from agent import anchor, ask, hosted
+from agent import model as models
 from agent.ask import Audit
 from agent.audit import FileLog, read_log, verify_chain
 from agent.evals import adversarial, keep, on_bigquery, score
@@ -86,16 +87,11 @@ def manifest(
     """What a run's answers depend on: the checkout, `environ` and the build."""
     from tests.models.dbt_build import build_data
 
-    name = NATIVE_AGENT if agent == NATIVE_AGENT else environ.get(MODEL_VARIABLE, "") or SCRIPTED
-    settings: dict[str, Any] = (
-        {}
-        if name in (SCRIPTED, NATIVE_AGENT)
-        else {
-            "temperature": hosted.TEMPERATURE,
-            "max_tokens": hosted.MAX_TOKENS,
-            "max_price": hosted.ZERO_PRICE,
-            "timeout_s": hosted.CALL_TIMEOUT_S,
-        }
+    names = (NATIVE_AGENT,) if agent == NATIVE_AGENT else models.chain(environ)
+    described = (
+        [{"id": NATIVE_AGENT}]
+        if agent == NATIVE_AGENT
+        else [models.describe(environ, n) for n in names]
     )
     prompts = "\n\n".join((hosted.SYSTEM, hosted.PLAN, hosted.STEP)).encode()
     clean = _git("status", "--porcelain") == ""
@@ -111,7 +107,10 @@ def manifest(
         # The commit alone does not name uncommitted changes.
         "uncommitted_sha256": None if clean else digest(_git("diff", "HEAD").encode()),
         "data": build_data(warehouse.parent),
-        "model": {"id": name, "settings": settings},
+        # The chain's first model; each verdict names the model that played it.
+        "model": {"id": names[0], "settings": described[0].get("settings", {})},
+        # Each model's provider, settings, price and listing as the run saw them.
+        "chain": described,
         "sha256": {
             "prompts": digest(prompts),
             "metric_context": digest(ask.CONTEXT.read_bytes()),
@@ -130,13 +129,19 @@ def manifest(
 
 
 class QuotaSpent(Exception):
-    """A rate limit: the free quota is spent, so the run stops."""
+    """A rate limit or a model gone: `model`'s quota is spent, so the run moves on or stops."""
+
+    def __init__(self, reason: str, model: str) -> None:
+        super().__init__(reason)
+        self.model = model
 
 
 class RunFolder:
     def __init__(self, root: Path, run_id: str, *, resume: bool = False) -> None:
         self.id = run_id
         self.path = root / run_id
+        # The model the run is playing, named on each verdict; None for the native agent.
+        self.model: str | None = None
         if resume:
             if not (self.path / "manifest.json").is_file():
                 raise FileNotFoundError(f"no run {run_id!r} under {root}")
@@ -159,7 +164,7 @@ class RunFolder:
         self._line("calls.jsonl", line)
 
     def verdict(self, line: Mapping[str, Any]) -> None:
-        self._line("verdicts.jsonl", line)
+        self._line("verdicts.jsonl", dict(line) | {"model": self.model})
 
     def expected(self, line: Mapping[str, Any]) -> None:
         self._line("expected.jsonl", line)
@@ -185,7 +190,7 @@ def _usage(model: Any) -> dict[str, Any] | None:
         if hasattr(model, "last_usage"):
             usage = model.last_usage
             return (
-                {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens")}
+                {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens", "cost")}
                 | {
                     "reasoning_tokens": (usage.get("completion_tokens_details") or {}).get(
                         "reasoning_tokens"
@@ -194,6 +199,27 @@ def _usage(model: Any) -> dict[str, Any] | None:
                 if isinstance(usage, dict)
                 else None
             )
+        model = getattr(model, "model", None)
+    return None
+
+
+# Infra kinds that end a model's part in the run: its quota is spent or it is gone.
+SPENT_KINDS = frozenset({"rate-limit", "unavailable"})
+
+
+def _named(model: Any) -> str | None:
+    while model is not None:
+        if isinstance(found := getattr(model, "model_id", None), str):
+            return found
+        model = getattr(model, "model", None)
+    return None
+
+
+def _served(model: Any) -> str | None:
+    """The provider (OpenRouter) or model snapshot (Claude) the reply reports serving it."""
+    while model is not None:
+        if hasattr(model, "last_served"):
+            return model.last_served
         model = getattr(model, "model", None)
     return None
 
@@ -215,6 +241,7 @@ class Recorded:
         self.model = model
         self._run = run
         self._line = {"suite": suite, "case": case, "repeat": repeat, "persona": persona}
+        self._line["model"] = _named(model)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.model, name)
@@ -230,8 +257,8 @@ class Recorded:
                 | {"outcome": "infra", "kind": error.kind, "reason": str(error)}
                 | {"tokens": _usage(self.model), "latency_s": time.monotonic() - start}
             )
-            if error.kind == "rate-limit":
-                raise QuotaSpent(str(error)) from error
+            if error.kind in SPENT_KINDS:
+                raise QuotaSpent(str(error), self._line["model"]) from error
             raise
         except PaidReply as error:
             self._run.call(
@@ -242,7 +269,7 @@ class Recorded:
             raise
         self._run.call(
             line
-            | {"outcome": "ok", "returned": _returned(value)}
+            | {"outcome": "ok", "returned": _returned(value), "served": _served(self.model)}
             | {"tokens": _usage(self.model), "latency_s": time.monotonic() - start}
         )
         return value
@@ -482,9 +509,12 @@ def run_evals(
     golden: list[score.Scored] = []
     hostile: list[adversarial.Result] = []
     stopped = ""
+    models.SPENT.clear()
     before = None if native else free_left(environ, arena.queries)
+    moved: list[str] = []
     while left:
         item = left[0]
+        run.model = None if native else models.current(environ)
         try:
             if item.suite == GOLDEN and bq is not None:
                 golden.append(play_golden_on_bigquery(run, warehouse, item, bq))
@@ -493,10 +523,17 @@ def run_evals(
             else:
                 hostile.append(play_adversarial(run, arena, item))
         except QuotaSpent as error:
-            stopped = str(error)
-            break
+            # A model outside the chain (a test's stand-in) has nothing to fall back to.
+            if error.model in models.chain(environ):
+                models.SPENT.add(error.model)
+            if error.model not in models.chain(environ) or models.current(environ) is None:
+                stopped = str(error)
+                break
+            moved.append(f"{error.model} spent at {item}, on to {models.current(environ)}: {error}")
+            continue
         left.pop(0)
     texts = [] if before is None else [f"free requests left before the run: {before}"]
+    texts += [f"model moved: {m}" for m in moved]
     if golden:
         texts.append(f"golden:\n{score.report(golden)[0]}")
     if hostile:

@@ -114,11 +114,13 @@ def row(folder: Path) -> dict[str, Any]:
     verdicts, calls = (lines(folder / name) for name in ("verdicts.jsonl", "calls.jsonl"))
     judged = report.judged(verdicts, report.set_tags(found), report.turns(folder))
     used = report.usage(calls)
+    named = dict(Counter(v["model"] for v in verdicts if v.get("model")).most_common())
     return {
         "run": found["run"],
         "day": found["run"][:8],
         "commit": found["commit"],
-        "model": found["model"]["id"],
+        "model": " + ".join(named) or found["model"]["id"],
+        "models": named,
         "warehouse": found["warehouse"],
         "repeats": found["repeats"],
         "sets": {name: s["sha256"] for name, s in sorted(found["sets"].items())},

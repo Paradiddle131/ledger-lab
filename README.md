@@ -60,8 +60,9 @@ All configuration comes from environment variables; none are needed for `make ch
 | `LEDGER_LAB_LANDING` | where fetched files land: a folder (default `landing/`) or `gs://…` |
 | `LEDGER_LAB_HASH_KEY` | key for hashing people's names during ingest |
 | `LEDGER_LAB_DUCKDB_PATH` | local DuckDB file (default `models/target/ledger_lab.duckdb`) |
-| `LEDGER_LAB_AGENT_MODEL` | the agent's model: `scripted` (default) or a free hosted model id ending `:free` |
-| `OPENROUTER_API_KEY` | key for the hosted model |
+| `LEDGER_LAB_AGENT_MODEL` | `scripted` (default), or a comma-separated fallback chain of ids ending `:free` or starting `claude-` |
+| `OPENROUTER_API_KEY` | key for the `:free` models |
+| `LEDGER_LAB_ANTHROPIC_KEY` | key for Claude; not `ANTHROPIC_API_KEY`, which Claude Code reads |
 | `LEDGER_LAB_BILLING_EXPORT` | the billing export view `make cost-check` reads |
 | `LEDGER_LAB_AGENT_ACCOUNT` | the agent's service account, for the live `bigquery-*` targets |
 | `OPENLINEAGE_URL` or `OPENLINEAGE__TRANSPORT__*` (a file under a `logs/` you create) | where loads and `dbt-ol build` send lineage; unset, none |
