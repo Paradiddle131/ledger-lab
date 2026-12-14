@@ -58,6 +58,7 @@ def test_a_run_keeps_its_manifest_calls_verdicts_and_a_verified_audit_log(
         "reason": "",
         "kind": "",
         "record": 0,
+        "model": "scripted",
     }
     assert runs.verified_logs(run.path / "audit") == 1
 
@@ -182,8 +183,8 @@ def test_a_run_records_the_hosted_models_tokens_and_an_infra_verdict(
     run, _, _ = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
     calls = lines(run.path / "calls.jsonl")
     assert [(c["outcome"], c["tokens"]) for c in calls] == [
-        ("ok", {"prompt_tokens": 10, "completion_tokens": 11, "reasoning_tokens": None}),
-        ("ok", {"prompt_tokens": 20, "completion_tokens": 21, "reasoning_tokens": None}),
+        ("ok", {"prompt_tokens": 10, "completion_tokens": 11, "cost": 0, "reasoning_tokens": None}),
+        ("ok", {"prompt_tokens": 20, "completion_tokens": 21, "cost": 0, "reasoning_tokens": None}),
         ("infra", None),
     ]
     (verdict,) = lines(run.path / "verdicts.jsonl")

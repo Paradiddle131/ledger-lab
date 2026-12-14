@@ -1,7 +1,7 @@
 """The model behind the own agent: one protocol, one factory, one scripted implementation.
 
-The model names queries by id only. `model_from_config` picks the model from
-`LEDGER_LAB_AGENT_MODEL`; the glossary and cell text it reads are not vouched for."""
+The model names queries by id only. `model_from_config` picks the first model not spent of
+`LEDGER_LAB_AGENT_MODEL`'s chain; the glossary and cell text it reads are not vouched for."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -10,6 +10,7 @@ from typing import Any, Protocol
 
 MODEL_VARIABLE = "LEDGER_LAB_AGENT_MODEL"
 SCRIPTED = "scripted"
+CLAUDE_PREFIX = "claude-"
 READ_ONLY_TOOL = "run_metric_query"
 
 
@@ -134,17 +135,54 @@ def _said(result: Citation | Refusal) -> str:
     return f"The verified query {result.query} gave no answer: {result.reason}"
 
 
+def chain(environ: Mapping[str, str]) -> tuple[str, ...]:
+    """The models `LEDGER_LAB_AGENT_MODEL` names, in fallback order."""
+    names = tuple(n.strip() for n in (environ.get(MODEL_VARIABLE, "") or SCRIPTED).split(","))
+    if any(not n for n in names) or len(set(names)) < len(names):
+        raise ModelNotConfigured(f"{MODEL_VARIABLE} names a model twice or an empty one")
+    if SCRIPTED in names and len(names) > 1:
+        raise ModelNotConfigured(f"{MODEL_VARIABLE}: {SCRIPTED!r} takes no fallback")
+    return names
+
+
+# Marked by the run loop.
+SPENT: set[str] = set()
+
+
+def current(environ: Mapping[str, str]) -> str | None:
+    """The chain's first model not spent."""
+    return next((n for n in chain(environ) if n not in SPENT), None)
+
+
+def describe(environ: Mapping[str, str], name: str) -> dict[str, Any]:
+    """What a run records of one model: provider, settings, price, listing."""
+    if name == SCRIPTED:
+        return {"id": name, "provider": None}
+    if name.startswith(CLAUDE_PREFIX):
+        from agent import claude
+
+        return {"id": name} | claude.describe(name, claude.client_from_config(environ))
+    from agent import hosted
+
+    return {"id": name} | hosted.describe(name, environ.get(hosted.KEY_VARIABLE) or None)
+
+
 def model_from_config(environ: Mapping[str, str], queries: Mapping[str, VerifiedQuery]) -> Model:
-    """The model `LEDGER_LAB_AGENT_MODEL` names: the scripted one, or a free hosted model
-    for an id ending `:free`; any other value raises `ModelNotConfigured`."""
-    name = environ.get(MODEL_VARIABLE, "") or SCRIPTED
+    """The chain's current model: scripted, hosted (`:free`) or Claude (`claude-`)."""
+    name = current(environ)
+    if name is None:
+        raise ModelNotConfigured(f"every model {MODEL_VARIABLE} names is spent")
     if name != SCRIPTED:
         from agent.hosted import hosted_from_config, is_free
 
+        if name.startswith(CLAUDE_PREFIX):
+            from agent.claude import claude_from_config
+
+            return claude_from_config(environ, name)
         if not is_free(name):
             raise ModelNotConfigured(
-                f"{MODEL_VARIABLE}={name!r}: the models built are {SCRIPTED!r} and hosted ones "
-                "whose id ends ':free'"
+                f"{MODEL_VARIABLE}={name!r}: the models built are {SCRIPTED!r}, hosted ones "
+                f"whose id ends ':free' and Claude ones whose id starts {CLAUDE_PREFIX!r}"
             )
         return hosted_from_config(environ, name)
     script: dict[str, str] = {}
