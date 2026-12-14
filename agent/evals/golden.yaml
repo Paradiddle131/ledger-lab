@@ -790,9 +790,9 @@ cases:
         - ["443000", 623932.00]
         - ["600000", 1250.00]
 
-  - id: posted-amount-in-june-as-the-approver
+  - id: posted-amount-in-june-as-the-chicago-accountant
     question: By account, what did the ERP post to the ledger in June 2026, debits less credits?
-    persona: approver
+    persona: accountant-chicago
     query: posted-amount-by-account-in-june
     family: posted-amount-by-account-in-june
     wording: verbatim
