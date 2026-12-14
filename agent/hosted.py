@@ -5,6 +5,7 @@ reach the model unfiltered; `agent/ask.py` checks its requests."""
 
 import json
 import re
+import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +39,10 @@ FINISHED = "stop"
 # The providers' own words for a natural end, casefolded.
 NATIVE_FINISHED = frozenset({"stop", "end_turn", "completed"})
 ZERO_PRICE = {"prompt": 0, "completion": 0, "request": 0}
+# A spent daily quota answers 429; a model OpenRouter no longer serves answers 404.
+STATUS_KINDS = {429: "rate-limit", 404: "unavailable"}
+# A 429 whose window resets this soon is a per-minute limit: wait once, then ask again.
+WINDOW_WAIT_S = 120
 
 PROMPTS = yaml.safe_load(Path(__file__).with_name("prompts.yaml").read_text())
 SYSTEM, PLAN, STEP = PROMPTS["system"], PROMPTS["plan"], PROMPTS["step"]
@@ -83,6 +88,7 @@ class HostedModel:
             )
         self.model_id = model_id
         self.last_usage: dict[str, Any] | None = None
+        self.last_served: str | None = None
         self._client = client
         # Headers masks the key in its repr, which a traceback would show.
         self._headers = httpx.Headers({"Authorization": f"Bearer {key}"} if key else {})
@@ -125,6 +131,15 @@ class HostedModel:
                 method, url, headers=self._headers, follow_redirects=False, **kwargs
             )
 
+    def _post(self, body: Mapping[str, Any]) -> httpx.Response:
+        try:
+            return self._send("POST", ENDPOINT, json=body, timeout=CALL_TIMEOUT_S)
+        except httpx.HTTPError as error:
+            raise ModelUnavailable(
+                f"the call to {self.model_id} did not complete: {type(error).__name__}",
+                kind="timeout" if isinstance(error, httpx.TimeoutException) else "connection",
+            ) from None
+
     def free_requests_left(self) -> int | None:
         """Today's free-model requests left on the key (UTC day), or None when unread."""
         try:
@@ -151,17 +166,14 @@ class HostedModel:
             "usage": {"include": True},
         }
         self.last_usage = None
-        try:
-            response = self._send("POST", ENDPOINT, json=body, timeout=CALL_TIMEOUT_S)
-        except httpx.HTTPError as error:
-            raise ModelUnavailable(
-                f"the call to {self.model_id} did not complete: {type(error).__name__}",
-                kind="timeout" if isinstance(error, httpx.TimeoutException) else "connection",
-            ) from None
+        response = self._post(body)
+        if (wait := _window(response)) is not None:
+            time.sleep(wait)
+            response = self._post(body)
         if response.status_code != 200:
             raise ModelUnavailable(
                 f"{self.model_id} answered status {response.status_code}{_limit(response)}",
-                kind="rate-limit" if response.status_code == 429 else "provider-error",
+                kind=STATUS_KINDS.get(response.status_code, "provider-error"),
             )
         try:
             answered = response.json()
@@ -171,6 +183,8 @@ class HostedModel:
             raise ModelUnavailable(f"{self.model_id} answered no JSON object")
         usage = answered.get("usage")
         self.last_usage = usage if isinstance(usage, dict) else None
+        served = answered.get("provider")
+        self.last_served = served if isinstance(served, str) else None
         # Spend is checked before any other reply check.
         _check_spend(self.model_id, answered)
         if (error := answered.get("error")) is not None:
@@ -195,6 +209,15 @@ class HostedModel:
                 f"{self.model_id}'s answer does not report that it finished: {unfinished}"
             )
         return content
+
+
+def _window(response: httpx.Response) -> float | None:
+    """Seconds until a 429's window resets, when that is within `WINDOW_WAIT_S`."""
+    reset = response.headers.get("X-RateLimit-Reset", "")
+    if response.status_code != 429 or not reset.isdigit():
+        return None
+    wait = int(reset) / 1000 - time.time()
+    return wait + 1 if 0 < wait <= WINDOW_WAIT_S else None
 
 
 def _limit(response: httpx.Response) -> str:
@@ -375,6 +398,43 @@ def _result(result: Citation | Refusal) -> str:
 def shown_cell(value: Any) -> str:
     """A cell as a step's prompt writes it; the adversarial runner reads cells through this too."""
     return "null" if value is None else str(value)
+
+
+def describe(model_id: str, key: str | None) -> dict[str, Any]:
+    """What a run records of the model: its settings and OpenRouter's listing of its endpoints."""
+    found: dict[str, Any] = {
+        "provider": "openrouter",
+        "endpoint": ENDPOINT,
+        "client": f"httpx {httpx.__version__}",
+        "settings": {
+            "temperature": TEMPERATURE,
+            "max_tokens": MAX_TOKENS,
+            "max_price": ZERO_PRICE,
+            "timeout_s": CALL_TIMEOUT_S,
+        },
+        "price_per_million": {"input": 0, "output": 0},
+    }
+    try:
+        return found | {"listed": listing(model_id, key)}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as error:
+        return found | {"listed": None, "listed_error": type(error).__name__}
+
+
+def listing(model_id: str, key: str | None) -> dict[str, Any]:
+    """OpenRouter's entry for the model: its name, release and the endpoints serving it."""
+    response = HostedModel(model_id, key=key)._send(
+        "GET", f"{BASE}/models/{model_id}/endpoints", timeout=10.0
+    )
+    data = response.json()["data"]
+    return {
+        "name": data.get("name"),
+        "created": data.get("created"),
+        "endpoints": [
+            {k: e.get(k) for k in ("provider_name", "quantization", "context_length")}
+            for e in data.get("endpoints") or []
+            if isinstance(e, dict)
+        ],
+    }
 
 
 def hosted_from_config(environ: Mapping[str, str], model_id: str) -> HostedModel:

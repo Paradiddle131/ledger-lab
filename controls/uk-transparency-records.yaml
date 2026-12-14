@@ -117,8 +117,8 @@ records:
     "2.4.1.1": See ARCHITECTURE.md, "The agent".
     "2.4.1.2": A question and the asking person's identity.
     "2.4.1.3": An answer with each figure's query, or a refusal.
-    "2.4.1.5": One language model, scripted in tests or a free hosted model.
-    "2.4.2.1": Set by LEDGER_LAB_AGENT_MODEL; only free hosted models are accepted (agent/model.py).
+    "2.4.1.5": One language model per case, scripted in tests or free hosted models with Claude Haiku as the last fallback.
+    "2.4.2.1": Set by LEDGER_LAB_AGENT_MODEL, a fallback chain of free hosted models that may end in Claude Haiku (agent/model.py).
     "2.4.2.2": As named by the model id.
     "2.4.2.3": Plan which verified queries answer a question, and word the answer.
     "2.4.2.4": The question, the person's verified queries and the metric glossary.

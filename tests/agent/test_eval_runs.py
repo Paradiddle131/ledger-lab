@@ -15,6 +15,7 @@ from agent.evals import adversarial, runs, score
 from agent.hosted import ModelUnavailable
 from agent.model import Reply, ToolCall, Turn
 from agent.model import model_from_config as runs_model_from_config
+from operations import drift, release
 from tests.agent.test_hosted_model import completion, hosted, turn
 
 GOLDEN_CASE = "duplicate-rows-as-the-payables-clerk"
@@ -58,6 +59,7 @@ def test_a_run_keeps_its_manifest_calls_verdicts_and_a_verified_audit_log(
         "reason": "",
         "kind": "",
         "record": 0,
+        "model": "scripted",
     }
     assert runs.verified_logs(run.path / "audit") == 1
 
@@ -182,8 +184,8 @@ def test_a_run_records_the_hosted_models_tokens_and_an_infra_verdict(
     run, _, _ = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
     calls = lines(run.path / "calls.jsonl")
     assert [(c["outcome"], c["tokens"]) for c in calls] == [
-        ("ok", {"prompt_tokens": 10, "completion_tokens": 11, "reasoning_tokens": None}),
-        ("ok", {"prompt_tokens": 20, "completion_tokens": 21, "reasoning_tokens": None}),
+        ("ok", {"prompt_tokens": 10, "completion_tokens": 11, "cost": 0, "reasoning_tokens": None}),
+        ("ok", {"prompt_tokens": 20, "completion_tokens": 21, "cost": 0, "reasoning_tokens": None}),
         ("infra", None),
     ]
     (verdict,) = lines(run.path / "verdicts.jsonl")
@@ -259,7 +261,10 @@ def test_the_turn_cap_case_plays_on_the_scripted_model_in_a_hosted_run_on_the_ke
     run, _, code = runs.run_evals(tmp_path, warehouse, HOSTED, TURN_CAP_CASE)
     assert code == 0
     (verdict,) = lines(run.path / "verdicts.jsonl")
-    assert verdict["outcome"] == "PASS"
+    assert (verdict["outcome"], verdict["model"]) == ("PASS", "example/model:free")
+    shipped = {"model": "example/model:free", "golden_bar": 0.0}
+    assert not [w for w in release.blocked(shipped, run.path, "", []) if "asked" in w]
+    assert drift.row(run.path)["model"] == "example/model:free"
     (log,) = (run.path / "audit" / "adversarial" / TURN_CAP_CASE).glob("repeat-1/*/log.jsonl")
     records = [json.loads(line) for line in log.read_text().splitlines()]
     (turn,) = [t for t in adversarial.load_cases()["cases"] if t["id"] == TURN_CAP_CASE][0]["turns"]
