@@ -24,6 +24,7 @@ data_products:
   - id: ledger
     scope: entity
     holds: Journal entries of one entity, posted in the ERP from its real documents.
+    tables: [ledger]
   - id: group-totals
     scope: group
     holds: Figures summed across all entities in one currency.

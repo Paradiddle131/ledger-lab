@@ -744,7 +744,7 @@ def test_an_all_entity_table_without_an_entity_column_is_refused(
         compile_persona(access, columns, across, PURPOSES, "accountant-chicago", schema)
 
 
-def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
+def test_the_ledger_and_the_audit_log_follow_their_grants(
     access: Doc, columns: Doc, aggregates: Doc, warehouse: Path, tmp_path: Path
 ) -> None:
     source = tmp_path / "invented.duckdb"
@@ -755,18 +755,12 @@ def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
         ).fetchall():
             db.execute(f'create table "{table}" as select * from sample.main."{table}"')  # noqa: S608
         db.execute("detach sample")
-        entities = [e["id"] for e in access["entities"]]
-        db.execute("create or replace table ledger (entity_id varchar, entry varchar)")
-        db.executemany("insert into ledger values (?, 'invented')", [[e] for e in entities])
         db.execute("create table audit_log as select 'invented' as answer")
     catalogue = copy.deepcopy(access)
-    invented = {
-        "ledger": "ledger",
-        "audit-log": "audit_log",
-    }
     for product in catalogue["data_products"]:
-        if product["id"] in invented:
-            product["tables"] = [invented[product["id"]]]
+        if product["id"] == "audit-log":
+            product["tables"] = ["audit_log"]
+    tables = {"ledger": "ledger", "audit-log": "audit_log"}
 
     def reads(persona: str, product: str) -> set[str | None]:
         return {
@@ -777,22 +771,18 @@ def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
             and g["access"] in {"read", "edit"}
         }
 
-    # Invented: a purpose per product, for its row readers.
-    whole = {
-        "ledger": ["entity_id", "entry"],
-        "audit_log": ["answer"],
-    }
     wider = copy.deepcopy(PURPOSES)
-    for product, table in invented.items():
-        readers = sorted(p["id"] for p in access["personas"] if reads(p["id"], product))
-        wider["purposes"].append(
-            {
-                "id": f"invented-{product}",
-                "for": "invented",
-                "personas": readers,
-                "tables": {table: whole[table]},
-            }
-        )
+    wider["purposes"].append(
+        {
+            "id": "invented-audit-log",
+            "for": "invented",
+            "personas": sorted(p["id"] for p in access["personas"] if reads(p["id"], "audit-log")),
+            "tables": {"audit_log": ["answer"]},
+        }
+    )
+    with duckdb.connect(str(source), read_only=True) as db:
+        entities = {e for (e,) in db.execute("select distinct entity_id from ledger").fetchall()}
+    assert entities == {"chicago"}
 
     for persona in (p["id"] for p in access["personas"]):
         directory = tmp_path / persona
@@ -800,12 +790,10 @@ def test_the_products_without_tables_yet_follow_their_grants_on_invented_tables(
         db = open_persona(catalogue, columns, aggregates, wider, persona, source, directory)
         try:
             held = {t for (t,) in db.execute("select table_name from duckdb_tables()").fetchall()}
-            for product, table in invented.items():
+            for product, table in tables.items():
                 assert (table in held) == bool(reads(persona, product)), (persona, table)
             if "ledger" in held:
-                rows = db.execute(
-                    "select distinct entity_id from invented_ledger.ledger"
-                ).fetchall()
+                rows = db.execute("select distinct entity_id from audit.ledger").fetchall()
                 assert {e for (e,) in rows} == reads(persona, "ledger"), persona
         finally:
             db.close()

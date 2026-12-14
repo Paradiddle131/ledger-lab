@@ -55,8 +55,9 @@ PURPOSES, AGGREGATES = load("purposes.yaml"), load("aggregates.yaml")
 PURPOSE_VIEWS = purpose_views.views(ACCESS, COLUMNS, PURPOSES, AGGREGATES)
 AGGREGATE_VIEWS = thresholds.views(ACCESS, AGGREGATES)
 BASE = {
-    "intermediate": ["payments", "payments_masked", "chicago_contract_reconciliation"],
+    "intermediate": ["payments", "payments_masked", "chicago_contract_reconciliation", "ledger"],
     "payments": ["payments", "payments_masked", "chicago_contract_reconciliation"],
+    "ledger": ["ledger"],
     "group_totals": ["group_totals", "group_totals_left_out"],
 }
 
@@ -69,7 +70,7 @@ def fingerprint(value: str) -> int:
 def readable(who: str) -> set[str]:
     """The datasets `platform/gcp` grants the identity to read and list."""
     if who == PUBLISHER:
-        return {"payments", "intermediate"}
+        return {"payments", "ledger", "intermediate"}
     found = {
         v.dataset
         for v in PURPOSE_VIEWS
@@ -88,12 +89,12 @@ def readable(who: str) -> set[str]:
     return found
 
 
-def rows_of(who: str, table: str) -> str:
+def rows_of(who: str, product: str, table: str) -> str:
     """The governed copy's rows the identity's row access policies give it."""
     if who == PUBLISHER:
         return "true"
-    entities = set(identity(ACCESS, who).reads.get("payments") or ())
-    readers = clear_readers(COLUMNS, "payments", table.removesuffix("_masked"))
+    entities = set(identity(ACCESS, who).reads.get(product) or ())
+    readers = clear_readers(COLUMNS, product, table.removesuffix("_masked"))
     if readers is not None and table.endswith("_masked") == (who in readers):
         entities = set()
     if FAULT == "leak" and who == "accountant-chicago" and table == "payments_masked":
@@ -152,7 +153,8 @@ class Warehouse:
         for dataset, tables in BASE.items():
             self.db.execute(f'create schema {name}."_{dataset}"')
             for table in tables:
-                rows = rows_of(who, table) if dataset == "payments" else "true"
+                governed = dataset in ("payments", "ledger")
+                rows = rows_of(who, dataset, table) if governed else "true"
                 select = f"select * from w.{table} where {rows}"  # noqa: S608
                 if (FAULT, who, dataset, table) == (
                     "unmasked",
