@@ -252,11 +252,9 @@ def cost_read() -> bool:
 
 
 def ignored(runs: Path) -> bool:
-    """`runs` is outside the work tree or git ignores it: its answer records name the project."""
     root = Path(git_out("rev-parse", "--show-toplevel"))
     if not runs.resolve().is_relative_to(root):
         return True
-    # A path inside `runs`: a folder pattern (`eval-runs/`) matches it whether or not `runs` exists
     command = ["git", "-C", str(root), "check-ignore", "-q", str(runs.resolve() / "run")]
     return subprocess.run(command, check=False).returncode == 0  # noqa: S603, S607 - git itself
 
