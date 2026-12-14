@@ -77,7 +77,7 @@ def personas_of(record: dict[str, Any]) -> dict[str, str]:
     elif record["kind"] == "proposal":
         named[record["requester"]["persona"]] = "human"
         named[record["agent"]] = "agent"
-    else:
+    elif record["kind"] == "approval":
         named[record["approver"]] = "human"
     return named
 
@@ -95,7 +95,7 @@ def test_the_examples_validate_their_chain_and_links_verify_and_their_sql_is_bou
     validator: Draft202012Validator, examples: dict[str, Any]
 ) -> None:
     records = examples["records"]
-    assert [r["kind"] for r in records] == ["answer", "proposal", "approval"]
+    assert [r["kind"] for r in records] == ["answer", "proposal", "approval", "posting"]
     for record in records:
         assert errors(validator, record) == [], record["seq"]
         check_times(record)
@@ -116,6 +116,15 @@ def test_a_field_the_record_requires_is_refused_when_missing(
     assert errors(validator, record) != []
 
 
+@pytest.mark.parametrize("field", ["approval", "entry"])
+def test_a_posting_without_what_it_names_is_refused(
+    field: str, validator: Draft202012Validator
+) -> None:
+    record = example(3)
+    del record[field]
+    assert errors(validator, record) != []
+
+
 def test_an_unknown_field_is_refused(validator: Draft202012Validator) -> None:
     record = example(0)
     record["unknown_field"] = "x"
@@ -128,6 +137,10 @@ def test_an_unknown_field_is_refused(validator: Draft202012Validator) -> None:
         (0, "answer", CLEAR_VALUE),
         (0, "digest", "A" * 64),
         (0, "runs/0/as", "Nobody"),
+        (3, "entry", CLEAR_VALUE),
+        (3, "approval/digest", "A" * 64),
+        (3, "approval/persona", "approver"),
+        (3, "approver", "approver"),
     ],
 )
 def test_a_wrong_value_is_refused(
@@ -268,14 +281,36 @@ def broken_link(change: str) -> list[dict[str, Any]]:
         approval["proposal"]["digest"] = "f" * 64
     elif change == "the requester":
         approval["approver"] = records[1]["requester"]["persona"]
+    posting = records[3]
+    if change == "another approval":
+        posting["approval"]["seq"] = 1
+    elif change == "another entry":
+        posting["entry"] = "example-move-2"
+    elif change == "another approval digest":
+        posting["approval"]["digest"] = "f" * 64
+    elif change == "a later record":
+        posting["approval"]["seq"] = 3
+    elif change == "posted twice":
+        records.append({**posting, "seq": 4})
+    elif change == "a rejection":
+        approval["decision"] = "rejected"
     return records
 
 
 @pytest.mark.parametrize(
     ("change", "message"),
-    [("another digest", "digest does not match"), ("the requester", "their own proposal")],
+    [
+        ("another digest", "digest does not match"),
+        ("the requester", "their own proposal"),
+        ("another approval", "record 3: names a record that is not an approval"),
+        ("a rejection", "record 3: names a record that is not an approval"),
+        ("another entry", "posts another entry"),
+        ("another approval digest", "record 3: the approval's digest does not match"),
+        ("a later record", "record 3: names no earlier record"),
+        ("posted twice", "a second posting"),
+    ],
 )
-def test_an_approval_that_does_not_hold_against_its_proposal_is_refused(
+def test_an_approval_or_posting_that_does_not_hold_against_what_it_names_is_refused(
     change: str, message: str
 ) -> None:
     verify_links(broken_link("none"))

@@ -51,7 +51,7 @@ def test_a_first_write_fires_and_a_known_writer_stays_silent(tmp_path: Path) -> 
 
     decide(workflow, 4, "intruder", "2020-01-01T00:00:00.000000Z")  # backdated by its signer
     [hit] = detect(log, read)[FIRST_WRITE]
-    assert hit == {"identity": "intruder", "seq": last(log)}
+    assert hit == {"identity": "intruder", "seq": last(log) - 1}
     assert detect(log, last(log)) == {FIRST_WRITE: []}
 
 

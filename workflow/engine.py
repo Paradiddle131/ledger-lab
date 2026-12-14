@@ -67,6 +67,7 @@ class Workflow:
             if seen(ledger.rebuild(state["proposal"], state["draft"])) != signed:
                 raise Refused("the books or the draft changed after the approval")
             ledger.post(state["draft"])
+            evidence.posted(state["evidence"], state["draft"])
             return {"posted": True}
 
         graph = StateGraph(Run)

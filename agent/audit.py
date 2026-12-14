@@ -137,10 +137,14 @@ def verify_chain(records: Iterable[Mapping[str, Any]], prev: str = GENESIS, seq:
 
 
 def verify_links(records: Sequence[Mapping[str, Any]]) -> None:
-    """Check each approval against the proposal it names: an earlier proposal, seen, not by its
-    requester, not decided before drafted, decided once. Approver identity is not checked."""
+    """Check each approval against its proposal: earlier, seen, not by its requester, not decided
+    before drafted, decided once (approver identity unchecked); each posting against its
+    approval (`_posting`)."""
     decided: set[int] = set()
+    posted: set[int] = set()
     for record in records:
+        if record["kind"] == "posting":
+            _posting(records, record, posted)
         if record["kind"] != "approval":
             continue
         seq, named = record["seq"], record["proposal"]["seq"]
@@ -160,6 +164,26 @@ def verify_links(records: Sequence[Mapping[str, Any]]) -> None:
         if named in decided:
             raise LinkBroken(f"record {seq}: a second decision on proposal {named}")
         decided.add(named)
+
+
+def _posting(
+    records: Sequence[Mapping[str, Any]], record: Mapping[str, Any], posted: set[int]
+) -> None:
+    """An earlier approval of the same entry, posted once; no time is compared, since an
+    approval's `at` is its signer's claim."""
+    seq, named = record["seq"], record["approval"]["seq"]
+    if not 0 <= named < seq or named >= len(records):
+        raise LinkBroken(f"record {seq}: names no earlier record of the log")
+    approval = records[named]
+    if approval["kind"] != "approval" or approval["decision"] != "approved":
+        raise LinkBroken(f"record {seq}: names a record that is not an approval")
+    if approval["digest"] != record["approval"]["digest"]:
+        raise LinkBroken(f"record {seq}: the approval's digest does not match")
+    if approval["posting"] != record["entry"]:
+        raise LinkBroken(f"record {seq}: posts another entry than the approval names")
+    if named in posted:
+        raise LinkBroken(f"record {seq}: a second posting of approval {named}")
+    posted.add(named)
 
 
 OTHER_STRINGS = (
@@ -257,6 +281,8 @@ def sealed_paths(record: Mapping[str, Any]) -> set[str]:
         return {"request", "inputs", "draft"}
     if kind == "approval":
         return {"seen"}
+    if kind == "posting":
+        return set()
     raise ValueError("a record of no known kind")
 
 
