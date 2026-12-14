@@ -85,7 +85,7 @@ def test_the_chicago_dag_runs_every_task_and_a_changed_file_fails_its_fetch(tmp_
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     if not docker("ps", "-q", "orchestrator").stdout.strip():
-        pytest.skip('Airflow is not up: make stack-test PROFILE="erp tracing orchestrator"')
+        pytest.skip('Airflow is not up: make stack-test PROFILE="erp orchestrator"')
     files = plant(tmp_path, port)
     home = f"/opt/airflow/lab/test-{uuid.uuid4().hex}"
     assert docker("cp", str(tmp_path), f"orchestrator:{home}").returncode == 0

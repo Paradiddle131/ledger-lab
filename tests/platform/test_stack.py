@@ -14,17 +14,6 @@ import pytest
 
 COMPOSE = Path(__file__).resolve().parents[2] / "platform/stack/compose.yaml"
 DOCKER = shutil.which("docker")
-TRACING_SECRETS = (
-    "DB_PASSWORD",
-    "AUTH_SECRET",
-    "SALT",
-    "ENCRYPTION_KEY",
-    "CLICKHOUSE_PASSWORD",
-    "VALKEY_PASSWORD",
-    "MINIO_PASSWORD",
-    "PUBLIC_KEY",
-    "SECRET_KEY",
-)
 
 
 def compose_available() -> bool:
@@ -58,7 +47,7 @@ def resolved(*profiles: str) -> dict[str, Any]:
     env = stack_env(
         LEDGER_LAB_DB_PASSWORD=secrets.token_hex(16),
         LEDGER_LAB_ERP_MASTER_PASSWORD=secrets.token_hex(16),
-    ) | {f"LEDGER_LAB_TRACING_{name}": secrets.token_hex(32) for name in TRACING_SECRETS}
+    )
     flags = [arg for p in profiles for arg in ("--profile", p)]
     result = compose("-f", str(COMPOSE), *flags, "config", "--format", "json", env=env)
     assert result.returncode == 0, result.stderr

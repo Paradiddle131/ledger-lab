@@ -102,9 +102,7 @@ bigquery-native: sync ; $(call live,-m bigquery_persona -rA tests/agent/test_nat
 # The container stack: the database, plus the services of each PROFILE="<name> ...".
 # Each checkout is its own Compose project; a secret missing from the env file is generated.
 STACK_ENV := $(CURDIR)/platform/stack/.env.generated
-STACK_SECRETS := DB_PASSWORD ERP_MASTER_PASSWORD ERP_ADMIN_PASSWORD TRACING_DB_PASSWORD \
-	TRACING_AUTH_SECRET TRACING_SALT TRACING_ENCRYPTION_KEY TRACING_CLICKHOUSE_PASSWORD \
-	TRACING_VALKEY_PASSWORD TRACING_MINIO_PASSWORD TRACING_PUBLIC_KEY TRACING_SECRET_KEY
+STACK_SECRETS := DB_PASSWORD ERP_MASTER_PASSWORD ERP_ADMIN_PASSWORD
 stack-up stack-down stack-test: export COMPOSE_PROJECT_NAME := ledger-lab-$(shell printf '%s' '$(CURDIR)' | cksum | cut -d' ' -f1)
 stack-up stack-test: export COMPOSE_FILE := $(CURDIR)/platform/stack/compose.yaml
 stack-up stack-test: export COMPOSE_ENV_FILES := $(STACK_ENV)
@@ -125,10 +123,9 @@ stack-down:
 	docker compose --profile '*' down --volumes --remove-orphans
 	rm -f $(STACK_ENV)
 
-stack-test: PROFILE = erp tracing
+stack-test: PROFILE = erp
 stack-test: sync stack-up
-	LEDGER_LAB_TRACING_URL=http://$$(docker compose port tracing 3000) \
-		uv run --env-file $(STACK_ENV) pytest -m stack
+	uv run --env-file $(STACK_ENV) pytest -m stack
 
 # The lab's month-to-date GCP cost and spend fences; $0.00 with no call when the lab is unset.
 cost-check:

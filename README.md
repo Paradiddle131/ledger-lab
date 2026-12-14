@@ -42,7 +42,7 @@ The agent's entry point is `ask()` in `agent/ask.py`.
 | `make scan`, `make fresh-clone` | prove no secret, identifier or data is committed |
 | `uv run python -m ingest.fetch <source>` | download, verify and land one source from `ingest/sources.yaml` |
 | `make evals` | play the golden set and adversarial cases; `make eval-report RUN=<id>` shows a run, `python -m operations.drift <id>` its trend row |
-| `make stack-up [PROFILE="erp tracing orchestrator"]`, `make stack-down` | start or stop the Docker stack, with the ERP, Langfuse or Airflow |
+| `make stack-up [PROFILE="erp orchestrator"]`, `make stack-down` | start or stop the Docker stack, with the ERP or Airflow |
 | `uv run python -m workflow.erp.post --entity chicago --year <y>` | post a built year's Chicago payments to the ERP as paid bills |
 | `uv run python -m ingest.erp.extract --year <y>` | land a year's ERP lines for the `ledger` mart |
 | `make cost-check` | print this month's GCP cost and spend fences |
@@ -62,7 +62,6 @@ All configuration comes from environment variables; none are needed for `make ch
 | `LEDGER_LAB_DUCKDB_PATH` | local DuckDB file (default `models/target/ledger_lab.duckdb`) |
 | `LEDGER_LAB_AGENT_MODEL` | the agent's model: `scripted` (default) or a free hosted model id ending `:free` |
 | `OPENROUTER_API_KEY` | key for the hosted model |
-| `LEDGER_LAB_TRACING_URL` and `…_PUBLIC_KEY`, `…_SECRET_KEY` (in `platform/stack/.env.generated`) | where turns and eval scores are traced; unset, none |
 | `LEDGER_LAB_BILLING_EXPORT` | the billing export view `make cost-check` reads |
 | `LEDGER_LAB_AGENT_ACCOUNT` | the agent's service account, for the live `bigquery-*` targets |
 | `OPENLINEAGE_URL` or `OPENLINEAGE__TRANSPORT__*` (a file under a `logs/` you create) | where loads and `dbt-ol build` send lineage; unset, none |
