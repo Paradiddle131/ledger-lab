@@ -143,7 +143,6 @@ def row(folder: Path) -> dict[str, Any]:
         "latency_p95_s": used.latency_p95,
         "latency_hist": histogram(calls),
         "tokens": dict(sorted(used.tokens.items())),
-        "model_cost": used.cost,
         "detections": detections(folder),
     }
 

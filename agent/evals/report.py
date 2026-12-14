@@ -421,7 +421,7 @@ class Usage:
     latency_median: float | None
     latency_p95: float | None
     latency_total: float
-    cost: float = 0.0
+    cost: float | None = 0.0
 
 
 def usage(calls: Sequence[Mapping[str, Any]]) -> Usage:
@@ -430,7 +430,10 @@ def usage(calls: Sequence[Mapping[str, Any]]) -> Usage:
     for c in calls:
         if isinstance(t := c.get("tokens"), dict):
             reporting += 1
-            cost += float(t.get("cost") or 0)
+            spent = t.get("cost", 0)
+            # A refused paid reply logs whatever cost it named: one that is no number is unknown.
+            priced = isinstance(spent, int | float) and not isinstance(spent, bool)
+            cost = cost + spent if priced and cost is not None else None
             for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens"):
                 if isinstance(t.get(k), int):
                     tokens[k] += t[k]
@@ -612,7 +615,7 @@ def _models_section(rows: Sequence[Judged], calls: Sequence[Mapping[str, Any]]) 
                 f"<td>{_pct(m.low)} to {_pct(m.high)}</td><td>{u.calls}</td>"
                 f"<td>{u.tokens.get('prompt_tokens', 0)} + "
                 f"{u.tokens.get('completion_tokens', 0)}</td>"
-                f"<td>{u.cost:.4f}</td></tr>"
+                f"<td>{'unknown' if u.cost is None else f'{u.cost:.4f}'}</td></tr>"
             )
     pairs = []
     models = list(named)
