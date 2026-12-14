@@ -529,7 +529,7 @@ def refused(as_persona: Warehouse, places: Sequence[tuple[str, str]], persona: s
         try:
             as_persona.count(dataset, table)
         except PersonaQueryError as error:
-            if error.status == 403:
+            if error.reason == "accessDenied":
                 continue
             failures.append(f"{persona}: {dataset}.{table}: {error}")
             continue
@@ -690,6 +690,18 @@ def test_a_summary_over_the_bytes_cap_is_compared_in_parts_and_still_finds_a_lea
         "accountant-chicago: payment_review.payments_masked: "
         "returned other rows than its source holds for it"
     ) in leaked
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "failures"),
+    [(403, "accessDenied", 0), (403, "rateLimitExceeded", 1), (404, "notFound", 1)],
+)
+def test_only_a_denial_counts_as_refused(status: int, reason: str, failures: int) -> None:
+    class Refusing:
+        def count(self, dataset: str, table: str) -> int:
+            raise PersonaQueryError("refused", status, reason)
+
+    assert len(refused(Refusing(), [("d", "t")], "p")) == failures  # type: ignore[arg-type]
 
 
 def test_a_refusal_other_than_the_cap_is_reported_not_split() -> None:

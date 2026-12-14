@@ -138,7 +138,7 @@ def test_a_persona_without_a_tags_clear_role_is_refused_its_column_of_the_clear_
         for place in [*places, "payments.payments"]:
             with pytest.raises(PersonaQueryError) as refused:
                 session.query(f"SELECT {name} FROM `{project}.{place}` LIMIT 1")  # noqa: S608
-            if refused.value.status != 403:
+            if refused.value.reason != "accessDenied":
                 pytest.fail("a tagged column was not refused to a persona without its clear role")
     for view in over_clear:
         session.query(f"SELECT entity_id FROM `{project}.{view.dataset}.{view.name}` LIMIT 1")  # noqa: S608

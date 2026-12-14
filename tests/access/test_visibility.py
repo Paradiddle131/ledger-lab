@@ -1011,7 +1011,7 @@ def audit_log_rows(
         try:
             found[persona] = len(session(persona).query(sql).rows)
         except PersonaQueryError as error:
-            if error.status not in (403, 404):
+            if not error.denied:
                 raise
             found[persona] = None
     return found
@@ -1085,10 +1085,19 @@ class AuditLogSessions:
         class Session:
             def query(self, sql: str) -> Any:
                 if rows is None:
-                    raise PersonaQueryError("refused", status=403)
+                    raise PersonaQueryError("refused", 403, "accessDenied")
                 return type("Answer", (), {"rows": [("d",)] * rows})()
 
         return Session()
+
+
+def test_a_rate_limited_audit_log_probe_is_no_refusal() -> None:
+    class Throttled:
+        def query(self, sql: str) -> None:
+            raise PersonaQueryError("throttled", 403, "rateLimitExceeded")
+
+    with pytest.raises(PersonaQueryError, match="throttled"):
+        audit_log_rows(lambda persona: Throttled(), "p", ["proposer"])  # type: ignore[arg-type,return-value]
 
 
 def test_the_audit_log_probe_is_red_wherever_bigquery_and_the_policy_differ() -> None:

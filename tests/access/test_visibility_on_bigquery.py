@@ -302,6 +302,16 @@ def test_only_a_denial_reads_as_holding_nothing(
             engine.persona(persona)
 
 
+@pytest.mark.parametrize(
+    ("status", "reason", "denied"),
+    [(403, "accessDenied", True), (404, "notFound", True), (404, "rateLimitExceeded", False)],
+)
+def test_a_refusal_is_denied_only_on_its_own_reason(status: int, reason: str, denied: bool) -> None:
+    from access.bigquery import PersonaQueryError
+
+    assert PersonaQueryError("", status, reason).denied is denied
+
+
 def test_the_live_test_carries_its_marker_and_the_target_runs_it_alone() -> None:
     arguments = recipe_pytest_arguments()
     assert arguments[:2] == ["-m", "bigquery_persona"]

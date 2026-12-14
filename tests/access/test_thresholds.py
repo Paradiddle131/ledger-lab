@@ -398,7 +398,7 @@ def test_a_persona_with_no_aggregate_grant_reads_none_of_a_products_views(
             as_persona_on_bigquery(persona).query(
                 f"SELECT COUNT(*) FROM `{project}.{view.dataset}.{view.name}`"  # noqa: S608
             )
-        if refused.value.status != 403:
+        if refused.value.reason != "accessDenied":
             pytest.fail(f"{persona} was not refused {view.dataset}.{view.name} as unauthorized")
 
 
