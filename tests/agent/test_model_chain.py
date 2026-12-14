@@ -17,7 +17,8 @@ from agent import hosted as hosted_module
 from agent.evals import runs, score
 from agent.hosted import ModelUnavailable
 from agent.model import ModelNotConfigured, Reply, ToolCall, Turn
-from tests.agent.test_hosted_model import hosted, turn
+from operations import drift, release
+from tests.agent.test_hosted_model import completion, hosted, turn
 
 GOLDEN_CASE = "duplicate-rows-as-the-payables-clerk"
 CHAIN = "first/model:free,second/model:free"
@@ -31,10 +32,21 @@ def unspent(monkeypatch: pytest.MonkeyPatch) -> Any:
     model.SPENT.clear()
 
 
-@pytest.mark.parametrize("named", ["a:free,a:free", "a:free,", "scripted,a:free"])
+@pytest.mark.parametrize(
+    "named",
+    [
+        "a:free,a:free",
+        "a:free,",
+        "scripted,a:free",
+        "claude-haiku-5-5",
+        "claude-haiku-5-5,a:free",
+        "a:free,claude-opus-5-5",
+    ],
+)
 def test_a_chain_naming_a_model_twice_an_empty_one_or_scripted_with_a_fallback_is_refused(
     named: str,
 ) -> None:
+    """Claude is refused alone, first, or as a model with no price."""
     with pytest.raises(ModelNotConfigured):
         model.chain({model.MODEL_VARIABLE: named})
 
@@ -48,9 +60,15 @@ def test_the_current_model_is_the_chains_first_one_not_spent() -> None:
     assert model.current(environ) is None
 
 
-def test_a_claude_model_needs_its_own_key_variable() -> None:
+def test_claude_is_accepted_as_the_fallback_of_free_models() -> None:
+    assert model.chain({model.MODEL_VARIABLE: "a:free,claude-haiku-5-5"})[-1] == "claude-haiku-5-5"
+
+
+def test_a_claude_model_needs_its_own_key_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "ambient")
+    model.SPENT.add("a:free")
     with pytest.raises(ModelNotConfigured, match=claude.KEY_VARIABLE):
-        model.model_from_config({model.MODEL_VARIABLE: "claude-haiku-5-5"}, {})
+        model.model_from_config({model.MODEL_VARIABLE: "a:free,claude-haiku-5-5"}, {})
 
 
 def test_a_claude_client_ignores_the_ambient_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -131,6 +149,32 @@ def test_a_cut_off_claude_answer_is_no_answer() -> None:
         found.step(turn())
 
 
+def test_a_per_minute_limit_waits_for_its_window_and_asks_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waited: list[float] = []
+    monkeypatch.setattr(hosted_module.time, "sleep", waited.append)
+    soon = str(int((hosted_module.time.time() + 30) * 1000))
+    found, _ = hosted(
+        httpx.Response(429, headers={"X-RateLimit-Limit": "20", "X-RateLimit-Reset": soon}),
+        httpx.Response(200, json=completion('{"calls": ["duplicate-payment-rate"]}')),
+    )
+    assert found.plan(turn()) == (ToolCall("duplicate-payment-rate"),)
+    assert len(waited) == 1 and 0 < waited[0] <= hosted_module.WINDOW_WAIT_S + 1
+
+
+def test_a_daily_limit_is_a_spent_quota_with_no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    waited: list[float] = []
+    monkeypatch.setattr(hosted_module.time, "sleep", waited.append)
+    tomorrow = str(int((hosted_module.time.time() + 36_000) * 1000))
+    found, _ = hosted(
+        httpx.Response(429, headers={"X-RateLimit-Limit": "1000", "X-RateLimit-Reset": tomorrow})
+    )
+    with pytest.raises(ModelUnavailable) as raised:
+        found.plan(turn())
+    assert (raised.value.kind, waited) == ("rate-limit", [])
+
+
 def test_a_model_openrouter_no_longer_serves_is_unavailable() -> None:
     found, _ = hosted(httpx.Response(404))
     with pytest.raises(ModelUnavailable) as raised:
@@ -196,6 +240,11 @@ def test_a_spent_model_hands_the_case_whole_to_the_next_and_each_line_names_its_
     assert {c["model"] for c in calls[1:]} == {"second/model:free"}
     (verdict,) = lines(run.path / "verdicts.jsonl")
     assert (verdict["model"], verdict["outcome"]) == ("second/model:free", "right")
+    assert drift.row(run.path)["model"] == "second/model:free"
+    shipped = {"model": "first/model:free", "golden_bar": 0.0}
+    assert "the run asked second/model:free, not first/model:free" in release.blocked(
+        shipped, run.path, found["commit"], []
+    )
 
 
 def test_a_run_stops_once_every_model_of_the_chain_is_spent(

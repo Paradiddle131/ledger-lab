@@ -36,6 +36,7 @@ class ClaudeModel(HostedModel):
                 max_tokens=MAX_TOKENS,
                 system=system,
                 messages=[{"role": "user", "content": prompt}],
+                thinking={"type": "adaptive"},
                 output_config={"effort": EFFORT},
             )
         except anthropic.APITimeoutError:

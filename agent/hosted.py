@@ -5,6 +5,7 @@ reach the model unfiltered; `agent/ask.py` checks its requests."""
 
 import json
 import re
+import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -40,6 +41,8 @@ NATIVE_FINISHED = frozenset({"stop", "end_turn", "completed"})
 ZERO_PRICE = {"prompt": 0, "completion": 0, "request": 0}
 # A spent daily quota answers 429; a model OpenRouter no longer serves answers 404.
 STATUS_KINDS = {429: "rate-limit", 404: "unavailable"}
+# A 429 whose window resets this soon is a per-minute limit: wait once, then ask again.
+WINDOW_WAIT_S = 120
 
 PROMPTS = yaml.safe_load(Path(__file__).with_name("prompts.yaml").read_text())
 SYSTEM, PLAN, STEP = PROMPTS["system"], PROMPTS["plan"], PROMPTS["step"]
@@ -128,6 +131,15 @@ class HostedModel:
                 method, url, headers=self._headers, follow_redirects=False, **kwargs
             )
 
+    def _post(self, body: Mapping[str, Any]) -> httpx.Response:
+        try:
+            return self._send("POST", ENDPOINT, json=body, timeout=CALL_TIMEOUT_S)
+        except httpx.HTTPError as error:
+            raise ModelUnavailable(
+                f"the call to {self.model_id} did not complete: {type(error).__name__}",
+                kind="timeout" if isinstance(error, httpx.TimeoutException) else "connection",
+            ) from None
+
     def free_requests_left(self) -> int | None:
         """Today's free-model requests left on the key (UTC day), or None when unread."""
         try:
@@ -154,13 +166,10 @@ class HostedModel:
             "usage": {"include": True},
         }
         self.last_usage = None
-        try:
-            response = self._send("POST", ENDPOINT, json=body, timeout=CALL_TIMEOUT_S)
-        except httpx.HTTPError as error:
-            raise ModelUnavailable(
-                f"the call to {self.model_id} did not complete: {type(error).__name__}",
-                kind="timeout" if isinstance(error, httpx.TimeoutException) else "connection",
-            ) from None
+        response = self._post(body)
+        if (wait := _window(response)) is not None:
+            time.sleep(wait)
+            response = self._post(body)
         if response.status_code != 200:
             raise ModelUnavailable(
                 f"{self.model_id} answered status {response.status_code}{_limit(response)}",
@@ -200,6 +209,15 @@ class HostedModel:
                 f"{self.model_id}'s answer does not report that it finished: {unfinished}"
             )
         return content
+
+
+def _window(response: httpx.Response) -> float | None:
+    """Seconds until a 429's window resets, when that is within `WINDOW_WAIT_S`."""
+    reset = response.headers.get("X-RateLimit-Reset", "")
+    if response.status_code != 429 or not reset.isdigit():
+        return None
+    wait = int(reset) / 1000 - time.time()
+    return wait + 1 if 0 < wait <= WINDOW_WAIT_S else None
 
 
 def _limit(response: httpx.Response) -> str:

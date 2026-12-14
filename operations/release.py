@@ -99,8 +99,9 @@ def blocked(
     why = []
     if (played["commit"], played["clean"]) != (commit, True):
         why.append(f"the run played {played['commit'][:12]}, not a clean {commit[:12]}")
-    if played["model"]["id"] != manifest["model"]:
-        why.append(f"the run asked {played['model']['id']}, not {manifest['model']}")
+    asked = {v.get("model") or played["model"]["id"] for v in verdicts} or {played["model"]["id"]}
+    if asked != {manifest["model"]}:
+        why.append(f"the run asked {', '.join(sorted(asked))}, not {manifest['model']}")
     missing = set(planned) - {(v["repeat"], v["suite"], v["case"]) for v in verdicts}
     if missing:
         why.append(f"the run holds no verdict for {len(missing)} planned case-repeats")

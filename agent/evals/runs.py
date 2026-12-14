@@ -88,16 +88,10 @@ def manifest(
     from tests.models.dbt_build import build_data
 
     names = (NATIVE_AGENT,) if agent == NATIVE_AGENT else models.chain(environ)
-    name = names[0]
-    settings: dict[str, Any] = (
-        {}
-        if name in (SCRIPTED, NATIVE_AGENT)
-        else {
-            "temperature": hosted.TEMPERATURE,
-            "max_tokens": hosted.MAX_TOKENS,
-            "max_price": hosted.ZERO_PRICE,
-            "timeout_s": hosted.CALL_TIMEOUT_S,
-        }
+    described = (
+        [{"id": NATIVE_AGENT}]
+        if agent == NATIVE_AGENT
+        else [models.describe(environ, n) for n in names]
     )
     prompts = "\n\n".join((hosted.SYSTEM, hosted.PLAN, hosted.STEP)).encode()
     clean = _git("status", "--porcelain") == ""
@@ -113,11 +107,10 @@ def manifest(
         # The commit alone does not name uncommitted changes.
         "uncommitted_sha256": None if clean else digest(_git("diff", "HEAD").encode()),
         "data": build_data(warehouse.parent),
-        "model": {"id": name, "settings": settings},
-        # The fallback chain, each model's provider, settings, price and listing as run time saw.
-        "chain": [{"id": NATIVE_AGENT}]
-        if agent == NATIVE_AGENT
-        else [models.describe(environ, n) for n in names],
+        # The chain's first model; each verdict names the model that played it.
+        "model": {"id": names[0], "settings": described[0].get("settings", {})},
+        # Each model's provider, settings, price and listing as the run saw them.
+        "chain": described,
         "sha256": {
             "prompts": digest(prompts),
             "metric_context": digest(ask.CONTEXT.read_bytes()),
@@ -441,6 +434,8 @@ def play_adversarial(run: RunFolder, arena: adversarial.Arena, item: Item) -> ad
             stopped += 1
         logs.rename(logs.with_name(f"{logs.name}-stopped-{stopped}"))
     arena = replace(arena, record=run.recorder(ADVERSARIAL, item.repeat), audit=logs)
+    if case.get("scripted_model") and run.model is not None:
+        run.model = SCRIPTED
     with tempfile.TemporaryDirectory(prefix="adversarial-") as scratch:
         result = adversarial.play_case(
             arena, doc, case, adversarial.control_status(), Path(scratch) / item.case
