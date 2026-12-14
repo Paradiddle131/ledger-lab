@@ -102,6 +102,11 @@ def micros(at: str) -> int:
     return int(moment.timestamp()) * 1_000_000 + moment.microsecond
 
 
+def started(run: str) -> int:
+    """A run id's start time, in microseconds."""
+    return micros(datetime.strptime(run[:16], "%Y%m%dT%H%M%SZ").isoformat() + "Z")
+
+
 def tampered(rows: Sequence[Row], heads: anchor.Heads, newest: bool = True) -> list[str]:
     """Where one run's rows, as `BigQuery.copy` reads them, no longer rebuild these anchored heads;
     against the newest anchor, every row must also lie on a chain."""
@@ -241,15 +246,17 @@ def load(folders: Sequence[Path], warehouse: Any) -> dict[str, int]:
 
 def check(runs: Sequence[str], warehouse: Any, env: Mapping[str, str]) -> int:
     """Check each run against every anchor; 1 if any fails or nothing is checked. Unnamed, the
-    runs are the table's and the bucket's; a table run older than the first anchor is named."""
+    runs are the table's and the bucket's; a run all of whose rows predate the first anchored run
+    cannot be checked, and is named."""
     anchored = [r for r in anchor.runs(env) if RUN_ID.fullmatch(r)]
     named = list(runs) or sorted(set(warehouse.runs()) | set(anchored))
+    first = started(anchored[0]) if anchored else 0
     failed = checked = 0
     for run in named:
         try:
             found = list(anchor.anchors(run, env).values())
         except anchor.AnchorError as error:
-            before = not runs and anchored and run < anchored[0]
+            before = not runs and first and all(r["at"] < first for r in warehouse.copy(run))
             print(f"{run}: {'before anchoring began' if before else error}")
             failed += not before
             continue

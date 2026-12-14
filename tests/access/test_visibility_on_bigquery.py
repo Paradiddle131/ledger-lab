@@ -154,12 +154,16 @@ def test_a_persona_served_the_audit_log_it_is_not_granted_turns_both_live_tests_
     assert "observed 1 more: audit_log.records" in report, report[-3000:]
 
 
-def test_a_table_in_an_entity_products_dataset_is_still_an_unlisted_table(
-    tmp_path: Path, warehouse: Path, sample_tally: dict[str, dict[str, int]]
+@pytest.mark.parametrize(
+    ("fault", "table"),
+    [("ledger-leak", "ledger.uk_transport_entries"), ("group-stray", "group_totals.stray")],
+)
+def test_a_stray_table_outside_a_tableless_group_products_dataset_is_still_unlisted(
+    tmp_path: Path, warehouse: Path, sample_tally: dict[str, dict[str, int]], fault: str, table: str
 ) -> None:
-    code, report, _ = run_over_stub(tmp_path, warehouse, sample_tally, "ledger-leak")
+    code, report, _ = run_over_stub(tmp_path, warehouse, sample_tally, fault)
     assert code == pytest.ExitCode.TESTS_FAILED, report[-3000:]
-    assert "observed 1 more: ledger.uk_transport_entries" in report, report[-3000:]
+    assert f"observed 1 more: {table}" in report, report[-3000:]
 
 
 def test_the_live_tally_is_the_landed_builds_with_the_invented_cells_left() -> None:

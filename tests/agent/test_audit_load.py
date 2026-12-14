@@ -242,9 +242,14 @@ def test_the_check_passes_only_runs_that_rebuild_every_anchor(
     assert audit_load.check([], Copies({run.name: rows}), {}) == 0
     assert f"{run.name}: rebuilds its 1 anchors" in capsys.readouterr().out
     assert audit_load.check([], Copies({run.name: rows[1:]}), {}) == 1
-    assert audit_load.check([], Copies({}), {}) == 1, "an anchored run deleted from the table"
+    inserted = [*rows, {**rows[-1], "digest": "e" * 64}]
+    assert audit_load.check([], Copies({run.name: inserted}), {}) == 1
+    other = "20261201T000000Z-abcdef"
+    anchored(monkeypatch, {run.name: {"000000001.json": heads}, other: {"000000001.json": heads}})
+    assert audit_load.check([], Copies({run.name: rows}), {}) == 1, "a run deleted from the table"
     anchored(monkeypatch, {})
-    assert audit_load.check([], Copies({run.name: rows}), {}) == 1, "nothing was checked"
+    assert audit_load.check([], Copies({}), {}) == 1, "nothing was checked"
+    assert audit_load.check([], Copies({run.name: rows}), {}) == 1, "a run with no anchor"
     rechained(run)
     anchored(
         monkeypatch, {run.name: {"000000001.json": heads, "000000002.json": anchor.heads(run)}}
@@ -257,12 +262,13 @@ def test_a_run_without_an_anchor_fails_unless_it_predates_anchoring(
 ) -> None:
     rows = copied(run)
     anchored(monkeypatch, {run.name: {"000000001.json": anchor.heads(run)}})
-    forged = Copies({run.name: rows, "29991231T000000Z-abcdef": rows})
-    assert audit_load.check([], forged, {}) == 1
-    older = Copies({run.name: rows, "20000101T000000Z-abcdef": rows})
+    old, id_ = [{**r, "at": 946684800000000} for r in rows], "20000101T000000Z-abcdef"
+    assert audit_load.check([], Copies({run.name: rows, "29991231T000000Z-abcdef": rows}), {}) == 1
+    assert audit_load.check([], Copies({run.name: rows, id_: rows}), {}) == 1, "back-dated id"
+    older = Copies({run.name: rows, id_: old})
     assert audit_load.check([], older, {}) == 0
-    assert "20000101T000000Z-abcdef: before anchoring began" in capsys.readouterr().out
-    assert audit_load.check(["20000101T000000Z-abcdef"], older, {}) == 1
+    assert f"{id_}: before anchoring began" in capsys.readouterr().out
+    assert audit_load.check([run.name, id_], older, {}) == 1, "a named run is never excused"
 
 
 def test_the_check_command_exits_with_the_checks_answer(
