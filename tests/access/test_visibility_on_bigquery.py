@@ -207,6 +207,34 @@ def test_an_entity_filter_outside_its_shape_is_refused() -> None:
         where({"chi'cago"})
 
 
+def test_a_refusal_names_its_table_and_query_but_not_the_project() -> None:
+    from access.bigquery import PersonaQueryError
+    from tests.access.visibility_on_bigquery import BigQueryReader, Place
+
+    class Refusing:
+        def query(self, sql: str) -> None:
+            raise PersonaQueryError("BigQuery refused the query", 400, "invalidQuery")
+
+    place = Place(Refusing(), "payments_aggregates", "payments_by_period")  # type: ignore[arg-type]
+    reader = BigQueryReader(PROJECT, {"payments": place}, {})
+    asks = {
+        "count": lambda: reader.count("payments", None, "entity_id"),
+        "digest": lambda: reader.digest("payments", ["vendor"], None),
+        "uniqueness": lambda: reader.unique("payments", "vendor"),
+        "distinct-values size": lambda: reader.distinct("payments", "vendor"),
+        "read": lambda: reader.read("payments", ["vendor"]),
+        "grouped totals": lambda: reader.grouped("payments", ["a"], ["b"], "max", "c", None),
+    }
+    for kind, asked in asks.items():
+        with pytest.raises(PersonaQueryError) as refused:
+            asked()
+        assert str(refused.value) == (
+            "BigQuery refused the query on payments_aggregates.payments_by_period,"
+            f" its {kind} query"
+        )
+        assert (refused.value.status, refused.value.reason) == (400, "invalidQuery")
+
+
 def test_the_live_test_carries_its_marker_and_the_target_runs_it_alone() -> None:
     arguments = recipe_pytest_arguments()
     assert arguments[:2] == ["-m", "bigquery_persona"]

@@ -1007,6 +1007,7 @@ LANDED_READ = {
         "audit.chicago_contract_reconciliation": (22, CONTRACTS),
         "audit.group_totals": (15, SPANS),
         "audit.group_totals_left_out": (8, LEFT_OUT),
+        "audit.ledger": (12, {"chicago": 163228}),
     },
 }
 
