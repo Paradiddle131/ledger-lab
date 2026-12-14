@@ -1,4 +1,4 @@
-"""The audit sink drill (`operations/drills/audit_sink.py`) over the sample build."""
+"""The drills (`operations/drills/`): the audit sink over the sample build, the ledger loop's guards."""
 
 import os
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from agent.audit import AuditWriteFailed
-from operations.drills import audit_sink
+from operations.drills import audit_sink, ledger_loop
 from tests.models.dbt_build import Build
 
 
@@ -47,3 +47,20 @@ def test_the_drill_fails_when_a_failed_write_is_not_undone(
     monkeypatch.setattr(os, "ftruncate", lambda *_: None)
     failed = audit_sink.drill(build.database, tmp_path, lambda _: None)
     assert "the failed turn changed the log" in failed
+
+
+def test_the_ledger_loop_never_lands_in_the_real_landing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "source").mkdir()
+    monkeypatch.setenv("LEDGER_LAB_LANDING", str(tmp_path / "real"))
+    with pytest.raises(SystemExit, match="is the real landing"):
+        ledger_loop.scratch_landing(tmp_path / "source", tmp_path / "real")
+    assert ledger_loop.scratch_landing(tmp_path / "source", tmp_path / "scratch").is_dir()
+
+
+@pytest.mark.parametrize("kind", ledger_loop.KINDS)
+def test_the_ledger_loop_fails_without_any_one_steps_record(kind: str) -> None:
+    records = [{"kind": k} for k in ledger_loop.KINDS]
+    assert ledger_loop.missing(records) == []
+    assert ledger_loop.missing([r for r in records if r["kind"] != kind]) == [kind]
