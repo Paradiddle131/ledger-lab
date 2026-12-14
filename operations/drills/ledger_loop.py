@@ -159,14 +159,16 @@ def steps(
             return june(ask("auditor", question, as_persona=connect, audit=audit)) or Decimal(0)
 
         scratch_dataset = DATASET + name.lower().replace("-", "_")
-        added = ledger_on_bigquery(scratch / extract.NAME, scratch_dataset, asked_there)
+        added = ledger_on_bigquery(lines, scratch_dataset, asked_there)
         say(f"answer on BigQuery ledger: 600000 grew by {added}, record answer")
         if added != Decimal(due.amount):
             failed.append(f"the auditor's June figure on BigQuery did not grow by {due.amount}")
     return failed
 
 
-def ledger_on_bigquery(lines: Path, scratch: str, asked: Callable[[], Decimal]) -> Decimal:
+def ledger_on_bigquery(
+    lines: Sequence[tuple[Any, ...]], scratch: str, asked: Callable[[], Decimal]
+) -> Decimal:
     """How much the auditor's figure grows once `ledger` is built from `landed` plus `lines`.
 
     `landed` is only read: the lines join a copy of it in `scratch`, which is dropped after
@@ -184,27 +186,45 @@ def ledger_on_bigquery(lines: Path, scratch: str, asked: Callable[[], Decimal]) 
         command = [str(DBT), "build", "--select", "stg_erp__journal_lines+", "--vars", chosen]
         folders = ["--project-dir", str(PROJECT), "--profiles-dir", str(PROJECT)]
         if run_dbt([*command, *folders], dict(os.environ), PROJECT).returncode:
-            raise load.LoadError(f"dbt could not build ledger from {source}")
+            raise load.LoadError(
+                f"dbt could not build ledger from {source}: see models/logs/dbt.log"
+                " (BigQuery needs `uv sync --group bigquery`)"
+            )
         if row_policies.main(["publish"], os.environ):
             raise load.LoadError(f"ledger built from {source} could not be published")
 
+    def restore() -> None:
+        try:
+            build(load.DATASET)
+        finally:
+            bq("drop the scratch dataset", "rm", "-r", "-f", "-d", f"{project}:{scratch}")
+
+    # A fresh stack restarts the ERP's line ids: negated, the drill's stay apart from landed's.
+    apart = [(*line[:2], -line[2], *line[3:]) for line in lines]
     before = asked()
     bq("make the scratch dataset", "mk", "--dataset", f"{project}:{scratch}")
     try:
-        bq("copy the landed lines", "cp", f"{project}:{load.DATASET}.erp_journal_lines", table)
-        bq(
-            "load the drill's lines",
-            "load",
-            "--noreplace",
-            "--source_format=PARQUET",
-            table,
-            str(lines),
-        )
+        with tempfile.TemporaryDirectory() as folder:
+            (parquet := Path(folder) / extract.NAME).write_bytes(extract.parquet(apart))
+            bq("copy the landed lines", "cp", f"{project}:{load.DATASET}.erp_journal_lines", table)
+            bq(
+                "load the drill's lines",
+                "load",
+                "--noreplace",
+                "--source_format=PARQUET",
+                table,
+                str(parquet),
+            )
         build(scratch)
-        return asked() - before
-    finally:
-        build(load.DATASET)
-        bq("drop the scratch dataset", "rm", "-r", "-f", "-d", f"{project}:{scratch}")
+        added = asked() - before
+    except Exception as failed:
+        try:
+            restore()
+        except Exception as also:  # noqa: BLE001 - both failures are reported
+            raise load.LoadError(f"{failed}; restoring ledger failed too: {also}") from None
+        raise
+    restore()
+    return added
 
 
 def main(argv: Sequence[str]) -> int:

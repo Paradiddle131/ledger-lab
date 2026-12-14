@@ -2,6 +2,8 @@
 guards (its run on the stack is quoted on its issue)."""
 
 import os
+import subprocess
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -67,7 +69,31 @@ def test_the_ledger_loop_never_loads_into_the_real_landed_dataset() -> None:
         raise AssertionError("asked before the dataset was checked")
 
     with pytest.raises(SystemExit, match="never `landed`"):
-        ledger_loop.ledger_on_bigquery(Path("lines"), "landed", asked)
+        ledger_loop.ledger_on_bigquery([], "landed", asked)
+
+
+LINE = ("chicago", "MISC/1", 7, date(2026, 6, 30), "600000", 1, 0, "USD", "accrual r")
+
+
+def test_a_failed_bigquery_step_is_reported_after_ledger_is_restored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ran: list[str] = []
+
+    def run_tool(command: list[str]) -> str:
+        ran.append(command[5])
+        if command[5] == "cp":
+            raise subprocess.CalledProcessError(1, command)
+        return ""
+
+    built = subprocess.CompletedProcess[str]([], 0)
+    monkeypatch.setattr(ledger_loop.load, "lab", lambda env: ("the-lab", "us-west1"))
+    monkeypatch.setattr(ledger_loop.load, "run_tool", run_tool)
+    monkeypatch.setattr(ledger_loop, "run_dbt", lambda *args: built)
+    monkeypatch.setattr(ledger_loop.row_policies, "main", lambda *args: 0)
+    with pytest.raises(ledger_loop.load.LoadError, match="^cannot copy the landed lines"):
+        ledger_loop.ledger_on_bigquery([LINE], "drill_run", lambda: Decimal(0))
+    assert ran == ["mk", "cp", "rm"]
 
 
 @pytest.mark.parametrize("kind", ledger_loop.KINDS)
