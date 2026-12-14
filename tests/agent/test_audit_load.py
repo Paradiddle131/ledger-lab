@@ -269,6 +269,9 @@ def test_a_run_without_an_anchor_fails_unless_it_predates_anchoring(
     assert audit_load.check([], older, {}) == 0
     assert f"{id_}: before anchoring began" in capsys.readouterr().out
     assert audit_load.check([run.name, id_], older, {}) == 1, "a named run is never excused"
+    anchored(monkeypatch, {run.name: {"000000001.json": anchor.heads(run)}}, listed=[id_])
+    assert audit_load.check([], older, {}) == 1, "a listed run whose anchors cannot be read"
+    assert audit_load.check([], Copies({run.name: rows}), {}) == 1, "and whose rows are gone"
 
 
 def test_the_check_command_exits_with_the_checks_answer(

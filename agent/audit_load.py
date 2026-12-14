@@ -256,7 +256,8 @@ def check(runs: Sequence[str], warehouse: Any, env: Mapping[str, str]) -> int:
         try:
             found = list(anchor.anchors(run, env).values())
         except anchor.AnchorError as error:
-            before = not runs and first and all(r["at"] < first for r in warehouse.copy(run))
+            rows = [] if runs or run in anchored else warehouse.copy(run)
+            before = bool(rows) and all(r["at"] < first for r in rows)
             print(f"{run}: {'before anchoring began' if before else error}")
             failed += not before
             continue
