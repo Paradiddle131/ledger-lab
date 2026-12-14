@@ -1,9 +1,9 @@
 """Release drill: one accrual from the missing-bill rule's flag to the auditor's answer.
 
-`python -m operations.drills.ledger_loop <landing> <runs> [--bigquery]` drills, between two cost
-reads, on a scratch copy of `<landing>` and the stack's ERP, printing each step's record into
-`<runs>/<run id>`; exit 1 on a failed step, record or cost read. `--bigquery` (off proxy)
-asks the auditor on BigQuery `ledger`."""
+`python -m operations.drills.ledger_loop <landing> <runs> [--bigquery]` copies `<landing>`, posts
+one accrual in the stack's ERP and prints each step's record into `<runs>/<run id>` (git-ignored);
+exit 1 on a failed step, record or cost read. `--bigquery` (off proxy) asks the auditor on
+BigQuery `ledger`, between two cost reads."""
 
 import json
 import os
@@ -251,6 +251,16 @@ def cost_read() -> bool:
     return subprocess.run(command, check=False).returncode == 0  # noqa: S603 - the repo's own script
 
 
+def ignored(runs: Path) -> bool:
+    """`runs` is outside the work tree or git ignores it: its answer records name the project."""
+    root = Path(git_out("rev-parse", "--show-toplevel"))
+    if not runs.resolve().is_relative_to(root):
+        return True
+    # A path inside `runs`: a folder pattern (`eval-runs/`) matches it whether or not `runs` exists
+    command = ["git", "-C", str(root), "check-ignore", "-q", str(runs.resolve() / "run")]
+    return subprocess.run(command, check=False).returncode == 0  # noqa: S603, S607 - git itself
+
+
 def main(argv: Sequence[str], cost: Callable[[], bool] = cost_read) -> int:
     on_bigquery = "--bigquery" in argv
     argv = [a for a in argv if a != "--bigquery"]
@@ -262,11 +272,14 @@ def main(argv: Sequence[str], cost: Callable[[], bool] = cost_read) -> int:
     def say(line: str) -> None:
         print(f"{datetime.now(UTC):%H:%M:%S} {line}")
 
-    if not cost():
+    runs = Path(argv[1])
+    if not ignored(runs):
+        raise SystemExit(f"drill: {runs} is in the work tree and git does not ignore it")
+    if on_bigquery and not cost():
         print("drill: the cost check before the drill failed", file=sys.stderr)
         return 1
-    failed = drill(Path(argv[0]), Path(argv[1]), say, on_bigquery)
-    if not cost():
+    failed = drill(Path(argv[0]), runs, say, on_bigquery)
+    if on_bigquery and not cost():
         failed.append("the cost check after the drill failed")
     for step in failed:
         print(f"step did not hold: {step}", file=sys.stderr)

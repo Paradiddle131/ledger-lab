@@ -225,6 +225,17 @@ def test_a_refusal_names_its_table_and_query_but_not_the_project() -> None:
         "read": lambda: reader.read("payments", ["vendor"]),
         "grouped totals": lambda: reader.grouped("payments", ["a"], ["b"], "max", "c", None),
     }
+    from access.bigquery import Answer
+
+    class RefusingValues:
+        def query(self, sql: str) -> Answer:
+            if sql.startswith("SELECT DISTINCT"):
+                raise PersonaQueryError("BigQuery refused the query", 400, "invalidQuery")
+            return Answer([(1, 4)], 0, ("INT64", "INT64"))
+
+    sizing = Place(RefusingValues(), "payments_aggregates", "payments_by_period")  # type: ignore[arg-type]
+    sized = BigQueryReader(PROJECT, {"payments": sizing}, {})
+    asks["distinct values"] = lambda: sized.distinct("payments", "vendor")
     for kind, asked in asks.items():
         with pytest.raises(PersonaQueryError) as refused:
             asked()
@@ -233,6 +244,23 @@ def test_a_refusal_names_its_table_and_query_but_not_the_project() -> None:
             f" its {kind} query"
         )
         assert (refused.value.status, refused.value.reason) == (400, "invalidQuery")
+
+
+def test_a_refused_masking_check_says_so(
+    access: Doc, columns: Doc, aggregates: Doc, purposes: Doc
+) -> None:
+    from access.bigquery import PersonaQueryError
+    from access.row_policies import PUBLISHER
+    from tests.access.visibility_on_bigquery import BigQueryEngine
+
+    class Refusing:
+        def query(self, sql: str) -> None:
+            raise PersonaQueryError("BigQuery refused the query", 400, "invalidQuery")
+
+    engine = BigQueryEngine(Catalogues(access, columns, aggregates, purposes), PROJECT, Refusing)  # type: ignore[arg-type]
+    engine.opened[PUBLISHER] = Refusing()  # type: ignore[assignment]
+    with pytest.raises(PersonaQueryError, match="^BigQuery refused the query, its masking check$"):
+        engine.check_masks()
 
 
 def test_the_live_test_carries_its_marker_and_the_target_runs_it_alone() -> None:

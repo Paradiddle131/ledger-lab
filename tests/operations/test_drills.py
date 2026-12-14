@@ -84,6 +84,7 @@ LINE = ("chicago", "MISC/1", 7, date(2026, 6, 30), "600000", 1, 0, "USD", "accru
         (("interrupt",), None),
         (("landed",), "^dbt could not build ledger from landed.*still holds the drill's lines$"),
         (("landed", "rm"), "still holds the drill's lines; cannot drop the scratch dataset"),
+        (("cp", "landed"), "^cannot copy the landed lines.*; dbt .*still holds the drill's lines$"),
     ],
 )
 def test_ledger_is_rebuilt_from_landed_and_the_scratch_dropped_however_the_drill_ends(
@@ -122,16 +123,43 @@ def test_ledger_is_rebuilt_from_landed_and_the_scratch_dropped_however_the_drill
     assert ran[-2:] == ["landed", "rm"]
 
 
-def test_the_drill_runs_between_two_cost_reads(
+def test_the_bigquery_drill_runs_between_two_cost_reads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    args = [str(tmp_path / "x"), str(tmp_path), "--bigquery"]
     before = iter([False])
-    assert ledger_loop.main([str(tmp_path / "x"), str(tmp_path)], lambda: next(before)) == 1
+    assert ledger_loop.main(args, lambda: next(before)) == 1
     assert not any(tmp_path.iterdir())
     monkeypatch.setattr(ledger_loop, "drill", lambda *args: [])
     for reads, code in (([True, True], 0), ([True, False], 1)):
         answers = iter(reads)
-        assert ledger_loop.main([str(tmp_path / "x"), str(tmp_path)], answers.__next__) == code
+        assert ledger_loop.main(args, answers.__next__) == code
+
+
+def test_the_local_drill_reads_no_cost(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ledger_loop, "drill", lambda *args: [])
+
+    def cost() -> bool:
+        raise AssertionError("the local drill makes no GCP call, so it reads no cost")
+
+    assert ledger_loop.main([str(tmp_path / "x"), str(tmp_path)], cost) == 0
+
+
+@pytest.mark.parametrize(("code", "passed"), [(0, True), (1, False)])
+def test_the_cost_read_is_the_cost_checks_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int, passed: bool
+) -> None:
+    (check := tmp_path / "cost_check.py").write_text(f"raise SystemExit({code})\n")
+    monkeypatch.setattr(ledger_loop, "COST_CHECK", check)
+    assert ledger_loop.cost_read() is passed
+
+
+def test_the_drill_refuses_a_runs_folder_git_would_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ledger_loop, "drill", lambda *args: [])
+    tracked = Path(ledger_loop.__file__).parent / "runs-not-ignored"
+    with pytest.raises(SystemExit, match="git does not ignore it"):
+        ledger_loop.main(["x", str(tracked)], lambda: True)
+    assert ledger_loop.ignored(Path(ledger_loop.__file__).parents[2] / "eval-runs")
 
 
 @pytest.mark.parametrize("kind", ledger_loop.KINDS)
