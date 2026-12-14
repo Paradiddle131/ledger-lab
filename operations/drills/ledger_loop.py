@@ -42,16 +42,16 @@ from workflow.screening import release
 MONTH = "2026-06"
 QUERY = "posted-amount-by-account-in-june"
 KINDS = ("proposal", "approval", "posting", "answer")
+SCRATCH = "drill-"
 RELEASE = Path(__file__).resolve().parents[1] / "release.yaml"
 
 
-def scratch_landing(source: Path, scratch: Path) -> Path:
-    """A copy of `source`, refused where it would be the landing the environment names."""
+def land(scratch: Path, lines: Sequence[tuple[Any, ...]]) -> None:
+    """Lands the drill's journal lines, refused outside its own scratch folder."""
     real = os.environ.get("LEDGER_LAB_LANDING") or "landing"
-    if not real.startswith("gs://") and scratch.resolve() == Path(real).resolve():
-        raise SystemExit("drill: the scratch landing is the real landing")
-    shutil.copytree(source, scratch)
-    return scratch
+    if scratch.resolve() == Path(real).resolve() or not scratch.parent.name.startswith(SCRATCH):
+        raise SystemExit("drill: lands only in its own scratch landing, never the real one")
+    land_files(extract.NAME, scratch, {extract.NAME: extract.parquet(lines)})
 
 
 def missing(records: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -75,55 +75,68 @@ def drill(landing: Path, runs: Path, say: Callable[[str], None]) -> list[str]:
     (run_folder / "audit" / "drill").mkdir(parents=True)
     (run_folder / "manifest.json").write_text('{"drill": "ledger-loop"}\n')
     log = FileLog(run_folder / "audit" / "drill" / "log.jsonl", run_folder / "kept")
-    evidence = Evidence(log, release())
     os.environ[MODEL_VARIABLE] = yaml.safe_load(RELEASE.read_text())["model"]
     failed = []
-    with tempfile.TemporaryDirectory(prefix="drill-") as folder:
-        scratch = scratch_landing(landing, Path(folder) / "landing")
-        for step in ("before", "after"):
-            (Path(folder) / step).mkdir()
-        warehouse = built(Path(folder) / "before", "landed", scratch).database
-        due = flagged(warehouse, Path(folder) / "planted.duckdb")
-        say(f"flag: {due.vendor} owes {due.amount} for {due.month}, bills {len(due.bills)}")
-
-        post.vendors(odoo.admin(), {due.vendor})
-        key = Ed25519PrivateKey.generate()
-        ledger = drafts(odoo.admin(), warehouse)["accrual"]
-        workflow = Workflow(ledger, InMemorySaver(), {"approver": key.public_key()}, evidence)
-        asked = missing_bill.proposal(due, REQUESTER)
-        run = workflow.propose(asked)
-        refs = [f"accrual {run}", f"accrual {run} reversal"]
-        erp = identities.as_persona("auditor")
-
-        def entries() -> list[int]:
-            return erp.execute("account.move", "search", [("ref", "in", refs)])
-
-        drafted = entries()
-        say(f"draft: entries {len(drafted)}, record {log.records()[-1]['kind']}")
-        workflow.propose(asked)
-        if entries() != drafted:
-            failed.append("running the draft step again drafted another entry")
-        status = workflow.decide(run, sign(key, "approver", asked))
-        say(f"approve and post: {status}, records {[r['kind'] for r in log.records()[-2:]]}")
-
-        found = erp.execute("account.move", "search_read", [("ref", "in", refs)], ["name", "ref"])
-        kept = {m["id"]: (m["name"], m["ref"]) for m in found}
-        lines = extract.lines(erp, kept)
-        land_files(extract.NAME, scratch, {extract.NAME: extract.parquet(lines)})
-        for line in lines:
-            say(f"ledger line: {line[1]} {line[3]} {line[4]} debit {line[5]} credit {line[6]}")
-        after = built(Path(folder) / "after", "landed", scratch)
-
-        audit = Audit(log, git_out("rev-parse", "HEAD"), build_data(after.database.parent))
-        question = next(c for c in score.load_cases(score.GOLDEN) if c.query == QUERY).question
-        with score.personas_over(after.database) as as_persona:
-            answer = ask("auditor", question, as_persona=as_persona, audit=audit)
-        figures = {row[0]: Decimal(str(row[1])) for c in answer.citations for row in c.rows}
-        say(f"answer: 600000 {figures.get('600000')}, record {log.records()[-1]['kind']}")
-        if figures.get("600000") != Decimal(due.amount):
-            failed.append(f"the auditor's June figure is not the drill's {due.amount}")
+    try:
+        with tempfile.TemporaryDirectory(prefix=SCRATCH) as folder:
+            failed += steps(landing, Path(folder), run_folder.name, log, say)
+    except Exception as error:  # noqa: BLE001 - any failed step is the drill's finding
+        failed.append(f"{type(error).__name__}: {error}")
     failed += [f"no {kind} record" for kind in missing(log.records())]
     say(f"audit log: {run_folder}")
+    return failed
+
+
+def steps(
+    landing: Path, folder: Path, name: str, log: FileLog, say: Callable[[str], None]
+) -> list[str]:
+    failed = []
+    scratch = folder / "landing"
+    shutil.copytree(landing, scratch)
+    for step in ("before", "after"):
+        (folder / step).mkdir()
+    warehouse = built(folder / "before", "landed", scratch).database
+    due = flagged(warehouse, folder / "planted.duckdb")
+    say(f"flag: {due.vendor} owes {due.amount} for {due.month}, bills {len(due.bills)}")
+
+    post.vendors(odoo.admin(), {due.vendor})
+    key = Ed25519PrivateKey.generate()
+    ledger = drafts(odoo.admin(), warehouse)["accrual"]
+    evidence = Evidence(log, release())
+    workflow = Workflow(ledger, InMemorySaver(), {"approver": key.public_key()}, evidence)
+    # The session names this drill's run, so each run drafts its own entries.
+    asked = missing_bill.proposal(due, {**REQUESTER, "session": f"ledger-loop-{name.lower()}"})
+    run = workflow.propose(asked)
+    refs = [f"accrual {run}", f"accrual {run} reversal"]
+    erp = identities.as_persona("auditor")
+
+    def entries() -> list[int]:
+        return erp.execute("account.move", "search", [("ref", "in", refs)])
+
+    drafted = entries()
+    say(f"draft: entries {len(drafted)}, record {log.records()[-1]['kind']}")
+    ledger.draft(run, asked)
+    if entries() != drafted:
+        failed.append("running the draft step again drafted another entry")
+    status = workflow.decide(run, sign(key, "approver", asked))
+    say(f"approve and post: {status}, records {[r['kind'] for r in log.records()[-2:]]}")
+
+    posted = [("ref", "in", refs), ("state", "=", "posted"), ("move_type", "=", "entry")]
+    found = erp.execute("account.move", "search_read", posted, ["name", "ref"])
+    lines = extract.lines(erp, {m["id"]: (m["name"], m["ref"]) for m in found})
+    land(scratch, lines)
+    for line in lines:
+        say(f"ledger line: {line[1]} {line[3]} {line[4]} debit {line[5]} credit {line[6]}")
+    after = built(folder / "after", "landed", scratch)
+
+    audit = Audit(log, git_out("rev-parse", "HEAD"), build_data(after.database.parent))
+    question = next(c for c in score.load_cases(score.GOLDEN) if c.query == QUERY).question
+    with score.personas_over(after.database) as as_persona:
+        answer = ask("auditor", question, as_persona=as_persona, audit=audit)
+    figures = {row[0]: Decimal(str(row[1])) for c in answer.citations for row in c.rows}
+    say(f"answer: 600000 {figures.get('600000')}, record {log.records()[-1]['kind']}")
+    if figures.get("600000") != Decimal(due.amount):
+        failed.append(f"the auditor's June figure is not the drill's {due.amount}")
     return failed
 
 
