@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
 from access import row_policies
-from agent import bigquery
+from agent import anchor, bigquery
 from agent.ask import Answer, Audit, ask
 from agent.audit import FileLog
 from agent.evals import score
@@ -95,7 +95,11 @@ def drill(
     except Exception as error:  # noqa: BLE001 - any failed step is the drill's finding
         failed.append(f"{type(error).__name__}: {error}")
     failed += [f"no {kind} record" for kind in missing(log.records())]
-    say(f"audit log: {run_folder}")
+    try:
+        say(f"audit log: {run_folder}, heads anchored as {anchor.anchor(run_folder, os.environ)}")
+    except anchor.AnchorError as error:
+        failed.append(str(error))
+        say(f"audit log: {run_folder}")
     return failed
 
 
