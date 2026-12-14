@@ -78,7 +78,8 @@ def test_a_claude_client_ignores_the_ambient_key_and_base_url(
 ) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "ambient")
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://elsewhere.example")
-    built = claude.client_from_config({claude.KEY_VARIABLE: "test-key"})
+    # The literal name: ANTHROPIC_API_KEY would put Claude Code's own traffic on the lab's key
+    built = claude.client_from_config({"LEDGER_LAB_ANTHROPIC_KEY": "test-key"})
     assert (built.api_key, str(built.base_url).rstrip("/")) == ("test-key", claude.API_BASE)
 
 

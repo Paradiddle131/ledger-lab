@@ -421,7 +421,7 @@ class Usage:
     latency_median: float | None
     latency_p95: float | None
     latency_total: float
-    cost: float | None = 0.0
+    cost: float | None
 
 
 def usage(calls: Sequence[Mapping[str, Any]]) -> Usage:

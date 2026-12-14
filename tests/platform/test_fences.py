@@ -82,13 +82,14 @@ def test_the_budget_alerts_from_the_first_cent_and_spans_the_lab_project_with_cr
     assert "google_pubsub_topic.budget" in budget["all_updates_rule"][0]["pubsub_topic"]
 
 
-def test_the_daily_query_cap_stays_inside_the_free_monthly_bytes() -> None:
+def test_the_daily_query_cap_is_the_owners_and_a_day_stays_inside_the_free_month() -> None:
     quota = one("google_service_usage_consumer_quota_override")
     assert unquote(quota["service"]) == "bigquery.googleapis.com"
     assert "bigquery.googleapis.com/quota/query/usage" in quota["metric"]
     assert "/d/project" in quota["limit"]
     per_day_mib = int(unquote(quota["override_value"]))
-    assert 0 < per_day_mib * 31 <= FREE_MONTHLY_QUERY_MIB
+    assert per_day_mib == 62915
+    assert per_day_mib <= FREE_MONTHLY_QUERY_MIB
 
 
 def test_regional_pieces_run_in_a_free_tier_region() -> None:

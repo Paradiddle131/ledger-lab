@@ -250,3 +250,19 @@ def test_a_stopped_run_is_read_back_from_the_bucket_and_resumed_in_a_fresh_sessi
     assert runs.verified_logs(resumed.path / "audit") == 2
     with pytest.raises(keep.KeepError, match="cannot read no-such-run.tar.gz"):
         runs.run_evals(fresh, warehouse, LAB, resume="no-such-run")
+
+
+@pytest.mark.parametrize(
+    "env",
+    [{}, {"GCP_PROJECT": "another-lab"}, LAB | {"GCP_PROJECT": "another-lab"}],
+    ids=["no project", "another lab's", "both set"],
+)
+def test_a_resume_outside_the_labs_environment_makes_no_bucket_call(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
+) -> None:
+    def no_call(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a bucket call outside the lab's own environment")
+
+    monkeypatch.setattr(keep, "cloud_storage", no_call)
+    with pytest.raises(FileNotFoundError):
+        runs.run_evals(tmp_path, warehouse, env, resume="20261214T000000Z-abcdef")

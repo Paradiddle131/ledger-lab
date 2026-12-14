@@ -287,7 +287,12 @@ class BigQueryEngine:
         """The masking SQL checked against `test_visibility.mask` on invented values."""
         rules = sorted({t["masking"] for t in self.catalogues.columns["tags"]})
         cells = [masked_sql(rule, f"'{value}'") for rule in rules for value in MASK_PROBES]
-        answer = self._session(PUBLISHER).query(f"SELECT {', '.join(cells)}")
+        try:
+            answer = self._session(PUBLISHER).query(f"SELECT {', '.join(cells)}")
+        except PersonaQueryError as error:
+            raise PersonaQueryError(
+                f"{error}, its masking check", error.status, error.reason
+            ) from None
         want = tuple(mask(rule, value) for rule in rules for value in MASK_PROBES)
         if answer.rows != [want]:
             raise PersonaQueryError("the masking SQL renders other values than the masking rules")
