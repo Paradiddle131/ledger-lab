@@ -137,3 +137,13 @@ def test_an_anchor_in_the_labs_bucket_cannot_be_replaced(tmp_path: Path) -> None
         anchor.anchor(folder, os.environ)
     with pytest.raises(ChainBroken):
         anchor.verify(folder, os.environ)
+
+
+def test_the_anchored_runs_are_the_folders_of_the_heads_bucket(
+    tmp_path: Path, memory: MemoryFileSystem
+) -> None:
+    assert anchor.runs(LAB) == []
+    folder = run(tmp_path)
+    anchor.anchor(folder, LAB)
+    assert anchor.runs(LAB) == [folder.name]
+    assert list(anchor.anchors(folder.name, LAB)) == ["000000003.json"]

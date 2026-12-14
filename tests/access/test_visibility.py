@@ -8,8 +8,9 @@ reported as proven on invented tables only.
 
 import shutil
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
@@ -19,7 +20,7 @@ import duckdb
 import pytest
 from gcp_project import lab_project_or_none
 
-from access.bigquery import in_parts
+from access.bigquery import PersonaQueryError, PersonaSession, in_parts
 from access.compile import (
     ENTITY,
     SOURCE,
@@ -33,6 +34,7 @@ from access.compile import (
     schema_of,
     source_schema,
 )
+from agent.audit_load import DECLINES
 from tests.access.test_compile import LANDED_SOURCES, all_entity, sha256_rendered
 from tests.conftest import landed_file, load_access
 
@@ -611,7 +613,14 @@ def observe(engine: Engine, matrix: Doc, persona: str) -> list[Seen]:
     inventory = Seen(
         persona, "tables", "only its purposes' tables and the aggregate tables", len(sight.held)
     )
-    if unlisted := sorted(set(sight.held) - listed):
+    # A group product without tables is granted as a whole dataset: what its readers hold is theirs.
+    whole = {
+        product.replace("-", "_")
+        for product, cell in sight.row["products"].items()
+        if not tables_of[product] and isinstance(cell, str) and cell != "denied"
+    }
+    unlisted = sorted(n for n in set(sight.held) - listed if n.partition(".")[0] not in whole)
+    if unlisted:
         inventory.fail(f"observed {len(unlisted)} more: {', '.join(unlisted)}")
     if views := sorted(me.views()):
         inventory.fail(f"observed {len(views)} views: {', '.join(views)}")
@@ -983,6 +992,128 @@ def test_every_persona_sees_its_matrix(engine: Engine, visibility: Doc) -> None:
             f"cells proven on BigQuery and left to the local engine, by kind: {found}, where the"
             f" landed build gives {live_proven()}"
         )
+
+
+AUDIT_LOG = "`{project}.audit_log.records`"
+
+
+def audit_log_readers(access: Doc) -> set[str]:
+    return {g["persona"] for g in access["grants"] if g["product"] == "audit-log"}
+
+
+def audit_log_rows(
+    session: Callable[[str], PersonaSession], project: str, personas: Sequence[str]
+) -> dict[str, int | None]:
+    """Rows each persona reads of the loaded audit log, at most one; None where it is refused."""
+    sql = f"SELECT digest FROM {AUDIT_LOG.format(project=project)} LIMIT 1"  # noqa: S608
+    found: dict[str, int | None] = {}
+    for persona in personas:
+        try:
+            found[persona] = len(session(persona).query(sql).rows)
+        except PersonaQueryError as error:
+            if error.status not in (403, 404):
+                raise
+            found[persona] = None
+    return found
+
+
+def audit_log_breaches(readers: set[str], rows: Mapping[str, int | None]) -> list[str]:
+    found = []
+    for persona, n in sorted(rows.items()):
+        if persona in readers and n is None:
+            found.append(f"{persona}: granted the audit log, BigQuery refuses it")
+        elif persona in readers and n == 0:
+            found.append(f"{persona}: granted the audit log, which holds no row")
+        elif persona not in readers and n is not None:
+            found.append(f"{persona}: not granted the audit log, BigQuery serves it")
+    return found
+
+
+@pytest.mark.bigquery_persona
+def test_only_the_granted_personas_read_the_loaded_audit_log(
+    request: pytest.FixtureRequest, access: Doc
+) -> None:
+    """The audit log is a dataset grant with no table in the catalogue, so it is probed whole."""
+    if lab_project_or_none() is None:
+        pytest.skip("LEDGER_LAB_GCP_PROJECT is unset: the lab has no BigQuery to act in")
+    from gcp_project import lab_project
+
+    rows = audit_log_rows(
+        request.getfixturevalue("as_persona_on_bigquery"), lab_project(), PERSONAS
+    )
+    readers = audit_log_readers(access)
+    refused = sorted(p for p, n in rows.items() if n is None)
+    print(
+        f"\naudit log read by {', '.join(sorted(set(rows) - set(refused)))};"
+        f" refused for {len(refused)} personas: {', '.join(refused)}"
+    )
+    if breaches := audit_log_breaches(readers, rows):
+        pytest.fail("audit log unlike the policy: " + "; ".join(breaches))
+
+
+@pytest.mark.bigquery_persona
+def test_the_auditor_lists_last_weeks_declines_and_an_accountant_is_refused(
+    request: pytest.FixtureRequest,
+) -> None:
+    if lab_project_or_none() is None:
+        pytest.skip("LEDGER_LAB_GCP_PROJECT is unset: the lab has no BigQuery to act in")
+    from gcp_project import lab_project
+
+    session = request.getfixturevalue("as_persona_on_bigquery")
+    until = datetime.now(UTC)
+    since = until - timedelta(days=7)
+    window = {"since": since.isoformat(), "until": until.isoformat()}
+    sql = DECLINES.format(project=lab_project())
+    answer = session("auditor").query(sql, parameters=window)
+    print(f"\n{sum(int(r[-1]) for r in answer.rows)} declined turns since {since:%Y-%m-%dT%H:%MZ}:")
+    for row in answer.rows:
+        print("  " + ", ".join(str(v) for v in row))
+    with pytest.raises(PersonaQueryError) as refused:
+        session("accountant-chicago").query(sql, parameters=window)
+    assert refused.value.status in (403, 404)
+
+
+class AuditLogSessions:
+    """Persona sessions over an audit log that serves `serving` and refuses everyone else."""
+
+    def __init__(self, serving: Mapping[str, int]) -> None:
+        self.serving = serving
+
+    def __call__(self, persona: str) -> Any:
+        rows = self.serving.get(persona)
+
+        class Session:
+            def query(self, sql: str) -> Any:
+                if rows is None:
+                    raise PersonaQueryError("refused", status=403)
+                return type("Answer", (), {"rows": [("d",)] * rows})()
+
+        return Session()
+
+
+def test_the_audit_log_probe_is_red_wherever_bigquery_and_the_policy_differ() -> None:
+    access = load_access()
+    granted = audit_log_readers(access)
+    assert granted == {"auditor", "agent-operator"}
+    served = AuditLogSessions(dict.fromkeys(granted, 1))
+    rows = audit_log_rows(served, "the-lab", PERSONAS)
+    assert sorted(p for p, n in rows.items() if n is None) == sorted(set(PERSONAS) - granted)
+    assert audit_log_breaches(granted, rows) == []
+    access["grants"] = [
+        g for g in access["grants"] if (g["persona"], g["product"]) != ("auditor", "audit-log")
+    ]
+    assert audit_log_breaches(audit_log_readers(access), rows) == [
+        "auditor: not granted the audit log, BigQuery serves it"
+    ]
+    leaked = {**dict.fromkeys(granted, 1), "proposer": 1, "agent-operator": 0}
+    assert audit_log_breaches(granted, audit_log_rows(AuditLogSessions(leaked), "p", PERSONAS)) == [
+        "agent-operator: granted the audit log, which holds no row",
+        "proposer: not granted the audit log, BigQuery serves it",
+    ]
+    only = audit_log_rows(AuditLogSessions({"agent-operator": 1}), "p", PERSONAS)
+    assert audit_log_breaches(granted, only) == [
+        "auditor: granted the audit log, BigQuery refuses it"
+    ]
 
 
 # Each change breaks one persona's compiled database as a faulty compiler would.
