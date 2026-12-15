@@ -38,7 +38,6 @@ def unspent(monkeypatch: pytest.MonkeyPatch) -> Any:
         "a:free,a:free",
         "a:free,",
         "scripted,a:free",
-        "claude-haiku-5-5",
         "claude-haiku-5-5,a:free",
         "a:free,claude-opus-5-5",
         "a:free,claude-haiku-5-5,b:free",
@@ -48,7 +47,7 @@ def unspent(monkeypatch: pytest.MonkeyPatch) -> Any:
 def test_a_chain_naming_a_model_twice_an_empty_one_or_scripted_with_a_fallback_is_refused(
     named: str,
 ) -> None:
-    """Claude is refused alone, first, before a free model, after a paid one, or unpriced."""
+    """Claude is refused before a free model, after a paid one, or unpriced."""
     with pytest.raises(ModelNotConfigured):
         model.chain({model.MODEL_VARIABLE: named})
 
@@ -62,7 +61,8 @@ def test_the_current_model_is_the_chains_first_one_not_spent() -> None:
     assert model.current(environ) is None
 
 
-def test_claude_is_accepted_as_the_fallback_of_free_models() -> None:
+def test_claude_is_accepted_alone_or_as_the_fallback_of_free_models() -> None:
+    assert model.chain({model.MODEL_VARIABLE: "claude-haiku-5-5"}) == ("claude-haiku-5-5",)
     assert model.chain({model.MODEL_VARIABLE: "a:free,claude-haiku-5-5"})[-1] == "claude-haiku-5-5"
 
 
