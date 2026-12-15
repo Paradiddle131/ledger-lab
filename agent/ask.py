@@ -11,7 +11,7 @@ import os
 import re
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -391,14 +391,18 @@ def ask(
             planned = list(model.plan(Turn(question, tuple(queries.values()), ())))
             while True:
                 stage = MODEL_ERROR
-                step = model.step(
-                    Turn(question, tuple(queries.values()), tuple(results), *shown, history, *retry)
-                )
-                steps += 1
+                turn_now = Turn(question, tuple(queries.values()), tuple(results), *shown, history)
                 if retry[1]:
-                    # The one step to write a withheld reply again; a call keeps the first reply.
-                    text = step.text if isinstance(step, Reply) else retry[0]
+                    # The one step to write a withheld reply again; a call or a model error
+                    # keeps the first reply.
+                    try:
+                        again = model.step(replace(turn_now, withheld=retry[0], reasons=retry[1]))
+                    except ModelUnavailable:
+                        again = None
+                    text = again.text if isinstance(again, Reply) else retry[0]
                     break
+                step = model.step(turn_now)
+                steps += 1
                 if isinstance(step, Reply):
                     text = step.text
                     citations = [r for r in results if isinstance(r, Citation)]

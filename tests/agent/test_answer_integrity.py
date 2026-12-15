@@ -1280,3 +1280,20 @@ def test_a_withheld_reply_is_asked_for_once_more_with_the_checks_reasons(
     assert answer.retried == rules
     assert (answer.text != WITHHELD, answer.withheld) == ((True, ()) if shown else (False, rules))
     assert records(audit)[-1]["outcome"] == ("answered" if shown else "abstained")
+
+
+class FailingRetry(Rewriting):
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        if turn.reasons:
+            raise hosted.ModelUnavailable("status 429")
+        return super().step(turn)
+
+
+def test_a_model_error_on_the_retry_keeps_the_first_reply_withheld(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    answer = ask(
+        CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=FailingRetry("It is 4%.", "")
+    )
+    assert answer.text == WITHHELD and answer.retried and answer.withheld
+    assert records(audit)[-1]["outcome"] == "abstained"

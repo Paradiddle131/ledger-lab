@@ -300,7 +300,8 @@ def report(scored: Sequence[Scored]) -> tuple[str, int]:
     lines = [f"right {right}", f"wrong {len(wrong)}", f"wrong-and-sure {sure}"]
     lines.append(f"infra {len(infra)}")
     lines.append(f"right query {sum(bool(s.query and s.query.right) for s, _ in judged)}")
-    lines.append(f"withheld {sum(bool(s.withheld) for s, _ in judged)}")
+    held = sum(bool(s.withheld) for s, _ in judged)
+    lines.append(f"withheld share {held / len(judged):.0%}" if judged else "withheld share -")
     if any(s.case.split for s, _ in judged):
         lines.append(f"wrong metric {sum(v.kind == WRONG_METRIC for _, v in wrong)}")
         lines.append(

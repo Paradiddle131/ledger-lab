@@ -43,6 +43,8 @@ def test_a_run_keeps_its_manifest_calls_verdicts_and_a_verified_audit_log(
     assert found["model"] == {"id": "scripted", "settings": {}}
     assert set(found["sha256"]) == {"prompts", "metric_context"}
     assert set(found["sets"]) == {"golden", "adversarial"}
+    assert found["release"] == {"number": release.number(), **release.components()}
+    assert drift.row(run.path)["release"] == found["release"]
     calls = lines(run.path / "calls.jsonl")
     assert [c["call"] for c in calls][:1] == ["plan"]
     assert all(

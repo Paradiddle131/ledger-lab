@@ -368,7 +368,7 @@ def test_metric_change_shows_as_drift(as_persona: AsPersona, audit: Audit, tmp_p
         f"wrong-and-sure {len(MOVED)}",
         "infra 0",
         f"right query {len(cases) - len(MOVED)}",
-        "withheld 0",
+        "withheld share 0%",
         "wrong metric 0",
         f"right metric, wrong numbers {len(MOVED)}",
     ]

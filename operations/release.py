@@ -5,7 +5,6 @@ With no option it prints the tree's digests; `--gate <eval run>` refuses a relea
 not pass (`blocked`); `--rollback` stages the previous release's files."""
 
 import argparse
-import ast
 import hashlib
 import json
 import subprocess
@@ -36,6 +35,11 @@ UNIT = (
     "semantics/context.json",
     "operations/release.yaml",
     *CHECKS,
+    # Callers, not digested.
+    "agent/ask.py",
+    "agent/hosted.py",
+    "agent/evals/runs.py",
+    "agent/evals/on_bigquery.py",
 )
 
 
@@ -54,18 +58,6 @@ def without_prose(value: Any) -> Any:
 def words(text: str) -> list[str]:
     """Text as its words, without `//` comments: layout and comments are not what ships."""
     return [w for line in text.splitlines() for w in line.split("//", 1)[0].split()]
-
-
-def code(source: str) -> str:
-    """The syntax tree without docstrings."""
-    tree = ast.parse(source)
-    for node in ast.walk(tree):
-        body = getattr(node, "body", None)
-        first = body[0] if isinstance(body, list) and body else None
-        value = first.value if isinstance(first, ast.Expr) else None
-        if isinstance(value, ast.Constant) and isinstance(value.value, str):
-            node.body = body[1:] or [ast.Pass()]  # type: ignore[attr-defined]
-    return ast.dump(tree)
 
 
 def components(repo: Path = REPO) -> dict[str, str]:
@@ -90,7 +82,7 @@ def components(repo: Path = REPO) -> dict[str, str]:
             }
         ),
         "metrics": digest(metricflow),
-        "checks": digest([code((repo / path).read_text()) for path in CHECKS]),
+        "checks": digest([(repo / path).read_text() for path in CHECKS]),
     }
 
 

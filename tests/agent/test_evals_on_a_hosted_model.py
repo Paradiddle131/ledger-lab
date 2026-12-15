@@ -140,7 +140,7 @@ def test_a_case_whose_model_gave_no_answer_is_infra(as_persona: "AsPersona", aud
         "wrong-and-sure 0",
         "infra 2",
         "right query 0",
-        "withheld 0",
+        "withheld share -",
         f"infra: {cases[0].id}: the model answered status 429",
         f"infra: {cases[1].id}: the model answered status 429",
     ]
@@ -173,6 +173,19 @@ def test_a_withheld_reply_is_scored_as_citing_nothing(
     assert read_log(cast(FileLog, audit.log).path.read_bytes())[-1]["outcome"] == "abstained"
     assert scored.verdict is not None
     assert (scored.verdict.right, scored.verdict.sure) == (False, False)
+
+
+def test_a_reply_withheld_after_its_query_ran_is_no_decline_though_its_query_was_right(
+    as_persona: "AsPersona", audit: Audit
+) -> None:
+    (case,) = [c for c in load_cases() if c.id == "duplicate-dollars-reworded-as-the-uk-accountant"]
+    assert case.may_decline
+    (scored,) = score(
+        [case], as_persona=as_persona, audit=audit, model=WritesTheFigure(str(case.query))
+    )
+    assert scored.verdict is not None and scored.query is not None
+    assert (scored.verdict.right, scored.query.right) == (False, True)
+    assert scored.withheld
 
 
 def test_infra_beside_a_right_case_exits_2_and_beside_a_wrong_one_exits_1(
@@ -226,7 +239,7 @@ def test_the_command_scores_one_case_by_id(
         "wrong-and-sure 0",
         "infra 0",
         "right query 1",
-        "withheld 0",
+        "withheld share 0%",
         "wrong metric 0",
         "right metric, wrong numbers 0",
         "split tune: right 1 of 1",

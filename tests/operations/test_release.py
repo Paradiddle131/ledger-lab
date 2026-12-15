@@ -1,7 +1,10 @@
 """The release unit (`operations/release.py`): the tree is the release its manifest names."""
 
 import json
+import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -40,13 +43,14 @@ def test_the_tree_is_the_release_its_manifest_names(manifest: dict) -> None:
     assert release.mismatches(manifest) == []
 
 
-def test_a_changed_check_or_scorer_is_another_release_and_its_comments_are_not(
-    manifest: dict, tree: Path
+@pytest.mark.parametrize(
+    ("path", "old", "new"),
+    [("integrity.py", "LONGEST = 64", "LONGEST = 65"), ("evals/score.py", "1e-12", "1e-9")],
+)
+def test_a_changed_check_or_scorer_is_another_release(
+    manifest: dict, tree: Path, path: str, old: str, new: str
 ) -> None:
-    edit(tree / "agent" / "evals" / "score.py", "import argparse", "# A comment.\nimport argparse")
-    edit(tree / "agent" / "integrity.py", "Answer integrity:", "Answer integrity, reworded:")
-    assert release.mismatches(manifest, tree) == []
-    edit(tree / "agent" / "integrity.py", "LONGEST = 64", "LONGEST = 65")
+    edit(tree / "agent" / path, old, new)
     assert release.mismatches(manifest, tree) == ["checks"]
 
 
@@ -181,6 +185,10 @@ def test_a_rollback_restores_every_component_of_the_previous_release(
     released = payments.read_text()
     edit(tree / "agent" / "prompts.yaml", "nothing else.", "nothing else. Be brief.")
     edit(tree / "agent" / "policy" / "tools.cedar", "permit (", "forbid (")
+    # Release 2's code reads a prompt release 1 lacks: a rollback must take that code back too.
+    prompts = tree / "agent" / "prompts.yaml"
+    prompts.write_text(prompts.read_text() + "extra: >-\n  More.\n")
+    edit(tree / "agent" / "hosted.py", 'PROMPTS["retry"]', 'PROMPTS["retry"] + PROMPTS["extra"]')
     edit(payments, "role: headline, version: 1}", "role: headline, version: 2}")
     metrics = json.loads(context.read_text())
     metrics["metrics"]["duplicate_payment_rate"]["version"] = 2
@@ -204,5 +212,14 @@ def test_a_rollback_restores_every_component_of_the_previous_release(
     assert payments.read_text() == released
     assert versions() == first
     assert git("diff", "--name-only") == ""
+    imported = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", "import agent.ask, agent.evals.runs"],
+        env=os.environ | {"PYTHONPATH": f"{tree}{os.pathsep}{REPO}"},
+        cwd=tree,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert imported.returncode == 0, imported.stderr
     with pytest.raises(LookupError, match=f"no commit holds release {first_release - 1}"):
         release.rollback(tree)

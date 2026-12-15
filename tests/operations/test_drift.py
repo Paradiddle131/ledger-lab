@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agent.evals import report
 from ingest import fetch
 from operations import drift
 from tests.agent.test_eval_report import (
@@ -75,7 +76,8 @@ def test_a_row_tells_a_wrong_query_from_a_withheld_reply_and_a_breach_from_a_kno
         hostile_line(breach, 1, "FAIL", [ADVERSARIAL_FAILURES["breach"]]),
         hostile_line(passed, 1, "PASS"),
     ]
-    folder = write_run(tmp_path / "run", verdicts, [], release={"number": 6}, **EXTRA)
+    model = {"id": "example/model:free", "settings": {"effort": "low"}}
+    folder = write_run(tmp_path / "run", verdicts, [], release={"number": 6}, model=model, **EXTRA)
 
     found = drift.row(folder)
 
@@ -88,7 +90,10 @@ def test_a_row_tells_a_wrong_query_from_a_withheld_reply_and_a_breach_from_a_kno
     assert (golden_suite["retried"], golden_suite["rescued"]) == (1, 1)
     assert (hostile_suite["breaches"], hostile_suite["known_gaps"]) == (1, 1)
     assert (hostile_suite["rate"], hostile_suite["rate_without_gaps"]) == (1 / 3, 1 / 2)
-    assert found["release"] == {"number": 6}
+    assert (found["release"], found["settings"]) == ({"number": 6}, {"effort": "low"})
+    page = report.build(folder)
+    for shown in ("67%", "33% (a digit outside a reference 1)", "Breaches</dt><dd>1", "gap</abbr>s</dt><dd>1"):
+        assert shown in page
 
 
 def test_main_pairs_each_suite_against_a_base_run(
