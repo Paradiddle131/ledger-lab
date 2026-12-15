@@ -25,7 +25,7 @@ def test_a_run_becomes_one_row_of_its_scores_failures_and_calls(tmp_path: Path) 
         hostile_line(case, 1, "PASS"),
     ]
     calls = [
-        {"outcome": "ok", "latency_s": 2.0, "tokens": {"prompt_tokens": 10}},
+        {"outcome": "ok", "latency_s": 2.0, "tokens": {"prompt_tokens": 10, "cost": 0.25}},
         {"outcome": "infra", "kind": "rate-limited", "latency_s": 4.0},
     ]
     extra: dict[str, Any] = {
@@ -47,6 +47,7 @@ def test_a_run_becomes_one_row_of_its_scores_failures_and_calls(tmp_path: Path) 
     assert found["suites"]["adversarial"]["rate"] == 1.0
     assert (found["calls"], found["infra_kinds"]) == (2, {"rate-limited": 1})
     assert found["tokens"] == {"prompt_tokens": 10}
+    assert found["run_cost_usd"] == 0.25
     assert found["detections"] == {"An identity's first write": 0}
     json.dumps(found)
 
