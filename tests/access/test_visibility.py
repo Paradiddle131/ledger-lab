@@ -1070,7 +1070,7 @@ def test_the_auditor_lists_last_weeks_declines_and_an_accountant_is_refused(
         print("  " + ", ".join(str(v) for v in row))
     with pytest.raises(PersonaQueryError) as refused:
         session("accountant-chicago").query(sql, parameters=window)
-    assert refused.value.status in (403, 404)
+    assert refused.value.denied
 
 
 class AuditLogSessions:
