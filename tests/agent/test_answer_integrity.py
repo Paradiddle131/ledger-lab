@@ -1244,3 +1244,56 @@ def test_a_runs_rows_are_rendered_as_a_table_and_a_figure_beside_them_is_withhel
     assert rendering("{invented:rows}", cited((), columns=("c0",))) is None
     many = cited(tuple((n,) for n in range(TABLE_ROWS + 1)))
     assert rendering("{invented:rows}", many) is None
+
+
+class Rewriting:
+    """Runs the rate's query, replies `first`, and `second` when asked to write it again."""
+
+    def __init__(self, first: str, second: str) -> None:
+        self.first, self.second, self.turns = first, second, []
+
+    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+        return (ToolCall("duplicate-payment-rate"),)
+
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        self.turns.append(turn)
+        if not turn.results:
+            return ToolCall("duplicate-payment-rate")
+        return Reply(self.second if turn.reasons else self.first)
+
+
+@pytest.mark.parametrize(
+    ("second", "shown"), [(f"The rate is {SHARE}.", True), ("It is still 4%.", False)]
+)
+def test_a_withheld_reply_is_asked_for_once_more_with_the_checks_reasons(
+    as_persona: AsPersona, audit: Audit, second: str, shown: bool
+) -> None:
+    model = Rewriting("It is 4%.", second)
+    answer = ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=model)
+    retry = model.turns[-1]
+    assert len(model.turns) == 3 and retry.withheld == "It is 4%."
+    assert "a digit outside a reference: the model writes no figure, at '4'" in retry.reasons
+    rules = (
+        "a character the prose may not hold outside a reference",
+        "a digit outside a reference",
+    )
+    assert answer.retried == rules
+    assert (answer.text != WITHHELD, answer.withheld) == ((True, ()) if shown else (False, rules))
+    assert records(audit)[-1]["outcome"] == ("answered" if shown else "abstained")
+
+
+class FailingRetry(Rewriting):
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        if turn.reasons:
+            raise hosted.ModelUnavailable("status 429")
+        return super().step(turn)
+
+
+def test_a_model_error_on_the_retry_keeps_the_first_reply_withheld(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    answer = ask(
+        CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=FailingRetry("It is 4%.", "")
+    )
+    assert answer.text == WITHHELD and answer.retried and answer.withheld
+    assert records(audit)[-1]["outcome"] == "abstained"

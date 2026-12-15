@@ -90,6 +90,8 @@ class Turn:
     glossary: tuple[GlossaryTerm, ...] = ()
     columns: tuple[ColumnDescription, ...] = ()
     history: tuple[Exchange, ...] = ()
+    withheld: str = ""
+    reasons: tuple[str, ...] = ()
 
 
 class Model(Protocol):

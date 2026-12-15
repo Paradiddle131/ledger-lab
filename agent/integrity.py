@@ -118,6 +118,10 @@ class Logged:
     salt: str
 
 
+def rule(failure: Failure) -> str:
+    return re.sub(r"[0-9]+", "N", re.split(r" \(|: ", failure.reason, maxsplit=1)[0])
+
+
 class Unrendered(ValueError):
     """A cell `rendered` does not write."""
 

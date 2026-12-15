@@ -46,6 +46,7 @@ WINDOW_WAIT_S = 120
 
 PROMPTS = yaml.safe_load(Path(__file__).with_name("prompts.yaml").read_text())
 SYSTEM, PLAN, STEP = PROMPTS["system"], PROMPTS["plan"], PROMPTS["step"]
+RETRY = PROMPTS["retry"]
 
 
 class ModelUnavailable(RuntimeError):
@@ -378,6 +379,9 @@ def _shown(turn: Turn) -> str:
         )
     blocks.append(f"Question: {turn.question}")
     blocks.append("Results so far:\n" + ("\n".join(map(_result, turn.results)) or "(none)"))
+    if turn.reasons:
+        reasons = "\n".join(f"- {reason}" for reason in turn.reasons)
+        blocks.append(f"{RETRY}\nYour reply: {turn.withheld}\nWhy:\n{reasons}")
     return "\n\n".join(blocks)
 
 

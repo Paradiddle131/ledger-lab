@@ -1,5 +1,5 @@
-"""The release unit: the agent's prompts, model, tools with their policy, and metrics, shipped as
-one manifest of digests over what ships, not bytes (`operations/release.yaml`).
+"""The release unit: the agent's prompts, model, tools with their policy, metrics, and checks,
+shipped as one manifest of digests over what ships, not bytes (`operations/release.yaml`).
 
 With no option it prints the tree's digests; `--gate <eval run>` refuses a release that run did
 not pass (`blocked`); `--rollback` stages the previous release's files."""
@@ -24,6 +24,7 @@ REPO = Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "operations" / "release.yaml"
 PROSE = frozenset({"description", "label"})
 # What one release holds, with the metric context the agent reads (`semantics/export.py`).
+CHECKS = ("agent/integrity.py", "agent/evals/score.py")
 UNIT = (
     "agent/prompts.yaml",
     "agent/policy/tools.cedar",
@@ -33,6 +34,12 @@ UNIT = (
     "semantics/metricflow",
     "semantics/context.json",
     "operations/release.yaml",
+    *CHECKS,
+    # Callers, not digested.
+    "agent/ask.py",
+    "agent/hosted.py",
+    "agent/evals/runs.py",
+    "agent/evals/on_bigquery.py",
 )
 
 
@@ -75,7 +82,12 @@ def components(repo: Path = REPO) -> dict[str, str]:
             }
         ),
         "metrics": digest(metricflow),
+        "checks": digest([(repo / path).read_text() for path in CHECKS]),
     }
+
+
+def number(manifest: Path = MANIFEST) -> int:
+    return int(yaml.safe_load(manifest.read_text())["release"])
 
 
 def mismatches(manifest: dict[str, Any], repo: Path = REPO) -> list[str]:
@@ -135,7 +147,8 @@ def rollback(repo: Path = REPO) -> int:
         manifest = yaml.safe_load(git(repo, "show", f"{commit}:operations/release.yaml"))
         if manifest["release"] == to:
             git(repo, "restore", f"--source={commit}", "--staged", "--worktree", "--", *UNIT)
-            if components(repo) != manifest["components"]:
+            found = components(repo)
+            if {k: found[k] for k in manifest["components"]} != manifest["components"]:
                 raise LookupError(f"{commit[:12]} does not hold release {to} whole")
             return to
     raise LookupError(f"no commit holds release {to}")

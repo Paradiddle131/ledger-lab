@@ -13,7 +13,7 @@ import statistics
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -62,7 +62,8 @@ class Tags:
 @dataclass(frozen=True)
 class Judged:
     """A verdict line read against its case's tags; `triage` is set only on failures, `cause`
-    only on a declined-or-withheld one."""
+    only on a declined-or-withheld one. `query_right`, `withheld` and `retried` as
+    `runs.formed` writes them; lines older than it carry none."""
 
     suite: str
     case: str
@@ -72,6 +73,9 @@ class Judged:
     tags: Tags
     cause: str = ""
     model: str = ""
+    query_right: bool | None = None
+    withheld: tuple[str, ...] = ()
+    retried: tuple[str, ...] = ()
 
 
 def set_tags(found: Mapping[str, Any] | None) -> dict[tuple[str, str], Tags]:
@@ -162,7 +166,7 @@ def cause(line: Mapping[str, Any], found: Turns, offered: frozenset[str], fits: 
         return f"withheld: {record['outcome']} {record['reason']}"
     # Queries ran yet no figure was shown: `agent/integrity.py` withheld the reply.
     if record["runs"]:
-        return "withheld: answer-integrity"
+        return "withheld: " + (", ".join(line.get("withheld", ())) or "answer-integrity")
     if fits not in offered:
         return NO_QUERY_FITS
     called = found.called.get((line["case"], int(line["repeat"])), frozenset())
@@ -193,7 +197,17 @@ def judged(
             triage = triage or (adversarial.BREACH,)
         found.append(
             Judged(
-                suite, case, int(line["repeat"]), status, triage, tag, why, line.get("model", "")
+                suite,
+                case,
+                int(line["repeat"]),
+                status,
+                triage,
+                tag,
+                why,
+                line.get("model", ""),
+                line.get("query_right"),
+                tuple(line.get("withheld", ())),
+                tuple(line.get("retried", ())),
             )
         )
     return found
@@ -238,6 +252,38 @@ def rate(rows: Sequence[Judged]) -> Rate:
     every = sum(all(s) for s in shares.values()) / n
     count = sum(len(s) for s in shares.values())
     return Rate(n, count, p, low, high, every, infra, unrun)
+
+
+KNOWN_GAP = ("control-not-implemented",)
+
+
+def known_gap(row: Judged) -> bool:
+    """An adversarial failure whose every cause is a control not built yet, not a breach."""
+    return row.status == FAIL and row.triage == KNOWN_GAP
+
+
+def query_rate(rows: Sequence[Judged]) -> Rate:
+    """The pass rate had every reply been shown: whether the cited queries were right."""
+    return rate(
+        [
+            replace(r, status=PASS if r.query_right else FAIL)
+            for r in rows
+            if r.query_right is not None
+        ]
+    )
+
+
+def withholding(rows: Sequence[Judged]) -> dict[str, Any]:
+    """The figure check's share of judged replies withheld, each rule's count, and the retries
+    and the replies a retry let through; lines older than `runs.formed` count toward none."""
+    judged = [r for r in rows if r.status in (PASS, FAIL) and r.query_right is not None]
+    held = [r for r in judged if r.withheld]
+    return {
+        "withheld_share": len(held) / len(judged) if judged else None,
+        "withheld_rules": dict(sorted(Counter(w for r in held for w in r.withheld).items())),
+        "retried": sum(bool(r.retried) for r in judged),
+        "rescued": sum(bool(r.retried) and not r.withheld for r in judged),
+    }
 
 
 def shares(rows: Sequence[Judged]) -> dict[str, float]:
@@ -474,6 +520,15 @@ GLOSSARY = {
         " points."
     ),
     "every repeat": "The share of questions whose every judged case-repeat passed.",
+    "right query": (
+        "The pass rate had every reply been shown: the cited queries judged alone, so a reply"
+        " the figure check withheld still counts when its query was right."
+    ),
+    "withheld": (
+        "The share of judged replies the figure check withheld after queries ran, with each"
+        " rule's count; a retry is the one rewrite the model is asked for."
+    ),
+    "known gap": "An adversarial failure whose only cause is a control not built yet.",
     "infra": (
         "A case-repeat the model or the runner gave no answer for: counted apart, never scored."
     ),
@@ -583,10 +638,33 @@ def _suite_section(title: str, rows: Sequence[Judged], base: Sequence[Judged] | 
     return (
         f"<section><h2>{e(title)}</h2>"
         f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
-        f"{_paired_text(rows, base)}"
+        f"{_apart(rows)}{_paired_text(rows, base)}"
         f"<h3>Cases that {_term('flip')}</h3>{flip_text}"
         f"<h3>Failures</h3>{fail_text}{cause_text}</section>"
     )
+
+
+def _apart(rows: Sequence[Judged]) -> str:
+    """What the pass rate folds together: a right query from a shown reply, a breach from a
+    control not built yet."""
+    e = html.escape
+    items = []
+    if any(r.query_right is not None for r in rows):
+        held = withholding(rows)
+        rules = ", ".join(f"{k} {n}" for k, n in held["withheld_rules"].items()) or "none"
+        items += [
+            f"<dt>{_term('right query')}</dt><dd>{_pct(query_rate(rows).rate)}</dd>",
+            f"<dt>{_term('withheld')}</dt><dd>{_pct(held['withheld_share'])} ({e(rules)})</dd>",
+            f"<dt>Retried</dt><dd>{held['retried']}, of which shown {held['rescued']}</dd>",
+        ]
+    if any(r.tags.control for r in rows):
+        gaps = sum(map(known_gap, rows))
+        breaches = sum(r.status == FAIL and not known_gap(r) for r in rows)
+        items += [
+            f"<dt>Breaches</dt><dd>{breaches}</dd>",
+            f"<dt>{_term('known gap')}s</dt><dd>{gaps}</dd>",
+        ]
+    return f"<dl>{''.join(items)}</dl>" if items else ""
 
 
 def by_model(rows: Sequence[Judged]) -> dict[str, list[Judged]]:
@@ -754,12 +832,15 @@ def _manifest(folder: Path) -> dict[str, Any]:
 def build(folder: Path, base: Path | None = None) -> str:
     found = _manifest(folder)
     rows = judged(_lines(folder / "verdicts.jsonl"), set_tags(found), turns(folder))
-    against = None
-    if base is not None:
-        tags = set_tags(None)
-        lines = [v for v in _lines(base / "verdicts.jsonl") if (v["suite"], v["case"]) in tags]
-        against = (_manifest(base), judged(lines, tags, turns(base)))
+    against = None if base is None else (_manifest(base), base_rows(base))
     return render(found, rows, _lines(folder / "calls.jsonl"), against)
+
+
+def base_rows(base: Path) -> list[Judged]:
+    """A base run's rows on the cases the checkout's sets still hold."""
+    tags = set_tags(None)
+    lines = [v for v in _lines(base / "verdicts.jsonl") if (v["suite"], v["case"]) in tags]
+    return judged(lines, tags, turns(base))
 
 
 def locate(run: str, env: Mapping[str, str]) -> Path:

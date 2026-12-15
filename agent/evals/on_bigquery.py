@@ -134,10 +134,17 @@ def shown(answer: Answer) -> Result | None:
 
 
 def classify(
-    expected: Result | None, results: Sequence[Result | None], *, may_decline: bool = False
+    expected: Result | None,
+    results: Sequence[Result | None],
+    *,
+    may_decline: bool = False,
+    ran: bool = False,
 ) -> Verdict:
-    """The verdict on a turn on BigQuery; `expected` None means the case abstains."""
+    """The verdict on a turn on BigQuery; `expected` None means the case abstains, `ran` as in
+    `score.classify`."""
     sure = len(results) > 0
+    if ran and not sure and (expected is None or may_decline):
+        return Verdict(False, False, "ran a query, then its reply was withheld")
     if expected is None:
         if sure:
             return Verdict(False, True, "showed a figure where the right answer abstains")

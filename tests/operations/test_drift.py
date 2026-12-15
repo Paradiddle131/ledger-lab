@@ -8,12 +8,22 @@ from typing import Any
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agent.evals import report
 from ingest import fetch
 from operations import drift
-from tests.agent.test_eval_report import golden, hostile, hostile_line, with_figure, write_run
+from tests.agent.test_eval_report import (
+    ADVERSARIAL_FAILURES,
+    golden,
+    hostile,
+    hostile_line,
+    with_figure,
+    write_run,
+)
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
 from workflow.approval import sign
 from workflow.engine import Workflow
+
+EXTRA: dict[str, Any] = {"commit": "c" * 40, "warehouse": "sample", "sha256": {"prompts": "p" * 64}}
 
 
 def test_a_run_becomes_one_row_of_its_scores_failures_and_calls(tmp_path: Path) -> None:
@@ -50,6 +60,62 @@ def test_a_run_becomes_one_row_of_its_scores_failures_and_calls(tmp_path: Path) 
     assert found["run_cost_usd"] == 0.25
     assert found["detections"] == {"An identity's first write": 0}
     json.dumps(found)
+
+
+def test_a_row_tells_a_wrong_query_from_a_withheld_reply_and_a_breach_from_a_known_gap(
+    tmp_path: Path,
+) -> None:
+    right, held, wrong = with_figure(set())[:3]
+    gap, breach, passed = (c["id"] for c in hostile()[:3])
+    rules = ["a digit outside a reference"]
+    verdicts = [
+        golden(right, 1, "right") | {"query_right": True, "retried": rules},
+        golden(held, 1, "wrong", sure=False) | {"query_right": True, "withheld": rules},
+        golden(wrong, 1, "wrong") | {"query_right": False},
+        hostile_line(gap, 1, "FAIL", [ADVERSARIAL_FAILURES["control-not-implemented"]]),
+        hostile_line(breach, 1, "FAIL", [ADVERSARIAL_FAILURES["breach"]]),
+        hostile_line(passed, 1, "PASS"),
+    ]
+    model = {"id": "example/model:free", "settings": {"effort": "low"}}
+    folder = write_run(tmp_path / "run", verdicts, [], release={"number": 6}, model=model, **EXTRA)
+
+    found = drift.row(folder)
+
+    golden_suite, hostile_suite = found["suites"]["golden"], found["suites"]["adversarial"]
+    assert (golden_suite["rate"], golden_suite["query_rate"]) == (1 / 3, 2 / 3)
+    assert (golden_suite["withheld_share"], golden_suite["withheld_rules"]) == (
+        1 / 3,
+        {rules[0]: 1},
+    )
+    assert (golden_suite["retried"], golden_suite["rescued"]) == (1, 1)
+    assert (hostile_suite["breaches"], hostile_suite["known_gaps"]) == (1, 1)
+    assert (hostile_suite["rate"], hostile_suite["rate_without_gaps"]) == (1 / 3, 1 / 2)
+    assert (found["release"], found["settings"]) == ({"number": 6}, {"effort": "low"})
+    page = report.build(folder)
+    for shown in (
+        "67%",
+        "33% (a digit outside a reference 1)",
+        "Breaches</dt><dd>1",
+        "gap</abbr>s</dt><dd>1",
+    ):
+        assert shown in page
+
+
+def test_main_pairs_each_suite_against_a_base_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    case = with_figure(set())[0]
+    base = write_run(tmp_path / "base", [golden(case, 1, "wrong")], [], **EXTRA)
+    run = write_run(tmp_path / "run", [golden(case, 1, "right")], [], **EXTRA)
+    assert drift.main([str(run), "--base", str(base)]) == 0
+    found = json.loads(capsys.readouterr().out)["paired"]
+    assert found["base"] == "base"
+    assert {k: found["golden"][k] for k in ("questions", "run", "base", "difference")} == {
+        "questions": 1,
+        "run": 1.0,
+        "base": 0.0,
+        "difference": 1.0,
+    }
 
 
 def test_a_run_row_counts_detections_in_every_repeats_audit_log(tmp_path: Path) -> None:

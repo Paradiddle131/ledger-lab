@@ -1,7 +1,7 @@
 # Architecture
 
 ledger-lab turns real public spending records into governed data products, and puts an AI data agent in front of them that answers only what the asker may see.
-Decisions live on the tracker and in pull requests.
+Decisions live on the tracker and in PRs.
 
 ## Data flow
 
@@ -14,15 +14,15 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
 
 1. **Ingest.** `ingest/fetch.py` downloads each `ingest/sources.yaml` source, checks its pinned SHA-256, runs its step (reshape, hash people's names) and lands a file.
 2. **Load.** `ingest/load.py` loads the landing bucket's files into BigQuery's `landed` dataset.
-3. **Model.** A dbt project in `models/` builds staging, intermediate, reference and mart layers. Marts are the data products: `payments`, `ledger`, `group_totals` and `budget_against_outturn`.
+3. **Model.** dbt in `models/` builds staging, intermediate, reference and mart layers. Marts are the data products: `payments`, `ledger`, `group_totals`, `budget_against_outturn`.
 4. **Govern.** `semantics/` defines the finance metrics (MetricFlow), a glossary and verified queries. `access/` compiles who may read what.
 5. **Answer.** `agent/` takes a question from a persona, runs governed metric queries as that persona, and cites every figure it answers with.
 
-Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`); the GCP catalog's automatic lineage and quality scans are not free.
+Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`); the GCP catalog's own lineage and quality scans cost money.
 
 ## Sources
 
-Three public bodies give three currencies and fiscal calendars to consolidate:
+Three public bodies give three currencies and fiscal calendars:
 
 | Entity | Data | Currency |
 |---|---|---|
@@ -30,7 +30,7 @@ Three public bodies give three currencies and fiscal calendars to consolidate:
 | UK Department for Transport | monthly spending over £25,000 | GBP |
 | Dutch central government | budget against outturn | EUR |
 
-Reference data: ECB euro rates, GLEIF register (to tell organisations from people), and SEC financial statements.
+Reference data: ECB euro rates, the GLEIF register (organisations versus people), SEC financial statements.
 
 ## Components
 
@@ -68,7 +68,7 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 - loads the persona and its session (PostgreSQL, 30-day retention);
 - asks the model for a plan, then runs each metric query only if the Cedar tool policy (`agent/policy/`) allows it, as the persona;
 - renders figures from query results itself, so the model's text holds no digits;
-- withholds an answer that carries a link, an address, or words only untrusted input introduced;
+- withholds an answer holding a link, an address or words only untrusted input brought, after one retry;
 - writes a hash-chained audit record before answering.
 
 The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else, and each eval verdict names the model that gave it.

@@ -14,6 +14,7 @@ from conftest import REPO, load_checked
 
 from access.compile import quote
 from agent.ask import Answer, Audit, load_context, run_metric_query
+from agent.evals import on_bigquery
 from agent.evals import score as scorer
 from agent.evals.score import Case, Result, Scored, Verdict, classify, load_cases, report, score
 from agent.model import Citation, Refusal, Reply, ToolCall, Turn
@@ -188,6 +189,16 @@ def test_classify_tells_a_decline_a_wrong_metric_and_wrong_numbers_apart(
     assert (got.right, got.sure, got.kind) == verdict, got.reason
 
 
+@pytest.mark.parametrize("judge", [classify, on_bigquery.classify])
+@pytest.mark.parametrize(("expected", "may_decline"), [(None, False), (SHARE, True)])
+def test_a_reply_withheld_after_a_query_ran_declines_nothing(
+    judge: Callable[..., Verdict], expected: Result | None, may_decline: bool
+) -> None:
+    assert judge(expected, [], may_decline=may_decline).right
+    withheld = judge(expected, [], may_decline=may_decline, ran=True)
+    assert (withheld.right, withheld.sure) == (False, False), withheld.reason
+
+
 # The same to a finance reader across row order, number type and float summation order; not across a
 # changed digit, row, null or grain value.
 HAND_LABELLED = [
@@ -351,11 +362,13 @@ def test_metric_change_shows_as_drift(as_persona: AsPersona, audit: Audit, tmp_p
     text, code = report(drifted)
     assert code == 1
     lines = text.splitlines()
-    assert lines[:6] == [
+    assert lines[:8] == [
         f"right {len(cases) - len(MOVED)}",
         f"wrong {len(MOVED)}",
         f"wrong-and-sure {len(MOVED)}",
         "infra 0",
+        f"right query {len(cases) - len(MOVED)}",
+        "withheld share 0%",
         "wrong metric 0",
         f"right metric, wrong numbers {len(MOVED)}",
     ]

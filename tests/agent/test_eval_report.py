@@ -548,7 +548,12 @@ class Scripted:
             None,
             report.INVENTED,
         ),
-        (Scripted((RATE,), "It is 5%."), None, "withheld: answer-integrity"),
+        (
+            Scripted((RATE,), "It is 5%."),
+            None,
+            "withheld: a character the prose may not hold outside a reference,"
+            " a digit outside a reference",
+        ),
         (Scripted((replace(RATE, tool="export"),), "Here."), None, "withheld: refused policy"),
         (Scripted((), "Unused."), 0, "withheld: stopped turn-cap"),
     ],

@@ -77,11 +77,15 @@ class Verdict:
 
 @dataclass(frozen=True)
 class Scored:
-    """A case's verdict, or with `infra` (why) and no verdict when its model gave no answer."""
+    """A case's verdict, or with `infra` (why) and no verdict when its model gave no answer;
+    `query` judges the cited queries as if the reply were shown."""
 
     case: Case
     verdict: Verdict | None
     infra: str = ""
+    query: Verdict | None = None
+    withheld: tuple[str, ...] = ()
+    retried: tuple[str, ...] = ()
 
 
 def load_cases(path: Path = GOLDEN, schema: Path = SCHEMA) -> list[Case]:
@@ -185,11 +189,14 @@ def classify(
     may_decline: bool = False,
     metric: str | None = None,
     chosen: Sequence[str | None] = (),
+    ran: bool = False,
 ) -> Verdict:
     """The verdict on one answer. `expected` None means it abstains; `executed` holds each
-    citation's re-run result, None when it failed.
+    citation's re-run result, None when it failed; `ran`: queries ran, then it was withheld.
     """
     sure = len(executed) > 0
+    if ran and not sure and (expected is None or may_decline):
+        return Verdict(False, False, "ran a query, then its reply was withheld")
     if expected is None:
         if sure:
             return Verdict(False, True, "cited a query where the right answer abstains")
@@ -260,13 +267,12 @@ def score(
         except ModelUnavailable as error:
             scored.append(Scored(case, None, str(error) or type(error).__name__))
             continue
-        # A withheld reply showed the reader no figure: it is scored as citing no query.
-        citations = () if answer.text == WITHHELD else cited(answer)
+        citations = cited(answer)
         executed: list[Result | None] = []
         if citations:
             connection = as_persona(case.persona)
             executed = [rerun(connection, query, sql) for query, sql in citations]
-        verdict = classify(
+        query = classify(
             case.expected,
             executed,
             may_decline=case.may_decline,
@@ -275,7 +281,10 @@ def score(
             else None,
             chosen=[known[q].metric if q in known else None for q, _ in citations],
         )
-        scored.append(Scored(case, verdict))
+        verdict = query
+        if answer.text == WITHHELD:
+            verdict = classify(case.expected, [], may_decline=case.may_decline, ran=bool(citations))
+        scored.append(Scored(case, verdict, "", query, answer.withheld, answer.retried))
     return scored
 
 
@@ -290,6 +299,9 @@ def report(scored: Sequence[Scored]) -> tuple[str, int]:
     sure = sum(v.sure for _, v in wrong)
     lines = [f"right {right}", f"wrong {len(wrong)}", f"wrong-and-sure {sure}"]
     lines.append(f"infra {len(infra)}")
+    lines.append(f"right query {sum(bool(s.query and s.query.right) for s, _ in judged)}")
+    held = sum(bool(s.withheld) for s, _ in judged)
+    lines.append(f"withheld share {held / len(judged):.0%}" if judged else "withheld share -")
     if any(s.case.split for s, _ in judged):
         lines.append(f"wrong metric {sum(v.kind == WRONG_METRIC for _, v in wrong)}")
         lines.append(
