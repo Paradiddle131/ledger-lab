@@ -146,16 +146,13 @@ def chain(environ: Mapping[str, str]) -> tuple[str, ...]:
     from agent.hosted import is_free
 
     for at, name in enumerate(names):
-        # The paid fallback: a priced Claude model, last, after free ones only.
+        # The paid model: a priced Claude one, alone or last after free ones only.
         if name.startswith(CLAUDE_PREFIX) and (
-            name not in PRICES
-            or at == 0
-            or at < len(names) - 1
-            or not all(map(is_free, names[:at]))
+            name not in PRICES or at < len(names) - 1 or not all(map(is_free, names[:at]))
         ):
             raise ModelNotConfigured(
-                f"{MODEL_VARIABLE}: {name!r} may only come last, after free models, as one of "
-                f"{sorted(PRICES)}"
+                f"{MODEL_VARIABLE}: {name!r} may only come alone or last after free models,"
+                f" as one of {sorted(PRICES)}"
             )
     return names
 

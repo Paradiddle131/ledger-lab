@@ -71,13 +71,13 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 - withholds an answer that carries a link, an address, or words only untrusted input introduced;
 - writes a hash-chained audit record before answering.
 
-The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`); `agent/model.py` refuses anything else, and each eval verdict names the model that gave it.
+The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else, and each eval verdict names the model that gave it.
 A native mode asks BigQuery's own data agent as the persona.
 Evals in `agent/evals/` play a golden set and adversarial cases through `agent/ask.py`; each run is kept, anchored where the agent can only create (`agent/anchor.py`), and copied to BigQuery `audit_log` (`agent/audit_load.py`).
 
 ## Rules that shape the design
 
-- **Zero cost.** Free-tier GCP services and regions, free models first, Claude credits only as their fallback. `platform/cost_check.py` reads the cost around every GCP step and fails on any; budget, quotas and kill switch are in `platform/gcp/`.
+- **Zero cost.** Free-tier GCP services and regions, free models first, Claude Haiku on credits as their fallback or its own run beside them. `platform/cost_check.py` reads the cost around every GCP step and fails on any; budget, quotas and kill switch are in `platform/gcp/`.
 - **The lab's own project only.** `platform/gcp_project.py` alone names the GCP project, from `LEDGER_LAB_GCP_PROJECT`. A session that also carries `GCP_PROJECT` is someone else's: nothing calls GCP there.
 - **Public repository.** No data, secret or identifier is committed; configuration comes from the environment. `make scan` and `make fresh-clone` check it.
 - **People are hashed.** A payee who may be a person is replaced by a keyed hash before anything is written.
