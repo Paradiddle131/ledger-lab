@@ -304,7 +304,13 @@ def test_only_a_denial_reads_as_holding_nothing(
 
 @pytest.mark.parametrize(
     ("status", "reason", "denied"),
-    [(403, "accessDenied", True), (404, "notFound", True), (404, "rateLimitExceeded", False)],
+    [
+        (403, "accessDenied", True),
+        (404, "notFound", True),
+        (404, "rateLimitExceeded", False),
+        (404, "accessDenied", False),
+        (403, "notFound", False),
+    ],
 )
 def test_a_refusal_is_denied_only_on_its_own_reason(status: int, reason: str, denied: bool) -> None:
     from access.bigquery import PersonaQueryError
