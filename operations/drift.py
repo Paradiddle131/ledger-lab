@@ -1,9 +1,9 @@
 """One trend row per measured pass, so drift shows across days.
 
-`python -m operations.drift <run> [--sources] [--cost]` prints it as JSON: the run's models,
-sets, scores per model and failures (`agent/evals/report.py`), latency with a histogram
-(merges into true percentiles), tokens, infra failures and detection hits;
-`--sources` adds which pins moved upstream (hashed in memory); `--cost`, month-to-date cost."""
+`python -m operations.drift <run> [--sources] [--cost]` prints it as JSON: models, sets,
+scores per model and failures (`agent/evals/report.py`), latency histogram (merges into true
+percentiles), tokens, the run's dollar cost, infra failures, detection hits; `--sources` adds
+which pins moved upstream (hashed in memory); `--cost`, GCP's month-to-date cost."""
 
 import argparse
 import io
@@ -143,6 +143,7 @@ def row(folder: Path) -> dict[str, Any]:
         "latency_p95_s": used.latency_p95,
         "latency_hist": histogram(calls),
         "tokens": dict(sorted(used.tokens.items())),
+        "run_cost_usd": used.cost,
         "detections": detections(folder),
     }
 
