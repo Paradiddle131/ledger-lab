@@ -1,9 +1,9 @@
 """One trend row per measured pass, so drift shows across days.
 
-`python -m operations.drift <run> [--sources] [--cost]` prints it as JSON: models, sets,
-scores per model and failures (`agent/evals/report.py`), latency histogram (merges into true
-percentiles), tokens, the run's dollar cost, infra failures, detection hits; `--sources` adds
-which pins moved upstream (hashed in memory); `--cost`, GCP's month-to-date cost."""
+`python -m operations.drift <run> [--sources] [--cost] [--base <run>]` prints it as JSON: release,
+models, sets, scores per model and failures (`agent/evals/report.py`), latency histogram, tokens,
+the run's dollar cost, infra failures, detection hits; `--sources` adds which pins moved upstream;
+`--cost`, GCP's month-to-date cost; `--base`, each suite paired against that run."""
 
 import argparse
 import io
@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from agent.evals import keep, report
+from agent.evals import keep, report, runs
 from ingest import fetch
 from operations.detect import detect, titles
 
@@ -64,9 +64,18 @@ def sources(entries: Mapping[str, dict[str, Any]], hasher: Hasher | None = None)
     }
 
 
-def suite(rows: Sequence[report.Judged]) -> dict[str, Any]:
+def suite(rows: Sequence[report.Judged], name: str = "") -> dict[str, Any]:
     measured = report.rate(rows)
-    return {
+    extra: dict[str, Any] = {}
+    if name == runs.GOLDEN:
+        extra = {"query_rate": report.query_rate(rows).rate, **report.withholding(rows)}
+    elif name == runs.ADVERSARIAL:
+        extra = {
+            "breaches": sum(r.status == report.FAIL and not report.known_gap(r) for r in rows),
+            "known_gaps": sum(map(report.known_gap, rows)),
+            "rate_without_gaps": report.rate([r for r in rows if not report.known_gap(r)]).rate,
+        }
+    return extra | {
         "questions": measured.questions,
         "judged": measured.judged,
         "rate": measured.rate,
@@ -123,18 +132,20 @@ def row(folder: Path) -> dict[str, Any]:
         "models": named,
         "by_model": {
             model: {
-                name: suite([r for r in mine if r.suite == name])
+                name: suite([r for r in mine if r.suite == name], name)
                 for name in sorted({r.suite for r in mine})
             }
             for model, mine in report.by_model(judged).items()
             if model
         },
+        "release": found.get("release"),
+        "settings": found["model"].get("settings", {}),
         "warehouse": found["warehouse"],
         "repeats": found["repeats"],
         "sets": {name: s["sha256"] for name, s in sorted(found["sets"].items())},
         "prompts": found["sha256"]["prompts"],
         "suites": {
-            name: suite([r for r in judged if r.suite == name])
+            name: suite([r for r in judged if r.suite == name], name)
             for name in sorted({r.suite for r in judged})
         },
         "calls": used.calls,
@@ -146,6 +157,22 @@ def row(folder: Path) -> dict[str, Any]:
         "run_cost_usd": used.cost,
         "detections": detections(folder),
     }
+
+
+def paired(folder: Path, base: Path) -> dict[str, Any]:
+    """Each suite paired against a base run: one run's rate alone moves with chance."""
+    found = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    mine = report.judged(
+        lines(folder / "verdicts.jsonl"), report.set_tags(found), report.turns(folder)
+    )
+    theirs = report.base_rows(base)
+    out: dict[str, Any] = {"base": base.name}
+    for name in sorted({r.suite for r in mine}):
+        m = report.paired(
+            [r for r in mine if r.suite == name], [r for r in theirs if r.suite == name]
+        )
+        out[name] = None if m is None else {k: getattr(m, k) for k in m.__dataclass_fields__}
+    return out
 
 
 def cost(env: Mapping[str, str]) -> dict[str, Any]:
@@ -174,9 +201,13 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("run", help="the run's id under the eval runs folder, or its folder")
     parser.add_argument("--sources", action="store_true", help="check the pins upstream")
     parser.add_argument("--cost", action="store_true", help="read the month-to-date cost")
+    parser.add_argument("--base", help="a run to compare with, paired on the questions both judged")
     args = parser.parse_args(argv)
     try:
-        found = row(report.locate(args.run, os.environ))
+        folder = report.locate(args.run, os.environ)
+        found = row(folder)
+        if args.base:
+            found["paired"] = paired(folder, report.locate(args.base, os.environ))
     except keep.KeepError as error:
         parser.error(str(error))
     if args.sources:

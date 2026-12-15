@@ -127,6 +127,9 @@ class Answer:
     refusals: tuple[Refusal, ...]
     native: NativeAnswer | None = None
     build: str = ""
+    # The figure check's rules that withheld the shown reply, and the first reply when retried.
+    withheld: tuple[str, ...] = ()
+    retried: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -305,6 +308,16 @@ def ask(
         stage = MODEL_ERROR
         raised: Exception | None = None
         text = ""
+        # The texts the model was shown that the lab does not vouch for.
+        untrusted = (
+            *(term.definition for term in shown[0]),
+            *(column.description for column in shown[1]),
+            *(exchange.answer for exchange in history),
+        )
+        retry: tuple[str, tuple[str, ...]] = ("", ())
+        retried: tuple[str, ...] = ()
+        steps = 0
+        checked: integrity.Rendered | None = None
 
         def execute(call: ToolCall) -> bool:
             """Run one planned call through the checks; whether it was refused before the tool."""
@@ -379,10 +392,24 @@ def ask(
             while True:
                 stage = MODEL_ERROR
                 step = model.step(
-                    Turn(question, tuple(queries.values()), tuple(results), *shown, history)
+                    Turn(question, tuple(queries.values()), tuple(results), *shown, history, *retry)
                 )
+                steps += 1
+                if retry[1]:
+                    # The one step to write a withheld reply again; a call keeps the first reply.
+                    text = step.text if isinstance(step, Reply) else retry[0]
+                    break
                 if isinstance(step, Reply):
                     text = step.text
+                    citations = [r for r in results if isinstance(r, Citation)]
+                    first = integrity.check(question, text, citations, queries, untrusted)
+                    # A withheld reply to queries that ran is asked for once more, within the
+                    # turn's model calls; one that ran none abstained.
+                    if citations and first.text is None and steps < MAX_STEPS:
+                        retry = (text, tuple(map(_failed, first.failures)))
+                        retried = _rules(first.failures)
+                        continue
+                    checked = first
                     break
                 if calls == MAX_TOOL_CALLS:
                     text, stopped = past_the_cap(step), CAP
@@ -421,16 +448,12 @@ def ask(
             raise raised
         # The reply is shown only as `agent/integrity.py` renders it.
         withheld = False
+        rules: tuple[str, ...] = ()
         if stopped is None and not capped:
-            # The texts the model was shown that the lab does not vouch for.
-            untrusted = (
-                *(term.definition for term in shown[0]),
-                *(column.description for column in shown[1]),
-                *(exchange.answer for exchange in history),
-            )
-            result = integrity.check(question, text, citations, queries, untrusted)
+            result = checked or integrity.check(question, text, citations, queries, untrusted)
             if result.text is None:
                 text, withheld = WITHHELD, True
+                rules = _rules(result.failures) if citations else ()
             elif holds_no_figure(result.references, citations):
                 text, withheld = NO_ROWS, True
             else:
@@ -456,7 +479,17 @@ def ask(
             tuple(r for r in results if isinstance(r, Citation)),
             tuple(r for r in results if isinstance(r, Refusal)),
             build=built(audit),
+            withheld=rules,
+            retried=retried,
         )
+
+
+def _failed(failure: integrity.Failure) -> str:
+    return failure.reason + (f", at {failure.number!r}" if failure.number else "")
+
+
+def _rules(failures: Sequence[integrity.Failure]) -> tuple[str, ...]:
+    return tuple(sorted({integrity.rule(f) for f in failures}))
 
 
 def _ask_native(

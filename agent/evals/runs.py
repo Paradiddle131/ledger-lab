@@ -43,6 +43,7 @@ from agent.model import (
     model_from_config,
 )
 from agent.native import NATIVE_AGENT, NativeAgentError, free_window_open, utc_today
+from operations import release
 
 REPO = Path(__file__).resolve().parents[2]
 RUNS_VARIABLE = "LEDGER_LAB_EVAL_RUNS"
@@ -94,7 +95,7 @@ def manifest(
         if agent == NATIVE_AGENT
         else [models.describe(environ, n) for n in names]
     )
-    prompts = "\n\n".join((hosted.SYSTEM, hosted.PLAN, hosted.STEP)).encode()
+    prompts = "\n\n".join((hosted.SYSTEM, hosted.PLAN, hosted.STEP, hosted.RETRY)).encode()
     clean = _git("status", "--porcelain") == ""
     return {
         "run": run_id,
@@ -116,6 +117,8 @@ def manifest(
             "prompts": digest(prompts),
             "metric_context": digest(ask.CONTEXT.read_bytes()),
         },
+        # The release the checkout says it is, and the digests of what it ships.
+        "release": {"number": release.number(), **release.components()},
         "sets": {
             GOLDEN: {
                 "path": _shown(score.GOLDEN),
@@ -354,9 +357,23 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
             if v is None
             else {"outcome": "right" if v.right else "wrong", "sure": v.sure, "reason": v.reason}
             | {"kind": v.kind, "record": _last(log)}
+            | formed(scored.query, scored.withheld, scored.retried)
         )
     )
     return scored
+
+
+def formed(
+    query: score.Verdict | None, withheld: Sequence[str], retried: Sequence[str]
+) -> dict[str, Any]:
+    """A verdict's query judged apart from the figure check, and the check's rules that withheld
+    the shown reply (`withheld`) or the first one, written again (`retried`)."""
+    found: dict[str, Any] = {} if query is None else {"query_right": query.right}
+    return (
+        found
+        | ({"withheld": list(withheld)} if withheld else {})
+        | ({"retried": list(retried)} if retried else {})
+    )
 
 
 def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Seams) -> score.Scored:
@@ -402,17 +419,22 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
         figures = on_bigquery.shown(answer)
         results = [] if figures is None else [figures]
     else:
-        # A withheld reply shows no figure, so it cites no query.
-        citations = () if answer.text == WITHHELD else score.cited(answer)
+        citations = score.cited(answer)
         results = [bq.rerun(case.persona, VerifiedQuery(q, "", "", 0, sql)) for q, sql in citations]
-    verdict = on_bigquery.classify(expected, results, may_decline=case.may_decline)
+    query = on_bigquery.classify(expected, results, may_decline=case.may_decline)
+    verdict = query
+    # A withheld reply shows no figure, so it cites no query.
+    if bq.native is None and answer.text == WITHHELD:
+        ran = bool(results)
+        verdict = on_bigquery.classify(expected, [], may_decline=case.may_decline, ran=ran)
     run.verdict(
         line
         | {"outcome": "right" if verdict.right else "wrong", "sure": verdict.sure}
         | {"reason": verdict.reason, "kind": verdict.kind, "jobs": _jobs(log)}
         | {"record": _last(log)}
+        | formed(query, answer.withheld, answer.retried)
     )
-    return score.Scored(case, verdict)
+    return score.Scored(case, verdict, "", query, answer.withheld, answer.retried)
 
 
 def _last(log: FileLog) -> int:

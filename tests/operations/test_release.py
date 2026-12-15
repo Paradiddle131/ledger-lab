@@ -40,6 +40,16 @@ def test_the_tree_is_the_release_its_manifest_names(manifest: dict) -> None:
     assert release.mismatches(manifest) == []
 
 
+def test_a_changed_check_or_scorer_is_another_release_and_its_comments_are_not(
+    manifest: dict, tree: Path
+) -> None:
+    edit(tree / "agent" / "evals" / "score.py", "import argparse", "# A comment.\nimport argparse")
+    edit(tree / "agent" / "integrity.py", "Answer integrity:", "Answer integrity, reworded:")
+    assert release.mismatches(manifest, tree) == []
+    edit(tree / "agent" / "integrity.py", "LONGEST = 64", "LONGEST = 65")
+    assert release.mismatches(manifest, tree) == ["checks"]
+
+
 def test_a_changed_prompt_is_another_release(manifest: dict, tree: Path) -> None:
     edit(tree / "agent" / "prompts.yaml", "nothing else.", "nothing else. Be brief.")
     assert release.mismatches(manifest, tree) == ["prompts"]

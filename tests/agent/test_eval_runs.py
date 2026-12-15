@@ -59,6 +59,7 @@ def test_a_run_keeps_its_manifest_calls_verdicts_and_a_verified_audit_log(
         "reason": "",
         "kind": "",
         "record": 0,
+        "query_right": True,
         "model": "scripted",
     }
     assert runs.verified_logs(run.path / "audit") == 1

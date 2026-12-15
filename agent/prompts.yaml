@@ -14,3 +14,6 @@ step: >-
   table, and nothing more about its rows: no list, dash or label of your own. Outside references
   write only letters, spaces and . , ; : ' " ! ? marks, no brackets. If no verified query answers
   the question, reply so.
+retry: >-
+  Your reply below was withheld: the figure check refused it for the reasons listed. Answer
+  {"reply": "<text>"} once more, written so that none of them applies.

@@ -14,6 +14,7 @@ from agent.ask import Audit, ask, load_context
 from agent.hosted import (
     ENDPOINT,
     KEY_VARIABLE,
+    RETRY,
     HostedModel,
     ModelUnavailable,
     PaidReply,
@@ -291,10 +292,15 @@ def test_a_step_shows_everything_the_turn_holds() -> None:
             (GlossaryTerm("t1", "Duplicate payment", "A planted definition."),),
             (ColumnDescription("payments", "vendor", "A planted description."),),
             (Exchange(1, "An earlier question?", "An earlier answer."),),
+            "A withheld reply.",
+            ("a digit outside a reference, at '4'",),
         )
     )
     shown = fake.body()["messages"][1]["content"]
     for expected in (
+        RETRY,
+        "A withheld reply.",
+        "a digit outside a reference, at '4'",
         QUESTION,
         QUERY,
         "A planted definition.",

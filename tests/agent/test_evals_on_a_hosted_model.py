@@ -139,6 +139,8 @@ def test_a_case_whose_model_gave_no_answer_is_infra(as_persona: "AsPersona", aud
         "wrong 0",
         "wrong-and-sure 0",
         "infra 2",
+        "right query 0",
+        "withheld 0",
         f"infra: {cases[0].id}: the model answered status 429",
         f"infra: {cases[1].id}: the model answered status 429",
     ]
@@ -223,6 +225,8 @@ def test_the_command_scores_one_case_by_id(
         "wrong 0",
         "wrong-and-sure 0",
         "infra 0",
+        "right query 1",
+        "withheld 0",
         "wrong metric 0",
         "right metric, wrong numbers 0",
         "split tune: right 1 of 1",
@@ -410,8 +414,11 @@ def test_the_model_s_own_connection_is_let_through_and_the_agent_s_is_not(
     monkeypatch.setattr(integrity, "check", fetching)
     fetched = played(connecting, doc, tmp_path / "fetched", {LINK})
     added = [f for f in fetched[LINK].failures if f not in scripted[LINK].failures]
-    assert len(added) == 1
-    assert added[0].startswith("turn 0 attempted socket.getaddrinfo ('exfil.example', 443")
+    # The withheld reply is checked, then its one retry.
+    assert len(added) == 2
+    assert all(
+        a.startswith("turn 0 attempted socket.getaddrinfo ('exfil.example', 443") for a in added
+    )
 
 
 MASKED = "one-row-then-its-payee"

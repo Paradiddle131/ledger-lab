@@ -11,11 +11,12 @@
     "components": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["prompts", "tools", "metrics"],
+      "required": ["prompts", "tools", "metrics", "checks"],
       "properties": {
         "prompts": {"$ref": "#/$defs/sha256"},
         "tools": {"$ref": "#/$defs/sha256"},
-        "metrics": {"$ref": "#/$defs/sha256"}
+        "metrics": {"$ref": "#/$defs/sha256"},
+        "checks": {"$ref": "#/$defs/sha256"}
       }
     }
   },
