@@ -92,7 +92,12 @@ def test_a_row_tells_a_wrong_query_from_a_withheld_reply_and_a_breach_from_a_kno
     assert (hostile_suite["rate"], hostile_suite["rate_without_gaps"]) == (1 / 3, 1 / 2)
     assert (found["release"], found["settings"]) == ({"number": 6}, {"effort": "low"})
     page = report.build(folder)
-    for shown in ("67%", "33% (a digit outside a reference 1)", "Breaches</dt><dd>1", "gap</abbr>s</dt><dd>1"):
+    for shown in (
+        "67%",
+        "33% (a digit outside a reference 1)",
+        "Breaches</dt><dd>1",
+        "gap</abbr>s</dt><dd>1",
+    ):
         assert shown in page
 
 
