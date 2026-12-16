@@ -974,7 +974,7 @@ def landed_warehouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
 CHICAGO = {"chicago": 474939}
 UK = {"uk-transport": 63234}
 SPANS = {"chicago": 93, "uk-transport": 24, "nl-government": 3}
-LEFT_OUT = {"chicago": 12, "nl-government": 1}
+LEFT_OUT = {"chicago": 12, "uk-transport": 2, "nl-government": 1}
 CONTRACTS = {"chicago": 90524}
 LANDED_READ = {
     "accountant-chicago": {

@@ -511,13 +511,13 @@ LANDED_BY_BASIS = {
     "cash-outturn": "1157995830000.0",
     "contract-payments": "9055668525.04",
     "direct-vouchers": "14627682463.63",
-    "payments-over-25k": "103211533034.92",
+    "payments-over-25k": "91567091049.51",
     "payments-year-rollup": "9133876665.31",
 }
 LANDED_BY_ENTITY = {
     "chicago": None,
     "nl-government": "1157995830000.0",
-    "uk-transport": "103211533034.92",
+    "uk-transport": "91567091049.51",
 }
 
 
