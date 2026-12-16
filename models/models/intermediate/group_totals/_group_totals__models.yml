@@ -48,7 +48,7 @@ models:
         data_tests:
           - accepted_values:
               arguments:
-                values: [repeat, outside-calendars, no-outturn, no-rate]
+                values: [repeat, in-group, outside-calendars, no-outturn, no-rate]
       - name: payee
         description: >
           The payment's payee as the payments mart publishes it, an organisation's name or a
@@ -86,6 +86,9 @@ unit_tests:
       vars:
         group_totals: {reporting_currency: EUR, constant_rates_on: "2023-12-29"}
     given:
+      - input: ref('uk_transport_own_bodies')
+        rows:
+          - {supplier: NATIONAL HIGHWAYS LIMITED, paying_body: National Highways}
       - input: ref('payments')
         rows:
           - {payment_key: march, entity_id: chicago, currency: USD, payment_date: 2024-03-26, fiscal_year: 2024, fiscal_period: 3, amount: 1000.00, is_repeat: false}
@@ -131,6 +134,9 @@ unit_tests:
       vars:
         group_totals: {reporting_currency: EUR, constant_rates_on: "2023-12-29"}
     given:
+      - input: ref('uk_transport_own_bodies')
+        rows:
+          - {supplier: NATIONAL HIGHWAYS LIMITED, paying_body: National Highways}
       - input: ref('payments')
         rows:
           - {payment_key: rolled-up, entity_id: chicago, currency: USD, payment_date: null, fiscal_year: 2023, fiscal_period: null, amount: 1000.00, is_repeat: false}
@@ -163,7 +169,8 @@ unit_tests:
 
   - name: each_rule_leaves_its_figures_out_and_untranslated
     description: >
-      Test inputs, one figure per rule beside one that counts: a payment served again, a payment
+      Test inputs, one figure per rule beside one that counts: a payment served again, the
+      Department for Transport's grant to National Highways (one of its own paying bodies), a payment
       of 2022 and the rolled-up row of 1996 to 2002 (years the calendars do not cover), a Dutch
       line of a year with no outturn served, and a May 2024 payment, a month with no ECB rates
       given. Each is left out by its rule with no translation; the March payment counts.
@@ -172,10 +179,14 @@ unit_tests:
       vars:
         group_totals: {reporting_currency: EUR, constant_rates_on: "2023-12-29"}
     given:
+      - input: ref('uk_transport_own_bodies')
+        rows:
+          - {supplier: NATIONAL HIGHWAYS LIMITED, paying_body: National Highways}
       - input: ref('payments')
         rows:
           - {payment_key: counted, entity_id: chicago, currency: USD, payment_date: 2024-03-26, fiscal_year: 2024, fiscal_period: 3, amount: 250.50, is_repeat: false, contract_number: T26417}
           - {payment_key: served-again, entity_id: chicago, currency: USD, payment_date: 2024-03-26, fiscal_year: 2024, fiscal_period: 3, amount: 250.50, is_repeat: true, contract_number: null}
+          - {payment_key: own-body, entity_id: uk-transport, currency: GBP, payment_date: 2024-04-30, fiscal_year: 2024, fiscal_period: 1, amount: 354000000.00, is_repeat: false, contract_number: null, vendor_name: National Highways Limited}
           - {payment_key: in-2022, entity_id: chicago, currency: USD, payment_date: 2022-12-30, fiscal_year: null, fiscal_period: null, amount: 10.00, is_repeat: false, contract_number: null}
           - {payment_key: rolled-up-2002, entity_id: chicago, currency: USD, payment_date: null, fiscal_year: null, fiscal_period: null, amount: 20.00, is_repeat: false, contract_number: null}
           - {payment_key: in-may, entity_id: chicago, currency: USD, payment_date: 2024-05-15, fiscal_year: 2024, fiscal_period: 5, amount: 30.00, is_repeat: false, contract_number: null}
@@ -204,6 +215,7 @@ unit_tests:
       rows:
         - {figure_key: counted, basis: contract-payments, left_out_by: null, amount_at_actual_rates: 230.77}
         - {figure_key: served-again, basis: direct-vouchers, left_out_by: repeat, amount_at_actual_rates: null}
+        - {figure_key: own-body, basis: payments-over-25k, left_out_by: in-group, amount_at_actual_rates: null}
         - {figure_key: in-2022, basis: direct-vouchers, left_out_by: outside-calendars, amount_at_actual_rates: null}
         - {figure_key: rolled-up-2002, basis: payments-year-rollup, left_out_by: outside-calendars, amount_at_actual_rates: null}
         - {figure_key: in-may, basis: direct-vouchers, left_out_by: no-rate, amount_at_actual_rates: null}
@@ -223,6 +235,9 @@ unit_tests:
       vars:
         group_totals: {reporting_currency: EUR, constant_rates_on: "2023-12-29"}
     given:
+      - input: ref('uk_transport_own_bodies')
+        rows:
+          - {supplier: NATIONAL HIGHWAYS LIMITED, paying_body: National Highways}
       - input: ref('payments')
         rows:
           - {payment_key: october-27, entity_id: chicago, currency: USD, payment_date: 2026-10-27, fiscal_year: 2026, fiscal_period: 10, amount: 100.00, is_repeat: false}

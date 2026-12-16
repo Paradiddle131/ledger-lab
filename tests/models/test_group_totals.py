@@ -112,13 +112,18 @@ def worked_out(build: Build) -> tuple[dict[Total, Counted], dict[Gap, LeftOut]]:
         first, last = year_span.get((entity, year), (start, end))
         year_span[entity, year] = (min(first, start), max(last, end))
 
+    own_bodies = {
+        supplier for (supplier,) in query(build, "select supplier from uk_transport_own_bodies")
+    }
     figures = []
-    for entity, currency, amount, day, year, is_repeat, contract in query(
+    for entity, currency, amount, day, year, is_repeat, contract, payee in query(
         build,
         "select entity_id, currency, amount, payment_date, fiscal_year, is_repeat,"
-        " contract_number from payments union all select entity_id, currency, outturn_eur,"
-        " null, fiscal_year, false, null from budget_against_outturn where kind = 'U'",
+        " contract_number, vendor_name from payments union all select entity_id, currency,"
+        " outturn_eur, null, fiscal_year, false, null, null from budget_against_outturn"
+        " where kind = 'U'",
     ):
+        in_group = entity == "uk-transport" and payee.strip().upper() in own_bodies
         if entity == "nl-government":
             basis = "cash-outturn"
         elif entity == "uk-transport":
@@ -132,21 +137,24 @@ def worked_out(build: Build) -> tuple[dict[Total, Counted], dict[Gap, LeftOut]]:
             found = period_of[entity, day]
         elif day is None and (entity, year) in year_span:
             found = (year, None, *year_span[entity, year])
-        figures.append((entity, currency, amount, day, is_repeat, basis, found))
+        figures.append((entity, currency, amount, day, is_repeat, in_group, basis, found))
     beyond = {
         (entity, found[2])
-        for entity, currency, _, day, is_repeat, _, found in figures
+        for entity, currency, _, day, is_repeat, in_group, _, found in figures
         if day is not None
         and found is not None
         and not is_repeat
+        and not in_group
         and not (rates.published(currency, day) and rates.published(reporting, day))
     }
 
     totals: dict[Total, Counted] = defaultdict(Counted)
     left_out: dict[Gap, LeftOut] = defaultdict(LeftOut)
-    for entity, currency, amount, day, is_repeat, basis, found in figures:
+    for entity, currency, amount, day, is_repeat, in_group, basis, found in figures:
         if is_repeat:
             rule = "repeat"
+        elif in_group:
+            rule = "in-group"
         elif found is None:
             rule = "outside-calendars"
         elif amount is None:

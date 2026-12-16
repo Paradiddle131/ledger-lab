@@ -41,7 +41,10 @@ served as (
         amount,
         is_repeat,
         true as has_figure,
-        vendor_name as payee
+        vendor_name as payee,
+        entity_id = 'uk-transport' and upper(trim(vendor_name)) in (
+            select own_bodies.supplier from {{ ref('uk_transport_own_bodies') }} as own_bodies
+        ) as is_in_group
     from {{ ref('payments') }}
 
     union all
@@ -57,7 +60,8 @@ served as (
         outturn_eur as amount,
         false as is_repeat,
         outturn_eur is not null as has_figure,
-        cast(null as {{ dbt.type_string() }}) as payee
+        cast(null as {{ dbt.type_string() }}) as payee,
+        false as is_in_group
     from {{ ref('budget_against_outturn') }}
     where kind = 'U'
 ),
@@ -89,8 +93,8 @@ published as (
     group by currency
 ),
 
--- Each entity's spans with a dated figure, not a repeat, before the first publication of its
--- currency or the reporting currency, or after the last.
+-- Each entity's spans with a dated figure that counts unless the rates fail it, before the first
+-- publication of its currency or the reporting currency, or after the last.
 beyond_the_rates as (
     select distinct
         spanned.entity_id,
@@ -102,6 +106,7 @@ beyond_the_rates as (
     where
         spanned.payment_date is not null
         and not spanned.is_repeat
+        and not spanned.is_in_group
         and (
             from_rates.currency is null
             or to_rates.currency is null
@@ -154,6 +159,7 @@ classified as (
         to_rates.average_units_per_euro as to_average_units_per_euro,
         case
             when spanned.is_repeat then 'repeat'
+            when spanned.is_in_group then 'in-group'
             when spanned.period_start is null then 'outside-calendars'
             when not spanned.has_figure then 'no-outturn'
             when
