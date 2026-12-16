@@ -23,11 +23,11 @@ The owner decides these; when evidence conflicts with one, post a conflict packe
 - `ARCHITECTURE.md` is the map: change it only when a component, a data flow or a design rule changes.
 - No history or decision records in files: reasons, dates and measurements go on the issue and in the PR body.
 - Point to the file that does or proves something; never restate it.
-- `make words` holds each document under its `.word-budgets` budget: cut before you add.
 - A module docstring says what the module is for and how to use it. A docstring or comment adds only what the code cannot show: a contract, a trap, a reason. `tests/test_code_prose.py` holds their length.
 
 ## Work
 - Unattended sessions follow [`docs/agents/autopilot.md`](docs/agents/autopilot.md).
+- Merge only by loadout's `review` skill; without it, leave the PR open.
 - Roadmap, progress and research live on the tracker as epics and sub-issues.
 - A new top-level folder holds something real and gets its row in `ARCHITECTURE.md` in the same PR.
 - The catalogues are data: change `access/*.yaml` or `controls/catalogue.yaml` with its schema and tests; mark a control implemented in the PR that adds its proving test.
