@@ -25,7 +25,7 @@ from typing import Any
 import httpx
 import yaml
 
-from agent import anchor, ask, hosted
+from agent import anchor, ask, audit_load, hosted
 from agent import model as models
 from agent.ask import Audit
 from agent.audit import FileLog, read_log, verify_chain
@@ -43,6 +43,7 @@ from agent.model import (
     model_from_config,
 )
 from agent.native import NATIVE_AGENT, NativeAgentError, free_window_open, utc_today
+from ingest.load import LoadError
 from operations import release
 
 REPO = Path(__file__).resolve().parents[2]
@@ -582,9 +583,17 @@ def run_evals(
     try:
         if (head := anchor.anchor(run.path, environ)) is not None:
             texts.append(f"audit heads anchored as {head}")
+            # An anchored run the copy lacks fails `audit_load --check`.
+            added = audit_load.load([run.path], audit_load.BigQuery(environ))
+            texts.append(
+                f"copied to {audit_load.DATASET}: {added[audit_load.RECORDS]} records added"
+            )
     except anchor.AnchorError as error:
         kept_fault = True
         texts.append(f"audit heads not anchored: {error}")
+    except LoadError as error:
+        kept_fault = True
+        texts.append(f"not copied to {audit_load.DATASET}: {error}")
     try:
         if (name := keep.keep(run.path, environ)) is not None:
             texts.append(f"kept in the eval runs bucket as {name}")
