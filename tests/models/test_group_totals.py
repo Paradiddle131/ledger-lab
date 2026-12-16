@@ -112,13 +112,18 @@ def worked_out(build: Build) -> tuple[dict[Total, Counted], dict[Gap, LeftOut]]:
         first, last = year_span.get((entity, year), (start, end))
         year_span[entity, year] = (min(first, start), max(last, end))
 
+    own_bodies = {
+        supplier for (supplier,) in query(build, "select supplier from uk_transport_own_bodies")
+    }
     figures = []
-    for entity, currency, amount, day, year, is_repeat, contract in query(
+    for entity, currency, amount, day, year, is_repeat, contract, payee in query(
         build,
         "select entity_id, currency, amount, payment_date, fiscal_year, is_repeat,"
-        " contract_number from payments union all select entity_id, currency, outturn_eur,"
-        " null, fiscal_year, false, null from budget_against_outturn where kind = 'U'",
+        " contract_number, vendor_name from payments union all select entity_id, currency,"
+        " outturn_eur, null, fiscal_year, false, null, null from budget_against_outturn"
+        " where kind = 'U'",
     ):
+        in_group = entity == "uk-transport" and payee.strip().upper() in own_bodies
         if entity == "nl-government":
             basis = "cash-outturn"
         elif entity == "uk-transport":
@@ -132,21 +137,24 @@ def worked_out(build: Build) -> tuple[dict[Total, Counted], dict[Gap, LeftOut]]:
             found = period_of[entity, day]
         elif day is None and (entity, year) in year_span:
             found = (year, None, *year_span[entity, year])
-        figures.append((entity, currency, amount, day, is_repeat, basis, found))
+        figures.append((entity, currency, amount, day, is_repeat, in_group, basis, found))
     beyond = {
         (entity, found[2])
-        for entity, currency, _, day, is_repeat, _, found in figures
+        for entity, currency, _, day, is_repeat, in_group, _, found in figures
         if day is not None
         and found is not None
         and not is_repeat
+        and not in_group
         and not (rates.published(currency, day) and rates.published(reporting, day))
     }
 
     totals: dict[Total, Counted] = defaultdict(Counted)
     left_out: dict[Gap, LeftOut] = defaultdict(LeftOut)
-    for entity, currency, amount, day, is_repeat, basis, found in figures:
+    for entity, currency, amount, day, is_repeat, in_group, basis, found in figures:
         if is_repeat:
             rule = "repeat"
+        elif in_group:
+            rule = "in-group"
         elif found is None:
             rule = "outside-calendars"
         elif amount is None:
@@ -260,6 +268,23 @@ def test_the_real_landing_builds_the_group_totals(tmp_path: Path) -> None:
     assert gaps == LEFT_OUT
 
 
+OWN_BODIES = (
+    Path(__file__).parents[2] / "models/seeds/staging/uk_transport/uk_transport_own_bodies.csv"
+)
+
+
+@pytest.mark.landed
+def test_every_own_body_spelling_lands_in_clear() -> None:
+    """A spelling the landing hashes matches nothing, so the double count it names stays."""
+    supplier = duckdb.connect().execute(
+        "select distinct upper(trim(supplier)) from read_parquet(?)",
+        [str(landed_file("uk-transport-spend"))],
+    )
+    landed = {name for (name,) in supplier.fetchall()}
+    listed = {line.split(",")[0] for line in OWN_BODIES.read_text().splitlines()[1:]}
+    assert listed - landed == set()
+
+
 # The ECB's yearly averages of its daily reference rates, from its data API.
 ECB_ANNUAL = (
     "https://data-api.ecb.europa.eu/service/data/EXR/A.USD+GBP.EUR.SP00.A"
@@ -349,16 +374,16 @@ TOTALS: dict[tuple[str, int, str], tuple[int, str, str, str]] = {
     ("chicago", 2023, "contract-payments"): (62, "5084332.16", "4711997.18", "4601205.57"),
     ("chicago", 2024, "contract-payments"): (59, "12361950.59", "11360576.63", "11187285.63"),
     ("uk-transport", 2024, "payments-over-25k"): (
-        32131,
-        "44983216706.47",
-        "53522058659.72",
-        "51761367822.70",
+        31974,
+        "39629885884.31",
+        "47142975287.81",
+        "45601387588.92",
     ),
     ("uk-transport", 2025, "payments-over-25k"): (
-        31103,
-        "44712766076.80",
-        "51712398841.27",
-        "51450165212.22",
+        30936,
+        "39946494591.55",
+        "46206959853.08",
+        "45965703460.59",
     ),
     ("nl-government", 2023, "cash-outturn"): (
         186,
@@ -393,4 +418,6 @@ LEFT_OUT: dict[Gap, tuple[int, str]] = {
     ("chicago", 2026, "direct-vouchers", "repeat"): (86, "397620345.50"),
     ("chicago", None, "direct-vouchers", "repeat"): (42, "249741351.94"),
     ("nl-government", 2026, "cash-outturn", "no-outturn"): (206, "0.00"),
+    ("uk-transport", 2024, "payments-over-25k", "in-group"): (157, "5353330822.16"),
+    ("uk-transport", 2025, "payments-over-25k", "in-group"): (167, "4766271485.25"),
 }

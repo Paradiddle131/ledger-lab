@@ -67,6 +67,24 @@ seeds:
         data_tests:
           - not_null
 
+  - name: uk_transport_own_bodies
+    description: >
+      The supplier names, upper-cased as landed, under which the files pay one of the Department's
+      own paying bodies. Such a payment is mostly grant in aid, which the body spends again in rows
+      the lab also lands, so the group totals leave it out. A spelling the landing hashes cannot be
+      matched and stays counted. Names that only look alike stay out: Northern Ireland's Driver and Vehicle Agency and
+      the British Transport Police Federation.
+    columns:
+      - name: supplier
+        description: The supplier as served, upper-cased.
+        data_tests:
+          - unique
+          - not_null
+      - name: paying_body
+        description: The paying body the supplier names, as the files spell it in their entity column.
+        data_tests:
+          - not_null
+
   - name: uk_transport_spend_sample
     description: >
       Real rows of the Department's spend for the builds inside `make check`, read when the
