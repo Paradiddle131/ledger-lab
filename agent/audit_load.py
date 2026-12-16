@@ -244,6 +244,14 @@ def load(folders: Sequence[Path], warehouse: Any) -> dict[str, int]:
     return added
 
 
+def anchor_and_copy(folder: Path, env: Mapping[str, str]) -> tuple[str, dict[str, int]] | None:
+    """Anchor a run's heads, then copy it here, so `--check` holds for every anchored run;
+    None outside the lab. Raises `anchor.AnchorError` or `LoadError`."""
+    if (head := anchor.anchor(folder, env)) is None:
+        return None
+    return head, load([folder], BigQuery(env))
+
+
 def check(runs: Sequence[str], warehouse: Any, env: Mapping[str, str]) -> int:
     """Check each run against every anchor; 1 if any fails or nothing is checked. Unnamed, the
     runs are the table's and the bucket's; a run all of whose rows predate the first anchored run

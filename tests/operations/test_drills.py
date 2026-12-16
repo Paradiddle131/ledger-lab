@@ -10,9 +10,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fsspec.implementations.memory import MemoryFileSystem
 
+from agent import anchor, audit_load
 from agent.audit import AuditWriteFailed
 from operations.drills import audit_sink, ledger_loop
+from tests.agent.test_anchor import write
+from tests.agent.test_audit_load import Tables
 from tests.models.dbt_build import Build
 
 
@@ -168,3 +172,25 @@ def test_a_failed_ledger_loop_step_exits_1_and_names_the_log(
     assert "audit log:" in out
     assert "FileNotFoundError" in err
     assert "no proposal record" in err
+
+
+def test_an_anchored_drill_run_is_copied_to_audit_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def one_record(landing: Path, folder: Path, name: str, log: Any, *rest: Any) -> list[str]:
+        write(log.path, ["one"])
+        return []
+
+    copy, fs = Tables(), MemoryFileSystem()
+    monkeypatch.setattr(ledger_loop, "steps", one_record)
+    monkeypatch.setattr(anchor, "cloud_storage", lambda: fs)
+    monkeypatch.setattr(audit_load, "BigQuery", lambda env: copy)
+    monkeypatch.setenv("LEDGER_LAB_GCP_PROJECT", "the-lab-project")
+    try:
+        ledger_loop.drill(tmp_path / "landing", tmp_path, print)
+    finally:
+        fs.store.clear()
+    (run,) = [p for p in tmp_path.iterdir() if p.name != "landing"]
+    rows = [{**r, "at": audit_load.micros(r["at"])} for r in copy.rows[audit_load.RECORDS]]
+    assert rows, "an anchored drill run is copied to audit_log"
+    assert audit_load.tampered(rows, anchor.heads(run)) == []

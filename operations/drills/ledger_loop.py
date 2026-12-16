@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
 from access import row_policies
-from agent import anchor, bigquery
+from agent import anchor, audit_load, bigquery
 from agent.ask import Answer, Audit, ask
 from agent.audit import FileLog
 from agent.evals import score
@@ -98,8 +98,9 @@ def drill(
         failed.append(f"{type(error).__name__}: {error}")
     failed += [f"no {kind} record" for kind in missing(log.records())]
     try:
-        head = anchor.anchor(run_folder, os.environ)
-    except anchor.AnchorError as error:
+        done = audit_load.anchor_and_copy(run_folder, os.environ)
+        head = done[0] if done else None
+    except (anchor.AnchorError, load.LoadError) as error:
         failed.append(str(error))
         head = None
     say(f"audit log: {run_folder}" + (f", heads anchored as {head}" if head else ""))

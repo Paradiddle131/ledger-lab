@@ -581,10 +581,9 @@ def run_evals(
         texts.append(f"the run's {rate}")
     kept_fault = False
     try:
-        if (head := anchor.anchor(run.path, environ)) is not None:
+        if (done := audit_load.anchor_and_copy(run.path, environ)) is not None:
+            head, added = done
             texts.append(f"audit heads anchored as {head}")
-            # An anchored run the copy lacks fails `audit_load --check`.
-            added = audit_load.load([run.path], audit_load.BigQuery(environ))
             texts.append(
                 f"copied to {audit_load.DATASET}: {added[audit_load.RECORDS]} records added"
             )
