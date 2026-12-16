@@ -124,6 +124,8 @@ def row(folder: Path) -> dict[str, Any]:
     verdicts, calls = (lines(folder / name) for name in ("verdicts.jsonl", "calls.jsonl"))
     judged = report.judged(verdicts, report.set_tags(found), report.turns(folder))
     used = report.usage(calls)
+    timed = [c for c in calls if c.get("model")]
+    latency = report.usage(timed)
     named = dict(Counter(v["model"] for v in verdicts if v.get("model")).most_common())
     return {
         "run": found["run"],
@@ -151,9 +153,9 @@ def row(folder: Path) -> dict[str, Any]:
         },
         "calls": used.calls,
         "infra_kinds": dict(sorted(used.infra_kinds.items())),
-        "latency_median_s": used.latency_median,
-        "latency_p95_s": used.latency_p95,
-        "latency_hist": histogram(calls),
+        "latency_median_s": latency.latency_median,
+        "latency_p95_s": latency.latency_p95,
+        "latency_hist": histogram(timed),
         "tokens": dict(sorted(used.tokens.items())),
         "run_cost_usd": used.cost,
         "detections": detections(folder),
