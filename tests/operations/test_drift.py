@@ -53,6 +53,8 @@ def test_a_run_becomes_one_row_of_its_scores_failures_and_calls(tmp_path: Path) 
         "example/model:free",
     )
     assert found["suites"]["golden"]["rate"] == 0.5
+    scored = found["suites"]["golden"]
+    assert scored["detectable"] == report.detectable(scored["rate"], scored["questions"])
     assert sum(found["suites"]["golden"]["failures"].values()) == 1
     assert found["suites"]["adversarial"]["rate"] == 1.0
     assert (found["calls"], found["infra_kinds"]) == (2, {"rate-limited": 1})

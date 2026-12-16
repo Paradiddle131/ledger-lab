@@ -7,12 +7,6 @@
 
 # Expected results are re-derived apart from their SQL (tests/agent/test_golden_rederived.py).
 
-power:
-  held_out: 37
-  alpha: 0.05
-  power: 0.8
-  difference: 0.33
-
 cases:
   - id: duplicate-rows-as-the-payables-clerk
     question: >-

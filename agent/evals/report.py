@@ -44,6 +44,7 @@ ADVERSARIAL_TRIAGE = tuple(
     dict.fromkeys([name for name, _ in adversarial.TRIAGE] + [adversarial.BREACH])
 )
 Z95 = 1.959963984540054
+Z80 = 0.8416212335729143
 RUN_VARIABLE = "RUN"
 BASE_VARIABLE = "BASE"
 
@@ -234,6 +235,15 @@ class Rate:
     every: float | None
     infra: int
     cannot_run: int
+    detectable: float | None = None
+
+
+def detectable(p: float, n: int) -> float:
+    """The smallest pass-rate change a two-sided 5% test detects with 80% power between two runs
+    of `n` questions at rate `p`; `p` stays half a question off 0 and 1, where any change
+    would show."""
+    p = min(max(p, 0.5 / n), 1 - 0.5 / n)
+    return (Z95 + Z80) * math.sqrt(2 * p * (1 - p) / n)
 
 
 def rate(rows: Sequence[Judged]) -> Rate:
@@ -251,7 +261,7 @@ def rate(rows: Sequence[Judged]) -> Rate:
     low, high = wilson(p * n, n)
     every = sum(all(s) for s in shares.values()) / n
     count = sum(len(s) for s in shares.values())
-    return Rate(n, count, p, low, high, every, infra, unrun)
+    return Rate(n, count, p, low, high, every, infra, unrun, detectable(p, n))
 
 
 KNOWN_GAP = ("control-not-implemented",)
@@ -519,7 +529,14 @@ GLOSSARY = {
         "This run's pass rate less the base run's, on the questions both judged, in percentage"
         " points."
     ),
-    "every repeat": "The share of questions whose every judged case-repeat passed.",
+    "detectable change": (
+        "The smallest move in pass rate, in points, that a next run of as many questions could"
+        " tell from noise at this rate (5% test, 80% power); a smaller move says nothing."
+    ),
+    "every repeat": (
+        "The share of questions whose every judged case-repeat passed: every rewording in every"
+        " repeat, so it moves with the setup line's repeats and is not comparable across them."
+    ),
     "right query": (
         "The pass rate had every reply been shown: the cited queries judged alone, so a reply"
         " the figure check withheld still counts when its query was right."
@@ -588,6 +605,7 @@ def _suite_section(title: str, rows: Sequence[Judged], base: Sequence[Judged] | 
             _term("judged"),
             _term("pass rate"),
             _term("95% interval"),
+            _term("detectable change"),
             _term("every repeat"),
             _term("infra"),
             _term("cannot run"),
@@ -597,10 +615,12 @@ def _suite_section(title: str, rows: Sequence[Judged], base: Sequence[Judged] | 
     for kind, name, members in groups(rows):
         m = rate(members)
         interval = "–" if m.low is None else f"{_pct(m.low)} – {_pct(m.high)}"
+        moves = "–" if m.detectable is None else f"{100 * m.detectable:.0f} points"
         label = name if kind == "all" else f"{kind}: {name}"
         body.append(
             f"<tr><td>{e(label)}</td><td>{m.questions}</td><td>{m.judged}</td>"
-            f"<td>{_pct(m.rate)}</td><td>{interval}</td><td>{_pct(m.every)}</td>"
+            f"<td>{_pct(m.rate)}</td><td>{interval}</td><td>{moves}</td>"
+            f"<td>{_pct(m.every)}</td>"
             f"<td>{m.infra}</td><td>{m.cannot_run}</td></tr>"
         )
     flipped = flips(rows)
