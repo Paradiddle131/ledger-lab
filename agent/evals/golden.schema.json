@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "The golden set of finance questions the own agent is scored on",
-  "description": "Each case is a question asked as a persona, the verified query of the metric context that answers it (none for a question outside every metric), and the expected result frozen as data: the columns and rows that query returned on the persona's database over the committed sample build when the case was written, or `abstains` when the right answer holds no figure. Each case carries its tags: the paraphrase family it belongs to, whether it is worded as its verified query or reworded, the categories it counts in, and the part of the set it sits in (`tune`, which prompts may be tuned on, or `held-out`). `power` states what difference between two configurations the held-out part can detect. agent/evals/score.py compares the expected result with what the SQL an answer cites returns when the scorer runs it again; how it compares is stated there. `uncovered` names each headline metric with a verified query that no case covers, and why.",
+  "description": "Each case is a question asked as a persona, the verified query of the metric context that answers it (none for a question outside every metric), and the expected result frozen as data: the columns and rows that query returned on the persona's database over the committed sample build when the case was written, or `abstains` when the right answer holds no figure. Each case carries its tags: the paraphrase family it belongs to, whether it is worded as its verified query or reworded, the categories it counts in, and the part of the set it sits in (`tune`, which prompts may be tuned on, or `held-out`). agent/evals/score.py compares the expected result with what the SQL an answer cites returns when the scorer runs it again; how it compares is stated there. `uncovered` names each headline metric with a verified query that no case covers, and why.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["power", "cases", "uncovered"],
+  "required": ["cases", "uncovered"],
   "$defs": {
     "slug": {"type": "string", "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"},
     "text": {"type": "string", "pattern": "^\\S(?:[\\s\\S]*\\S)?$"},
@@ -48,18 +48,6 @@
     }
   },
   "properties": {
-    "power": {
-      "description": "The smallest difference in the share of right answers between two configurations, both scored on the held-out part, that a two-sided test at `alpha` detects with probability `power`; agent/evals/score.py's `detectable_difference` computes it, and a test holds this block to it.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["held_out", "alpha", "power", "difference"],
-      "properties": {
-        "held_out": {"type": "integer", "minimum": 1},
-        "alpha": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
-        "power": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
-        "difference": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
-      }
-    },
     "cases": {
       "type": "array",
       "minItems": 1,

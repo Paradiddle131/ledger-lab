@@ -1,9 +1,9 @@
 # The release unit (operations/release.py): `python -m operations.release` prints the tree's digests.
-release: 6
+release: 7
 model: scripted
 golden_bar: 0.5
 components:
   prompts: 6671d5dd3b28d1ab74981822922f0c1a1007bbad8cf4675b9b4f4ee3329ed1d1  # pragma: allowlist secret
   tools: fb794c63ea4cde100493d25db933bb3eb249912eb96063977e39fa8057a26d77  # pragma: allowlist secret
   metrics: 39b832ac064256b3aa1f1381b11f78bbf1a76b4ea9a8ecdb6f093c164c2b2c1a  # pragma: allowlist secret
-  checks: e88a66744695e46a9de9b9b362283cea412fef83b071f8d9fd183bd7dae494f8  # pragma: allowlist secret
+  checks: a006e565b0b56cd763abedad4450c3df0f45e613a43fa198458e7950f95ec3ff  # pragma: allowlist secret

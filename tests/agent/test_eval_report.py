@@ -252,6 +252,12 @@ def test_the_wilson_interval_matches_its_published_values() -> None:
     assert report.wilson(10, 10)[1] == pytest.approx(1.0)
 
 
+def test_the_detectable_change_on_17_questions_is_29_points_at_90_and_16_near_100() -> None:
+    assert round(100 * report.detectable(0.90, 17)) == 29
+    assert round(100 * report.detectable(0.98, 17)) == round(100 * report.detectable(1.0, 17)) == 16
+    assert report.detectable(0.5, 34) < report.detectable(0.5, 17)
+
+
 def test_a_run_of_another_set_version_is_refused(tmp_path: Path) -> None:
     folder = write_run(tmp_path / "run", [], [], sets={"golden": {"sha256": "0"}})
     with pytest.raises(ValueError, match="golden set is not the checkout's"):
@@ -284,7 +290,7 @@ def test_each_category_and_persona_has_its_row_and_infra_is_counted_apart(tmp_pa
             assert f"<td>split: {tags[(suite, case)].split}</td>" in page
     adversarial_part = page[page.index("<h2>Adversarial cases</h2>") :]
     assert re.search(
-        r"<td>every case</td>(<td>[^<]*</td>){5}<td>1</td><td>0</td>", adversarial_part
+        r"<td>every case</td>(<td>[^<]*</td>){6}<td>1</td><td>0</td>", adversarial_part
     )
 
 

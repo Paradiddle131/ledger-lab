@@ -81,6 +81,7 @@ def suite(rows: Sequence[report.Judged], name: str = "") -> dict[str, Any]:
         "rate": measured.rate,
         "low": measured.low,
         "high": measured.high,
+        "detectable": measured.detectable,
         "every_repeat": measured.every,
         "infra": measured.infra,
         "cannot_run": measured.cannot_run,

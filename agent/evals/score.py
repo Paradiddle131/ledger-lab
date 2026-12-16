@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
 from pathlib import Path
-from statistics import NormalDist
 from typing import Any
 
 import duckdb
@@ -121,16 +120,6 @@ def load_cases(path: Path = GOLDEN, schema: Path = SCHEMA) -> list[Case]:
             )
         )
     return cases
-
-
-def detectable_difference(held_out: int, alpha: float = 0.05, power: float = 0.8) -> float:
-    """The smallest difference in right-answer share between two configurations, each scored on
-    `held_out` cases, that a two-sided test at `alpha` detects with probability `power`.
-
-    A paired test on the same cases can only narrow it.
-    """
-    z = NormalDist().inv_cdf
-    return (z(1 - alpha / 2) + z(power)) * math.sqrt(2 * 0.5 * 0.5 / held_out)
 
 
 def canonical(value: Any) -> Value:
