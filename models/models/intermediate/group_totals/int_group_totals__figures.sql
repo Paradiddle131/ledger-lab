@@ -42,9 +42,7 @@ served as (
         is_repeat,
         true as has_figure,
         vendor_name as payee,
-        entity_id = 'uk-transport' and upper(trim(vendor_name)) in (
-            select own_bodies.supplier from {{ ref('uk_transport_own_bodies') }} as own_bodies
-        ) as is_in_group
+        {{ is_uk_in_group('entity_id', 'vendor_name') }} as is_in_group
     from {{ ref('payments') }}
 
     union all

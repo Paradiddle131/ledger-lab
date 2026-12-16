@@ -268,6 +268,23 @@ def test_the_real_landing_builds_the_group_totals(tmp_path: Path) -> None:
     assert gaps == LEFT_OUT
 
 
+OWN_BODIES = (
+    Path(__file__).parents[2] / "models/seeds/staging/uk_transport/uk_transport_own_bodies.csv"
+)
+
+
+@pytest.mark.landed
+def test_every_own_body_spelling_lands_in_clear() -> None:
+    """A spelling the landing hashes matches nothing, so the double count it names stays."""
+    supplier = duckdb.connect().execute(
+        "select distinct upper(trim(supplier)) from read_parquet(?)",
+        [str(landed_file("uk-transport-spend"))],
+    )
+    landed = {name for (name,) in supplier.fetchall()}
+    listed = {line.split(",")[0] for line in OWN_BODIES.read_text().splitlines()[1:]}
+    assert listed - landed == set()
+
+
 # The ECB's yearly averages of its daily reference rates, from its data API.
 ECB_ANNUAL = (
     "https://data-api.ecb.europa.eu/service/data/EXR/A.USD+GBP.EUR.SP00.A"

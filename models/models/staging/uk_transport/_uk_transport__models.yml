@@ -69,11 +69,11 @@ seeds:
 
   - name: uk_transport_own_bodies
     description: >
-      The supplier names under which the landed files pay one of the Department's own paying
-      bodies, upper-cased, each spelling the pinned files serve. Such a payment is mostly grant in
-      aid, which the body spends again in rows the lab also lands, so the group totals leave it out.
-      Names that only look alike stay out: Northern Ireland's Driver and Vehicle Agency and the
-      British Transport Police Federation pay nothing in these files.
+      The supplier names, upper-cased as landed, under which the files pay one of the Department's
+      own paying bodies. Such a payment is mostly grant in aid, which the body spends again in rows
+      the lab also lands, so the group totals leave it out. A spelling the landing hashes cannot be
+      matched and stays counted. Names that only look alike stay out: Northern Ireland's Driver and Vehicle Agency and
+      the British Transport Police Federation.
     columns:
       - name: supplier
         description: The supplier as served, upper-cased.
