@@ -11,9 +11,11 @@ import pytest
 from fences import blocks, unquote
 from fsspec.implementations.memory import MemoryFileSystem
 
-from agent import anchor
+from agent import anchor, audit_load
 from agent.evals import keep, runs, score
 from ingest.bucket import BucketError
+from ingest.load import LoadError
+from tests.agent.test_audit_load import Tables
 from tests.agent.test_eval_runs import GOLDEN_CASE, Down
 
 LAB = {"LEDGER_LAB_GCP_PROJECT": "the-lab-project"}
@@ -34,6 +36,13 @@ def emptied(fs: MemoryFileSystem) -> None:
     fs.store.clear()
     fs.pseudo_dirs.clear()
     fs.pseudo_dirs.append("")
+
+
+@pytest.fixture(autouse=True)
+def tables(monkeypatch: pytest.MonkeyPatch) -> Tables:
+    copy = Tables()
+    monkeypatch.setattr(audit_load, "BigQuery", lambda env: copy)
+    return copy
 
 
 @pytest.fixture
@@ -192,13 +201,16 @@ def test_a_run_outside_the_labs_own_environment_makes_no_client(
 
 
 def test_a_run_in_the_labs_own_environment_is_kept_and_says_so(
-    warehouse: Path, tmp_path: Path, memory: MemoryFileSystem
+    warehouse: Path, tmp_path: Path, memory: MemoryFileSystem, tables: Tables
 ) -> None:
     run, text, code = runs.run_evals(tmp_path, warehouse, LAB, GOLDEN_CASE)
     assert code == 0
     assert f"kept in the eval runs bucket as {run.id}.tar.gz" in text
     assert f"audit heads anchored as {run.id}/" in text
     assert anchor.verify(run.path, LAB)
+    copied = [{**r, "at": audit_load.micros(r["at"])} for r in tables.rows[audit_load.RECORDS]]
+    assert copied, "an anchored run is copied to audit_log"
+    assert audit_load.tampered(copied, anchor.heads(run.path)) == []
     back = keep.fetch(run.id, tmp_path / "back", LAB)
     assert (back / "verdicts.jsonl").read_text() == (run.path / "verdicts.jsonl").read_text()
 
@@ -211,6 +223,19 @@ def test_a_refused_copy_is_reported_and_exits_two(
     _, text, code = runs.run_evals(tmp_path, warehouse, LAB, GOLDEN_CASE)
     assert code == 2
     assert "not kept in the eval runs bucket: cannot upload" in text
+
+
+def test_a_refused_copy_to_audit_log_is_reported_and_exits_two(
+    warehouse: Path, tmp_path: Path, memory: MemoryFileSystem, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Refused(Tables):
+        def append(self, table: str, rows: object) -> None:
+            raise LoadError("load audit_log.records failed")
+
+    monkeypatch.setattr(audit_load, "BigQuery", lambda env: Refused())
+    _, text, code = runs.run_evals(tmp_path, warehouse, LAB, GOLDEN_CASE)
+    assert code == 2
+    assert "not copied to audit_log: load audit_log.records failed" in text
 
 
 def test_a_run_stopped_at_a_spent_quota_is_kept_and_still_exits_three(
