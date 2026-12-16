@@ -129,7 +129,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: [repeat, outside-calendars, no-outturn, no-rate]
+                values: [repeat, in-group, outside-calendars, no-outturn, no-rate]
       - name: figures
         description: How many figures the rule leaves out.
         data_tests:

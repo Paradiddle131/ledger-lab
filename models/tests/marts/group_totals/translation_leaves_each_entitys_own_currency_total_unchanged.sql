@@ -33,7 +33,9 @@ figures as (
             payments.payment_date is null
             and payments.entity_id = years.entity_id
             and payments.fiscal_year = years.fiscal_year
-    where not payments.is_repeat
+    where
+        not payments.is_repeat
+        and not {{ is_uk_in_group('payments.entity_id', 'payments.vendor_name') }}
 
     union all
 
