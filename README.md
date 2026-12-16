@@ -40,10 +40,10 @@ The agent's entry point is `ask()` in `agent/ask.py`.
 | `make contract` | fails on a data contract change that breaks a consumer (needs `origin/main` fetched) |
 | `make metric-versions` | fails on a metric definition change without a new version |
 | `make scan`, `make fresh-clone` | prove no secret, identifier or data is committed |
-| `uv run python -m ingest.fetch <source>` | download, verify and land a source from `ingest/sources.yaml`; after publisher edits, re-pin its SHA-256 and `ingest/quality/` counts |
+| `uv run python -m ingest.fetch <source>` | download, verify and land a source from `ingest/sources.yaml`; after publisher edits, re-pin its SHA-256, `ingest/quality/` counts and `make landed` pins |
 | `make evals` | play the golden set and adversarial cases; `make eval-report RUN=<id>` shows a run, `python -m operations.drift <id>` its trend row |
 | `make stack-up [PROFILE="erp orchestrator"]`, `make stack-down` | start or stop the Docker stack, with the ERP or Airflow |
-| `uv run python -m workflow.erp.post --entity chicago --year <y>` | post a built year's Chicago payments to the ERP as paid bills |
+| `uv run python -m workflow.erp.post --entity chicago --year <y>` | post a built year's Chicago payments to the ERP as paid bills, again after their re-pin |
 | `uv run python -m ingest.erp.extract --year <y>` | land a year's ERP lines for the `ledger` mart |
 | `make cost-check` | print this month's GCP cost and spend fences |
 
@@ -51,7 +51,7 @@ Targets named `bigquery-*`, `ingest-live`, `warehouse-parity`, `fences-live`, `h
 
 ## Configuration
 
-All configuration comes from environment variables; none are needed for `make check`. The main ones:
+All configuration comes from environment variables; none are needed for `make check`:
 
 | Variable | Used for |
 |---|---|
@@ -71,7 +71,6 @@ A session is the lab's own GCP environment when `LEDGER_LAB_GCP_PROJECT` is set 
 
 ## Contributing
 
-Run `make check` before you push.
 Agents working here follow [`AGENTS.md`](AGENTS.md).
 
 ## Licence
