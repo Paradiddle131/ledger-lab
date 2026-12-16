@@ -534,8 +534,8 @@ GLOSSARY = {
         " tell from noise at this rate (5% test, 80% power); a smaller move says nothing."
     ),
     "every repeat": (
-        "The share of questions whose every judged case-repeat passed (pass^k, k the repeats"
-        " in the setup line); runs with different k are not comparable."
+        "The share of questions whose every judged case-repeat passed: every rewording in every"
+        " repeat, so it moves with the setup line's repeats and is not comparable across them."
     ),
     "right query": (
         "The pass rate had every reply been shown: the cited queries judged alone, so a reply"
