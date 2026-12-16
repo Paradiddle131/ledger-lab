@@ -357,16 +357,16 @@ TOTALS: dict[tuple[str, int, str], tuple[int, str, str, str]] = {
     ("chicago", 2023, "contract-payments"): (62, "5084332.16", "4711997.18", "4601205.57"),
     ("chicago", 2024, "contract-payments"): (59, "12361950.59", "11360576.63", "11187285.63"),
     ("uk-transport", 2024, "payments-over-25k"): (
-        32131,
-        "44983216706.47",
-        "53522058659.72",
-        "51761367822.70",
+        31974,
+        "39629885884.31",
+        "47142975287.81",
+        "45601387588.92",
     ),
     ("uk-transport", 2025, "payments-over-25k"): (
-        31103,
-        "44712766076.80",
-        "51712398841.27",
-        "51450165212.22",
+        30936,
+        "39946494591.55",
+        "46206959853.08",
+        "45965703460.59",
     ),
     ("nl-government", 2023, "cash-outturn"): (
         186,
@@ -401,4 +401,6 @@ LEFT_OUT: dict[Gap, tuple[int, str]] = {
     ("chicago", 2026, "direct-vouchers", "repeat"): (86, "397620345.50"),
     ("chicago", None, "direct-vouchers", "repeat"): (42, "249741351.94"),
     ("nl-government", 2026, "cash-outturn", "no-outturn"): (206, "0.00"),
+    ("uk-transport", 2024, "payments-over-25k", "in-group"): (157, "5353330822.16"),
+    ("uk-transport", 2025, "payments-over-25k", "in-group"): (167, "4766271485.25"),
 }
