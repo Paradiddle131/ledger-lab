@@ -409,8 +409,8 @@ def test_the_real_landing_builds_the_payments_mart(tmp_path: Path) -> None:
         "contract rows": 188_665,
         "revisions": 188_624,
         "contracts": 90_319,
-        "payment rows": 475_150,
-        "mart rows": 475_150,
+        "payment rows": 474_939,
+        "mart rows": 474_939,
     }
     join = dict(
         query(
@@ -421,7 +421,7 @@ def test_the_real_landing_builds_the_payments_mart(tmp_path: Path) -> None:
         )
     )
     print("payments by contract join:", join)
-    assert join == {"found": 242_201, "not found": 452, "direct voucher": 232_497}
+    assert join == {"found": 242_058, "not found": 452, "direct voucher": 232_429}
     dating = dict(
         query(
             build,
@@ -433,11 +433,11 @@ def test_the_real_landing_builds_the_payments_mart(tmp_path: Path) -> None:
     )
     print("payments by dating:", dating)
     assert dating == {
-        "dated": 306_986,
-        "dated, no fiscal year": 51_645,
-        "rolled up": 9_230,
-        "rolled up, no fiscal year": 77_726,
-        "2002 row, no fiscal year": 29_563,
+        "dated": 306_816,
+        "dated, no fiscal year": 51_644,
+        "rolled up": 9_222,
+        "rolled up, no fiscal year": 77_718,
+        "2002 row, no fiscal year": 29_539,
     }
     exact = query(
         build,
@@ -481,7 +481,7 @@ def test_the_real_landing_builds_the_payments_mart(tmp_path: Path) -> None:
         ("without_department", False): (3_869, Decimal("148723005.74")),
         ("without_department", True): (3_430, Decimal("2005550237.83")),
         ("without_department_other_name", False): (1_444, Decimal("398837205.25")),
-        ("without_department_other_name", True): (2_538, Decimal("2642748669.61")),
+        ("without_department_other_name", True): (2_514, Decimal("2639097810.86")),
         ("other_name_series", False): (125, Decimal("6414032.03")),
         ("other_name_series", True): (889, Decimal("1020889376.21")),
         ("rolled_up_itemised", True): (1, Decimal("426356.20")),
@@ -497,7 +497,7 @@ def test_the_real_landing_builds_the_payments_mart(tmp_path: Path) -> None:
         " from paid join int_chicago__contracts using (contract_number)",
     )
     print("contracts paid exactly their award (with repeats, without, twice):", paid_exactly)
-    assert paid_exactly == [(21_256, 22_093, 848)]
+    assert paid_exactly == [(21_266, 22_093, 838)]
     zero_and_negative = query(
         build,
         "with paid as (select contract_number, sum(amount) as paid from payments"

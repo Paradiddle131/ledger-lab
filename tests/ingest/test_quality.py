@@ -140,11 +140,10 @@ FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
         "articles_on_several_rows": 9,
         "doubly_encoded_name_rows": 10,
         "name_with_edge_space_rows": 5,
-        "zero_amounts": 43,
+        "zero_amounts": 42,
         "negative_amounts": 3,
         "moments_not_served": [
-            "2022 StandSBS, 2026 Realisatie, 2026 StandO1, 2027 Realisatie, 2027 StandO1,"
-            " 2027 StandO2, 2027 StandSBS"
+            "2022 StandSBS, 2026 Realisatie, 2027 Realisatie, 2027 StandO1, 2027 StandO2, 2027 StandSBS"
         ],
     },
     "sec-annual-filings": {

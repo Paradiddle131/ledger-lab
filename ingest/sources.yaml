@@ -17,14 +17,14 @@ sources:
       url: https://data.cityofchicago.org/resource/s4vu-giwb.csv?$limit=1000000
       order: {$order: "voucher_number, check_date, amount, contract_number, vendor_name, department_name"}
       cut_off: {$where: ":created_at <= '2026-10-31T23:59:59'"}
-    sha256: e8dc5e12c5630a9cc867647fba8f49bf1fc8bcf1e5257076ffb8f8559ca51b09  # pragma: allowlist secret
+    sha256: 04657d4ee720ad3fb8dfcce7bc41df495ac43fd8c6bd04fa7af10090d8de9931  # pragma: allowlist secret
     licence: https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html
     publisher: City of Chicago
     names_people: true
   # Amounts in thousands of euros; one file for every year, rewritten at each budget moment.
   nl-government-budget:
     url: https://www.rijksfinancien.nl/sites/default/files/bestanden/open_data/Begrotingsstaten_2013-2027.csv
-    sha256: 3a3bd560e73f7c2ec8f93f18652f2caf4af2cd38d3688e5462be76383001a302  # pragma: allowlist secret
+    sha256: 0f418db4d37862f87a6158d0f0a1328384b89fa5f97e758e0185bdf7e518186d  # pragma: allowlist secret
     licence: https://creativecommons.org/publicdomain/zero/1.0/
     publisher: Ministerie van Financiën
     names_people: false

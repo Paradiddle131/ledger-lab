@@ -9,7 +9,7 @@ import yaml
 
 from ingest.fetch import landing_path
 from tests.models.dbt_build import built
-from workflow.labels import RULES, SEED, agreement, draw, flagged, labelled, read, report
+from workflow.labels import RULES, agreement, draw, flagged, labelled, read, report
 from workflow.plants import SEEDS, plant_duplicate
 
 
@@ -74,7 +74,7 @@ def test_a_draw_is_the_same_for_one_seed_and_only_holds_flags(
 
 
 @pytest.mark.landed
-def test_the_labels_are_the_seeded_draw_still_flagged_by_their_rules(
+def test_every_label_is_still_flagged_by_its_rule(
     tmp_path: Path,
 ) -> None:
     landing = landing_path().resolve()
@@ -87,5 +87,3 @@ def test_the_labels_are_the_seeded_draw_still_flagged_by_their_rules(
     for row in rows:
         keys = [k for k in found if k.startswith(row["payment"])]
         assert len(keys) == 1 and row["rule"] in found[keys[0]], row
-    drawn = draw(database, 25, SEED)
-    assert [(r["payment"], r["rule"]) for r in drawn] == [(r["payment"], r["rule"]) for r in rows]

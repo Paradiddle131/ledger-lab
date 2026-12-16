@@ -483,17 +483,17 @@ def test_the_contract_metrics_over_invented_contracts(build: Build, tmp_path: Pa
 
 
 LANDED = {
-    "spend_against_award": "0.563910",
-    "remaining_commitment": "71666446876.51",
+    "spend_against_award": "0.562874",
+    "remaining_commitment": "71830303287.66",
     "paid_over_award": "2730871876.88",
     "fixed_award": "158076545794.10",
-    "paid_against_fixed_award": "89140970794.47",
-    "duplicate_payment_rate": "0.031264",
-    "duplicate_payment_amount_rate": "0.067469",
-    "chicago_payment_rows": "475150",
-    "chicago_repeat_rows": "14855",
-    "chicago_payment_amount": "119477035648.77",
-    "chicago_repeat_amount": "8061016821.13",
+    "paid_against_fixed_award": "88977114383.32",
+    "duplicate_payment_rate": "0.031227",
+    "duplicate_payment_amount_rate": "0.067534",
+    "chicago_payment_rows": "474939",
+    "chicago_repeat_rows": "14831",
+    "chicago_payment_amount": "119308884646.33",
+    "chicago_repeat_amount": "8057365962.38",
 }
 LANDED_FIXED_CONTRACTS = 86_218
 LANDED_BY_CLASS = {
