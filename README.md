@@ -20,7 +20,7 @@ uv sync           # pinned Python and tools
 make check        # lint, types, tests, repository checks: all offline
 ```
 
-Everything builds and tests locally on DuckDB. Nothing needs a cloud account until you work on the GCP parts.
+Everything builds and tests locally on DuckDB.
 
 Build the models from the committed sample rows, then play the agent's evals with its scripted model:
 
@@ -40,7 +40,7 @@ The agent's entry point is `ask()` in `agent/ask.py`.
 | `make contract` | fails on a data contract change that breaks a consumer (needs `origin/main` fetched) |
 | `make metric-versions` | fails on a metric definition change without a new version |
 | `make scan`, `make fresh-clone` | prove no secret, identifier or data is committed |
-| `uv run python -m ingest.fetch <source>` | download, verify and land one source from `ingest/sources.yaml` |
+| `uv run python -m ingest.fetch <source>` | download, verify and land a source from `ingest/sources.yaml`; after publisher edits, re-pin its SHA-256 and `ingest/quality/` counts |
 | `make evals` | play the golden set and adversarial cases; `make eval-report RUN=<id>` shows a run, `python -m operations.drift <id>` its trend row |
 | `make stack-up [PROFILE="erp orchestrator"]`, `make stack-down` | start or stop the Docker stack, with the ERP or Airflow |
 | `uv run python -m workflow.erp.post --entity chicago --year <y>` | post a built year's Chicago payments to the ERP as paid bills |
