@@ -502,17 +502,17 @@ LANDED_BY_CLASS = {
     "paid_under_two_names": ("15099873.07", "0.00"),
     "reduced_after_payment": ("2327908.21", "0.00"),
     "unexplained": ("2357931954.90", "0.00"),
-    "unpaid": ("0.00", "19785685306.90"),
-    "unspent": ("0.00", "51880761499.15"),
+    "unpaid": ("0.00", "19988700056.50"),
+    "unspent": ("0.00", "51841603160.70"),
 }
-LANDED_LIVE = "28608037870.85"
+LANDED_LIVE = "28771809850.0"
 LANDED_NO_END = "10987756210.22"
 LANDED_BY_BASIS = {
     "cash-outturn": "1157995830000.0",
-    "contract-payments": "9108650910.53",
-    "direct-vouchers": "14628240140.12",
+    "contract-payments": "9055668525.04",
+    "direct-vouchers": "14627682463.63",
     "payments-over-25k": "103211533034.92",
-    "payments-year-rollup": "9189666766.57",
+    "payments-year-rollup": "9133876665.31",
 }
 LANDED_BY_ENTITY = {
     "chicago": None,
