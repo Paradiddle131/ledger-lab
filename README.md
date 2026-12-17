@@ -3,6 +3,8 @@
 A finance data platform built on real public books.
 It lands public spending records from three governments, models them into governed data products and metrics, gives each persona only the access a test can prove, and puts an AI data agent in front of them that cites every figure it gives.
 
+<img width="1600" alt="ledger-lab architecture" src="docs/architecture.svg">
+
 Read [`ARCHITECTURE.md`](ARCHITECTURE.md) for how the parts fit together.
 
 ## What it is for, and what it is not
