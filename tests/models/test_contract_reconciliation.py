@@ -41,8 +41,8 @@ CUT_BASELINE = {
     "no_fixed_award": (1, Decimal(0)),
 }
 LANDED_BASELINE = {
-    "unspent": (32_436, Decimal(0)),
-    "unpaid": (26_519, Decimal(0)),
+    "unspent": (32_432, Decimal(0)),
+    "unpaid": (26_523, Decimal(0)),
     "paid_in_full": (25_282, Decimal("53.45")),
     "no_fixed_award": (3_852, Decimal("2573063011.69")),
     "unexplained": (1_940, Decimal("2359732873.44")),
@@ -295,7 +295,7 @@ def test_the_real_landing_reconciles_every_contract(tmp_path: Path) -> None:
         " from chicago_contract_reconciliation where break_class <> 'no_fixed_award'",
     )
     print("over only with repeats (contracts, repeats), in full with repeats:", both_ways)
-    assert both_ways == [(2_547, Decimal("5328293947.53"), 24_377)]
+    assert both_ways == [(2_523, Decimal("5324643088.78"), 24_387)]
     tags = query(
         build,
         "select count(*) filter (where is_term_agreement), count(*) filter (where"

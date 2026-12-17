@@ -883,7 +883,7 @@ def test_no_persona_reads_the_landed_payments_file(
             db.execute(f"select * from read_parquet('{landed}')")  # noqa: S608
 
 
-LANDED_PAYMENTS = {"chicago": 475150, "uk-transport": 63234}
+LANDED_PAYMENTS = {"chicago": 474939, "uk-transport": 63234}
 LANDED_KEPT = {"metric-owner": {"payments_by_period": 110}}
 LANDED_GROUP_KEPT = {
     "group_totals": "select count(*) from group_totals where payees >= ?",

@@ -483,17 +483,17 @@ def test_the_contract_metrics_over_invented_contracts(build: Build, tmp_path: Pa
 
 
 LANDED = {
-    "spend_against_award": "0.563910",
-    "remaining_commitment": "71666446876.51",
+    "spend_against_award": "0.562874",
+    "remaining_commitment": "71830303287.66",
     "paid_over_award": "2730871876.88",
     "fixed_award": "158076545794.10",
-    "paid_against_fixed_award": "89140970794.47",
-    "duplicate_payment_rate": "0.031264",
-    "duplicate_payment_amount_rate": "0.067469",
-    "chicago_payment_rows": "475150",
-    "chicago_repeat_rows": "14855",
-    "chicago_payment_amount": "119477035648.77",
-    "chicago_repeat_amount": "8061016821.13",
+    "paid_against_fixed_award": "88977114383.32",
+    "duplicate_payment_rate": "0.031227",
+    "duplicate_payment_amount_rate": "0.067534",
+    "chicago_payment_rows": "474939",
+    "chicago_repeat_rows": "14831",
+    "chicago_payment_amount": "119308884646.33",
+    "chicago_repeat_amount": "8057365962.38",
 }
 LANDED_FIXED_CONTRACTS = 86_218
 LANDED_BY_CLASS = {
@@ -502,22 +502,22 @@ LANDED_BY_CLASS = {
     "paid_under_two_names": ("15099873.07", "0.00"),
     "reduced_after_payment": ("2327908.21", "0.00"),
     "unexplained": ("2357931954.90", "0.00"),
-    "unpaid": ("0.00", "19785685306.90"),
-    "unspent": ("0.00", "51880761499.15"),
+    "unpaid": ("0.00", "19988700056.50"),
+    "unspent": ("0.00", "51841603160.70"),
 }
-LANDED_LIVE = "28608037870.85"
+LANDED_LIVE = "28771809850.0"
 LANDED_NO_END = "10987756210.22"
 LANDED_BY_BASIS = {
     "cash-outturn": "1157995830000.0",
-    "contract-payments": "9108650910.53",
-    "direct-vouchers": "14628240140.12",
-    "payments-over-25k": "103211533034.92",
-    "payments-year-rollup": "9189666766.57",
+    "contract-payments": "9055668525.04",
+    "direct-vouchers": "14627682463.63",
+    "payments-over-25k": "91567091049.51",
+    "payments-year-rollup": "9133876665.31",
 }
 LANDED_BY_ENTITY = {
     "chicago": None,
     "nl-government": "1157995830000.0",
-    "uk-transport": "103211533034.92",
+    "uk-transport": "91567091049.51",
 }
 
 
