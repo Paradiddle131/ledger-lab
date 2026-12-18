@@ -1,5 +1,6 @@
 # Audit log heads, one object per eval run (`agent/anchor.py`). The agent's two grants hold no
-# delete, so it can neither overwrite nor remove a head.
+# delete, so it can neither overwrite nor remove a head. Retention stays unlocked: a lock can never
+# be undone, and in a lab it would only stop the owner changing the policy.
 resource "google_storage_bucket" "audit_heads" {
   name                        = "${var.project}-audit-heads"
   location                    = var.region
@@ -13,7 +14,6 @@ resource "google_storage_bucket" "audit_heads" {
 
   retention_policy {
     retention_period = 31536000
-    # Unlocked: a lock can never be undone, and in a lab it only stops the owner changing the policy.
     is_locked        = false
   }
 }
