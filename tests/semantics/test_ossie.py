@@ -1,7 +1,6 @@
-"""The committed Ossie model (`semantics/ossie/`) asked through MetricFlow beside dbt's manifest.
+"""Metrics and verified queries through the committed Ossie model and through dbt's own manifest.
 
-Each metric and verified query runs on the sample build from both. `GAPS` and `QUERY_GAPS` list
-what the way back from Ossie still loses; one that closes fails here, the switch trigger."""
+A closed gap fails here: it is the trigger for Ossie alone."""
 
 import json
 import subprocess
@@ -18,7 +17,6 @@ from tests.semantics.metric_cli import manifest, mf_query
 from tests.semantics.test_verified_queries import QUERIES
 
 KEPT_META = ("version", "owner", "term", "role")
-# What the way back loses, by metric and by verified query.
 GAPS = {"constant_currency_spend": "dropped"}
 QUERY_GAPS = {
     "duplicate-payment-rate-by-month": "the metric's Chicago filter comes back as a CASE inside the"
@@ -61,7 +59,6 @@ def numbers(build: Build, metric: str, query: Block | None = None) -> Counter[st
 
 
 def gaps(original: Build, trip: Build) -> dict[str, str]:
-    """Each metric whose Ossie copy is not the same, with what differs."""
     before = {m["name"]: m for m in manifest(original)["metrics"]}
     after = {m["name"]: m for m in manifest(trip)["metrics"]}
     found: dict[str, str] = {}
