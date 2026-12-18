@@ -1,7 +1,6 @@
 # Architecture
 
 ledger-lab turns real public spending records into governed data products, and puts an AI data agent in front of them that answers only what the asker may see.
-Decisions live on the tracker and in PRs.
 
 ## Data flow
 
@@ -85,6 +84,6 @@ Evals in `agent/evals/` play a golden set and adversarial cases through `agent/a
 
 ## Testing
 
-`make check` runs lint, types, the test suite and the repository checks, all offline.
+`make check` runs lint, types, the test suite and the repository checks, offline; CI (`.github/`) runs it on every PR.
 GCP tests run only through their `make` targets in the lab's own environment.
 `REVIEW.md` lists the sensitive areas, which keep every test.
