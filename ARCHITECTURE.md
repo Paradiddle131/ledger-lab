@@ -37,7 +37,7 @@ Reference data: ECB euro rates, the GLEIF register (organisations versus people)
 |---|---|---|
 | `ingest/` | fetch kit, per-source steps, person hashing, bucket landing and BigQuery loads | the session; Cloud Storage |
 | `models/` | dbt models, seeds, tests, data contracts (`models/contracts/`) | DuckDB locally, BigQuery in the lab project |
-| `semantics/` | MetricFlow metrics, glossary and verified queries, metric version gate | over the dbt build; the catalog glossary |
+| `semantics/` | metrics (MetricFlow, Ossie), glossary, verified queries, version gate | over the dbt build; the catalog glossary |
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation names no approver) | session and audit log; PostgreSQL and the ERP (Odoo) in the stack; a free model drafts accruals |

@@ -158,6 +158,28 @@ wheels = [
 ]
 
 [[package]]
+name = "apache-ossie"
+version = "0.3.0.dev0"
+source = { git = "https://github.com/apache/ossie-converters?subdirectory=ossie%2Fpython&rev=c3ede40bcb4bf2ab67fdce741733413aeec826db#c3ede40bcb4bf2ab67fdce741733413aeec826db" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pyyaml" },
+]
+
+[[package]]
+name = "apache-ossie-dbt"
+version = "0.2.0.dev0"
+source = { git = "https://github.com/apache/ossie-converters?subdirectory=dbt&rev=c3ede40bcb4bf2ab67fdce741733413aeec826db#c3ede40bcb4bf2ab67fdce741733413aeec826db" }
+dependencies = [
+    { name = "apache-ossie" },
+    { name = "jinja2" },
+    { name = "metricflow" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "sqlglot" },
+]
+
+[[package]]
 name = "atpublic"
 version = "9.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1584,6 +1606,7 @@ contract = [
     { name = "datacontract-cli", extra = ["duckdb"], marker = "extra == 'group-10-ledger-lab-contract'" },
 ]
 dev = [
+    { name = "apache-ossie-dbt" },
     { name = "cryptography" },
     { name = "datacontract-cli" },
     { name = "dbt-core" },
@@ -1621,6 +1644,7 @@ requires-dist = [
 bigquery = [{ name = "dbt-bigquery", specifier = "==1.12.3" }]
 contract = [{ name = "datacontract-cli", extras = ["duckdb"], specifier = "==1.2.9" }]
 dev = [
+    { name = "apache-ossie-dbt", git = "https://github.com/apache/ossie-converters?subdirectory=dbt&rev=c3ede40bcb4bf2ab67fdce741733413aeec826db" },
     { name = "cryptography", specifier = "==50.0.2" },
     { name = "datacontract-cli", specifier = "==1.2.9" },
     { name = "dbt-core", specifier = "==1.12.7" },
