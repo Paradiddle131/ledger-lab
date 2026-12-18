@@ -74,8 +74,8 @@ def parsed(repo: Path) -> Block:
 
 
 def ossie(manifest: Block) -> tuple[str, list[str]]:
-    """The manifest as an Ossie model, and the converter's issues as `<metric>: <issue>`."""
-    # dbt lists models in the order the file system walks them, which differs between machines.
+    """The Ossie model and the converter's issues, as `<metric>: <issue>`."""
+    # dbt keeps the file system's order, which differs by machine.
     ordered = manifest | {
         k: sorted(manifest.get(k) or [], key=lambda x: x["name"])
         for k in ("semantic_models", "metrics")
