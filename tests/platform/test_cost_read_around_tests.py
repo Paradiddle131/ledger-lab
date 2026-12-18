@@ -343,6 +343,7 @@ def defined_variables() -> list[str]:
 
 
 BARE = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
+MAKE_FLAGS = {"MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS"}
 
 
 def undefined_warnings(target: str) -> set[str]:
@@ -355,7 +356,8 @@ def test_no_make_variable_rewrites_the_test_recipe_and_it_runs_python_with_e() -
     names = defined_variables()
     assert names, "no Makefile variable found"
     assert dry_run("test", *(f"{name}=injected" for name in names)) == plain
-    injected = {k: "injected" for k in os.environ} | {"PATH": BARE["PATH"]}
+    # make's own flags variables pass through: a junk value there is a usage error, not a rewrite.
+    injected = {k: "injected" for k in os.environ if k not in MAKE_FLAGS} | {"PATH": BARE["PATH"]}
     assert dry_run("test", env=injected | {"HOME": "/injected"}) == plain
     assert undefined_warnings("test") == undefined_warnings("sync")
     for override in ("SHELL=/bin/bash", ".SHELLFLAGS=-xc"):
