@@ -1,8 +1,4 @@
-"""Read the OKF bundle, `semantics/okf/`: glossary terms, verified queries and the model's pin.
-
-A term is `terms/<id>.md`, a verified query `computations/<id>.md` (an OKF Attested Computation),
-and `model.md` pins the Ossie model by its sha256. Each reader returns the records the export and
-the tests check against their schemas."""
+"""Read the OKF bundle, `semantics/okf/`, into the glossary and verified-query records."""
 
 import hashlib
 import re
@@ -22,11 +18,10 @@ PIN = re.compile(r"^semantic_model_version: .*$", re.MULTILINE)
 
 
 class BundleError(Exception):
-    """Raised when a concept breaks the bundle's layout; the message names the file."""
+    """A concept breaks the bundle's layout; the message names the file."""
 
 
 def concept(path: Path) -> tuple[Block, str]:
-    """A concept's frontmatter and body."""
     text = path.read_text()
     parts = text.split("---\n", 2)
     if len(parts) != 3 or parts[0]:
@@ -73,7 +68,6 @@ def version(model: str) -> str:
 
 
 def stale_pin(repo: Path, model: str) -> str | None:
-    """What is wrong when `model.md` pins another model than `model`'s text, else None."""
     pinned = concept(repo / MODEL)[0].get("semantic_model_version")
     return None if pinned == version(model) else f"{MODEL} pins another model ({pinned})"
 

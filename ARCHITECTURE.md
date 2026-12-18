@@ -14,7 +14,7 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
 1. **Ingest.** `ingest/fetch.py` downloads each `ingest/sources.yaml` source, checks its pinned SHA-256, runs its step (reshape, hash people's names) and lands a file.
 2. **Load.** `ingest/load.py` loads the landing bucket's files into BigQuery's `landed` dataset.
 3. **Model.** dbt in `models/` builds staging, intermediate, reference and mart layers. Marts are the data products: `payments`, `ledger`, `group_totals`, `budget_against_outturn`.
-4. **Govern.** `semantics/` defines the finance metrics (MetricFlow), glossary and verified queries. `access/` compiles who may read what.
+4. **Govern.** `semantics/` defines finance metrics (MetricFlow), glossary and verified queries. `access/` compiles who may read what.
 5. **Answer.** `agent/` takes a question from a persona, runs governed metric queries as that persona, and cites every figure it answers with.
 
 Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`); the GCP catalog's own lineage and quality scans cost money.
