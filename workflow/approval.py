@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import rfc8785
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from workflow.dsse import Unopened, opened, seal
@@ -28,7 +29,7 @@ class Decision:
     approved: bool
     at: str = ""
     seen: str = ""
-    signature: dict[str, Any] = field(default_factory=dict)
+    signature: dict[str, Any] | str = field(default_factory=dict)
 
 
 def seen(proposal: Mapping[str, Any]) -> str:
@@ -61,11 +62,19 @@ def verify(
         raise Refused("the requester cannot decide their own proposal")
     if not decision.approved:
         return
-    try:
-        payload = opened(approvers[decision.approver], decision.signature, PAYLOAD_TYPE)
-    except Unopened as e:
-        raise Refused(f"the approval's signature does not match: {e}") from None
-    if payload != _signed(decision.approver, decision.at, decision.seen):
+    signed = _signed(decision.approver, decision.at, decision.seen)
+    if isinstance(decision.signature, str):  # raw hex, in logs written before envelopes
+        try:
+            approvers[decision.approver].verify(bytes.fromhex(decision.signature), signed)
+        except (InvalidSignature, ValueError):
+            raise Refused("the approval's signature does not match") from None
+        payload = signed
+    else:
+        try:
+            payload = opened(approvers[decision.approver], decision.signature, PAYLOAD_TYPE)
+        except Unopened as e:
+            raise Refused(f"the approval's signature does not match: {e}") from None
+    if payload != signed:
         raise Refused("the approval's signature does not match its approver, time or proposal")
     if decision.seen != seen(proposal):
         raise Refused("the proposal changed after it was approved")

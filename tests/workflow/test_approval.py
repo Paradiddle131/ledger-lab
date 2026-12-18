@@ -11,7 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from access import signoff
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
-from workflow.approval import PAYLOAD_TYPE, Decision, Refused, sign
+from workflow.approval import PAYLOAD_TYPE, Decision, Refused, _signed, seen, sign, verify
 from workflow.dsse import seal
 from workflow.engine import Workflow
 
@@ -68,6 +68,7 @@ def pae(payload_type: str, payload: bytes) -> bytes:
 
 def test_an_approval_is_a_dsse_envelope_any_verifier_reads() -> None:
     envelope = sign(KEY, "approver", ACCRUAL).signature
+    assert isinstance(envelope, dict)
     payload = base64.b64decode(envelope["payload"])
     (signature,) = envelope["signatures"]
     KEY.public_key().verify(base64.b64decode(signature["sig"]), pae(PAYLOAD_TYPE, payload))
@@ -77,7 +78,18 @@ def test_an_approval_is_a_dsse_envelope_any_verifier_reads() -> None:
 
 def test_another_kind_of_signed_record_is_refused_as_an_approval(workflow: Workflow) -> None:
     approval = sign(KEY, "approver", ACCRUAL)
+    assert isinstance(approval.signature, dict)
     other = seal(KEY, signoff.PAYLOAD_TYPE, base64.b64decode(approval.signature["payload"]))
     run = workflow.propose(ACCRUAL)
     with pytest.raises(Refused, match="not a 'application/vnd.ledger-lab.approval"):
         workflow.decide(run, replace(approval, signature=other))
+
+
+def test_an_approval_signed_before_envelopes_still_verifies_and_a_changed_one_does_not() -> None:
+    at, proposal = "2026-12-01T00:00:00.000000Z", seen(ACCRUAL)
+    old = Decision(
+        "approver", True, at, proposal, KEY.sign(_signed("approver", at, proposal)).hex()
+    )
+    verify(APPROVERS, old, ACCRUAL)
+    with pytest.raises(Refused, match="signature does not match"):
+        verify(APPROVERS, replace(old, at="2026-12-02T00:00:00.000000Z"), ACCRUAL)

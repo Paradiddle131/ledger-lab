@@ -1,7 +1,4 @@
-"""Signed records as DSSE envelopes (Ed25519), the format in-toto and Sigstore tools verify.
-
-`seal` signs a payload under its type; `opened` returns the payload only when the envelope is
-signed by the key and carries that type, so a record of one kind never passes as another."""
+"""DSSE envelopes (Ed25519); `opened` refuses another key or payload type."""
 
 import copy
 from typing import Any
