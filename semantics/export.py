@@ -1,9 +1,12 @@
-"""Write the metric context, `semantics/context.json`, that the agent and catalog read.
+"""Write the metric context, `semantics/context.json`, that the agent and catalog read, and the
+metrics as an Apache Ossie model, `semantics/ossie/ledger_lab.ossie.yaml`.
 
-The metrics come from dbt's parse of the tree, as the metric-versions gate reads it. The
-glossary and verified queries come from their YAML files, each checked against its schema."""
+The metrics come from dbt's parse of the tree, as the metric-versions gate reads it, and Apache's
+dbt converter turns that parse into Ossie. The glossary and verified queries come from their YAML
+files, each checked against its schema."""
 
 import json
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -16,6 +19,8 @@ from semantics import versions
 
 REPO = Path(__file__).resolve().parents[1]
 CONTEXT = Path("semantics") / "context.json"
+OSSIE = Path("semantics") / "ossie" / "ledger_lab.ossie.yaml"
+CONVERTER = Path(sys.executable).with_name("ossie-dbt")
 GLOSSARY = Path("semantics") / "glossary"
 VERIFIED = Path("semantics") / "verified_queries"
 META = ("version", "owner", "term", "role")
@@ -52,8 +57,8 @@ def checked(repo: Path, stem: Path) -> Block:
     return doc
 
 
-def parsed_metrics(repo: Path) -> list[Block]:
-    """The metrics dbt's parse of the tree writes to its semantic manifest."""
+def parsed(repo: Path) -> tuple[list[Block], str]:
+    """The metrics in dbt's semantic manifest of the tree, and their Ossie model."""
     with tempfile.TemporaryDirectory(prefix="metric-context-") as scratch:
         tree = Path(scratch) / "tree"
         tree.mkdir()
@@ -62,7 +67,13 @@ def parsed_metrics(repo: Path) -> list[Block]:
             manifest, _ = versions.parse(tree, Path(scratch), "working")
         except versions.Unreadable as e:
             raise ExportError(f"the metrics cannot be read: {e}") from e
-    return manifest.get("metrics") or []
+        model = Path(scratch) / "model.ossie.yaml"
+        source = Path(scratch) / "target" / "semantic_manifest.json"
+        command = [str(CONVERTER), "msi-to-ossie", "-i", str(source), "-o", str(model)]
+        done = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
+        if done.returncode != 0:
+            raise ExportError(f"the Ossie converter refused the metrics: {done.stderr.strip()}")
+        return manifest.get("metrics") or [], model.read_text()
 
 
 def build(metrics: list[Block], glossary: Block, verified: Block) -> Block:
@@ -107,7 +118,7 @@ def context(repo: Path = REPO) -> Block:
     """The tree's metric context, as built from the parse."""
     glossary = checked(repo, GLOSSARY)
     verified = checked(repo, VERIFIED)
-    return build(parsed_metrics(repo), glossary, verified)
+    return build(parsed(repo)[0], glossary, verified)
 
 
 def render(found: Block) -> str:
@@ -149,14 +160,17 @@ def main(argv: list[str], repo: Path = REPO) -> int:
         print("usage: python -m semantics.export [--check]", file=sys.stderr)
         return 2
     try:
-        fresh = context(repo)
+        metrics, model = parsed(repo)
+        fresh = build(metrics, checked(repo, GLOSSARY), checked(repo, VERIFIED))
     except ExportError as e:
         print(f"metric context: {e}", file=sys.stderr)
         return 1
-    target = repo / CONTEXT
+    target, ossie = repo / CONTEXT, repo / OSSIE
     if argv == ["--check"]:
         committed = target.read_text() if target.is_file() else None
         found = differences(committed, fresh)
+        if not ossie.is_file() or yaml.safe_load(ossie.read_text()) != yaml.safe_load(model):
+            found.append(f"{OSSIE} differs from what the converter writes")
         if found:
             lines = "\n".join(f"- {line}" for line in found)
             print(
@@ -168,7 +182,9 @@ def main(argv: list[str], repo: Path = REPO) -> int:
         print(f"metric context: {CONTEXT} is current ({len(fresh['metrics'])} metrics)")
         return 0
     target.write_text(render(fresh))
-    print(f"metric context: wrote {CONTEXT} ({len(fresh['metrics'])} metrics)")
+    ossie.parent.mkdir(exist_ok=True)
+    ossie.write_text(model)
+    print(f"metric context: wrote {CONTEXT} and {OSSIE} ({len(fresh['metrics'])} metrics)")
     return 0
 
 

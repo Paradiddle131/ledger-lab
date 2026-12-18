@@ -47,11 +47,16 @@ dev = [
   "langgraph-checkpoint-postgres==3.2.1",
   "cryptography==50.0.2",
   "openlineage-dbt==1.55.0",
+  "apache-ossie-dbt",
 ]
 
 [tool.uv]
 package = false
 conflicts = [[{ group = "dev" }, { group = "contract" }]]
+
+# Apache's dbt converter for Ossie is not on PyPI yet, so it is pinned to a commit.
+[tool.uv.sources]
+apache-ossie-dbt = { git = "https://github.com/apache/ossie-converters", subdirectory = "dbt", rev = "c3ede40bcb4bf2ab67fdce741733413aeec826db" } # pragma: allowlist secret
 
 [tool.ruff]
 line-length = 100

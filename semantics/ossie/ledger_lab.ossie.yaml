@@ -1,0 +1,666 @@
+version: 0.3.0.dev0
+name: semantic_model
+datasets:
+- name: ledger
+  source: '"ledger_lab"."main"."ledger"'
+  primary_key:
+  - ledger_line
+  description: 'One row per journal line the ERP posted, as the ledger mart serves
+    it, in the company currency; debits and credits of each entry add up to the same
+    total.
+
+    '
+  fields:
+  - name: ledger_line
+    expression:
+      sql: journal_line
+  - name: posting_date
+    expression:
+      sql: posting_date
+    dimension:
+      is_time: true
+  - name: entity_id
+    expression:
+      sql: entity_id
+    dimension:
+      is_time: false
+  - name: account
+    expression:
+      sql: account
+    dimension:
+      is_time: false
+  - name: derived
+    expression:
+      sql: derived
+    dimension:
+      is_time: false
+  - name: fiscal_year
+    expression:
+      sql: fiscal_year
+    dimension:
+      is_time: false
+  - name: fiscal_period
+    expression:
+      sql: fiscal_period
+    dimension:
+      is_time: false
+  - name: posted_amount
+    expression:
+      sql: debit - credit
+    description: The lines' debits less their credits, in the company currency.
+  - name: debit
+    expression:
+      sql: debit
+  - name: credit
+    expression:
+      sql: credit
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      defaults:
+        agg_time_dimension: posting_date
+- name: group_totals
+  source: '"ledger_lab"."main"."group_totals"'
+  primary_key:
+  - group_total
+  description: 'One row per entity, span and basis of the group totals, in the reporting
+    currency at constant rates; the basis says what each figure is, and unlike bases
+    never add up. A span is a fiscal period or a whole fiscal year (`span`), and a
+    whole year''s figure is placed in time only by its year, never in a month.
+
+    '
+  fields:
+  - name: group_total
+    expression:
+      sql: group_total_key
+  - name: period_start
+    expression:
+      sql: case when fiscal_period is not null then period_start end
+    dimension:
+      is_time: true
+    description: 'The first day of a fiscal period, by month; none on a whole fiscal
+      year''s row, which has no month.
+
+      '
+  - name: year_start
+    expression:
+      sql: period_start
+    dimension:
+      is_time: true
+    description: 'The first day of the span, by year only: the time a whole fiscal
+      year''s figure is placed in.
+
+      '
+  - name: span
+    expression:
+      sql: case when fiscal_period is null then 'year' else 'period' end
+    dimension:
+      is_time: false
+    description: '`period` for a fiscal period''s row, `year` for a whole fiscal year''s.'
+  - name: entity_id
+    expression:
+      sql: entity_id
+    dimension:
+      is_time: false
+  - name: basis
+    expression:
+      sql: basis
+    dimension:
+      is_time: false
+  - name: fiscal_year
+    expression:
+      sql: fiscal_year
+    dimension:
+      is_time: false
+  - name: fiscal_period
+    expression:
+      sql: fiscal_period
+    dimension:
+      is_time: false
+  - name: reporting_currency
+    expression:
+      sql: reporting_currency
+    dimension:
+      is_time: false
+  - name: constant_rates_on
+    expression:
+      sql: constant_rates_on
+    dimension:
+      is_time: false
+  - name: period_amount_at_constant_rates
+    expression:
+      sql: case when fiscal_period is not null then amount_at_constant_rates end
+    description: The fiscal periods' figures in the reporting currency at constant
+      rates.
+  - name: year_amount_at_constant_rates
+    expression:
+      sql: case when fiscal_period is null then amount_at_constant_rates end
+    description: The whole fiscal years' figures in the reporting currency at constant
+      rates.
+  - name: period_bases
+    expression:
+      sql: case when fiscal_period is not null then basis end
+    description: How many different bases the fiscal periods' rows hold.
+  - name: year_bases
+    expression:
+      sql: case when fiscal_period is null then basis end
+    description: 'How many different bases the whole fiscal years'' rows hold (no
+      basis has both kinds of row, so the two counts add up).
+
+      '
+  - name: amount_at_constant_rates
+    expression:
+      sql: amount_at_constant_rates
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      defaults:
+        agg_time_dimension: period_start
+- name: payments
+  source: '"ledger_lab"."main"."payments"'
+  primary_key:
+  - payment
+  description: 'One row per payment of every entity, as the payments mart serves it,
+    in the entity''s own currency; a row the source serves again stays, flagged `is_repeat`.
+
+    '
+  fields:
+  - name: payment
+    expression:
+      sql: payment_key
+  - name: payment_date
+    expression:
+      sql: payment_date
+    dimension:
+      is_time: true
+  - name: entity_id
+    expression:
+      sql: entity_id
+    dimension:
+      is_time: false
+  - name: currency
+    expression:
+      sql: currency
+    dimension:
+      is_time: false
+  - name: fiscal_year
+    expression:
+      sql: fiscal_year
+    dimension:
+      is_time: false
+  - name: fiscal_period
+    expression:
+      sql: fiscal_period
+    dimension:
+      is_time: false
+  - name: source_table
+    expression:
+      sql: source_table
+    dimension:
+      is_time: false
+  - name: payment_rows
+    expression:
+      sql: CASE WHEN payment_key IS NOT NULL THEN 1 ELSE 0 END
+    description: Payment rows as served, repeats included.
+  - name: repeat_rows
+    expression:
+      sql: case when is_repeat then 1 else 0 end
+    description: Payment rows that repeat another served row.
+  - name: payment_amount
+    expression:
+      sql: amount
+    description: The amount of the rows as served, repeats included, in the entity's
+      currency.
+  - name: repeat_amount
+    expression:
+      sql: case when is_repeat then amount else 0 end
+    description: The amount of the rows that repeat another served row.
+  - name: is_repeat
+    expression:
+      sql: is_repeat
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      defaults:
+        agg_time_dimension: payment_date
+- name: chicago_contracts
+  source: '"ledger_lab"."main"."chicago_contract_reconciliation"'
+  primary_key:
+  - contract
+  description: 'One row per contract number of the City of Chicago, from the contract
+    reconciliation: the award the payments are held to, what was paid against it with
+    every repeat left out, the difference and the break class. A contract has a fixed
+    award where the award held to is above 0. Left out of every award metric: a blanket
+    whose every revision awards 0 (`no_fixed_award`), a negative award, a number only
+    payments carry (`contract_not_found`, which has no award), and a contract whose
+    revisions net to 0 and whose award in force never rose above 0 (held to 0: 24
+    classed `unexplained` and 197 `unpaid` on the pinned files). Its time is the approval
+    cohort: a contract sits on the day its first revision was approved, so by `metric_time`
+    the metrics group contracts by when they were first awarded, never by when anything
+    was paid or what stood at that date.
+
+    '
+  fields:
+  - name: contract
+    expression:
+      sql: contract_number
+  - name: approval_cohort
+    expression:
+      sql: first_approved_on
+    dimension:
+      is_time: true
+    description: 'The day the contract''s first revision was approved, the cohort
+      it belongs to; not a date anything was paid or measured.
+
+      '
+  - name: last_ends_on
+    expression:
+      sql: last_ends_on
+    dimension:
+      is_time: true
+    description: 'The latest end date any of the contract''s rows serves, as served
+      (some lie far ahead, some contracts serve none); filter on it for the contracts
+      still running.
+
+      '
+  - name: break_class
+    expression:
+      sql: break_class
+    dimension:
+      is_time: false
+  - name: is_break
+    expression:
+      sql: is_break
+    dimension:
+      is_time: false
+  - name: is_term_agreement
+    expression:
+      sql: is_term_agreement
+    dimension:
+      is_time: false
+  - name: in_contracts_table
+    expression:
+      sql: in_contracts_table
+    dimension:
+      is_time: false
+  - name: fixed_award
+    expression:
+      sql: case when award_held_to > 0 then award_held_to end
+    description: The award held to, on contracts whose award held to is above 0.
+  - name: paid_against_fixed_award
+    expression:
+      sql: case when award_held_to > 0 then paid end
+    description: What was paid against contracts with a fixed award, repeats left
+      out.
+  - name: unpaid_award
+    expression:
+      sql: "case when award_held_to > 0 then\n  case when paid < award_held_to then\
+        \ award_held_to - paid else 0 end\nend"
+    description: Per contract with a fixed award, the award held to not yet paid,
+      never below 0.
+  - name: paid_over_award
+    expression:
+      sql: "case when award_held_to > 0 then\n  case when difference > 0 then difference\
+        \ else 0 end\nend"
+    description: 'Per contract with a fixed award, what was paid beyond the award
+      held to (the reconciliation''s positive difference), never below 0.
+
+      '
+  - name: award_held_to
+    expression:
+      sql: award_held_to
+  - name: paid
+    expression:
+      sql: paid
+  - name: difference
+    expression:
+      sql: difference
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      defaults:
+        agg_time_dimension: approval_cohort
+metrics:
+- name: posted_amount
+  expression:
+    sql: SUM(ledger.debit - ledger.credit)
+  description: 'What the ERP posted to an account: its lines'' debits less their credits,
+    in the company currency, accruals and their reversals included. Every entry balances,
+    so over all accounts it is 0; group by `ledger_line__account` and by month of
+    `metric_time` for an account''s movement in a month, the trial balance''s change.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: group-controller
+        term: trial-balance
+        role: headline
+        version: 1
+- name: constant_currency_spend
+  expression:
+    sql: case when coalesce(COUNT(DISTINCT case when group_totals.fiscal_period is
+      not null then group_totals.basis end), 0) + coalesce(COUNT(DISTINCT case when
+      group_totals.fiscal_period is null then group_totals.basis end), 0) = 1 then
+      coalesce(SUM(case when group_totals.fiscal_period is not null then group_totals.amount_at_constant_rates
+      end), 0) + coalesce(SUM(case when group_totals.fiscal_period is null then group_totals.amount_at_constant_rates
+      end), 0) end
+  description: 'What the entities spent, in the reporting currency (EUR) at the ECB
+    rates of one fixed day (the group totals'' `constant_rates_on`), so a change between
+    spans shows spending moving and not the rates: the group totals'' figures, with
+    what they leave out (`group_totals_left_out`) left out here too. It is a figure
+    only where every row it sums has one basis, so group by `group_total__basis` (or
+    by an entity with a single basis); a query that would add unlike bases, such as
+    the Dutch cash outturn and Chicago''s payments, returns no figure. A whole fiscal
+    year''s figure (the Dutch outturn, Chicago''s yearly roll-ups) has no month: by
+    `metric_time` the metric groups by year or coarser (a basis of whole years also
+    shows a row with no time and no figure), and a query by month or day is refused;
+    by `group_total__period_start` a whole year''s row has no month and stands apart.
+    For months, group by `group_total__fiscal_year` and `group_total__fiscal_period`
+    (no period on a whole year''s row); `group_total__span` tells the two kinds of
+    row apart.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: group-controller
+        term: constant-currency
+        role: headline
+        version: 2
+- name: spend_in_periods
+  expression:
+    sql: SUM(case when group_totals.fiscal_period is not null then group_totals.amount_at_constant_rates
+      end)
+  description: 'Not for direct use: an input of `constant_currency_spend`, which is
+    the figure to read. The fiscal periods'' figures at constant rates summed whatever
+    their basis, so on its own it adds unlike bases.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: group-controller
+        term: constant-currency
+        role: input
+        version: 2
+- name: spend_in_years
+  expression:
+    sql: SUM(case when group_totals.fiscal_period is null then group_totals.amount_at_constant_rates
+      end)
+  description: 'Not for direct use: an input of `constant_currency_spend`, which is
+    the figure to read. The whole fiscal years'' figures at constant rates summed
+    whatever their basis, so on its own it adds unlike bases.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: group-controller
+        term: constant-currency
+        role: input
+        version: 2
+  - vendor_name: DBT
+    data:
+      agg_time_dimension: year_start
+- name: spend_bases_in_periods
+  expression:
+    sql: COUNT(DISTINCT case when group_totals.fiscal_period is not null then group_totals.basis
+      end)
+  description: 'Not for direct use: an input of `constant_currency_spend`. How many
+    different bases the summed fiscal periods'' rows hold.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: group-controller
+        term: constant-currency
+        role: input
+        version: 2
+- name: spend_bases_in_years
+  expression:
+    sql: COUNT(DISTINCT case when group_totals.fiscal_period is null then group_totals.basis
+      end)
+  description: 'Not for direct use: an input of `constant_currency_spend`. How many
+    different bases the summed whole fiscal years'' rows hold.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: group-controller
+        term: constant-currency
+        role: input
+        version: 2
+  - vendor_name: DBT
+    data:
+      agg_time_dimension: year_start
+- name: duplicate_payment_rate
+  expression:
+    sql: (SUM(CASE WHEN payments.entity_id = 'chicago' THEN case when payments.is_repeat
+      then 1 else 0 end END)) / NULLIF(SUM(CASE WHEN payments.entity_id = 'chicago'
+      THEN CASE WHEN payments.payment IS NOT NULL THEN 1 ELSE 0 END END), 0)
+  description: 'The share of the City of Chicago''s served payment rows that repeat
+    another served row (`is_repeat`): the publisher serving one payment twice, not
+    the City paying twice, which nothing in the files shows. Chicago only, the one
+    entity with a rule for repeats.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: payables-clerk
+        term: duplicate-payment-rate
+        role: headline
+        version: 1
+- name: duplicate_payment_amount_rate
+  expression:
+    sql: (SUM(CASE WHEN payments.entity_id = 'chicago' THEN case when payments.is_repeat
+      then payments.payment_amount else 0 end END)) / NULLIF(SUM(CASE WHEN payments.entity_id
+      = 'chicago' THEN payments.payment_amount END), 0)
+  description: 'The share of the dollars the City of Chicago''s served payment rows
+    add up to that sits on rows repeating another served row: the publisher serving
+    one payment twice, not the City paying twice. Chicago only, the one entity with
+    a rule for repeats.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: payables-clerk
+        term: duplicate-payment-rate
+        role: headline
+        version: 1
+- name: chicago_payment_rows
+  expression:
+    sql: SUM(CASE WHEN payments.entity_id = 'chicago' THEN CASE WHEN payments.payment
+      IS NOT NULL THEN 1 ELSE 0 END END)
+  description: 'Not for direct use: an input of `duplicate_payment_rate`. The City
+    of Chicago''s payment rows as served, repeats included.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: payables-clerk
+        term: duplicate-payment-rate
+        role: input
+        version: 1
+- name: chicago_repeat_rows
+  expression:
+    sql: SUM(CASE WHEN payments.entity_id = 'chicago' THEN case when payments.is_repeat
+      then 1 else 0 end END)
+  description: 'Not for direct use: an input of `duplicate_payment_rate`. The City
+    of Chicago''s payment rows that repeat another served row.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: payables-clerk
+        term: duplicate-payment-rate
+        role: input
+        version: 1
+- name: chicago_payment_amount
+  expression:
+    sql: SUM(CASE WHEN payments.entity_id = 'chicago' THEN payments.payment_amount
+      END)
+  description: 'Not for direct use: an input of `duplicate_payment_amount_rate`. The
+    US dollars of the City of Chicago''s payment rows as served, repeats included.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: payables-clerk
+        term: duplicate-payment-rate
+        role: input
+        version: 1
+- name: chicago_repeat_amount
+  expression:
+    sql: SUM(CASE WHEN payments.entity_id = 'chicago' THEN case when payments.is_repeat
+      then payments.payment_amount else 0 end END)
+  description: 'Not for direct use: an input of `duplicate_payment_amount_rate`. The
+    US dollars of the City of Chicago''s payment rows that repeat another served row.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: payables-clerk
+        term: duplicate-payment-rate
+        role: input
+        version: 1
+- name: spend_against_award
+  expression:
+    sql: (SUM(case when chicago_contracts.award_held_to > 0 then chicago_contracts.paid
+      end)) / NULLIF(SUM(case when chicago_contracts.award_held_to > 0 then chicago_contracts.award_held_to
+      end), 0)
+  description: 'The share of the City of Chicago''s fixed contract awards that has
+    been paid: what was paid against contracts with a fixed award (an award held to
+    above 0, as the contract reconciliation holds it: the award after revisions, or
+    the highest award ever in force where revisions net to 0 without all being 0),
+    every repeat left out, over those awards. Left out: a blanket whose every revision
+    awards 0, a negative award, a contract number the contracts table lacks, and the
+    contracts whose revisions net to 0 and whose award never rose above 0 (24 classed
+    `unexplained`, 197 `unpaid` on the pinned files). A contract paid over its award
+    counts its whole payment, so a group of contracts can pass 1. By `metric_time`
+    it groups contracts by approval cohort (the day of their first revision), not
+    by when they were paid. Group by `contract__break_class` to see where it comes
+    from.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: payables-clerk
+        term: spend-against-award
+        role: headline
+        version: 1
+- name: remaining_commitment
+  expression:
+    sql: "SUM(case when chicago_contracts.award_held_to > 0 then\n  case when chicago_contracts.paid\
+      \ < chicago_contracts.award_held_to then chicago_contracts.award_held_to - chicago_contracts.paid\
+      \ else 0 end\nend)"
+  description: 'The part of the City of Chicago''s fixed contract awards not yet paid:
+    per contract with a fixed award (an award held to above 0), the award held to
+    less what was paid against it, never below 0, summed; what contracts were paid
+    beyond their award is `paid_over_award`, never netted here. It is what the awards
+    still allow, not money owed or due, and it holds expired contracts: on the pinned
+    files $71.38bn, of which $31.80bn sits on 63,490 contracts whose latest end date
+    is before the files'' cut-off (31 October 2026), $10.98bn on 19,116 that serve
+    no end date and $28.60bn on 3,612 still running; filter on `contract__last_ends_on`
+    for those. By `metric_time` it groups contracts by approval cohort (the day of
+    their first revision): "by year" is what each year''s newly awarded contracts
+    still allow, not a balance at the end of that year.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: payables-clerk
+        term: remaining-commitment
+        role: headline
+        version: 1
+- name: paid_over_award
+  expression:
+    sql: "SUM(case when chicago_contracts.award_held_to > 0 then\n  case when chicago_contracts.difference\
+      \ > 0 then chicago_contracts.difference else 0 end\nend)"
+  description: 'What the City of Chicago paid beyond the award on contracts with a
+    fixed award (an award held to above 0): per contract, the reconciliation''s difference
+    where it is above 0, summed, the rounding allowance not taken off; the part `remaining_commitment`
+    never nets away. By `metric_time` it groups contracts by approval cohort (the
+    day of their first revision), not by when the excess was paid. Group by `contract__break_class`
+    for the cause the reconciliation finds.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: payables-clerk
+        term: paid-over-award
+        role: headline
+        version: 1
+- name: fixed_award
+  expression:
+    sql: SUM(case when chicago_contracts.award_held_to > 0 then chicago_contracts.award_held_to
+      end)
+  description: 'Not for direct use: the denominator of `spend_against_award`. The
+    awards held to of the City of Chicago''s contracts with a fixed award (above 0),
+    in US dollars, by approval cohort.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: payables-clerk
+        term: award
+        role: input
+        version: 1
+- name: paid_against_fixed_award
+  expression:
+    sql: SUM(case when chicago_contracts.award_held_to > 0 then chicago_contracts.paid
+      end)
+  description: 'Not for direct use: the numerator of `spend_against_award`. What was
+    paid against the City of Chicago''s contracts with a fixed award (above 0), every
+    repeat left out, in US dollars, by approval cohort.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: payables-clerk
+        term: spend-against-award
+        role: input
+        version: 1
+nonportable_extensions:
+- vendor_name: DBT
+  data:
+    time_spines:
+    - node_relation:
+        alias: metric_time_spine
+        schema_name: main
+        database: ledger_lab
+        relation_name: '"ledger_lab"."main"."metric_time_spine"'
+      primary_column:
+        name: date_day
+        time_granularity: day
+      custom_granularities: []
