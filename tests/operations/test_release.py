@@ -156,6 +156,8 @@ def test_the_gate_command_refuses_a_blocked_release(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("tests.models.dbt_build.git_out", lambda *_: COMMIT)
+    signed = attestation(release.predicate(yaml.safe_load(MANIFEST.read_text())))
+    monkeypatch.setattr(release, "verify", lambda: signed)
     monkeypatch.setattr(
         "agent.evals.runs.items", lambda *_: [runs.Item(*planned) for planned in PLANNED]
     )
@@ -223,3 +225,25 @@ def test_a_rollback_restores_every_component_of_the_previous_release(
     assert imported.returncode == 0, imported.stderr
     with pytest.raises(LookupError, match=f"no commit holds release {first_release - 1}"):
         release.rollback(tree)
+
+
+def attestation(predicate: dict) -> str:
+    """`gh attestation verify --format json` output for one statement holding `predicate`."""
+    statement = {"predicateType": release.PREDICATE_TYPE, "predicate": predicate}
+    return json.dumps([{"verificationResult": {"statement": statement}}])
+
+
+def test_a_release_ships_only_with_ci_s_attestation_of_its_digests(
+    manifest: dict, tree: Path
+) -> None:
+    assert release.attested(manifest, attestation(release.predicate(manifest))) == []
+    assert release.attested(manifest, "") == ["the manifest carries no attestation from CI"]
+    signed = attestation(release.predicate(manifest, tree))
+    edit(tree / "agent" / "prompts.yaml", "nothing else.", "nothing else. Be brief.")
+    [why] = release.attested(manifest, signed, tree)
+    assert why == "no attestation from CI holds this release's digests"
+
+
+def test_the_predicate_command_writes_what_ci_attests(manifest: dict, tmp_path: Path) -> None:
+    assert release.main(["--predicate", str(tmp_path / "p.json")]) == 0
+    assert json.loads((tmp_path / "p.json").read_text()) == release.predicate(manifest)

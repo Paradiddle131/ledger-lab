@@ -1,8 +1,9 @@
 """The release unit: the agent's prompts, model, tools with their policy, metrics, and checks,
 shipped as one manifest of digests over what ships, not bytes (`operations/release.yaml`).
 
-With no option it prints the tree's digests; `--gate <eval run>` refuses a release that run did
-not pass (`blocked`); `--rollback` stages the previous release's files."""
+With no option it prints the tree's digests; `--predicate <file>` writes what CI attests
+(`.github/workflows/release.yml`); `--gate <eval run>` refuses a release that run did not pass or
+CI did not attest; `--rollback` stages the previous release's files."""
 
 import argparse
 import hashlib
@@ -22,6 +23,8 @@ from agent.policy.tools import POLICIES, SCHEMA
 
 REPO = Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "operations" / "release.yaml"
+PREDICATE_TYPE = "urn:ledger-lab:release:v1"
+SIGNER = ".github/workflows/release.yml"
 PROSE = frozenset({"description", "label"})
 # What one release holds, with the metric context the agent reads (`semantics/export.py`).
 CHECKS = ("agent/integrity.py", "agent/evals/score.py")
@@ -129,6 +132,35 @@ def blocked(
     return why
 
 
+def predicate(manifest: dict[str, Any], repo: Path = REPO) -> dict[str, Any]:
+    return {**manifest, "components": components(repo)}
+
+
+def attested(manifest: dict[str, Any], verified: str, repo: Path = REPO) -> list[str]:
+    """Why `gh attestation verify --format json` output fails the manifest."""
+    try:
+        statements = [a["verificationResult"]["statement"] for a in json.loads(verified)]
+    except (ValueError, KeyError, TypeError):
+        return ["the manifest carries no attestation from CI"]
+    if predicate(manifest, repo) not in [s.get("predicate") for s in statements]:
+        return ["no attestation from CI holds this release's digests"]
+    return []
+
+
+def verify(repo: Path = REPO) -> str:
+    origin = git(repo, "remote", "get-url", "origin").strip().removesuffix(".git")
+    owner, name = origin.split("/")[-2:]
+    done = subprocess.run(  # noqa: S603
+        ["gh", "attestation", "verify", str(MANIFEST), "-R", f"{owner}/{name}"]  # noqa: S607
+        + ["--predicate-type", PREDICATE_TYPE, "--signer-workflow", f"{owner}/{name}/{SIGNER}"]
+        + ["--format", "json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.stdout if done.returncode == 0 else ""
+
+
 def git(repo: Path, *args: str) -> str:
     done = subprocess.run(  # noqa: S603
         ["git", *args],  # noqa: S607
@@ -158,11 +190,15 @@ def main(argv: Sequence[str] = ()) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--gate", type=Path, help="an eval run folder this release must pass")
     parser.add_argument("--rollback", action="store_true", help="restore the previous release")
+    parser.add_argument("--predicate", type=Path, help="write the predicate CI attests here")
     args = parser.parse_args(argv)
     if args.rollback:
         print(f"release {rollback()} restored and staged: review and commit it")
         return 0
     manifest = yaml.safe_load(MANIFEST.read_text())
+    if args.predicate is not None:
+        args.predicate.write_text(json.dumps(predicate(manifest)))
+        return 0
     if args.gate is None:
         print(yaml.safe_dump({**manifest, "components": components()}, sort_keys=False), end="")
         return 0
@@ -172,6 +208,7 @@ def main(argv: Sequence[str] = ()) -> int:
     repeats = json.loads((args.gate / "manifest.json").read_text()).get("repeats", 1)
     planned = [(i.repeat, i.suite, i.case) for i in runs.items(None, repeats)]
     why = mismatches(manifest) + blocked(manifest, args.gate, git_out("rev-parse", "HEAD"), planned)
+    why += attested(manifest, verify())
     for reason in why:
         print(f"release {manifest['release']} blocked: {reason}", file=sys.stderr)
     return 1 if why else 0

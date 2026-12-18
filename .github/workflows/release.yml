@@ -1,0 +1,27 @@
+# Signs the release manifest on main: an in-toto attestation (Sigstore, through GitHub) whose
+# predicate holds the digests of the tree CI checked out. `python -m operations.release --gate` verifies it.
+name: release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # Sigstore signs with the workflow's OIDC identity
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv run python -m operations.release --predicate "$RUNNER_TEMP/release.json"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: operations/release.yaml
+          predicate-type: urn:ledger-lab:release:v1
+          predicate-path: ${{ runner.temp }}/release.json
