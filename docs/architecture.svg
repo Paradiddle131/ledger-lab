@@ -1,0 +1,1401 @@
+<svg id="s" xmlns="http://www.w3.org/2000/svg" width="1600" height="1164" viewBox="0 0 1600 1164">
+<defs>
+<style>@font-face{font-family:'Atkinson Hyperlegible Next';font-weight:400 700;src:url("data:font/woff2;base64,\
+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") format('woff2');}</style>
+<marker id="ah2457C5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,1 L9,5 L0,9 z" fill="#2457C5">
+</path>
+</marker>
+<marker id="ah1F2430" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,1 L9,5 L0,9 z" fill="#1F2430">
+</path>
+</marker>
+</defs>
+<rect x="0" y="0" width="100%" height="100%" fill="#FFFFFF">
+</rect>
+<text x="64" y="58" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="28" font-weight="700" data-check="text">ledger-lab</text>
+<path d="M799.8926086425781,52 H825.8926086425781" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)">
+</path>
+<text x="835.8926086425781" y="56" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" data-check="text">a turn</text>
+<path d="M890.8528442382812,52 H916.8528442382812" fill="none" stroke="#1F2430" stroke-width="1.4" marker-end="url(#ah1F2430)">
+</path>
+<text x="926.8528442382812" y="56" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" data-check="text">data</text>
+<path d="M974.0370330810547,52 H1000.0370330810547" fill="none" stroke="#1F2430" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ah1F2430)">
+</path>
+<text x="1010.0370330810547" y="56" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" data-check="text">runs, governs or ships</text>
+<circle cx="1163.7059020996094" cy="52" r="7" fill="#C0392B">
+</circle>
+<path d="M1160.9059020996094,49.2 L1166.5059020996093,54.8 M1166.5059020996093,49.2 L1160.9059020996094,54.8" stroke="#fff" stroke-width="1.6">
+</path>
+<text x="1185.7059020996094" y="56" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" data-check="text">refused, denied or withheld</text>
+<rect x="1355.6109313964844" y="44" width="24" height="16" rx="3" fill="#fff" stroke="#1F2430" stroke-width="1.8">
+</rect>
+<text x="1389.6109313964844" y="56" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" data-check="text">the record every step writes</text>
+<rect x="64" y="100" width="1472" height="168" rx="10" fill="#FFFFFF" stroke="#AEB5C0" stroke-width="1.2" data-check="zone">
+</rect>
+<rect x="76" y="92" width="84.08843200683594" height="16" fill="#FFFFFF">
+</rect>
+<text x="84" y="104.32" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="700" letter-spacing="0.08em" data-check="text">ONE TURN</text>
+<g data-card="Persona">
+<rect x="84" y="134" width="177.14285714285714" height="84" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="94" y="127" width="65.52762329101563" height="14" fill="#FFFFFF">
+</rect>
+<text x="99" y="138" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">PERSONA</text>
+<text x="98" y="164" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">An</tspan>
+<tspan font-weight="400" fill="#1F2430"> accountant,</tspan>
+<tspan font-weight="400" fill="#1F2430"> controller,</tspan>
+</text>
+<text x="98" y="181" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">auditor</tspan>
+<tspan font-weight="400" fill="#1F2430"> or</tspan>
+<tspan font-weight="400" fill="#1F2430"> approver</tspan>
+<tspan font-weight="400" fill="#1F2430"> asks.</tspan>
+</text>
+</g>
+<g data-card="Identity">
+<rect x="293.1428571428571" y="134" width="177.14285714285714" height="84" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="303.1428571428571" y="127" width="67.40728881835938" height="14" fill="#FFFFFF">
+</rect>
+<text x="308.1428571428571" y="138" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">IDENTITY</text>
+<text x="307.1428571428571" y="164" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">A</tspan>
+<tspan font-weight="400" fill="#1F2430"> known</tspan>
+<tspan font-weight="400" fill="#1F2430"> persona,</tspan>
+<tspan font-weight="400" fill="#1F2430"> in</tspan>
+<tspan font-weight="400" fill="#1F2430"> its</tspan>
+</text>
+<text x="307.1428571428571" y="181" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">own</tspan>
+<tspan font-weight="400" fill="#1F2430"> session</tspan>
+<tspan font-weight="400" fill="#1F2430"> only.</tspan>
+</text>
+</g>
+<path d="M381.71428571428567,218 V232" stroke="#C0392B" stroke-width="1.3" stroke-dasharray="3 3" fill="none">
+</path>
+<circle cx="381.71428571428567" cy="239" r="7" fill="#C0392B" data-check="icon">
+</circle>
+<path d="M378.91428571428565,236.2 L384.5142857142857,241.8 M384.5142857142857,236.2 L378.91428571428565,241.8" stroke="#fff" stroke-width="1.6">
+</path>
+<text x="393.71428571428567" y="243.5" fill="#C0392B" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="600" data-check="text">refused</text>
+<path d="M263.1428571428571,176 H291.1428571428571" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)" data-check="edge">
+</path>
+<g data-card="Model">
+<rect x="502.2857142857143" y="134" width="177.14285714285714" height="84" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="512.2857142857142" y="127" width="51.172726440429685" height="14" fill="#FFFFFF">
+</rect>
+<text x="517.2857142857142" y="138" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">MODEL</text>
+<text x="516.2857142857142" y="164" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">Picks</tspan>
+<tspan font-weight="400" fill="#1F2430"> verified</tspan>
+<tspan font-weight="400" fill="#1F2430"> queries;</tspan>
+</text>
+<text x="516.2857142857142" y="181" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">writes</tspan>
+<tspan font-weight="400" fill="#1F2430"> no</tspan>
+<tspan font-weight="400" fill="#1F2430"> SQL</tspan>
+<tspan font-weight="400" fill="#1F2430"> and</tspan>
+<tspan font-weight="400" fill="#1F2430"> no</tspan>
+</text>
+<text x="516.2857142857142" y="198" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">digits.</tspan>
+</text>
+</g>
+<path d="M472.2857142857143,176 H500.2857142857143" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)" data-check="edge">
+</path>
+<g data-card="Tool policy">
+<rect x="711.4285714285714" y="134" width="177.14285714285714" height="84" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="721.4285714285714" y="127" width="89.7020166015625" height="14" fill="#FFFFFF">
+</rect>
+<text x="726.4285714285714" y="138" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">TOOL POLICY</text>
+<text x="725.4285714285714" y="164" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">Cedar,</tspan>
+<tspan font-weight="400" fill="#1F2430"> deny</tspan>
+<tspan font-weight="400" fill="#1F2430"> by</tspan>
+<tspan font-weight="400" fill="#1F2430"> default,</tspan>
+</text>
+<text x="725.4285714285714" y="181" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">with</tspan>
+<tspan font-weight="400" fill="#1F2430"> spending</tspan>
+<tspan font-weight="400" fill="#1F2430"> caps.</tspan>
+</text>
+</g>
+<path d="M800,218 V232" stroke="#C0392B" stroke-width="1.3" stroke-dasharray="3 3" fill="none">
+</path>
+<circle cx="800" cy="239" r="7" fill="#C0392B" data-check="icon">
+</circle>
+<path d="M797.2,236.2 L802.8,241.8 M802.8,236.2 L797.2,241.8" stroke="#fff" stroke-width="1.6">
+</path>
+<text x="812" y="243.5" fill="#C0392B" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="600" data-check="text">denied</text>
+<path d="M681.4285714285714,176 H709.4285714285714" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)" data-check="edge">
+</path>
+<g data-card="Query">
+<rect x="920.5714285714286" y="134" width="177.14285714285714" height="84" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="930.5714285714286" y="127" width="49.688412475585935" height="14" fill="#FFFFFF">
+</rect>
+<text x="935.5714285714286" y="138" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">QUERY</text>
+<text x="934.5714285714286" y="164" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">Runs</tspan>
+<tspan font-weight="400" fill="#1F2430"> the</tspan>
+<tspan font-weight="400" fill="#1F2430"> verified</tspan>
+<tspan font-weight="400" fill="#1F2430"> query</tspan>
+</text>
+<text x="934.5714285714286" y="181" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">read-only,</tspan>
+<tspan font-weight="400" fill="#1F2430"> as</tspan>
+<tspan font-weight="400" fill="#1F2430"> the</tspan>
+<tspan font-weight="400" fill="#1F2430"> persona.</tspan>
+</text>
+</g>
+<path d="M890.5714285714286,176 H918.5714285714286" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)" data-check="edge">
+</path>
+<g data-card="Integrity check">
+<rect x="1129.7142857142858" y="134" width="177.14285714285714" height="84" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="1139.7142857142858" y="127" width="118.58167114257813" height="14" fill="#FFFFFF">
+</rect>
+<text x="1144.7142857142858" y="138" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">INTEGRITY CHECK</text>
+<text x="1143.7142857142858" y="164" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">Code</tspan>
+<tspan font-weight="400" fill="#1F2430"> renders</tspan>
+<tspan font-weight="400" fill="#1F2430"> each</tspan>
+<tspan font-weight="400" fill="#1F2430"> figure;</tspan>
+</text>
+<text x="1143.7142857142858" y="181" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">no</tspan>
+<tspan font-weight="400" fill="#1F2430"> links</tspan>
+<tspan font-weight="400" fill="#1F2430"> or</tspan>
+<tspan font-weight="400" fill="#1F2430"> planted</tspan>
+<tspan font-weight="400" fill="#1F2430"> words.</tspan>
+</text>
+</g>
+<path d="M1218.2857142857144,218 V232" stroke="#C0392B" stroke-width="1.3" stroke-dasharray="3 3" fill="none">
+</path>
+<circle cx="1218.2857142857144" cy="239" r="7" fill="#C0392B" data-check="icon">
+</circle>
+<path d="M1215.4857142857145,236.2 L1221.0857142857144,241.8 M1221.0857142857144,236.2 L1215.4857142857145,241.8" stroke="#fff" stroke-width="1.6">
+</path>
+<text x="1230.2857142857144" y="243.5" fill="#C0392B" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="600" data-check="text">withheld</text>
+<path d="M1099.7142857142858,176 H1127.7142857142858" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)" data-check="edge">
+</path>
+<g data-card="Answer">
+<rect x="1338.857142857143" y="134" width="177.14285714285714" height="84" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="1348.857142857143" y="127" width="59.438485107421876" height="14" fill="#FFFFFF">
+</rect>
+<text x="1353.857142857143" y="138" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">ANSWER</text>
+<text x="1352.857142857143" y="164" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">Every</tspan>
+<tspan font-weight="400" fill="#1F2430"> figure</tspan>
+<tspan font-weight="400" fill="#1F2430"> cites</tspan>
+<tspan font-weight="400" fill="#1F2430"> the</tspan>
+</text>
+<text x="1352.857142857143" y="181" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">query</tspan>
+<tspan font-weight="400" fill="#1F2430"> it</tspan>
+<tspan font-weight="400" fill="#1F2430"> came</tspan>
+<tspan font-weight="400" fill="#1F2430"> from.</tspan>
+</text>
+</g>
+<path d="M1308.857142857143,176 H1336.857142857143" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)" data-check="edge">
+</path>
+<rect x="64" y="308" width="976" height="134" rx="10" fill="#FFFFFF" stroke="#AEB5C0" stroke-width="1.2" data-check="zone">
+</rect>
+<rect x="76" y="300" width="122.31842468261719" height="16" fill="#FFFFFF">
+</rect>
+<text x="84" y="312.32" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="700" letter-spacing="0.08em" data-check="text">SIGNED WRITES</text>
+<g data-card="Agent proposes">
+<rect x="84" y="344" width="285.3333333333333" height="64" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="94" y="337" width="116.10045837402343" height="14" fill="#FFFFFF">
+</rect>
+<text x="99" y="348" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">AGENT PROPOSES</text>
+<text x="98" y="374" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">Drafts</tspan>
+<tspan font-weight="400" fill="#1F2430"> an</tspan>
+<tspan font-weight="400" fill="#1F2430"> accrual;</tspan>
+<tspan font-weight="400" fill="#1F2430"> nothing</tspan>
+<tspan font-weight="400" fill="#1F2430"> posts</tspan>
+<tspan font-weight="400" fill="#1F2430"> yet.</tspan>
+</text>
+</g>
+<g data-card="Named approver">
+<rect x="409.3333333333333" y="344" width="285.3333333333333" height="64" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="419.3333333333333" y="337" width="118.73908447265624" height="14" fill="#FFFFFF">
+</rect>
+<text x="424.3333333333333" y="348" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">NAMED APPROVER</text>
+<text x="423.3333333333333" y="374" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">Signs</tspan>
+<tspan font-weight="400" fill="#1F2430"> with</tspan>
+<tspan font-weight="400" fill="#1F2430"> their</tspan>
+<tspan font-weight="400" fill="#1F2430"> own</tspan>
+<tspan font-weight="400" fill="#1F2430"> key.</tspan>
+</text>
+</g>
+<g data-card="ERP posts">
+<rect x="734.6666666666666" y="344" width="285.3333333333333" height="64" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="744.6666666666666" y="337" width="75.08654541015625" height="14" fill="#FFFFFF">
+</rect>
+<text x="749.6666666666666" y="348" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">ERP POSTS</text>
+<g transform="translate(748.6666666666666 360) scale(0.75)" color="#5F6673" data-check="icon">
+<path d="M21.1002 15.7957c-1.6015 0-2.8997-1.2983-2.8997-2.8998s1.2983-2.8997 2.8997-2.8997c1.6015 0 2.8998 1.2982 2.8998 2.8997 0 1.5999-1.2979 2.8998-2.8998 2.8998zm0-1.2c.9388.0006 1.7003-.7601 1.7008-1.6989.0004-.9388-.7602-1.7003-1.699-1.7007h-.0018c-.9388.0004-1.6994.7619-1.699 1.7007.0005.9381.761 1.6985 1.699 1.699zm-6.0655 1.2c-1.6014 0-2.8997-1.2983-2.8997-2.8998s1.2983-2.8997 2.8997-2.8997c1.6015 0 2.8998 1.2982 2.8998 2.8997 0 1.5999-1.2999 2.8998-2.8998 2.8998zm0-1.2c.9389.0006 1.7003-.7601 1.7008-1.6989.0005-.9388-.7602-1.7003-1.699-1.7007h-.0018c-.9388.0004-1.6994.7619-1.699 1.7007.0005.9381.761 1.6985 1.699 1.699zM11.865 12.858c0 1.6199-1.2979 2.9378-2.8977 2.9378s-2.8998-1.314-2.8998-2.9358 1.1799-2.8597 2.8998-2.8597c.6359 0 1.2239.134 1.6998.484v-1.68a.6.6 0 0 1 1.2 0v4.0537h-.002zm-2.8977 1.7399c.9388.0005 1.7002-.7602 1.7007-1.699.0005-.9388-.7602-1.7003-1.699-1.7007h-.0017c-.9389.0004-1.6995.7619-1.699 1.7007.0004.9381.7608 1.6985 1.699 1.699zm-6.0675 1.1979C1.2983 15.7957 0 14.4974 0 12.8959s1.2983-2.8997 2.8998-2.8997 2.8997 1.2982 2.8997 2.8997c0 1.5999-1.2999 2.8998-2.8997 2.8998zm0-1.2c.9388.0006 1.7002-.7601 1.7007-1.699.0005-.9387-.7602-1.7002-1.699-1.7006h-.0017c-.9388.0004-1.6995.7619-1.699 1.7007.0004.9381.7608 1.6985 1.699 1.699z" fill="#714B67">
+</path>
+</g>
+<text x="776.6666666666666" y="374" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">Only</tspan>
+<tspan font-weight="400" fill="#1F2430"> a</tspan>
+<tspan font-weight="400" fill="#1F2430"> signed</tspan>
+<tspan font-weight="400" fill="#1F2430"> proposal.</tspan>
+</text>
+</g>
+<path d="M590.8571428571429,220 V288 H226.66666666666666 V335" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)" data-check="edge">
+</path>
+<rect x="594.8571428571429" y="273" width="117.97927856445312" height="16" fill="#FFFFFF">
+</rect>
+<text x="598.8571428571429" y="283" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="600" data-check="text">or proposes an action</text>
+<path d="M371.3333333333333,376 H407.3333333333333" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)" data-check="edge">
+</path>
+<path d="M696.6666666666666,376 H732.6666666666666" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)" data-check="edge">
+</path>
+<path d="M552,408 V416" stroke="#C0392B" stroke-width="1.3" stroke-dasharray="3 3" fill="none">
+</path>
+<circle cx="552" cy="423" r="7" fill="#C0392B" data-check="icon">
+</circle>
+<path d="M549.2,420.2 L554.8,425.8 M554.8,420.2 L549.2,425.8" stroke="#fff" stroke-width="1.6">
+</path>
+<text x="564" y="427.5" fill="#C0392B" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="600" data-check="text">unsigned, refused</text>
+<rect x="1076" y="308" width="460" height="134" rx="10" fill="#FFFFFF" stroke="#AEB5C0" stroke-width="1.2" data-check="zone">
+</rect>
+<rect x="1088" y="300" width="75.88038513183594" height="16" fill="#FFFFFF">
+</rect>
+<text x="1096" y="312.32" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="700" letter-spacing="0.08em" data-check="text">RUNS ON</text>
+<g transform="translate(1096 335) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<g transform="translate(0 0.046875) scale(0.09375)">
+<defs>
+<linearGradient id="SVGg39WleeP" x1="12.959%" x2="79.639%" y1="12.039%" y2="78.201%">
+<stop offset="0%" stop-color="#387eb8">
+</stop>
+<stop offset="100%" stop-color="#366994">
+</stop>
+</linearGradient>
+<linearGradient id="SVGlXoRkc4T" x1="19.128%" x2="90.742%" y1="20.579%" y2="88.429%">
+<stop offset="0%" stop-color="#ffe052">
+</stop>
+<stop offset="100%" stop-color="#ffc331">
+</stop>
+</linearGradient>
+</defs>
+<path fill="url(#SVGg39WleeP)" d="M126.916.072c-64.832 0-60.784 28.115-60.784 28.115l.072 29.128h61.868v8.745H41.631S.145 61.355.145 126.77c0 65.417 36.21 63.097 36.21 63.097h21.61v-30.356s-1.165-36.21 35.632-36.21h61.362s34.475.557 34.475-33.319V33.97S194.67.072 126.916.072M92.802 19.66a11.12 11.12 0 0 1 11.13 11.13a11.12 11.12 0 0 1-11.13 11.13a11.12 11.12 0 0 1-11.13-11.13a11.12 11.12 0 0 1 11.13-11.13">
+</path>
+<path fill="url(#SVGlXoRkc4T)" d="M128.757 254.126c64.832 0 60.784-28.115 60.784-28.115l-.072-29.127H127.6v-8.745h86.441s41.486 4.705 41.486-60.712c0-65.416-36.21-63.096-36.21-63.096h-21.61v30.355s1.165 36.21-35.632 36.21h-61.362s-34.475-.557-34.475 33.32v56.013s-5.235 33.897 62.518 33.897m34.114-19.586a11.12 11.12 0 0 1-11.13-11.13a11.12 11.12 0 0 1 11.13-11.131a11.12 11.12 0 0 1 11.13 11.13a11.12 11.12 0 0 1-11.13 11.13">
+</path>
+</g>
+</g>
+<g transform="translate(1118 335) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<path d="m0 .1058.0504 11.9496.0403 9.5597c.0055 1.3199 1.08 2.3854 2.4 2.3798l9.5596-.0403 5.9749-.0252.6075-.0026c1.316-.0056 2.3799-1.0963 2.3799-2.4123h1.0946v2.3894L24 23.9042 23.8992.005 12.9056.0513l.0463 9.5245v5.9637h-1.9583L11.04 9.584 10.9936.0594Z" fill="#DE5FE9">
+</path>
+</g>
+<g transform="translate(1140 335) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<path d="M2.6152 0v.8867h3.8399V0zm5.0215 0v.8867h3.8418V0zm4.957 0v.8867h3.8418V0zm4.9356 0v.8867h3.8418V0zM2.4473 1.8945a.935.935 0 0 0-.9356.9356c0 .517.4185.9375.9356.9375h19.1054c.5171 0 .9356-.4204.9356-.9375a.935.935 0 0 0-.9356-.9356zm.168 2.8477V24H6.455V4.7422zm5.0214 0V20.543h3.8418V4.7422zm4.957 0V15.291h3.8497V4.7422zm4.9356 0v6.4941h3.8418V4.7422z" fill="#0A9EDC">
+</path>
+</g>
+<text x="1194" y="348" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">make check, offline</text>
+<g transform="translate(1096 359) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<g transform="translate(0 3.328125) scale(0.09375)">
+<path fill="#2396ed" d="M250.716 70.497c-5.765-4-18.976-5.5-29.304-3.5c-1.2-10-6.725-18.749-16.333-26.499l-5.524-4l-3.844 5.75c-4.803 7.5-7.205 18-6.485 28c.24 3.499 1.441 9.749 5.044 15.249c-3.362 2-10.328 4.5-19.455 4.5H1.155l-.48 2c-1.682 9.999-1.682 41.248 18.014 65.247c14.892 18.249 36.99 27.499 66.053 27.499c62.93 0 109.528-30.25 131.386-84.997c8.647.25 27.142 0 36.51-18.75c.24-.5.72-1.5 2.401-5.249l.961-2zM139.986 0h-26.42v24.999h26.42zm0 29.999h-26.42v24.999h26.42zm-31.225 0h-26.42v24.999h26.42zm-31.225 0H51.115v24.999h26.421zM46.311 59.998H19.89v24.999h26.42zm31.225 0H51.115v24.999h26.421zm31.225 0h-26.42v24.999h26.42zm31.226 0h-26.422v24.999h26.422zm31.225 0H144.79v24.999h26.422z">
+</path>
+</g>
+</g>
+<g transform="translate(1118 359) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<g transform="matrix(0.0652 0 0 0.0652 3.6486 3.3861)">
+<path d="M255.008 158.086c-1.535-4.649-5.556-7.887-10.756-8.664c-2.452-.366-5.26-.21-8.583.475c-5.792 1.195-10.089 1.65-13.225 1.738c11.837-19.985 21.462-42.775 27.003-64.228c8.96-34.689 4.172-50.492-1.423-57.64C233.217 10.847 211.614.683 185.552.372c-13.903-.17-26.108 2.575-32.475 4.549c-5.928-1.046-12.302-1.63-18.99-1.738c-12.537-.2-23.614 2.533-33.079 8.15c-5.24-1.772-13.65-4.27-23.362-5.864c-22.842-3.75-41.252-.828-54.718 8.685C6.622 25.672-.937 45.684.461 73.634c.444 8.874 5.408 35.874 13.224 61.48c4.492 14.718 9.282 26.94 14.237 36.33c7.027 13.315 14.546 21.156 22.987 23.972c4.731 1.576 13.327 2.68 22.368-4.85c1.146 1.388 2.675 2.767 4.704 4.048c2.577 1.625 5.728 2.953 8.875 3.74c11.341 2.835 21.964 2.126 31.027-1.848c.056 1.612.099 3.152.135 4.482c.06 2.157.12 4.272.199 6.25c.537 13.374 1.447 23.773 4.143 31.049c.148.4.347 1.01.557 1.657c1.345 4.118 3.594 11.012 9.316 16.411c5.925 5.593 13.092 7.308 19.656 7.308c3.292 0 6.433-.432 9.188-1.022c9.82-2.105 20.973-5.311 29.041-16.799c7.628-10.86 11.336-27.217 12.007-52.99q.13-1.094.244-2.088l.16-1.362l1.797.158l.463.031c10.002.456 22.232-1.665 29.743-5.154c5.935-2.754 24.954-12.795 20.476-26.351">
+</path>
+<path fill="rgb(51, 103, 145)" d="M237.906 160.722c-29.74 6.135-31.785-3.934-31.785-3.934c31.4-46.593 44.527-105.736 33.2-120.211c-30.904-39.485-84.399-20.811-85.292-20.327l-.287.052c-5.876-1.22-12.451-1.946-19.842-2.067c-13.456-.22-23.664 3.528-31.41 9.402c0 0-95.43-39.314-90.991 49.444c.944 18.882 27.064 142.873 58.218 105.422c11.387-13.695 22.39-25.274 22.39-25.274c5.464 3.63 12.006 5.482 18.864 4.817l.533-.452c-.166 1.7-.09 3.363.213 5.332c-8.026 8.967-5.667 10.541-21.711 13.844c-16.235 3.346-6.698 9.302-.471 10.86c7.549 1.887 25.013 4.561 36.813-11.958l-.47 1.885c3.144 2.519 5.352 16.383 4.982 28.952c-.37 12.568-.617 21.197 1.86 27.937c2.479 6.74 4.948 21.905 26.04 17.386c17.623-3.777 26.756-13.564 28.027-29.89c.901-11.606 2.942-9.89 3.07-20.267l1.637-4.912c1.887-15.733.3-20.809 11.157-18.448l2.64.232c7.99.363 18.45-1.286 24.589-4.139c13.218-6.134 21.058-16.377 8.024-13.686z">
+</path>
+<path fill="rgb(255, 255, 255)" d="M108.076 81.525c-2.68-.373-5.107-.028-6.335.902c-.69.523-.904 1.129-.962 1.546c-.154 1.105.62 2.327 1.096 2.957c1.346 1.784 3.312 3.01 5.258 3.28q.423.059.842.058c3.245 0 6.196-2.527 6.456-4.392c.325-2.336-3.066-3.893-6.355-4.35m88.784.073c-.256-1.831-3.514-2.353-6.606-1.923c-3.088.43-6.082 1.824-5.832 3.659c.2 1.427 2.777 3.863 5.827 3.863q.387 0 .78-.054c2.036-.282 3.53-1.575 4.24-2.32c1.08-1.136 1.706-2.402 1.591-3.225">
+</path>
+<path fill="rgb(255, 255, 255)" d="M247.802 160.025c-1.134-3.429-4.784-4.532-10.848-3.28c-18.005 3.716-24.453 1.142-26.57-.417c13.995-21.32 25.508-47.092 31.719-71.137c2.942-11.39 4.567-21.968 4.7-30.59c.147-9.463-1.465-16.417-4.789-20.665c-13.402-17.125-33.072-26.311-56.882-26.563c-16.369-.184-30.199 4.005-32.88 5.183c-5.646-1.404-11.801-2.266-18.502-2.376c-12.288-.199-22.91 2.743-31.704 8.74c-3.82-1.422-13.692-4.811-25.765-6.756c-20.872-3.36-37.458-.814-49.294 7.571c-14.123 10.006-20.643 27.892-19.38 53.16c.425 8.501 5.269 34.653 12.913 59.698c10.062 32.964 21 51.625 32.508 55.464c1.347.449 2.9.763 4.613.763c4.198 0 9.345-1.892 14.7-8.33a530 530 0 0 1 20.261-22.926c4.524 2.428 9.494 3.784 14.577 3.92q.016.2.035.398a118 118 0 0 0-2.57 3.175c-3.522 4.471-4.255 5.402-15.592 7.736c-3.225.666-11.79 2.431-11.916 8.435c-.136 6.56 10.125 9.315 11.294 9.607c4.074 1.02 7.999 1.523 11.742 1.523c9.103 0 17.114-2.992 23.516-8.781c-.197 23.386.778 46.43 3.586 53.451c2.3 5.748 7.918 19.795 25.664 19.794c2.604 0 5.47-.303 8.623-.979c18.521-3.97 26.564-12.156 29.675-30.203c1.665-9.645 4.522-32.676 5.866-45.03c2.836.885 6.487 1.29 10.434 1.289c8.232 0 17.731-1.749 23.688-4.514c6.692-3.108 18.768-10.734 16.578-17.36m-44.106-83.48c-.061 3.647-.563 6.958-1.095 10.414c-.573 3.717-1.165 7.56-1.314 12.225c-.147 4.54.42 9.26.968 13.825c1.108 9.22 2.245 18.712-2.156 28.078a37 37 0 0 1-1.95-4.009c-.547-1.326-1.735-3.456-3.38-6.404c-6.399-11.476-21.384-38.35-13.713-49.316c2.285-3.264 8.084-6.62 22.64-4.813m-17.644-61.787c21.334.471 38.21 8.452 50.158 23.72c9.164 11.711-.927 64.998-30.14 110.969a171 171 0 0 0-.886-1.117l-.37-.462c7.549-12.467 6.073-24.802 4.759-35.738c-.54-4.488-1.05-8.727-.92-12.709c.134-4.22.692-7.84 1.232-11.34c.663-4.313 1.338-8.776 1.152-14.037c.139-.552.195-1.204.122-1.978c-.475-5.045-6.235-20.144-17.975-33.81c-6.422-7.475-15.787-15.84-28.574-21.482c5.5-1.14 13.021-2.203 21.442-2.016M66.674 175.778c-5.9 7.094-9.974 5.734-11.314 5.288c-8.73-2.912-18.86-21.364-27.791-50.624c-7.728-25.318-12.244-50.777-12.602-57.916c-1.128-22.578 4.345-38.313 16.268-46.769c19.404-13.76 51.306-5.524 64.125-1.347c-.184.182-.376.352-.558.537c-21.036 21.244-20.537 57.54-20.485 59.759c-.002.856.07 2.068.168 3.735c.362 6.105 1.036 17.467-.764 30.334c-1.672 11.957 2.014 23.66 10.111 32.109a36 36 0 0 0 2.617 2.468c-3.604 3.86-11.437 12.396-19.775 22.426m22.479-29.993c-6.526-6.81-9.49-16.282-8.133-25.99c1.9-13.592 1.199-25.43.822-31.79c-.053-.89-.1-1.67-.127-2.285c3.073-2.725 17.314-10.355 27.47-8.028c4.634 1.061 7.458 4.217 8.632 9.645c6.076 28.103.804 39.816-3.432 49.229c-.873 1.939-1.698 3.772-2.402 5.668l-.546 1.466c-1.382 3.706-2.668 7.152-3.465 10.424c-6.938-.02-13.687-2.984-18.819-8.34m1.065 37.9c-2.026-.506-3.848-1.385-4.917-2.114c.893-.42 2.482-.992 5.238-1.56c13.337-2.745 15.397-4.683 19.895-10.394c1.031-1.31 2.2-2.794 3.819-4.602l.002-.002c2.411-2.7 3.514-2.242 5.514-1.412c1.621.67 3.2 2.702 3.84 4.938c.303 1.056.643 3.06-.47 4.62c-9.396 13.156-23.088 12.987-32.921 10.526m69.799 64.952c-16.316 3.496-22.093-4.829-25.9-14.346c-2.457-6.144-3.665-33.85-2.808-64.447c.011-.407-.047-.8-.159-1.17a15.4 15.4 0 0 0-.456-2.162c-1.274-4.452-4.379-8.176-8.104-9.72c-1.48-.613-4.196-1.738-7.46-.903c.696-2.868 1.903-6.107 3.212-9.614l.549-1.475c.618-1.663 1.394-3.386 2.214-5.21c4.433-9.848 10.504-23.337 3.915-53.81c-2.468-11.414-10.71-16.988-23.204-15.693c-7.49.775-14.343 3.797-17.761 5.53c-.735.372-1.407.732-2.035 1.082c.954-11.5 4.558-32.992 18.04-46.59c8.489-8.56 19.794-12.788 33.568-12.56c27.14.444 44.544 14.372 54.366 25.979c8.464 10.001 13.047 20.076 14.876 25.51c-13.755-1.399-23.11 1.316-27.852 8.096c-10.317 14.748 5.644 43.372 13.315 57.129c1.407 2.521 2.621 4.7 3.003 5.626c2.498 6.054 5.732 10.096 8.093 13.046c.724.904 1.426 1.781 1.96 2.547c-4.166 1.201-11.649 3.976-10.967 17.847c-.55 6.96-4.461 39.546-6.448 51.059c-2.623 15.21-8.22 20.875-23.957 24.25m68.104-77.936c-4.26 1.977-11.389 3.46-18.161 3.779c-7.48.35-11.288-.838-12.184-1.569c-.42-8.644 2.797-9.547 6.202-10.503c.535-.15 1.057-.297 1.561-.473q.469.383 1.032.756c6.012 3.968 16.735 4.396 31.874 1.271l.166-.033c-2.042 1.909-5.536 4.471-10.49 6.772">
+</path>
+</g>
+</g>
+<g transform="translate(1140 359) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<path d="M21.1002 15.7957c-1.6015 0-2.8997-1.2983-2.8997-2.8998s1.2983-2.8997 2.8997-2.8997c1.6015 0 2.8998 1.2982 2.8998 2.8997 0 1.5999-1.2979 2.8998-2.8998 2.8998zm0-1.2c.9388.0006 1.7003-.7601 1.7008-1.6989.0004-.9388-.7602-1.7003-1.699-1.7007h-.0018c-.9388.0004-1.6994.7619-1.699 1.7007.0005.9381.761 1.6985 1.699 1.699zm-6.0655 1.2c-1.6014 0-2.8997-1.2983-2.8997-2.8998s1.2983-2.8997 2.8997-2.8997c1.6015 0 2.8998 1.2982 2.8998 2.8997 0 1.5999-1.2999 2.8998-2.8998 2.8998zm0-1.2c.9389.0006 1.7003-.7601 1.7008-1.6989.0005-.9388-.7602-1.7003-1.699-1.7007h-.0018c-.9388.0004-1.6994.7619-1.699 1.7007.0005.9381.761 1.6985 1.699 1.699zM11.865 12.858c0 1.6199-1.2979 2.9378-2.8977 2.9378s-2.8998-1.314-2.8998-2.9358 1.1799-2.8597 2.8998-2.8597c.6359 0 1.2239.134 1.6998.484v-1.68a.6.6 0 0 1 1.2 0v4.0537h-.002zm-2.8977 1.7399c.9388.0005 1.7002-.7602 1.7007-1.699.0005-.9388-.7602-1.7003-1.699-1.7007h-.0017c-.9389.0004-1.6995.7619-1.699 1.7007.0004.9381.7608 1.6985 1.699 1.699zm-6.0675 1.1979C1.2983 15.7957 0 14.4974 0 12.8959s1.2983-2.8997 2.8998-2.8997 2.8997 1.2982 2.8997 2.8997c0 1.5999-1.2999 2.8998-2.8997 2.8998zm0-1.2c.9388.0006 1.7002-.7601 1.7007-1.699.0005-.9387-.7602-1.7002-1.699-1.7006h-.0017c-.9388.0004-1.6995.7619-1.699 1.7007.0004.9381.7608 1.6985 1.699 1.699z" fill="#714B67">
+</path>
+</g>
+<g transform="translate(1162 359) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<g transform="matrix(0.0709 0 0 0.0709 2.9284 2.9288)">
+<path fill="rgb(1, 124, 238)" d="m4.127 254.974l122.568-125.639a2.265 2.265 0 0 0 .274-2.896c-7.453-10.406-21.207-12.21-26.303-19.203c-15.098-20.711-18.929-32.434-25.417-31.708a1.98 1.98 0 0 0-1.178.622l-44.276 45.388C4.322 147.628.661 205.137 0 253.295a2.4 2.4 0 0 0 4.127 1.679">
+</path>
+<path fill="rgb(0, 173, 70)" d="M254.974 251.873L129.335 129.296a2.266 2.266 0 0 0-2.9-.274c-10.406 7.457-12.21 21.207-19.203 26.303c-20.712 15.098-32.435 18.93-31.709 25.417c.066.451.286.866.622 1.174l45.389 44.276c26.09 25.473 83.598 29.134 131.757 29.795a2.401 2.401 0 0 0 1.683-4.114">
+</path>
+<path fill="rgb(4, 214, 89)" d="M121.534 226.205c-14.263-13.915-20.872-41.44 6.462-98.2c-44.437 19.859-60.008 45.962-52.35 53.437z">
+</path>
+<path fill="rgb(0, 199, 212)" d="M251.869 1.03L129.305 126.67a2.26 2.26 0 0 0-.274 2.895c7.457 10.406 21.202 12.21 26.303 19.203c15.098 20.712 18.933 32.435 25.417 31.709c.453-.065.87-.285 1.178-.622l44.276-45.389C251.678 108.376 255.339 50.868 256 2.71a2.405 2.405 0 0 0-4.131-1.678">
+</path>
+<path fill="rgb(17, 225, 238)" d="M226.226 134.466c-13.915 14.263-41.44 20.873-98.204-6.462c19.859 44.437 45.963 60.009 53.437 52.351z">
+</path>
+<path fill="rgb(228, 57, 33)" d="m1.018 4.131l125.638 122.565c.772.78 1.992.896 2.896.273c10.406-7.457 12.21-21.207 19.203-26.303c20.712-15.098 32.435-18.929 31.709-25.417a2 2 0 0 0-.622-1.178l-45.389-44.276C108.363 4.322 50.855.661 2.696 0a2.4 2.4 0 0 0-1.678 4.131">
+</path>
+<path fill="rgb(255, 117, 87)" d="M134.475 29.8c14.263 13.915 20.872 41.44-6.462 98.204c44.437-19.859 60.008-45.967 52.35-53.437z">
+</path>
+<path fill="rgb(12, 182, 255)" d="M29.795 121.543C43.71 107.28 71.235 100.67 128 128.004c-19.86-44.436-45.963-60.008-53.438-52.35z">
+</path>
+<circle cx="128.017" cy="127.983" r="5.479" fill="rgb(74, 72, 72)">
+</circle>
+</g>
+</g>
+<text x="1194" y="372" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Docker stack</text>
+<g transform="translate(1096 383) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<g stroke-width="3.9496" stroke-linejoin="round" transform="matrix(0.0506 0 0 0.0506 -1.0178 -1.0191)">
+<!-- Generator: Adobe Illustrator 29.1.0, SVG Export Plug-In . SVG Version: 2.1.0 Build 142) --> <defs> </defs> <g id="googlebigquery-bounding_box"> </g> <g id="googlebigquery-art"> <path d="M311.9,418.9c-8.8,0-16-7.2-16-16v-145.8c0-8.8,7.2-16,16-16s16,7.2,16,16v145.8c0,8.8-7.2,16-16,16h0Z" fill="rgb(52, 168, 83)" stroke="rgb(52, 168, 83)">
+</path> <path d="M147.6,418.9c-8.8,0-16-7.2-16-16v-200.5c0-8.8,7.2-16,16-16s16,7.2,16,16v200.5c0,8.8-7.2,16-16,16Z" fill="rgb(52, 168, 83)" stroke="rgb(52, 168, 83)">
+</path> <path d="M229.8,437.4c-8.8,0-16-7.2-16-16V147.6c0-8.8,7.2-16,16-16s16,7.2,16,16v273.7c0,8.8-7.2,16-16,16h0Z" fill="rgb(52, 168, 83)" stroke="rgb(52, 168, 83)">
+</path> <path d="M229.8,437.4c-114.5,0-207.6-93.1-207.6-207.6h32c0,96.8,78.8,175.6,175.6,175.6s175.6-78.8,175.6-175.6h32c0,114.5-93.1,207.6-207.6,207.6h0Z" fill="rgb(251, 188, 4)" stroke="rgb(251, 188, 4)">
+</path> <path d="M437.4,229.8h-32c0-96.8-78.8-175.6-175.6-175.6S54.1,132.9,54.1,229.8H22.1c0-114.5,93.2-207.7,207.7-207.7s207.6,93.1,207.6,207.6h0Z" fill="rgb(234, 67, 53)" stroke="rgb(234, 67, 53)">
+</path> <path d="M487.4,464.8l-100-100c32.3-37.6,49.9-85,49.9-135.1s-21.6-107.6-60.8-146.8l-22.6,22.6c33.2,33.2,51.4,77.3,51.4,124.2s-18.3,90.9-51.5,124.1h0c-5,5-7.5,7-11.8,10.8l122.8,122.8c3.1,3.1,7.2,4.7,11.3,4.7h0c4.1,0,8.2-1.6,11.3-4.7,6.2-6.2,6.2-16.4,0-22.6h0Z" fill="rgb(66, 133, 244)" stroke="rgb(66, 133, 244)">
+</path> </g>
+</g>
+</g>
+<g transform="translate(1118 383) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<g transform="matrix(0.0501 0 0 0.0501 -0.8228 -0.8403)">
+<!-- Generator: Adobe Illustrator 29.1.0, SVG Export Plug-In . SVG Version: 2.1.0 Build 142) --> <defs> </defs> <g id="googlecloudstorage-bounding_box"> </g> <g id="googlecloudstorage-art"> <path d="M442,277.9H70c-8.8,0-16,7.2-16,16v148.1c0,8.8,7.2,16,16,16h107.2c1.5.5,3.1.7,4.8.7s3.3-.3,4.8-.7h255.2c8.8,0,16-7.2,16-16v-148.1c0-8.8-7.2-16-16-16ZM86,309.9h80v116.1h-80v-116.1ZM426,425.9h-228v-116.1h228v116.1Z" fill="rgb(52, 168, 83)">
+</path> <path d="M442,54H70c-8.8,0-16,7.2-16,16v148.8c0,8.8,7.2,16,16,16h372c8.8,0,16-7.2,16-16V70c0-8.8-7.2-16-16-16ZM86,86h80v116.8h-80v-116.8ZM426,202.8h-228v-116.8h228v116.8Z" fill="rgb(251, 188, 4)">
+</path> <path d="M442,234.8h-16V86H54v-16c0-8.8,7.2-16,16-16h372c8.8,0,16,7.2,16,16v148.8c0,8.8-7.2,16-16,16Z" fill="rgb(234, 67, 53)">
+</path> <path d="M442,457.9h-16v-148.1H54v-16c0-8.8,7.2-16,16-16h372c8.8,0,16,7.2,16,16v148.1c0,8.8-7.2,16-16,16Z" fill="rgb(66, 133, 244)">
+</path> <circle cx="349" cy="144.4" r="37" fill="rgb(234, 67, 53)">
+</circle> <circle cx="349" cy="367.9" r="37" fill="rgb(66, 133, 244)">
+</circle> </g>
+</g>
+</g>
+<g transform="translate(1140 383) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<rect x="0" y="0" width="24" height="24" rx="5" fill="#0B1B2B">
+</rect>
+<g transform="translate(4 4) scale(0.667)">
+<path d="m10.184 23.25.002-.01-.033-.017-8.388-4.611a1.6841 1.6841 0 0 1-.873-1.475V6.864c0-.614.335-1.18.873-1.476l9.424-5.18a1.6868 1.6868 0 0 1 1.622 0l8.31 4.568.022.012.006.002-.004-.001 1.09.599c.538.296.873.862.873 1.476v10.273c0 .614-.335 1.179-.873 1.475l-8.388 4.611-.03.016-1.006.553c-.505.277-1.117.277-1.622 0l-1.003-.552-.002.01Zm.603-1.158-.005-.001.012.006c.252.123.55-.055.558-.338l.001-9.147c0-.141-.078-.272-.202-.34L2.763 7.661c-.259-.142-.576.045-.576.341v9.135c0 .141.077.272.201.34l8.394 4.613.005.002Zm.556-.327Zm0 0Zm-2.539-4.802-.005.003-1.959-1.031-.003-.004c.001-.003.001-.007.001-.01.023-.305.153-.525.346-.632.194-.107.45-.101.72.041.272.143.508.397.671.691.163.293.252.628.229.935v.007ZM5.71 15.177l-.005.002-1.96-1.031-.002-.004.001-.01c.022-.304.152-.524.346-.632.194-.107.449-.101.72.042.271.143.508.396.671.69.162.294.252.628.229.935v.008Zm14.981-8.999-.003-.018a.382.382 0 0 0-.191-.25l-8.31-4.567a.3883.3883 0 0 0-.374 0L3.503 5.91c-.162.089-.226.265-.193.423l.009.007-.009-.007c.022.1.083.194.183.253l8.32 4.572c.116.064.258.064.374 0l8.321-4.573c.151-.089.212-.256.183-.407Zm-17.37.16Zm-.002.002c0-.001-.003-.003-.005-.006-.002-.002-.004-.004-.004-.003l.009.009Zm-.467-1.56-.003.002c.002.004.005.006.005.006l-.002-.008Zm.007.007c-.001.001-.002.001-.003.001h-.002l.005-.001Z" fill="#FFDA18">
+</path>
+</g>
+</g>
+<text x="1194" y="396" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">GCP lab project</text>
+<g transform="translate(1096 407) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<path d="M16.778 1.844v1.919q-.569-.026-1.138-.032-.708-.008-1.415.037c-1.93.126-4.023.728-6.149 2.237-2.911 2.066-2.731 1.95-4.14 2.75-.396.223-1.342.574-2.185.798-.841.225-1.753.333-1.751.333v4.229s.768.108 1.61.333c.842.224 1.789.575 2.185.799 1.41.798 1.228.683 4.14 2.75 2.126 1.509 4.22 2.11 6.148 2.236.88.058 1.716.041 2.555.005v1.918l7.222-4.168-7.222-4.17v2.176c-.86.038-1.611.065-2.278.021-1.364-.09-2.417-.357-3.979-1.465-2.244-1.593-2.866-2.027-3.68-2.508.889-.518 1.449-.906 3.822-2.59 1.56-1.109 2.614-1.377 3.978-1.466.667-.044 1.418-.017 2.278.02v2.176L24 6.014Z" fill="#94A3B8">
+</path>
+</g>
+<g transform="translate(1118 407) scale(0.6666666666666666)" color="#1F2430" data-check="icon">
+<path d="M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z" fill="#191919">
+</path>
+</g>
+<text x="1194" y="420" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">OpenAI-compatible API, Claude API</text>
+<rect x="64" y="486" width="1472" height="356" rx="10" fill="#FFFFFF" stroke="#AEB5C0" stroke-width="1.2" data-check="zone">
+</rect>
+<rect x="76" y="478" width="126.20119140625" height="16" fill="#FFFFFF">
+</rect>
+<text x="84" y="490.32" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="700" letter-spacing="0.08em" data-check="text">GOVERNED DATA</text>
+<g data-card="Public sources">
+<rect x="84" y="540" width="236" height="134" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="94" y="533" width="111.96105407714843" height="14" fill="#FFFFFF">
+</rect>
+<text x="99" y="544" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">PUBLIC SOURCES</text>
+<g transform="translate(98 557) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="10">
+</circle>
+  <path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8">
+</path>
+  <path d="M12 18V6">
+</path>
+</g>
+</g>
+<text x="122" y="569.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">City of Chicago</text>
+<text x="306" y="569.5" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="end" data-check="text">payments</text>
+<line x1="96" x2="308" y1="580" y2="580" stroke="#E6E9EE">
+</line>
+<g transform="translate(98 587) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="10">
+</circle>
+  <path d="M10 16V9.5a1 1 0 0 1 5 0">
+</path>
+  <path d="M8 12h4">
+</path>
+  <path d="M8 16h7">
+</path>
+</g>
+</g>
+<text x="122" y="599.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">UK Transport</text>
+<text x="306" y="599.5" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="end" data-check="text">spend</text>
+<line x1="96" x2="308" y1="610" y2="610" stroke="#E6E9EE">
+</line>
+<g transform="translate(98 617) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M4 10h12">
+</path>
+  <path d="M4 14h9">
+</path>
+  <path d="M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2">
+</path>
+</g>
+</g>
+<text x="122" y="629.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Dutch government</text>
+<text x="306" y="629.5" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="end" data-check="text">budget</text>
+<line x1="96" x2="308" y1="640" y2="640" stroke="#E6E9EE">
+</line>
+<g transform="translate(98 647) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="m16 6 4 14">
+</path>
+  <path d="M12 6v14">
+</path>
+  <path d="M8 8v12">
+</path>
+  <path d="M4 4v16">
+</path>
+</g>
+</g>
+<text x="122" y="659.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Reference</text>
+<text x="306" y="659.5" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="end" data-check="text">FX, LEI, SEC</text>
+</g>
+<g data-card="At landing">
+<rect x="356" y="540" width="224" height="104" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="366" y="533" width="82.7810302734375" height="14" fill="#FFFFFF">
+</rect>
+<text x="371" y="544" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">AT LANDING</text>
+<g transform="translate(370 557) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z">
+</path>
+  <path d="M14 2v5a1 1 0 0 0 1 1h5">
+</path>
+  <path d="m9 15 2 2 4-4">
+</path>
+</g>
+</g>
+<text x="394" y="569.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Checksum pinned</text>
+<line x1="368" x2="568" y1="580" y2="580" stroke="#E6E9EE">
+</line>
+<g transform="translate(370 587) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 3v18">
+</path>
+  <path d="m19 8 3 8a5 5 0 0 1-6 0zV7">
+</path>
+  <path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1">
+</path>
+  <path d="m5 8 3 8a5 5 0 0 1-6 0zV7">
+</path>
+  <path d="M7 21h10">
+</path>
+</g>
+</g>
+<text x="394" y="599.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Licence named</text>
+<line x1="368" x2="568" y1="610" y2="610" stroke="#E6E9EE">
+</line>
+<g transform="translate(370 617) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <line x1="4" x2="20" y1="9" y2="9">
+</line>
+  <line x1="4" x2="20" y1="15" y2="15">
+</line>
+  <line x1="10" x2="8" y1="3" y2="21">
+</line>
+  <line x1="16" x2="14" y1="3" y2="21">
+</line>
+</g>
+</g>
+<text x="394" y="629.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">People hashed</text>
+</g>
+<path d="M322,590 H354" fill="none" stroke="#1F2430" stroke-width="1.4" marker-end="url(#ah1F2430)" data-check="edge">
+</path>
+<g data-card="Airflow">
+<rect x="84" y="710" width="236" height="84" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="94" y="703" width="63.7236376953125" height="14" fill="#FFFFFF">
+</rect>
+<text x="99" y="714" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">AIRFLOW</text>
+<g transform="translate(98 726) scale(0.75)" color="#5F6673" data-check="icon">
+<g transform="matrix(0.0709 0 0 0.0709 2.9284 2.9288)">
+<path fill="rgb(1, 124, 238)" d="m4.127 254.974l122.568-125.639a2.265 2.265 0 0 0 .274-2.896c-7.453-10.406-21.207-12.21-26.303-19.203c-15.098-20.711-18.929-32.434-25.417-31.708a1.98 1.98 0 0 0-1.178.622l-44.276 45.388C4.322 147.628.661 205.137 0 253.295a2.4 2.4 0 0 0 4.127 1.679">
+</path>
+<path fill="rgb(0, 173, 70)" d="M254.974 251.873L129.335 129.296a2.266 2.266 0 0 0-2.9-.274c-10.406 7.457-12.21 21.207-19.203 26.303c-20.712 15.098-32.435 18.93-31.709 25.417c.066.451.286.866.622 1.174l45.389 44.276c26.09 25.473 83.598 29.134 131.757 29.795a2.401 2.401 0 0 0 1.683-4.114">
+</path>
+<path fill="rgb(4, 214, 89)" d="M121.534 226.205c-14.263-13.915-20.872-41.44 6.462-98.2c-44.437 19.859-60.008 45.962-52.35 53.437z">
+</path>
+<path fill="rgb(0, 199, 212)" d="M251.869 1.03L129.305 126.67a2.26 2.26 0 0 0-.274 2.895c7.457 10.406 21.202 12.21 26.303 19.203c15.098 20.712 18.933 32.435 25.417 31.709c.453-.065.87-.285 1.178-.622l44.276-45.389C251.678 108.376 255.339 50.868 256 2.71a2.405 2.405 0 0 0-4.131-1.678">
+</path>
+<path fill="rgb(17, 225, 238)" d="M226.226 134.466c-13.915 14.263-41.44 20.873-98.204-6.462c19.859 44.437 45.963 60.009 53.437 52.351z">
+</path>
+<path fill="rgb(228, 57, 33)" d="m1.018 4.131l125.638 122.565c.772.78 1.992.896 2.896.273c10.406-7.457 12.21-21.207 19.203-26.303c20.712-15.098 32.435-18.929 31.709-25.417a2 2 0 0 0-.622-1.178l-45.389-44.276C108.363 4.322 50.855.661 2.696 0a2.4 2.4 0 0 0-1.678 4.131">
+</path>
+<path fill="rgb(255, 117, 87)" d="M134.475 29.8c14.263 13.915 20.872 41.44-6.462 98.204c44.437-19.859 60.008-45.967 52.35-53.437z">
+</path>
+<path fill="rgb(12, 182, 255)" d="M29.795 121.543C43.71 107.28 71.235 100.67 128 128.004c-19.86-44.436-45.963-60.008-53.438-52.35z">
+</path>
+<circle cx="128.017" cy="127.983" r="5.479" fill="rgb(74, 72, 72)">
+</circle>
+</g>
+</g>
+<text x="126" y="740" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">Runs</tspan>
+<tspan font-weight="400" fill="#1F2430"> fetch,</tspan>
+<tspan font-weight="400" fill="#1F2430"> quality</tspan>
+<tspan font-weight="400" fill="#1F2430"> checks,</tspan>
+<tspan font-weight="400" fill="#1F2430"> the</tspan>
+</text>
+<text x="126" y="757" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">dbt</tspan>
+<tspan font-weight="400" fill="#1F2430"> build</tspan>
+<tspan font-weight="400" fill="#1F2430"> and</tspan>
+<tspan font-weight="400" fill="#1F2430"> the</tspan>
+</text>
+<text x="126" y="774" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">reconciliation.</tspan>
+</text>
+</g>
+<path d="M322,752 H468 V646" fill="none" stroke="#1F2430" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ah1F2430)" data-check="edge">
+</path>
+<g data-card="Warehouse">
+<rect x="616" y="520" width="424" height="222" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="626" y="513" width="83.19212097167969" height="14" fill="#FFFFFF">
+</rect>
+<text x="631" y="524" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">WAREHOUSE</text>
+<g transform="translate(830 540) scale(0.75)" color="#1F2430" data-check="icon">
+<circle cx="12" cy="12" r="12" fill="#1A1A1A">
+</circle>
+<g transform="translate(2 2) scale(.833)">
+<path d="M12 0C5.363 0 0 5.363 0 12s5.363 12 12 12 12-5.363 12-12S18.637 0 12 0zM9.502 7.03a4.974 4.974 0 0 1 4.97 4.97 4.974 4.974 0 0 1-4.97 4.97A4.974 4.974 0 0 1 4.532 12a4.974 4.974 0 0 1 4.97-4.97zm6.563 3.183h2.351c.98 0 1.787.782 1.787 1.762s-.807 1.789-1.787 1.789h-2.351v-3.551z" fill="#FFF000">
+</path>
+</g>
+</g>
+<text x="854" y="554" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" data-check="text">DuckDB</text>
+<text x="920" y="554" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" text-anchor="middle" data-check="text">=</text>
+<g transform="translate(936 540) scale(0.75)" color="#1F2430" data-check="icon">
+<g stroke-width="3.9496" stroke-linejoin="round" transform="matrix(0.0506 0 0 0.0506 -1.0178 -1.0191)">
+<!-- Generator: Adobe Illustrator 29.1.0, SVG Export Plug-In . SVG Version: 2.1.0 Build 142) --> <defs> </defs> <g id="googlebigquery-bounding_box"> </g> <g id="googlebigquery-art"> <path d="M311.9,418.9c-8.8,0-16-7.2-16-16v-145.8c0-8.8,7.2-16,16-16s16,7.2,16,16v145.8c0,8.8-7.2,16-16,16h0Z" fill="rgb(52, 168, 83)" stroke="rgb(52, 168, 83)">
+</path> <path d="M147.6,418.9c-8.8,0-16-7.2-16-16v-200.5c0-8.8,7.2-16,16-16s16,7.2,16,16v200.5c0,8.8-7.2,16-16,16Z" fill="rgb(52, 168, 83)" stroke="rgb(52, 168, 83)">
+</path> <path d="M229.8,437.4c-8.8,0-16-7.2-16-16V147.6c0-8.8,7.2-16,16-16s16,7.2,16,16v273.7c0,8.8-7.2,16-16,16h0Z" fill="rgb(52, 168, 83)" stroke="rgb(52, 168, 83)">
+</path> <path d="M229.8,437.4c-114.5,0-207.6-93.1-207.6-207.6h32c0,96.8,78.8,175.6,175.6,175.6s175.6-78.8,175.6-175.6h32c0,114.5-93.1,207.6-207.6,207.6h0Z" fill="rgb(251, 188, 4)" stroke="rgb(251, 188, 4)">
+</path> <path d="M437.4,229.8h-32c0-96.8-78.8-175.6-175.6-175.6S54.1,132.9,54.1,229.8H22.1c0-114.5,93.2-207.7,207.7-207.7s207.6,93.1,207.6,207.6h0Z" fill="rgb(234, 67, 53)" stroke="rgb(234, 67, 53)">
+</path> <path d="M487.4,464.8l-100-100c32.3-37.6,49.9-85,49.9-135.1s-21.6-107.6-60.8-146.8l-22.6,22.6c33.2,33.2,51.4,77.3,51.4,124.2s-18.3,90.9-51.5,124.1h0c-5,5-7.5,7-11.8,10.8l122.8,122.8c3.1,3.1,7.2,4.7,11.3,4.7h0c4.1,0,8.2-1.6,11.3-4.7,6.2-6.2,6.2-16.4,0-22.6h0Z" fill="rgb(66, 133, 244)" stroke="rgb(66, 133, 244)">
+</path> </g>
+</g>
+</g>
+<text x="960" y="554" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" data-check="text">BigQuery</text>
+<g transform="translate(630 540) scale(0.75)" color="#1F2430" data-check="icon">
+<g transform="matrix(0.0687 0 0 0.0687 3.2016 3.2016)">
+<path fill="rgb(255, 105, 74)" d="M245.121 10.647c6.018 5.787 9.953 13.425 10.879 21.758c0 3.472-.926 5.787-3.01 10.185c-2.082 4.397-27.775 48.839-35.413 61.106c-4.398 7.176-6.713 15.74-6.713 24.072c0 8.565 2.315 16.898 6.713 24.073c7.638 12.268 33.33 56.94 35.414 61.338c2.083 4.398 3.009 6.48 3.009 9.953c-.926 8.333-4.63 15.971-10.647 21.526c-5.787 6.018-13.425 9.953-21.527 10.648c-3.471 0-5.786-.926-9.953-3.01s-49.533-27.08-61.8-34.719c-.927-.463-1.852-1.157-3.01-1.62L88.42 180.08c1.388 11.573 6.48 22.683 14.813 30.784c1.62 1.62 3.24 3.01 5.093 4.398c-1.39.694-3.01 1.39-4.398 2.315c-12.268 7.638-56.94 33.33-61.338 35.414c-4.398 2.083-6.481 3.009-10.185 3.009c-8.333-.926-15.971-4.63-21.526-10.647C4.86 239.566.926 231.928 0 223.595c.231-3.472 1.157-6.944 3.01-9.953c2.082-4.398 27.775-49.07 35.413-61.338c4.398-7.176 6.713-15.508 6.713-24.072s-2.315-16.898-6.713-24.073C30.785 91.429 4.861 46.756 3.009 42.358C1.157 39.348.231 35.877 0 32.405c.926-8.333 4.63-15.971 10.647-21.758C16.434 4.63 24.072.926 32.405 0c3.472.231 6.944 1.157 10.185 3.01c3.703 1.62 36.34 20.6 53.7 30.784l3.934 2.315q2.083 1.388 3.472 2.083l1.852 1.157l61.8 36.571c-1.388-13.888-8.563-26.618-19.674-35.182c1.39-.694 3.01-1.39 4.398-2.315c12.268-7.638 56.94-33.562 61.338-35.414C216.42 1.157 219.891.231 223.595 0a35.43 35.43 0 0 1 21.526 10.647m-113.88 133.787l13.193-13.194c1.852-1.851 1.852-4.629 0-6.48l-13.194-13.194c-1.851-1.852-4.629-1.852-6.48 0l-13.194 13.194c-1.852 1.851-1.852 4.629 0 6.48l13.194 13.194c1.62 1.62 4.629 1.62 6.48 0">
+</path>
+</g>
+</g>
+<text x="656" y="554" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="600" data-check="text">dbt layers</text>
+<rect x="630" y="570" width="88.5" height="26" rx="4" fill="#F1F3F6" stroke="none">
+</rect>
+<text x="674.25" y="587" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="middle" data-check="text">staging</text>
+<rect x="732.5" y="570" width="88.5" height="26" rx="4" fill="#E6E9EE" stroke="none">
+</rect>
+<text x="776.75" y="587" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="middle" data-check="text">intermediate</text>
+<path d="M722.5,579 L727.5,583 L722.5,587" fill="none" stroke="#8A909C" stroke-width="1.4">
+</path>
+<rect x="835" y="570" width="88.5" height="26" rx="4" fill="#DADEE5" stroke="none">
+</rect>
+<text x="879.25" y="587" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="middle" data-check="text">reference</text>
+<path d="M825,579 L830,583 L825,587" fill="none" stroke="#8A909C" stroke-width="1.4">
+</path>
+<rect x="937.5" y="570" width="88.5" height="26" rx="4" fill="#1F2430" stroke="none">
+</rect>
+<text x="981.75" y="587" fill="#fff" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="600" text-anchor="middle" data-check="text">marts</text>
+<path d="M927.5,579 L932.5,583 L927.5,587" fill="none" stroke="#8A909C" stroke-width="1.4">
+</path>
+<text x="630" y="624" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">Data products</text>
+<rect x="630" y="634" width="192" height="30" rx="5" fill="#FFFFFF" stroke="#CDD2DA">
+</rect>
+<g transform="translate(639 641) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 17V7">
+</path>
+  <path d="M16 8h-6a2 2 0 0 0 0 4h4a2 2 0 0 1 0 4H8">
+</path>
+  <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z">
+</path>
+</g>
+</g>
+<text x="662" y="653.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">payments</text>
+<rect x="834" y="634" width="192" height="30" rx="5" fill="#FFFFFF" stroke="#CDD2DA">
+</rect>
+<g transform="translate(843 641) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 5v16">
+</path>
+  <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z">
+</path>
+</g>
+</g>
+<text x="866" y="653.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">ledger</text>
+<rect x="630" y="672" width="192" height="30" rx="5" fill="#FFFFFF" stroke="#CDD2DA">
+</rect>
+<g transform="translate(639 679) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2">
+</path>
+</g>
+</g>
+<text x="662" y="691.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">group totals</text>
+<rect x="834" y="672" width="192" height="30" rx="5" fill="#FFFFFF" stroke="#CDD2DA">
+</rect>
+<g transform="translate(843 679) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 3v18">
+</path>
+  <path d="m19 8 3 8a5 5 0 0 1-6 0zV7">
+</path>
+  <path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1">
+</path>
+  <path d="m5 8 3 8a5 5 0 0 1-6 0zV7">
+</path>
+  <path d="M7 21h10">
+</path>
+</g>
+</g>
+<text x="866" y="691.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">budget against outturn</text>
+<text x="630" y="730" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" data-check="text">Data contracts, and the same build on both engines.</text>
+</g>
+<path d="M582,590 H614" fill="none" stroke="#1F2430" stroke-width="1.4" marker-end="url(#ah1F2430)" data-check="edge">
+</path>
+<g data-card="Semantics">
+<rect x="1076" y="520" width="440" height="104" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="1086" y="513" width="79.08572143554687" height="14" fill="#FFFFFF">
+</rect>
+<text x="1091" y="524" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">SEMANTICS</text>
+<g transform="translate(1090 537) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2">
+</path>
+</g>
+</g>
+<text x="1114" y="549.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Finance metrics</text>
+<text x="1502" y="549.5" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="end" data-check="text">MetricFlow</text>
+<line x1="1088" x2="1504" y1="560" y2="560" stroke="#E6E9EE">
+</line>
+<g transform="translate(1090 567) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20">
+</path>
+  <path d="m8 13 4-7 4 7">
+</path>
+  <path d="M9.1 11h5.7">
+</path>
+</g>
+</g>
+<text x="1114" y="579.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Glossary</text>
+<text x="1502" y="579.5" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="end" data-check="text">in the catalog</text>
+<line x1="1088" x2="1504" y1="590" y2="590" stroke="#E6E9EE">
+</line>
+<g transform="translate(1090 597) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M13 5h8">
+</path>
+  <path d="M13 12h8">
+</path>
+  <path d="M13 19h8">
+</path>
+  <path d="m3 17 2 2 4-4">
+</path>
+  <path d="m3 7 2 2 4-4">
+</path>
+</g>
+</g>
+<text x="1114" y="609.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Verified queries</text>
+<text x="1502" y="609.5" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="end" data-check="text">all the agent may run</text>
+</g>
+<g data-card="Access">
+<rect x="1076" y="654" width="440" height="164" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="1086" y="647" width="55.34856506347656" height="14" fill="#FFFFFF">
+</rect>
+<text x="1091" y="658" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">ACCESS</text>
+<g transform="translate(1090 671) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+</path>
+  <path d="M16 3.128a4 4 0 0 1 0 7.744">
+</path>
+  <path d="M22 21v-2a4 4 0 0 0-3-3.87">
+</path>
+  <circle cx="9" cy="7" r="4">
+</circle>
+</g>
+</g>
+<text x="1114" y="683.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Personas, grants, purposes</text>
+<line x1="1088" x2="1504" y1="694" y2="694" stroke="#E6E9EE">
+</line>
+<g transform="translate(1090 701) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect width="18" height="18" x="3" y="3" rx="2">
+</rect>
+  <path d="M21 9H3">
+</path>
+  <path d="M21 15H3">
+</path>
+</g>
+</g>
+<text x="1114" y="713.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Rows per persona</text>
+<text x="1502" y="713.5" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="end" data-check="text">row policies</text>
+<line x1="1088" x2="1504" y1="724" y2="724" stroke="#E6E9EE">
+</line>
+<g transform="translate(1090 731) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49">
+</path>
+  <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242">
+</path>
+  <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143">
+</path>
+  <path d="m2 2 20 20">
+</path>
+</g>
+</g>
+<text x="1114" y="743.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Personal columns masked</text>
+<text x="1502" y="743.5" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="end" data-check="text">policy tags</text>
+<line x1="1088" x2="1504" y1="754" y2="754" stroke="#E6E9EE">
+</line>
+<g transform="translate(1090 761) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect width="18" height="11" x="3" y="11" rx="2" ry="2">
+</rect>
+  <path d="M7 11V7a5 5 0 0 1 10 0v4">
+</path>
+</g>
+</g>
+<text x="1114" y="773.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Small groups never shown</text>
+<text x="1502" y="773.5" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="end" data-check="text">minimum size</text>
+<line x1="1088" x2="1504" y1="784" y2="784" stroke="#E6E9EE">
+</line>
+<g transform="translate(1090 791) scale(0.6666666666666666)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76">
+</path>
+  <path d="m16 9-5.5 5.5L8 12">
+</path>
+</g>
+</g>
+<text x="1114" y="803.5" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" font-weight="400" data-check="text">Visibility tested</text>
+<text x="1502" y="803.5" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" text-anchor="end" data-check="text">both engines</text>
+</g>
+<path d="M1042,570 H1074" fill="none" stroke="#1F2430" stroke-width="1.4" marker-end="url(#ah1F2430)" data-check="edge">
+</path>
+<path d="M1074,724 H1042" fill="none" stroke="#1F2430" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ah1F2430)" data-check="edge">
+</path>
+<path d="M1058,220 V542 H1074" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)" marker-start="url(#ah2457C5)" data-check="edge">
+</path>
+<rect x="64" y="886" width="1472" height="238" rx="10" fill="#FFFFFF" stroke="#AEB5C0" stroke-width="1.2" data-check="zone">
+</rect>
+<rect x="76" y="878" width="146.33283081054688" height="16" fill="#FFFFFF">
+</rect>
+<text x="84" y="890.32" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="700" letter-spacing="0.08em" data-check="text">GOVERNANCE LOOP</text>
+<g data-card="Evals">
+<rect x="84" y="920" width="196" height="120" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="94" y="913" width="46.551388549804685" height="14" fill="#FFFFFF">
+</rect>
+<text x="99" y="924" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">EVALS</text>
+<text x="98" y="950" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">A</tspan>
+<tspan font-weight="400" fill="#1F2430"> golden</tspan>
+<tspan font-weight="400" fill="#1F2430"> set</tspan>
+<tspan font-weight="400" fill="#1F2430"> and</tspan>
+<tspan font-weight="400" fill="#1F2430"> adversarial</tspan>
+</text>
+<text x="98" y="967" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">cases,</tspan>
+<tspan font-weight="400" fill="#1F2430"> asked</tspan>
+<tspan font-weight="400" fill="#1F2430"> like</tspan>
+<tspan font-weight="400" fill="#1F2430"> a</tspan>
+<tspan font-weight="400" fill="#1F2430"> user.</tspan>
+</text>
+</g>
+<g data-card="Audit log">
+<rect x="312" y="920" width="420" height="176" rx="6" fill="#FFFFFF" stroke="#1F2430" stroke-width="1.8" data-check="card">
+</rect>
+<rect x="322" y="913" width="74.63075012207031" height="14" fill="#FFFFFF">
+</rect>
+<text x="327" y="924" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">AUDIT LOG</text>
+<rect x="326" y="946" width="64" height="34" rx="4" fill="#F4F5F7" stroke="#AEB5C0">
+</rect>
+<g transform="translate(332 952) scale(0.5)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <line x1="4" x2="20" y1="9" y2="9">
+</line>
+  <line x1="4" x2="20" y1="15" y2="15">
+</line>
+  <line x1="10" x2="8" y1="3" y2="21">
+</line>
+  <line x1="16" x2="14" y1="3" y2="21">
+</line>
+</g>
+</g>
+<path d="M348,958 h30 M334,970 h44" stroke="#8A909C" stroke-width="2" stroke-linecap="round">
+</path>
+<path d="M390,963 h38.666666666666664" stroke="#1F2430" stroke-width="1.4">
+</path>
+<rect x="428.66666666666663" y="946" width="64" height="34" rx="4" fill="#F4F5F7" stroke="#AEB5C0">
+</rect>
+<g transform="translate(434.66666666666663 952) scale(0.5)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <line x1="4" x2="20" y1="9" y2="9">
+</line>
+  <line x1="4" x2="20" y1="15" y2="15">
+</line>
+  <line x1="10" x2="8" y1="3" y2="21">
+</line>
+  <line x1="16" x2="14" y1="3" y2="21">
+</line>
+</g>
+</g>
+<path d="M450.66666666666663,958 h30 M436.66666666666663,970 h44" stroke="#8A909C" stroke-width="2" stroke-linecap="round">
+</path>
+<path d="M492.66666666666663,963 h38.666666666666664" stroke="#1F2430" stroke-width="1.4">
+</path>
+<rect x="531.3333333333333" y="946" width="64" height="34" rx="4" fill="#F4F5F7" stroke="#AEB5C0">
+</rect>
+<g transform="translate(537.3333333333333 952) scale(0.5)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <line x1="4" x2="20" y1="9" y2="9">
+</line>
+  <line x1="4" x2="20" y1="15" y2="15">
+</line>
+  <line x1="10" x2="8" y1="3" y2="21">
+</line>
+  <line x1="16" x2="14" y1="3" y2="21">
+</line>
+</g>
+</g>
+<path d="M553.3333333333333,958 h30 M539.3333333333333,970 h44" stroke="#8A909C" stroke-width="2" stroke-linecap="round">
+</path>
+<path d="M595.3333333333333,963 h38.666666666666664" stroke="#1F2430" stroke-width="1.4">
+</path>
+<rect x="634" y="946" width="64" height="34" rx="4" fill="#F4F5F7" stroke="#AEB5C0">
+</rect>
+<g transform="translate(640 952) scale(0.5)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <line x1="4" x2="20" y1="9" y2="9">
+</line>
+  <line x1="4" x2="20" y1="15" y2="15">
+</line>
+  <line x1="10" x2="8" y1="3" y2="21">
+</line>
+  <line x1="16" x2="14" y1="3" y2="21">
+</line>
+</g>
+</g>
+<path d="M656,958 h30 M642,970 h44" stroke="#8A909C" stroke-width="2" stroke-linecap="round">
+</path>
+<path d="M698,963 h18" stroke="#8A909C" stroke-width="1.4" stroke-dasharray="2 3">
+</path>
+<g transform="translate(326 992) scale(0.625)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M9 17H7A5 5 0 0 1 7 7h2">
+</path>
+  <path d="M15 7h2a5 5 0 1 1 0 10h-2">
+</path>
+  <line x1="8" x2="16" y1="12" y2="12">
+</line>
+</g>
+</g>
+<text x="350" y="1004" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12.5" font-weight="400" data-check="text">One hash-chained record per turn, before it answers.</text>
+<g transform="translate(326 1014) scale(0.625)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 6v16">
+</path>
+  <path d="m19 13 2-1a9 9 0 0 1-18 0l2 1">
+</path>
+  <path d="M9 11h6">
+</path>
+  <circle cx="12" cy="4" r="2">
+</circle>
+</g>
+</g>
+<text x="350" y="1026" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12.5" font-weight="400" data-check="text">Heads anchored where the agent can only create.</text>
+<g transform="translate(326 1036) scale(0.625)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M19.07 4.93A10 10 0 0 0 6.99 3.34">
+</path>
+  <path d="M4 6h.01">
+</path>
+  <path d="M2.29 9.62a10 10 0 1 0 19.02-1.27">
+</path>
+  <path d="M16.24 7.76a6 6 0 1 0-8.01 8.91">
+</path>
+  <path d="M12 18h.01">
+</path>
+  <path d="M17.99 11.66a6 6 0 0 1-2.22 5.01">
+</path>
+  <circle cx="12" cy="12" r="2">
+</circle>
+  <path d="m13.41 10.59 5.66-5.66">
+</path>
+</g>
+</g>
+<text x="350" y="1048" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12.5" font-weight="400" data-check="text">Detection rules read each new record.</text>
+<g transform="translate(326 1058) scale(0.625)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13">
+</path>
+  <path d="M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1z">
+</path>
+  <path d="M5 22h14">
+</path>
+</g>
+</g>
+<text x="350" y="1070" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12.5" font-weight="400" data-check="text">Proposals, approvals and postings too.</text>
+</g>
+<g data-card="Score">
+<rect x="764" y="920" width="236" height="120" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="774" y="913" width="49.011227416992185" height="14" fill="#FFFFFF">
+</rect>
+<text x="779" y="924" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">SCORE</text>
+<text x="778" y="950" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">Reruns</tspan>
+<tspan font-weight="400" fill="#1F2430"> every</tspan>
+<tspan font-weight="400" fill="#1F2430"> cited</tspan>
+<tspan font-weight="400" fill="#1F2430"> query.</tspan>
+</text>
+<rect x="778" y="963" width="147.76" height="8" rx="2" fill="#1F2430">
+</rect>
+<rect x="927.76" y="963" width="35.44" height="8" rx="2" fill="#C0392B">
+</rect>
+<rect x="965.2" y="963" width="18.8" height="8" rx="2" fill="#8A909C">
+</rect>
+<text x="778" y="989" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="400" data-check="text">right</text>
+<text x="927.76" y="989" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="400" data-check="text">wrong</text>
+<text x="986" y="989" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="400" text-anchor="end" data-check="text">infra</text>
+</g>
+<g data-card="Drift">
+<rect x="1032" y="920" width="236" height="120" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="1042" y="913" width="45.60677795410156" height="14" fill="#FFFFFF">
+</rect>
+<text x="1047" y="924" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">DRIFT</text>
+<text x="1046" y="950" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">One</tspan>
+<tspan font-weight="400" fill="#1F2430"> row</tspan>
+<tspan font-weight="400" fill="#1F2430"> per</tspan>
+<tspan font-weight="400" fill="#1F2430"> daily</tspan>
+<tspan font-weight="400" fill="#1F2430"> pass.</tspan>
+</text>
+<line x1="1046" x2="1254" y1="991" y2="991" stroke="#CDD2DA">
+</line>
+<polyline points="1046.0,971 1066.8,973 1087.6,970 1108.4,972 1129.2,969 1150.0,970 1170.8,968 1191.6,969 1212.4,967 1233.2,968 1254.0,967" fill="none" stroke="#1F2430" stroke-width="1.6">
+</polyline>
+<polyline points="1046.0,987 1066.8,983 1087.6,988 1108.4,985 1129.2,986 1150.0,982 1170.8,984 1191.6,981 1212.4,983 1233.2,980 1254.0,981" fill="none" stroke="#8A909C" stroke-width="1.6">
+</polyline>
+<line x1="1046" x2="1058" y1="1003" y2="1003" stroke="#1F2430" stroke-width="1.6">
+</line>
+<text x="1062" y="1007" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="400" data-check="text">OpenAI-compatible</text>
+<line x1="1183.28" x2="1195.28" y1="1003" y2="1003" stroke="#8A909C" stroke-width="1.6">
+</line>
+<text x="1199.28" y="1007" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="400" data-check="text">Claude</text>
+</g>
+<g data-card="Release gate">
+<rect x="1300" y="920" width="216" height="120" rx="6" fill="#FFFFFF" stroke="#CDD2DA" stroke-width="1" data-check="card">
+</rect>
+<rect x="1310" y="913" width="96.11294738769531" height="14" fill="#FFFFFF">
+</rect>
+<text x="1315" y="924" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="700" letter-spacing="0.06em" data-check="text">RELEASE GATE</text>
+<text x="1314" y="950" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="13" data-check="text">
+<tspan font-weight="400" fill="#1F2430">Prompts,</tspan>
+<tspan font-weight="400" fill="#1F2430"> model,</tspan>
+<tspan font-weight="400" fill="#1F2430"> tools,</tspan>
+<tspan font-weight="400" fill="#1F2430"> metrics.</tspan>
+</text>
+<g transform="translate(1314 961) scale(0.625)" color="#1F2430" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="10">
+</circle>
+  <path d="m16 9-5.5 5.5L8 12">
+</path>
+</g>
+</g>
+<text x="1336" y="973" fill="#1F2430" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" data-check="text">ships if its run passed</text>
+<g transform="translate(1314 981) scale(0.625)" color="#5F6673" data-check="icon">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M9 14 4 9l5-5">
+</path>
+  <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11">
+</path>
+</g>
+</g>
+<text x="1336" y="993" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="12" font-weight="400" data-check="text">else the last release stays</text>
+</g>
+<path d="M282,970 H310" fill="none" stroke="#1F2430" stroke-width="1.4" marker-end="url(#ah1F2430)" data-check="edge">
+</path>
+<path d="M734,970 H762" fill="none" stroke="#1F2430" stroke-width="1.4" marker-end="url(#ah1F2430)" data-check="edge">
+</path>
+<path d="M1002,970 H1030" fill="none" stroke="#1F2430" stroke-width="1.4" marker-end="url(#ah1F2430)" data-check="edge">
+</path>
+<path d="M1270,970 H1298" fill="none" stroke="#1F2430" stroke-width="1.4" marker-end="url(#ah1F2430)" data-check="edge">
+</path>
+<path d="M62,184 H36 V864 H522 V911" fill="none" stroke="#2457C5" stroke-width="1.4" marker-end="url(#ah2457C5)" data-check="edge">
+</path>
+<rect x="526" y="850" width="106.82046508789062" height="16" fill="#FFFFFF">
+</rect>
+<text x="530" y="860" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="600" data-check="text">every turn recorded</text>
+<path d="M1408,1042 V1144 H1564 V244 H1538" fill="none" stroke="#1F2430" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ah1F2430)" data-check="edge">
+</path>
+<rect x="1412" y="1130" width="119.66497802734375" height="16" fill="#FFFFFF">
+</rect>
+<text x="1416" y="1140" fill="#5F6673" font-family="'Atkinson Hyperlegible Next', sans-serif" font-size="11" font-weight="600" data-check="text">ships the next release</text>
+</svg>
