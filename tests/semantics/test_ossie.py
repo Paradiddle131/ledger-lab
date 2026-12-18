@@ -1,8 +1,7 @@
-"""The Ossie model of our metrics (`semantics/ossie/`), asked through MetricFlow beside dbt's own.
+"""The committed Ossie model (`semantics/ossie/`) asked through MetricFlow beside dbt's manifest.
 
-Every metric and verified query runs on the sample build twice: from dbt's own semantic manifest,
-and from the committed Ossie model turned back into one by Apache's dbt converter. `GAPS` lists what
-that loses today; a gap that closes fails here too, since it is the trigger for Ossie alone."""
+Each metric and verified query runs on the sample build from both. `GAPS` and `QUERY_GAPS` list
+what the way back from Ossie still loses; one that closes fails here, the switch trigger."""
 
 import json
 import subprocess
