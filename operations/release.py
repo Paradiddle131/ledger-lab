@@ -19,6 +19,7 @@ import yaml
 from agent import hosted
 from agent.model import SCRIPTED
 from agent.policy.tools import POLICIES, SCHEMA
+from semantics import bundle
 
 REPO = Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "operations" / "release.yaml"
@@ -29,8 +30,8 @@ UNIT = (
     "agent/prompts.yaml",
     "agent/policy/tools.cedar",
     "agent/policy/tools.cedarschema",
-    "semantics/glossary.yaml",
-    "semantics/verified_queries.yaml",
+    "semantics/okf",
+    "semantics/bundle.py",
     "semantics/metricflow",
     "semantics/context.json",
     "operations/release.yaml",
@@ -62,7 +63,7 @@ def words(text: str) -> list[str]:
 
 def components(repo: Path = REPO) -> dict[str, str]:
     semantics = repo / "semantics"
-    queries = yaml.safe_load((semantics / "verified_queries.yaml").read_text())
+    queries = bundle.verified(repo)
     for query in queries["verified_queries"]:
         query["sql"] = words(query["sql"])
     policy = (repo / POLICIES.relative_to(REPO)).read_text()
@@ -70,7 +71,7 @@ def components(repo: Path = REPO) -> dict[str, str]:
         without_prose(yaml.safe_load(path.read_text()))
         for path in sorted((semantics / "metricflow").glob("*.yml"))
     ]
-    glossary = yaml.safe_load((semantics / "glossary.yaml").read_text())
+    glossary = bundle.glossary(repo)
     prompts = yaml.safe_load((repo / "agent" / "prompts.yaml").read_text())
     return {
         "prompts": digest(prompts | {"glossary": glossary}),

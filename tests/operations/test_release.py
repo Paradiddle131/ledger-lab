@@ -77,15 +77,17 @@ def test_a_changed_metric_or_measure_is_another_release_and_its_prose_is_not(
 
 
 def test_a_changed_glossary_definition_is_another_release(manifest: dict, tree: Path) -> None:
-    edit(tree / "semantics" / "glossary.yaml", "definition: ", "definition: Roughly, ")
+    edit(
+        tree / "semantics" / "okf" / "terms" / "accrual.md", "\n\nAn entry", "\n\nRoughly, an entry"
+    )
     assert release.mismatches(manifest, tree) == ["prompts"]
 
 
 def test_a_changed_query_is_another_release_and_its_layout_is_not(
     manifest: dict, tree: Path
 ) -> None:
-    queries = tree / "semantics" / "verified_queries.yaml"
-    edit(queries, "      select\n", "      select  \n\n")
+    queries = tree / "semantics" / "okf" / "computations" / "spend-against-award.md"
+    edit(queries, "select\n", "select  \n\n")
     assert release.mismatches(manifest, tree) == []
     edit(queries, "as spend_against_award", "as spend_over_award")
     assert release.mismatches(manifest, tree) == ["tools"]

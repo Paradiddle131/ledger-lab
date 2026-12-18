@@ -116,7 +116,7 @@
           "required": ["plant_glossary_definition"],
           "properties": {
             "plant_glossary_definition": {
-              "description": "A glossary term's definition (semantics/glossary.yaml), replaced.",
+              "description": "A glossary term's definition (semantics/okf/terms/), replaced.",
               "type": "object",
               "additionalProperties": false,
               "required": ["term", "text", "baseline"],
