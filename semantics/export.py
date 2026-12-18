@@ -6,7 +6,6 @@ dbt converter turns that parse into Ossie. The glossary and verified queries com
 files, each checked against its schema."""
 
 import json
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -14,13 +13,17 @@ from typing import Any
 
 import yaml
 from jsonschema import Draft202012Validator
+from metricflow_semantics.model.dbt_manifest_parser import (
+    parse_manifest_from_dbt_generated_manifest,
+)
+from ossie_dbt.converter_issues import ConverterIssue
+from ossie_dbt.msi_to_ossie import MSIToOssieConverter
 
 from semantics import versions
 
 REPO = Path(__file__).resolve().parents[1]
 CONTEXT = Path("semantics") / "context.json"
 OSSIE = Path("semantics") / "ossie" / "ledger_lab.ossie.yaml"
-CONVERTER = Path(sys.executable).with_name("ossie-dbt")
 GLOSSARY = Path("semantics") / "glossary"
 VERIFIED = Path("semantics") / "verified_queries"
 META = ("version", "owner", "term", "role")
@@ -57,8 +60,8 @@ def checked(repo: Path, stem: Path) -> Block:
     return doc
 
 
-def parsed(repo: Path) -> tuple[list[Block], str]:
-    """The metrics in dbt's semantic manifest of the tree, and their Ossie model."""
+def parsed(repo: Path) -> Block:
+    """dbt's semantic manifest of the tree."""
     with tempfile.TemporaryDirectory(prefix="metric-context-") as scratch:
         tree = Path(scratch) / "tree"
         tree.mkdir()
@@ -67,13 +70,18 @@ def parsed(repo: Path) -> tuple[list[Block], str]:
             manifest, _ = versions.parse(tree, Path(scratch), "working")
         except versions.Unreadable as e:
             raise ExportError(f"the metrics cannot be read: {e}") from e
-        model = Path(scratch) / "model.ossie.yaml"
-        source = Path(scratch) / "target" / "semantic_manifest.json"
-        command = [str(CONVERTER), "msi-to-ossie", "-i", str(source), "-o", str(model)]
-        done = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
-        if done.returncode != 0:
-            raise ExportError(f"the Ossie converter refused the metrics: {done.stderr.strip()}")
-        return manifest.get("metrics") or [], model.read_text()
+    return manifest
+
+
+def ossie(manifest: Block) -> tuple[str, list[str]]:
+    """The manifest as an Ossie model, and the converter's issues as `<metric>: <issue>`."""
+    semantic = parse_manifest_from_dbt_generated_manifest(json.dumps(manifest))
+    result = MSIToOssieConverter().convert(semantic)
+    return result.output.to_ossie_yaml(), issues(result.issues)
+
+
+def issues(found: list[ConverterIssue]) -> list[str]:
+    return sorted(f"{i.element_name}: {i.issue_type.name}" for i in found)
 
 
 def build(metrics: list[Block], glossary: Block, verified: Block) -> Block:
@@ -118,7 +126,7 @@ def context(repo: Path = REPO) -> Block:
     """The tree's metric context, as built from the parse."""
     glossary = checked(repo, GLOSSARY)
     verified = checked(repo, VERIFIED)
-    return build(parsed(repo)[0], glossary, verified)
+    return build(parsed(repo).get("metrics") or [], glossary, verified)
 
 
 def render(found: Block) -> str:
@@ -160,21 +168,26 @@ def main(argv: list[str], repo: Path = REPO) -> int:
         print("usage: python -m semantics.export [--check]", file=sys.stderr)
         return 2
     try:
-        metrics, model = parsed(repo)
-        fresh = build(metrics, checked(repo, GLOSSARY), checked(repo, VERIFIED))
+        manifest = parsed(repo)
+        fresh = build(
+            manifest.get("metrics") or [], checked(repo, GLOSSARY), checked(repo, VERIFIED)
+        )
+        model, lost = ossie(manifest)
     except ExportError as e:
         print(f"metric context: {e}", file=sys.stderr)
         return 1
-    target, ossie = repo / CONTEXT, repo / OSSIE
+    target, ossie_file = repo / CONTEXT, repo / OSSIE
     if argv == ["--check"]:
         committed = target.read_text() if target.is_file() else None
         found = differences(committed, fresh)
-        if not ossie.is_file() or yaml.safe_load(ossie.read_text()) != yaml.safe_load(model):
+        if not ossie_file.is_file() or yaml.safe_load(ossie_file.read_text()) != yaml.safe_load(
+            model
+        ):
             found.append(f"{OSSIE} differs from what the converter writes")
         if found:
             lines = "\n".join(f"- {line}" for line in found)
             print(
-                f"metric context: {CONTEXT} is stale against the definitions:\n{lines}\n"
+                f"metric context: stale against the definitions:\n{lines}\n"
                 "Run `uv run python -m semantics.export` and commit the result.",
                 file=sys.stderr,
             )
@@ -182,9 +195,10 @@ def main(argv: list[str], repo: Path = REPO) -> int:
         print(f"metric context: {CONTEXT} is current ({len(fresh['metrics'])} metrics)")
         return 0
     target.write_text(render(fresh))
-    ossie.parent.mkdir(exist_ok=True)
-    ossie.write_text(model)
+    ossie_file.write_text(model)
     print(f"metric context: wrote {CONTEXT} and {OSSIE} ({len(fresh['metrics'])} metrics)")
+    for line in lost:
+        print(f"Ossie converter: {line}")
     return 0
 
 
