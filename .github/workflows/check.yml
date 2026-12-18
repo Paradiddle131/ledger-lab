@@ -22,4 +22,16 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # The rules collection's guards (`ids`, `portable`, `words`), at ../loadout where the Makefile looks.
       - run: git clone --depth 1 "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
+      - run: |
+          python3 - <<'PY'
+          import os, subprocess
+          env = {k: "injected" for k in os.environ} | {"PATH": "/usr/bin:/bin", "HOME": "/injected"}
+          r = subprocess.run(["make","--no-print-directory","-o","sync","-n","test"], env=env, capture_output=True, text=True)
+          print(r.returncode, r.stderr[-2000:])
+          for k in sorted(os.environ):
+              e = {"PATH": "/usr/bin:/bin", k: "injected"}
+              r = subprocess.run(["make","--no-print-directory","-o","sync","-n","test"], env=e, capture_output=True, text=True)
+              if r.returncode: print(k, r.returncode, r.stderr[-300:])
+          PY
+          exit 1
       - run: make check
