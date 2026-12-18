@@ -1,5 +1,7 @@
 models:
   - name: chicago_contract_reconciliation
+    config:
+      contract: {enforced: true}
     description: >
       Chicago's payments tied to their contracts' awards: one row per contract number, each
       contract of the contracts table and each number payments carry that the contracts table
@@ -19,41 +21,50 @@ models:
             column_name: contract_number
     columns:
       - name: entity_id
+        data_type: string
         description: >
           The entity, `chicago` on every row: the column every table of an entity-scoped data
           product carries its rows' entity in (access/compile.py).
       - name: contract_number
+        data_type: string
         description: The contract number, as the contracts table or a payment serves it.
         data_tests:
           - not_null
       - name: in_contracts_table
+        data_type: bool
         description: >
           False on a number only payments carry: the contracts table has no contract of that
           number, so it has no award.
         data_tests:
           - not_null
       - name: award_after_revisions
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >
           The contract's award once every revision is applied (`int_chicago__contracts`); null
           where the contracts table lacks the number.
       - name: award_held_to
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
           The award the paid total is compared with: the award after revisions, except where
           revisions that are not all 0 net to 0 (an award taken back in full, 1,476 contracts on
           the pinned files), where it is the highest award ever in force, since a net 0 there is
           no blanket and a payment over what was ever awarded is a break.
       - name: revision_count
+        data_type: int64
         description: The revisions the award sums, its original award included; 0 where the number is not found.
       - name: first_approved_on
+        data_type: date
         description: >
           The day the contract's first revision was approved (`int_chicago__contracts`): the
           approval cohort the metrics in `semantics/metricflow/contracts.yml` place a contract
           in; null where the number is not found.
       - name: last_ends_on
+        data_type: date
         description: >
           The latest end date any row of the contract serves (`int_chicago__contracts`), as
           served, some far ahead; null where none serves one or the number is not found.
       - name: is_term_agreement
+        data_type: bool
         description: >
           A tag, true on a term agreement: a contract typed `Term Agreement` on any of its rows,
           or numbered `T` and five digits, as most contracts typed so are. Its payments seldom
@@ -63,10 +74,12 @@ models:
         data_tests:
           - not_null
       - name: payment_rows
+        data_type: int64
         description: The payment rows on the number that the repeat rule does not flag.
         data_tests:
           - not_null
       - name: paid
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
           The US dollars paid on the number over every row the repeat rule does not flag
           (`is_repeat`), so a payment the rule finds served again counts once; 0 when nothing was
@@ -76,20 +89,24 @@ models:
         data_tests:
           - not_null
       - name: repeat_rows
+        data_type: int64
         description: The rows on the number flagged `is_repeat`, left out of `paid`.
         data_tests:
           - not_null
       - name: paid_in_repeats
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
           What those rows add up to: `paid` plus this is the reconciliation as the City serves
           the rows, repeats counted.
         data_tests:
           - not_null
       - name: difference
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
           `paid` less `award_held_to`: positive when paid over the award; null where the number
           is not found.
       - name: rounding_allowance
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(22,2)' }}"
         description: >
           5 cents for each revision: the City serves each revision's award to the dime (no award
           amount on the pinned files has a second decimal), so a paid total within this of the
@@ -97,6 +114,7 @@ models:
         data_tests:
           - not_null
       - name: paid_again_under_another_name
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
           What `paid` holds in rows that repeat another counted row on the number in every column
           but the vendor name (same voucher, amount, day or rolled-up year), neither with a
@@ -105,19 +123,23 @@ models:
           so, which is why a contract they take over its award is classed `paid_under_two_names`.
           Null where nothing was paid.
       - name: award_at_last_payment
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
           The award in force at the end of the period of the last payment (31 December of a
           rolled-up row's year, 2002 for the 2002 row); null where nothing was paid or no
           revision was approved by then.
       - name: paid_before_fixed_award
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
           What `paid` holds in payments whose period ended before the award in force first rose
           above 0, or on a contract whose award never did.
       - name: paid_in_2002_row
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
           What the 2002 row adds to `paid`: the City serves every payment of 1996 to 2002 of a
           vendor and contract as that one amount.
       - name: break_class
+        data_type: string
         description: >
           Why the paid total and the award differ, the first that holds in this order:
           `contract_not_found` (payments carry a number the contracts table lacks),
@@ -145,11 +167,13 @@ models:
                   - paid_before_fixed_award
                   - unexplained
       - name: is_break
+        data_type: bool
         description: >
           True unless the class is `no_fixed_award`, `unpaid`, `paid_in_full` or `unspent`.
         data_tests:
           - not_null
       - name: excess_in_2002_row
+        data_type: bool
         description: >
           A tag, true on a contract paid over its award whose excess all sits in the 2002 row:
           without that row it is within its award. It says where the excess is, not why: most

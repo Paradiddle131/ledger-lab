@@ -6,6 +6,7 @@ import os
 import subprocess
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -122,12 +123,15 @@ def test_a_date_outside_the_calendar_fails_the_date_test(build: Build) -> None:
     ]
 
 
-def test_every_mart_enforces_a_contract_with_every_column_typed(build: Build) -> None:
+def test_every_mart_and_product_table_enforces_a_contract_with_every_column_typed(
+    build: Build, access: dict[str, Any]
+) -> None:
     manifest = json.loads((build.cwd / "target" / "manifest.json").read_text())
-    nodes = manifest["nodes"].values()
-    marts = [n for n in nodes if n["resource_type"] == "model" and n["path"].startswith("marts/")]
-    assert marts
-    for node in marts:
+    tables = {t for product in access["data_products"] for t in product.get("tables", [])}
+    models = [n for n in manifest["nodes"].values() if n["resource_type"] == "model"]
+    read = [n for n in models if n["path"].startswith("marts/") or n["name"] in tables]
+    assert tables <= {n["name"] for n in read}
+    for node in read:
         assert node["contract"]["enforced"], node["name"]
         untyped = [c for c, col in node["columns"].items() if not col.get("data_type")]
         assert untyped == [], (node["name"], untyped)
