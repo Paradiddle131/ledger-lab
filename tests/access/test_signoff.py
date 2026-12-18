@@ -1,6 +1,7 @@
 """The owner's signed access review (`access/signoff.py`): a current, signed review passes; an
 unsigned, forged, outdated or overdue one is refused."""
 
+import base64
 import json
 import subprocess
 import sys
@@ -17,6 +18,8 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 from access.signoff import INTERVAL, Stale, sign, verify
+from workflow import approval
+from workflow.dsse import seal
 
 REPO = Path(__file__).resolve().parents[2]
 KEY = Ed25519PrivateKey.generate()
@@ -83,3 +86,11 @@ def test_the_command_signs_todays_review_and_verifies_it(tmp_path: Path) -> None
     assert run("sign", str(records), "--key", str(private)) == 0
     assert run("verify", str(records), "--public-key", str(public)) == 0
     assert set(json.loads(records.read_text())) == {"at", "review", "signature"}
+
+
+def test_an_approvals_envelope_is_refused_as_an_access_review() -> None:
+    record = sign(KEY, "review", NOW)
+    payload = base64.b64decode(record["signature"]["payload"])
+    other = seal(KEY, approval.PAYLOAD_TYPE, payload)
+    with pytest.raises(Stale, match="signature"):
+        verify(KEY.public_key(), [record | {"signature": other}], "review", NOW)

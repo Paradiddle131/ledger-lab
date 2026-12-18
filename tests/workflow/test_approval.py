@@ -1,13 +1,18 @@
-"""Approvals (`workflow/approval.py`): a forged, altered or self-made one posts nothing."""
+"""Approvals (`workflow/approval.py`): a forged, altered, self-made or other kind posts nothing."""
 
+import base64
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
+from access import signoff
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
-from workflow.approval import Decision, Refused, sign
+from workflow.approval import PAYLOAD_TYPE, Decision, Refused, sign
+from workflow.dsse import seal
 from workflow.engine import Workflow
 
 REQUESTER = Ed25519PrivateKey.generate()
@@ -53,3 +58,26 @@ def test_a_bad_approval_is_refused_and_nothing_posts(
         workflow.decide(run, approval)
     assert (workflow.status(run), ledger.posted) == ("waiting", [])
     assert workflow.decide(run, sign(KEY, "approver", ACCRUAL)) == "posted"
+
+
+def pae(payload_type: str, payload: bytes) -> bytes:
+    """DSSE's pre-authentication encoding, from the spec rather than the library."""
+    kind = payload_type.encode()
+    return b"DSSEv1 %d %s %d %s" % (len(kind), kind, len(payload), payload)
+
+
+def test_an_approval_is_a_dsse_envelope_any_verifier_reads() -> None:
+    envelope = sign(KEY, "approver", ACCRUAL).signature
+    payload = base64.b64decode(envelope["payload"])
+    (signature,) = envelope["signatures"]
+    KEY.public_key().verify(base64.b64decode(signature["sig"]), pae(PAYLOAD_TYPE, payload))
+    assert envelope["payloadType"] == PAYLOAD_TYPE
+    assert json.loads(payload)["approver"] == "approver"
+
+
+def test_another_kind_of_signed_record_is_refused_as_an_approval(workflow: Workflow) -> None:
+    approval = sign(KEY, "approver", ACCRUAL)
+    other = seal(KEY, signoff.PAYLOAD_TYPE, base64.b64decode(approval.signature["payload"]))
+    run = workflow.propose(ACCRUAL)
+    with pytest.raises(Refused, match="not a 'application/vnd.ledger-lab.approval"):
+        workflow.decide(run, replace(approval, signature=other))

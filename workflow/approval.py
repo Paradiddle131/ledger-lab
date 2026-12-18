@@ -6,13 +6,16 @@ unnamed approver, a bad signature, a changed proposal and the proposal's request
 
 import hashlib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 import rfc8785
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+from workflow.dsse import Unopened, opened, seal
+
+PAYLOAD_TYPE = "application/vnd.ledger-lab.approval+json"
 
 
 class Refused(PermissionError):
@@ -25,7 +28,7 @@ class Decision:
     approved: bool
     at: str = ""
     seen: str = ""
-    signature: str = ""
+    signature: dict[str, Any] = field(default_factory=dict)
 
 
 def seen(proposal: Mapping[str, Any]) -> str:
@@ -43,7 +46,7 @@ def now() -> str:
 def sign(key: Ed25519PrivateKey, approver: str, proposal: Mapping[str, Any]) -> Decision:
     at = now()
     proposal_hash = seen(proposal)
-    signature = key.sign(_signed(approver, at, proposal_hash)).hex()
+    signature = seal(key, PAYLOAD_TYPE, _signed(approver, at, proposal_hash))
     return Decision(approver, True, at, proposal_hash, signature)
 
 
@@ -59,11 +62,10 @@ def verify(
     if not decision.approved:
         return
     try:
-        approvers[decision.approver].verify(
-            bytes.fromhex(decision.signature),
-            _signed(decision.approver, decision.at, decision.seen),
-        )
-    except InvalidSignature:
-        raise Refused("the approval's signature does not match") from None
+        payload = opened(approvers[decision.approver], decision.signature, PAYLOAD_TYPE)
+    except Unopened as e:
+        raise Refused(f"the approval's signature does not match: {e}") from None
+    if payload != _signed(decision.approver, decision.at, decision.seen):
+        raise Refused("the approval's signature does not match its approver, time or proposal")
     if decision.seen != seen(proposal):
         raise Refused("the proposal changed after it was approved")
