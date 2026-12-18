@@ -1,38 +1,30 @@
-"""The CI workflows run with no GCP credential and no lab project, so CI never calls GCP."""
+"""CI holds no GCP credential or lab project, and runs `make check` on every pull request."""
 
+import re
 from pathlib import Path
-from typing import Any
 
 import pytest
 import yaml
 from gcp_project import FOREIGN, VARIABLE
 
-WORKFLOWS = sorted((Path(__file__).resolve().parents[2] / ".github" / "workflows").glob("*.y*ml"))
-CREDENTIAL_KEYS = {VARIABLE, FOREIGN, "GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_CORE_PROJECT"}
+FOLDER = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+WORKFLOWS = sorted(FOLDER.glob("*.y*ml"))
+# Raw text, so a `run:` export counts too.
+REFUSED = re.compile(
+    rf"{VARIABLE}|\b{FOREIGN}\b|GOOGLE_\w+|CLOUDSDK_\w+|\b(?:secrets|vars)\s*[.\[]"
+    r"|google-github-actions/|id-token|pull_request_target|workflow_run"
+)
+READ_ONLY = ({"contents": "read"}, {})
 
 
-def walk(node: Any, path: str = "") -> list[tuple[str, Any]]:
-    if isinstance(node, dict):
-        return [item for key, value in node.items() for item in walk(value, f"{path}/{key}")]
-    if isinstance(node, list):
-        return [item for i, value in enumerate(node) for item in walk(value, f"{path}[{i}]")]
-    return [(path, node)]
-
-
-def credential_findings(workflow: dict[Any, Any]) -> list[str]:
-    found = []
-    for path, value in walk(workflow):
-        if path.rsplit("/", 1)[-1] in CREDENTIAL_KEYS:
-            found.append(f"{path} sets a GCP project or credential")
-        if isinstance(value, str) and "secrets." in value.replace(" ", ""):
-            found.append(f"{path} reads a secret")
-        if isinstance(value, str) and "google-github-actions/" in value:
-            found.append(f"{path} uses a Google auth or setup action")
-    for path, value in walk(workflow.get("permissions", {})) + [
-        (path, value) for path, value in walk(workflow.get("jobs", {})) if "/permissions" in path
-    ]:
-        if path.endswith("id-token") or value in ("write", "write-all"):
-            found.append(f"{path} grants {value}")
+def findings(text: str) -> list[str]:
+    found = [f"names {m.group(0)!r}" for m in REFUSED.finditer(text)]
+    workflow = yaml.safe_load(text) or {}
+    if workflow.get("permissions") not in READ_ONLY:
+        found.append(f"top-level permissions are {workflow.get('permissions')!r}, not read-only")
+    for name, job in (workflow.get("jobs") or {}).items():
+        if "permissions" in job and job["permissions"] not in READ_ONLY:
+            found.append(f"job {name} widens permissions to {job['permissions']!r}")
     return found
 
 
@@ -42,19 +34,36 @@ def test_there_is_a_workflow() -> None:
 
 @pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda p: p.name)
 def test_no_workflow_holds_a_gcp_credential(workflow: Path) -> None:
-    assert credential_findings(yaml.safe_load(workflow.read_text())) == []
+    assert findings(workflow.read_text()) == []
+
+
+def test_make_check_runs_on_every_pull_request_and_on_main() -> None:
+    workflow = yaml.safe_load((FOLDER / "check.yml").read_text())
+    triggers = workflow.get("on", workflow.get(True))
+    assert "pull_request" in triggers and triggers["push"]["branches"] == ["main"]
+    runs = [s.get("run") for job in workflow["jobs"].values() for s in job["steps"]]
+    assert "make check" in runs, runs
+
+
+SAFE = "permissions:\n  contents: read\njobs:\n  c:\n    steps:\n"
 
 
 @pytest.mark.parametrize(
     "planted",
     [
-        {"env": {VARIABLE: "some-project"}},
-        {"jobs": {"check": {"steps": [{"env": {FOREIGN: "x"}}]}}},
-        {"jobs": {"check": {"steps": [{"run": "echo ${{ secrets.KEY }}"}]}}},
-        {"jobs": {"check": {"steps": [{"uses": "google-github-actions/auth@v2"}]}}},
-        {"permissions": {"id-token": "write"}},
-        {"jobs": {"check": {"permissions": "write-all"}}},
+        SAFE + f"      - env:\n          {VARIABLE}: p\n",
+        SAFE + f"      - run: export {VARIABLE}=p; make check\n",
+        SAFE + f"      - run: echo {FOREIGN}=p >> $GITHUB_ENV\n",
+        SAFE + "      - run: make check GOOGLE_CLOUD_PROJECT=p\n",
+        SAFE + "      - env:\n          GOOGLE_APPLICATION_CREDENTIALS: k.json\n",
+        SAFE + "      - run: echo ${{ secrets['KEY'] }}\n",
+        SAFE + "      - run: echo ${{ vars.PROJECT }}\n",
+        SAFE + "      - uses: google-github-actions/auth@v2\n",
+        "on:\n  pull_request_target:\n" + SAFE,
+        "permissions:\n  id-token: write\njobs: {}\n",
+        "jobs:\n  c:\n    steps: []\n",
+        SAFE.replace("    steps:", "    permissions: write-all\n    steps:") + "      - run: x\n",
     ],
 )
-def test_a_planted_credential_is_refused(planted: dict[str, Any]) -> None:
-    assert credential_findings(planted) != []
+def test_a_planted_credential_or_grant_is_refused(planted: str) -> None:
+    assert findings(planted) != []

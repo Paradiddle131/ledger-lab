@@ -1,4 +1,4 @@
-# `make check` on every pull request and on main; main requires it before a merge.
+# `make check` on every pull request and on main.
 # No GCP credential and no lab project here, so the GCP gates and tests skip as they do elsewhere.
 name: check
 on:
