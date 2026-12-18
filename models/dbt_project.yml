@@ -36,8 +36,11 @@ models:
     staging:
       sec:
         +enabled: "{{ target.type != 'bigquery' }}"
+    # A consumer reads the marts, so each enforces its declared columns and types at build time.
     marts:
       +materialized: table
+      +contract:
+        enforced: true
       group_totals:
         +schema: group_totals
     reconciliations:

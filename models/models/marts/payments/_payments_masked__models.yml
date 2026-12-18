@@ -8,9 +8,42 @@ models:
       policies grant.
     columns:
       - name: payment_key
+        data_type: string
         data_tests:
           - unique
           - not_null
+      - name: entity_id
+        data_type: string
+      - name: currency
+        data_type: string
+      - name: payment_date
+        data_type: date
+      - name: fiscal_year
+        data_type: int64
+      - name: fiscal_period
+        data_type: int64
+      - name: amount
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
+      - name: vendor_name
+        data_type: string
+      - name: vendor_is_hashed
+        data_type: bool
+      - name: document_number
+        data_type: string
+      - name: contract_number
+        data_type: string
+      - name: award_after_revisions
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
+      - name: source_table
+        data_type: string
+      - name: is_repeat
+        data_type: bool
+      - name: vendor_organisation_name
+        data_type: string
+      - name: vendor_person_key
+        data_type: string
+      - name: document_reference
+        data_type: string
 
 unit_tests:
   - name: a_masked_reader_reads_each_tagged_column_hashed_and_the_rest_as_it_is

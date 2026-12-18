@@ -12,11 +12,13 @@ models:
       clear column may show.
     columns:
       - name: payment_key
+        data_type: string
         description: "{{ doc('payment_key') }}"
         data_tests:
           - unique
           - not_null
       - name: entity_id
+        data_type: string
         description: "{{ doc('payment_entity_id') }}"
         data_tests:
           - not_null
@@ -24,6 +26,7 @@ models:
               arguments:
                 values: [chicago, uk-transport, nl-government]
       - name: currency
+        data_type: string
         description: "{{ doc('payment_currency') }}"
         data_tests:
           - not_null
@@ -31,42 +34,56 @@ models:
               arguments:
                 values: [USD, GBP, EUR]
       - name: payment_date
+        data_type: date
         description: "{{ doc('payment_date') }}"
       - name: fiscal_year
+        data_type: int64
         description: "{{ doc('payment_fiscal_year') }}"
       - name: fiscal_period
+        data_type: int64
         description: "{{ doc('payment_fiscal_period') }}"
       - name: amount
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: "{{ doc('payment_amount') }}"
         data_tests:
           - not_null
       - name: vendor_name
+        data_type: string
         description: "{{ doc('payment_vendor_name') }}"
         data_tests:
           - not_null
       - name: vendor_is_hashed
+        data_type: bool
         description: "{{ doc('payment_vendor_is_hashed') }}"
         data_tests:
           - not_null
       - name: document_number
+        data_type: string
         description: "{{ doc('payment_document_number') }}"
       - name: contract_number
+        data_type: string
         description: "{{ doc('payment_contract_number') }}"
       - name: award_after_revisions
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: "{{ doc('payment_award_after_revisions') }}"
       - name: source_table
+        data_type: string
         description: "{{ doc('payment_source_table') }}"
         data_tests:
           - not_null
       - name: is_repeat
+        data_type: bool
         description: "{{ doc('payment_is_repeat') }}"
         data_tests:
           - not_null
       - name: vendor_organisation_name
+        data_type: string
         description: "{{ doc('payment_vendor_organisation_name') }}"
       - name: vendor_person_key
+        data_type: string
         description: "{{ doc('payment_vendor_person_key') }}"
       - name: document_reference
+        data_type: string
         description: "{{ doc('payment_document_reference') }}"
 
 unit_tests:

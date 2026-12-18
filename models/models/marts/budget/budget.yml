@@ -21,6 +21,7 @@ models:
       (Rijksbegrotingsstaten), CC0 1.0.
     columns:
       - name: budget_line_key
+        data_type: string
         description: >
           The line's key: entity, year, kind, chapter code, article number and the line's place
           among the lines sharing that code (`nl-government-2024-U-IX-1-1`).
@@ -28,42 +29,52 @@ models:
           - unique
           - not_null
       - name: entity_id
+        data_type: string
         description: The entity, as in the fiscal calendars and access/personas.yaml.
         data_tests:
           - accepted_values:
               arguments:
                 values: [nl-government]
       - name: currency
+        data_type: string
         description: The currency of every amount on the row.
         data_tests:
           - accepted_values:
               arguments:
                 values: [EUR]
       - name: fiscal_year
+        data_type: "{{ 'int64' if target.type == 'bigquery' else 'integer' }}"
         description: >
           The budget year, a calendar year; only the years the fiscal calendar covers for the
           entity (`fiscal_periods`) appear.
       - name: kind
+        data_type: string
         description: "`V` commitments, `U` cash expenditure, `O` receipts; never added together."
       - name: chapter_code
+        data_type: string
         description: >
           The budget chapter's code as served. One code can hold several chapters' articles
           (`IIB` serves an Algemene Zaken article, `L` several funds and Foreign Affairs articles).
       - name: chapter_name
+        data_type: string
         description: >
           The chapter's name, trimmed and repaired, from the line's first served row; the file
           serves some chapters under two names in one year (`A` as Mobiliteitsfonds and
           Infrastructuurfonds).
       - name: article_number
+        data_type: string
         description: The article's number within its chapter, as served.
       - name: article_name
+        data_type: string
         description: The article's name, trimmed and repaired, from the line's first served row.
       - name: line_in_article
+        data_type: int64
         description: >
           The line's place, from 1 in served order, among the lines of one year, kind, chapter
           code and article number: 2 where the file serves two articles, or two rows it gives no
           evidence are one article, under one code.
       - name: served_rows
+        data_type: int64
         description: >
           How many served rows the line is made of: 2 where two rows of one code repeat a figure
           and differ at no moment, the file's evidence that they are one article.
@@ -73,22 +84,27 @@ models:
                 values: [1, 2]
                 quote: false
       - name: draft_budget_eur
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: The draft budget (`StandOWB`), in euros, as served.
       - name: first_supplementary_eur
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >
           The budget after the first supplementary budget (`StandO1`), in euros, as served; null
           when the file serves no figure for it that year (2026, though the publisher has
           published one). In 2025 most cash and receipts figures are three times the publisher's, as
           served.
       - name: september_supplementary_eur
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >
           The budget after the September supplementary budget (`StandSBS`), in euros, as served;
           null when the file serves none that year (none existed before 2023).
       - name: second_supplementary_eur
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >
           The budget after the second supplementary budget (`StandO2`), in euros, as served; null
           when the file serves no figure for it that year.
       - name: current_budget_eur
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >
           The year's current budget in euros: the figure of the latest budget moment the file
           serves for the year (`current_budget_moment`), as served, a zero included; never the
@@ -97,12 +113,15 @@ models:
         data_tests:
           - not_null
       - name: current_budget_moment
+        data_type: string
         description: The budget moment `current_budget_eur` comes from; never `Realisatie`.
       - name: outturn_eur
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >
           The outturn (`Realisatie`), in euros, as served, beside the current budget it is
           compared with; null while the file serves no outturn for the year.
       - name: has_doubtful_zero
+        data_type: bool
         description: >
           True when a budget moment is served as zero between non-zero figures of the line, or
           the draft is zero before a non-zero figure at every later moment served: the file
