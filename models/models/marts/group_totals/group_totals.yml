@@ -26,11 +26,13 @@ models:
       are not applied here.
     columns:
       - name: group_total_key
+        data_type: string
         description: The row's key, entity, year, period (or `year`) and basis (`chicago-2024-3-direct-vouchers`).
         data_tests:
           - unique
           - not_null
       - name: entity_id
+        data_type: string
         description: The entity, as in the fiscal calendars and access/personas.yaml.
         data_tests:
           - not_null
@@ -38,22 +40,27 @@ models:
               arguments:
                 values: [chicago, uk-transport, nl-government]
       - name: fiscal_year
+        data_type: int64
         description: The entity's fiscal year, labelled by the calendar year it opens in.
         data_tests:
           - not_null
       - name: fiscal_period
+        data_type: int64
         description: >
           The entity's fiscal period (1 to 12, a calendar month); null on a row for a whole fiscal
           year, whose figures have a year and no day.
       - name: period_start
+        data_type: date
         description: The span's first day, the period's or the fiscal year's.
         data_tests:
           - not_null
       - name: period_end
+        data_type: date
         description: The span's last day.
         data_tests:
           - not_null
       - name: basis
+        data_type: string
         description: "{{ doc('group_totals_basis') }}"
         data_tests:
           - not_null
@@ -61,10 +68,12 @@ models:
               arguments:
                 values: [direct-vouchers, contract-payments, payments-year-rollup, payments-over-25k, cash-outturn]
       - name: figures
+        data_type: int64
         description: How many figures (payments, or Dutch budget lines) the row sums.
         data_tests:
           - not_null
       - name: payees
+        data_type: int64
         description: >
           How many distinct payees the row's figures were paid to, each payee as the payments mart
           publishes it (an organisation's name or a person's keyed hash); a figure with no payee, a
@@ -72,6 +81,7 @@ models:
         data_tests:
           - not_null
       - name: currency
+        data_type: string
         description: The entity's own currency, the currency of `amount`.
         data_tests:
           - not_null
@@ -79,18 +89,22 @@ models:
               arguments:
                 values: [USD, GBP, EUR]
       - name: amount
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: The figures' sum in the entity's own currency, untranslated.
         data_tests:
           - not_null
       - name: reporting_currency
+        data_type: string
         description: The currency of the translated amounts, the `group_totals` var's.
         data_tests:
           - not_null
       - name: amount_at_actual_rates
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: "{{ doc('group_totals_actual_rates') }}"
         data_tests:
           - not_null
       - name: amount_at_constant_rates
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
           The figures' sum in the reporting currency, each figure translated at the ECB rates of
           `constant_rates_on` and rounded to the cent, so a change between spans shows spending
@@ -98,6 +112,7 @@ models:
         data_tests:
           - not_null
       - name: constant_rates_on
+        data_type: date
         description: >
           The one day whose ECB rates translate every figure at constant rates (the `group_totals`
           var's: 29 December 2023, the ECB's last rates of calendar 2023, the first calendar year
@@ -112,11 +127,14 @@ models:
       currency, so a gap in the totals is visible and sized. Built from `int_group_totals__figures`.
     columns:
       - name: entity_id
+        data_type: string
         data_tests:
           - not_null
       - name: fiscal_year
+        data_type: int64
         description: The figures' fiscal year; null where the calendars do not cover it.
       - name: basis
+        data_type: string
         description: "{{ doc('group_totals_basis') }}"
         data_tests:
           - not_null
@@ -124,6 +142,7 @@ models:
               arguments:
                 values: [direct-vouchers, contract-payments, payments-year-rollup, payments-over-25k, cash-outturn]
       - name: left_out_by
+        data_type: string
         description: "{{ doc('group_totals_left_out_by') }}"
         data_tests:
           - not_null
@@ -131,20 +150,24 @@ models:
               arguments:
                 values: [repeat, in-group, outside-calendars, no-outturn, no-rate]
       - name: figures
+        data_type: int64
         description: How many figures the rule leaves out.
         data_tests:
           - not_null
       - name: payees
+        data_type: int64
         description: >
           How many distinct payees the figures left out were paid to, a figure with no payee
           counting as its own.
         data_tests:
           - not_null
       - name: currency
+        data_type: string
         description: The entity's own currency.
         data_tests:
           - not_null
       - name: amount
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
           Their sum in the entity's own currency; null for Dutch lines of a year with no outturn,
           which carry no figure.

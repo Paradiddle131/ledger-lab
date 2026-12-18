@@ -3,14 +3,16 @@
 import csv
 import json
 import os
+import shutil
 import subprocess
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
-from tests.models.dbt_build import PROJECT, Build, dbt, query
+from tests.models.dbt_build import DBT, PROJECT, Build, dbt, query, run_dbt
 
 with (PROJECT / "seeds" / "calendars" / "fiscal_year_starts.csv").open() as starts:
     ENTITIES = {row["entity_id"] for row in csv.DictReader(starts)}
@@ -120,3 +122,34 @@ def test_a_date_outside_the_calendar_fails_the_date_test(build: Build) -> None:
         ("chicago", "2019-06-30"),
         ("uk-transport", "2023-03-31"),
     ]
+
+
+def test_every_mart_and_product_table_enforces_a_contract(
+    build: Build, access: dict[str, Any]
+) -> None:
+    manifest = json.loads((build.cwd / "target" / "manifest.json").read_text())
+    tables = {t for product in access["data_products"] for t in product.get("tables", [])}
+    models = [n for n in manifest["nodes"].values() if n["resource_type"] == "model"]
+    read = [n for n in models if n["path"].startswith("marts/") or n["name"] in tables]
+    assert tables <= {n["name"] for n in read}
+    assert any(n["path"].startswith("marts/") for n in read)
+    for node in read:
+        assert node["contract"]["enforced"], node["name"]
+
+
+def test_a_mart_whose_column_changes_type_fails_the_build(build: Build, tmp_path: Path) -> None:
+    project = tmp_path / "models"
+    shutil.copytree(PROJECT, project)
+    shutil.copy(build.database, tmp_path / "copy.duckdb")
+    properties = project / "models" / "marts" / "budget" / "budget.yml"
+    properties.write_text(properties.read_text().replace("data_type: string", "data_type: date", 1))
+    env = build.env | {
+        "LEDGER_LAB_DUCKDB_PATH": str(tmp_path / "copy.duckdb"),
+        "DBT_TARGET_PATH": str(tmp_path / "target"),
+    }
+    args = ["run", "--select", "budget_against_outturn", "--project-dir", str(project)]
+    result = run_dbt(
+        [str(DBT), *args, "--profiles-dir", str(project), "--target", "local"], env, tmp_path
+    )
+    assert result.returncode != 0
+    assert "enforced contract that failed" in result.stdout
