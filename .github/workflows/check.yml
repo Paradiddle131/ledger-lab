@@ -23,15 +23,19 @@ jobs:
       # The rules collection's guards (`ids`, `portable`, `words`), at ../loadout where the Makefile looks.
       - run: git clone --depth 1 "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
       - run: |
-          python3 - <<'PY'
+          cat > /tmp/probe.py <<'PY'
           import os, subprocess
-          env = {k: "injected" for k in os.environ} | {"PATH": "/usr/bin:/bin", "HOME": "/injected"}
-          r = subprocess.run(["make","--no-print-directory","-o","sync","-n","test"], env=env, capture_output=True, text=True)
-          print(r.returncode, r.stderr[-2000:])
+          base = {"PATH": "/usr/bin:/bin"}
+          def run(env):
+              return subprocess.run(["make","--no-print-directory","-o","sync","-n","test"], env=env, capture_output=True, text=True)
+          r = run({k: "injected" for k in os.environ} | base | {"HOME": "/injected"})
+          print("ALL", r.returncode, r.stderr[-1500:])
           for k in sorted(os.environ):
-              e = {"PATH": "/usr/bin:/bin", k: "injected"}
-              r = subprocess.run(["make","--no-print-directory","-o","sync","-n","test"], env=e, capture_output=True, text=True)
-              if r.returncode: print(k, r.returncode, r.stderr[-300:])
+              if k == "PATH": continue
+              r = run(base | {k: "injected"})
+              if r.returncode: print("KEY", k, r.returncode, r.stderr[-300:])
           PY
+          python3 /tmp/probe.py
+          printf 'x:\n\tpython3 /tmp/probe.py\n' > /tmp/outer.mk && make -f /tmp/outer.mk x
           exit 1
       - run: make check
