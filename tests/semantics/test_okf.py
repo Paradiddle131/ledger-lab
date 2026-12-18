@@ -14,7 +14,9 @@ VALIDATOR = (
     "https://raw.githubusercontent.com/open-knowledge-format/open-knowledge-format/"
     "dfef2d1572aba0f9a1b7d305f6cf02836b62cce1/skills/okf-generate/scripts/validate.py"
 )
-SHA256 = "7f92df7d6a2118a5b7e5c388aa97de48f6ad31b942abc9e2fc7d344830661f49"  # pragma: allowlist secret
+SHA256 = (  # pragma: allowlist secret
+    "7f92df7d6a2118a5b7e5c388aa97de48f6ad31b942abc9e2fc7d344830661f49"  # pragma: allowlist secret
+)
 
 
 def test_the_bundle_passes_okfs_validator_with_no_warning(tmp_path: Path) -> None:
