@@ -120,3 +120,14 @@ def test_a_date_outside_the_calendar_fails_the_date_test(build: Build) -> None:
         ("chicago", "2019-06-30"),
         ("uk-transport", "2023-03-31"),
     ]
+
+
+def test_every_mart_enforces_a_contract_with_every_column_typed(build: Build) -> None:
+    manifest = json.loads((build.cwd / "target" / "manifest.json").read_text())
+    nodes = manifest["nodes"].values()
+    marts = [n for n in nodes if n["resource_type"] == "model" and n["path"].startswith("marts/")]
+    assert marts
+    for node in marts:
+        assert node["contract"]["enforced"], node["name"]
+        untyped = [c for c, col in node["columns"].items() if not col.get("data_type")]
+        assert untyped == [], (node["name"], untyped)
