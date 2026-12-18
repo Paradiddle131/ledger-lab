@@ -75,7 +75,12 @@ def parsed(repo: Path) -> Block:
 
 def ossie(manifest: Block) -> tuple[str, list[str]]:
     """The manifest as an Ossie model, and the converter's issues as `<metric>: <issue>`."""
-    semantic = parse_manifest_from_dbt_generated_manifest(json.dumps(manifest))
+    # dbt lists models in the order the file system walks them, which differs between machines.
+    ordered = manifest | {
+        k: sorted(manifest.get(k) or [], key=lambda x: x["name"])
+        for k in ("semantic_models", "metrics")
+    }
+    semantic = parse_manifest_from_dbt_generated_manifest(json.dumps(ordered))
     result = MSIToOssieConverter().convert(semantic)
     return result.output.to_ossie_yaml(), issues(result.issues)
 
