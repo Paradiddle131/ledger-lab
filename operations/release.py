@@ -24,7 +24,7 @@ from semantics import bundle
 REPO = Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "operations" / "release.yaml"
 PROSE = frozenset({"description", "label"})
-# What one release holds, with the metric context the agent reads (`semantics/export.py`).
+# What one release holds, with the metric context the agent reads.
 CHECKS = ("agent/integrity.py", "agent/evals/score.py")
 UNIT = (
     "agent/prompts.yaml",
@@ -33,7 +33,7 @@ UNIT = (
     "semantics",
     "operations/release.yaml",
     *CHECKS,
-    # Callers, not digested; a rollback digests the restored tree with the restored code.
+    # Callers, not digested; a rollback digests with them.
     "operations/release.py",
     "agent/ask.py",
     "agent/hosted.py",

@@ -28,7 +28,7 @@ GLOSSARY = Path("semantics") / "glossary.schema.json"
 VERIFIED = Path("semantics") / "verified_queries.schema.json"
 READERS = {GLOSSARY: bundle.glossary, VERIFIED: bundle.verified}
 META = ("version", "owner", "term", "role")
-# The Ossie model the context was written with, which the agent checks the bundle against.
+# The model's hash, which the agent checks.
 PIN = "semantic_model_version"
 OWN = ("label", "type", "type_params", "filter", "time_granularity")
 RESOLVED = {"input_measures"}
