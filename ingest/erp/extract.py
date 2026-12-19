@@ -80,7 +80,8 @@ def lines(erp: odoo.Odoo, kept: dict[int, tuple[str, str]]) -> list[tuple[Any, .
 def parquet(rows: Sequence[tuple[Any, ...]]) -> bytes:
     with tempfile.TemporaryDirectory() as folder, duckdb.connect() as db:
         db.execute(f"create table lines ({COLUMNS})")
-        db.executemany("insert into lines values (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        if rows:
+            db.executemany("insert into lines values (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
         out = Path(folder) / NAME
         db.table("lines").order("journal_line").write_parquet(str(out))
         return out.read_bytes()

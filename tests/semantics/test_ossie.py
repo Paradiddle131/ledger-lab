@@ -20,7 +20,7 @@ from ossie_ost.expander import Catalog, expand
 from ossie_ost.lowering import Entry, Query, lower
 from sqlglot import exp
 
-from semantics import export
+from semantics import export, lowering
 from tests.models.dbt_build import Build
 from tests.semantics.metric_cli import manifest, mf_query
 from tests.semantics.test_metrics import invented_contracts
@@ -96,17 +96,6 @@ def test_each_metric_gives_the_same_numbers_through_ossie_but_the_recorded_gaps(
     assert found == GAPS
 
 
-def lowering_model() -> OssieSemanticModel:
-    """Field expressions moved into each source query: ost's expander takes none yet."""
-    model = yaml.safe_load((export.REPO / export.OSSIE).read_text())
-    for dataset in model["datasets"]:
-        columns = [f"{f['expression']['sql']} AS {f['name']}" for f in dataset["fields"]]
-        dataset["source"] = f"SELECT {', '.join(columns)} FROM {dataset['source']}"  # noqa: S608 - the committed model's own SQL
-        for field in dataset["fields"]:
-            field["expression"] = {"sql": field["name"]}
-    return OssieSemanticModel.model_validate(model, by_alias=True)
-
-
 def wide_table_query(
     model: OssieSemanticModel, query: Block, times: dict[str, str]
 ) -> dict[str, Any]:
@@ -158,7 +147,7 @@ def test_each_verified_query_gives_the_same_rows_through_ossies_lowering_but_the
     committed = OssieSemanticModel.from_ossie_yaml((export.REPO / export.OSSIE).read_text())
     raw = {q["id"]: answered(committed, build, q, times) for q in QUERIES}
     assert raw == dict.fromkeys(raw, FIELD_EXPRESSIONS)
-    model, invented = lowering_model(), invented_contracts(build, tmp_path)
+    model, invented = lowering.model(), invented_contracts(build, tmp_path)
     found = {q["id"]: answered(model, build, q, times) for q in QUERIES}
     found |= {
         f"{qid} over invented contracts": answered(model, invented, BY_ID[qid], times)

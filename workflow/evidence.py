@@ -1,5 +1,6 @@
 """Each run's evidence in the audit log (`agent/audit.schema.json`): the proposal record when
-the entry is drafted, the decision record before it posts, the posting record once it posted.
+the entry is drafted, the decision record before it posts, the posting record once it posted, the
+outcome record once measured.
 A run whose record is not written stops there. `rebuild` reads one approval back from the log
 and its kept values alone."""
 
@@ -12,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from agent.audit import FileLog, new_salt, seal
 from workflow.approval import Decision, Refused, now, seen, verify
+from workflow.outcome import Outcome
 
 AGENT = "proposer"
 
@@ -81,6 +83,31 @@ class Evidence:
                 "entry": draft,
             },
             {},
+        )
+
+    def checked(self, proposed: Mapping[str, Any], action: str, outcome: Outcome) -> None:
+        """Records the outcome of the run's posting."""
+        records = self.log.records()
+        (approval,) = (
+            r["seq"]
+            for r in records
+            if r["kind"] == "approval" and r["proposal"]["seq"] == proposed["seq"]
+        )
+        (posting,) = (
+            r for r in records if r["kind"] == "posting" and r["approval"]["seq"] == approval
+        )
+        salt = new_salt()
+        self.log.append(
+            {
+                "kind": "outcome",
+                "at": now(),
+                "posting": {"seq": posting["seq"], "digest": posting["digest"]},
+                "action": action,
+                "held": outcome.held,
+                "checks": outcome.checks,
+                "measured": seal(salt, outcome.measured),
+            },
+            {"measured": (salt, outcome.measured)},
         )
 
 

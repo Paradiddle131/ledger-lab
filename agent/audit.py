@@ -139,12 +139,14 @@ def verify_chain(records: Iterable[Mapping[str, Any]], prev: str = GENESIS, seq:
 def verify_links(records: Sequence[Mapping[str, Any]]) -> None:
     """Check each approval against its proposal: earlier, seen, not by its requester, not decided
     before drafted, decided once (approver identity unchecked); each posting against its
-    approval (`_posting`)."""
+    approval (`_posting`); each outcome against its posting."""
     decided: set[int] = set()
     posted: set[int] = set()
     for record in records:
         if record["kind"] == "posting":
             _posting(records, record, posted)
+        if record["kind"] == "outcome":
+            _outcome(records, record)
         if record["kind"] != "approval":
             continue
         seq, named = record["seq"], record["proposal"]["seq"]
@@ -184,6 +186,16 @@ def _posting(
     if named in posted:
         raise LinkBroken(f"record {seq}: a second posting of approval {named}")
     posted.add(named)
+
+
+def _outcome(records: Sequence[Mapping[str, Any]], record: Mapping[str, Any]) -> None:
+    seq, named = record["seq"], record["posting"]["seq"]
+    if not 0 <= named < seq or records[named]["kind"] != "posting":
+        raise LinkBroken(f"record {seq}: names no earlier posting")
+    if records[named]["digest"] != record["posting"]["digest"]:
+        raise LinkBroken(f"record {seq}: the posting's digest does not match")
+    if record["held"] != all(record["checks"].values()):
+        raise LinkBroken(f"record {seq}: held does not follow from its checks")
 
 
 OTHER_STRINGS = (
@@ -283,6 +295,8 @@ def sealed_paths(record: Mapping[str, Any]) -> set[str]:
         return {"seen"}
     if kind == "posting":
         return set()
+    if kind == "outcome":
+        return {"measured"}
     raise ValueError("a record of no known kind")
 
 
