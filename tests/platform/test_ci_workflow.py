@@ -13,22 +13,29 @@ WORKFLOWS = sorted(FOLDER.glob("*.y*ml"))
 # Raw text, so a `run:` export counts too.
 REFUSED = re.compile(
     rf"{VARIABLE}|\b{FOREIGN}\b|GOOGLE_\w+|CLOUDSDK_\w+|\b(?:secrets|vars)\s*[.\[]"
-    r"|google-github-actions/|id-token|pull_request_target|workflow_run"
+    r"|google-github-actions/|googleapis|id-token|ACTIONS_ID_TOKEN|pull_request_target|workflow_run"
 )
 READ_ONLY = ({"contents": "read"}, {})
 SIGNS = {"contents": "read", "id-token": "write", "attestations": "write"}
+SIGNER = ("actions/download-artifact@", "actions/attest@")
+GRANT = re.compile(r"^ +id-token: write\b.*$", re.MULTILINE)
+
+
+def signer_only(job: dict) -> bool:
+    return all(set(s) <= {"uses", "with"} and s["uses"].startswith(SIGNER) for s in job["steps"])
 
 
 def findings(text: str, signs: bool = False) -> list[str]:
-    found = [f"names {m.group(0)!r}" for m in REFUSED.finditer(text)]
-    if signs:
-        found = [f for f in found if f != "names 'id-token'"]
+    found = [
+        f"names {m.group(0)!r}" for m in REFUSED.finditer(GRANT.sub("", text) if signs else text)
+    ]
     workflow = yaml.safe_load(text) or {}
     if workflow.get("permissions") not in READ_ONLY:
         found.append(f"top-level permissions are {workflow.get('permissions')!r}, not read-only")
     for name, job in (workflow.get("jobs") or {}).items():
-        if "permissions" in job and job["permissions"] not in (*READ_ONLY, *[SIGNS] * signs):
-            found.append(f"job {name} widens permissions to {job['permissions']!r}")
+        grant = job.get("permissions", {})
+        if grant not in READ_ONLY and not (signs and grant == SIGNS and signer_only(job)):
+            found.append(f"job {name} widens permissions to {grant!r}")
     return found
 
 
@@ -44,7 +51,6 @@ def test_no_workflow_holds_a_gcp_credential(workflow: Path) -> None:
 def test_only_main_reaches_the_signing_workflow() -> None:
     workflow = yaml.safe_load((FOLDER / "release.yml").read_text())
     assert workflow.get("on", workflow.get(True)) == {"push": {"branches": ["main"]}}
-    assert all(set(job["permissions"]) <= set(SIGNS) for job in workflow["jobs"].values())
 
 
 def test_make_check_runs_on_every_pull_request_and_on_main() -> None:
@@ -79,8 +85,18 @@ def test_a_planted_credential_or_grant_is_refused(planted: str) -> None:
     assert findings(planted) != []
 
 
-def test_the_signing_workflow_holds_no_wider_grant() -> None:
-    wider = SAFE.replace(
-        "    steps:", "    permissions:\n      contents: write\n      id-token: write\n    steps:"
-    )
-    assert findings(wider + "      - run: x\n", signs=True) != []
+SIGNING = (
+    "permissions:\n  contents: read\njobs:\n  a:\n    permissions:\n      contents: read\n"
+    "      id-token: write\n      attestations: write\n    steps:\n"
+    "      - uses: actions/attest@abc\n"
+)
+
+
+def test_only_a_job_that_runs_just_the_signer_may_hold_the_signing_grant() -> None:
+    assert findings(SIGNING, signs=True) == []
+    assert findings(SIGNING) != []
+    assert findings(SIGNING + "      - run: uv run python -m x\n", signs=True) != []
+    exchange = '      - run: curl "$ACTIONS_ID_TOKEN_REQUEST_URL" | curl -d @- sts.googleapis.com\n'
+    assert findings(SIGNING + exchange, signs=True) != []
+    wider = SIGNING.replace("contents: read\n      id-token", "contents: write\n      id-token")
+    assert findings(wider, signs=True) != []

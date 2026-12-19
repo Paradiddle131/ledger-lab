@@ -156,8 +156,7 @@ def test_the_gate_command_refuses_a_blocked_release(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("tests.models.dbt_build.git_out", lambda *_: COMMIT)
-    signed = attestation(release.predicate(yaml.safe_load(MANIFEST.read_text())))
-    monkeypatch.setattr(release, "verify", lambda: signed)
+    monkeypatch.setattr(release, "verify", lambda: None)
     monkeypatch.setattr(
         "agent.evals.runs.items", lambda *_: [runs.Item(*planned) for planned in PLANNED]
     )
@@ -227,23 +226,6 @@ def test_a_rollback_restores_every_component_of_the_previous_release(
         release.rollback(tree)
 
 
-def attestation(predicate: dict) -> str:
-    """`gh attestation verify --format json` output for one statement holding `predicate`."""
-    statement = {"predicateType": release.PREDICATE_TYPE, "predicate": predicate}
-    return json.dumps([{"verificationResult": {"statement": statement}}])
-
-
-def test_a_release_ships_only_with_ci_s_attestation_of_its_digests(
-    manifest: dict, tree: Path
-) -> None:
-    assert release.attested(manifest, attestation(release.predicate(manifest))) == []
-    assert release.attested(manifest, "") == ["the manifest carries no attestation from CI"]
-    signed = attestation(release.predicate(manifest, tree))
-    edit(tree / "agent" / "prompts.yaml", "nothing else.", "nothing else. Be brief.")
-    [why] = release.attested(manifest, signed, tree)
-    assert why == "no attestation from CI holds this release's digests"
-
-
 def test_the_predicate_command_writes_what_ci_attests(manifest: dict, tmp_path: Path) -> None:
     assert release.main(["--predicate", str(tmp_path / "p.json")]) == 0
     assert json.loads((tmp_path / "p.json").read_text()) == release.predicate(manifest)
@@ -273,7 +255,7 @@ def test_the_gate_refuses_a_release_ci_did_not_attest(
         "ssh://git@github.com/example-owner/example-repo",
     ],
 )
-def test_the_attestation_is_looked_up_in_the_origin_repository(
+def test_the_attestation_is_looked_up_as_main_s_release_workflow_s_in_the_origin_repository(
     origin: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked: list[list[str]] = []
@@ -288,4 +270,8 @@ def test_the_attestation_is_looked_up_in_the_origin_repository(
         release.verify()
     (command,) = asked
     assert command[command.index("-R") + 1] == "example-owner/example-repo"
-    assert "example-owner/example-repo/.github/workflows/release.yml" in command
+    signer = command[command.index("--signer-workflow") + 1]
+    assert signer == "example-owner/example-repo/.github/workflows/release.yml"
+    assert command[command.index("--source-ref") + 1] == "refs/heads/main"
+    assert command[command.index("--predicate-type") + 1] == release.PREDICATE_TYPE
+    assert command[3:4] == [str(release.MANIFEST)]

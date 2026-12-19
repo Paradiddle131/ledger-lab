@@ -137,33 +137,22 @@ def predicate(manifest: dict[str, Any], repo: Path = REPO) -> dict[str, Any]:
     return {**manifest, "components": components(repo)}
 
 
-def attested(manifest: dict[str, Any], verified: str, repo: Path = REPO) -> list[str]:
-    """Why `gh attestation verify --format json` output fails the manifest."""
-    try:
-        statements = [a["verificationResult"]["statement"] for a in json.loads(verified)]
-    except (ValueError, KeyError, TypeError):
-        return ["the manifest carries no attestation from CI"]
-    if predicate(manifest, repo) not in [s.get("predicate") for s in statements]:
-        return ["no attestation from CI holds this release's digests"]
-    return []
-
-
-def verify(repo: Path = REPO) -> str:
-    """The release workflow's attestations of the manifest; LookupError says why none came."""
+def verify(repo: Path = REPO) -> None:
+    """Raises LookupError unless main's release workflow attested these manifest bytes."""
     origin = git(repo, "remote", "get-url", "origin").strip().removesuffix(".git")
     named = re.search(r"[:/]([^/:]+)/([^/:]+)$", origin)
     if named is None:
         raise LookupError(f"origin {origin!r} names no GitHub repository")
     repository = "/".join(named.groups())
-    command = ["gh", "attestation", "verify", str(MANIFEST), "-R", repository, "--format", "json"]
+    command = ["gh", "attestation", "verify", str(MANIFEST), "-R", repository]
     command += ["--predicate-type", PREDICATE_TYPE, "--signer-workflow", f"{repository}/{SIGNER}"]
+    command += ["--source-ref", "refs/heads/main", "--deny-self-hosted-runners"]
     try:
         done = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
     except FileNotFoundError:
         raise LookupError("gh is not installed") from None
     if done.returncode != 0:
         raise LookupError((done.stderr.strip().splitlines() or ["gh failed"])[-1])
-    return done.stdout
 
 
 def git(repo: Path, *args: str) -> str:
@@ -205,7 +194,7 @@ def main(argv: Sequence[str] = ()) -> int:
         args.predicate.write_text(json.dumps(predicate(manifest)))
         return 0
     if args.gate is None:
-        print(yaml.safe_dump({**manifest, "components": components()}, sort_keys=False), end="")
+        print(yaml.safe_dump(predicate(manifest), sort_keys=False), end="")
         return 0
     from agent.evals import runs
     from tests.models.dbt_build import git_out
@@ -214,7 +203,7 @@ def main(argv: Sequence[str] = ()) -> int:
     planned = [(i.repeat, i.suite, i.case) for i in runs.items(None, repeats)]
     why = mismatches(manifest) + blocked(manifest, args.gate, git_out("rev-parse", "HEAD"), planned)
     try:
-        why += attested(manifest, verify())
+        verify()
     except LookupError as error:
         why.append(f"no attestation from CI was verified: {error}")
     for reason in why:
