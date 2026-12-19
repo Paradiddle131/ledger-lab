@@ -83,6 +83,13 @@ def test_the_seed_keeps_64_bit_line_numbers_and_cents(build: Build) -> None:
     ]
 
 
+def test_no_lines_land_as_an_empty_table_with_its_columns(tmp_path: Path) -> None:
+    (tmp_path / extract.NAME).write_bytes(extract.parquet([]))
+    with duckdb.connect() as db:
+        found = db.execute("select * from read_parquet(?)", [str(tmp_path / extract.NAME)])
+        assert found.fetchall() == [] and len(found.description) == 9
+
+
 def test_a_year_with_no_posted_bills_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(identities, "as_persona", lambda _persona: None)
     monkeypatch.setattr(extract, "moves", lambda _erp, _year: {})

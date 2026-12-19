@@ -1,6 +1,6 @@
 """Each run's evidence in the audit log (`agent/audit.schema.json`): the proposal record when
-the entry is drafted, the decision record before it posts, the posting record once it posted, and
-the outcome record once a build after the posting is measured.
+the entry is drafted, the decision record before it posts, the posting record once it posted, the
+outcome record once measured.
 A run whose record is not written stops there. `rebuild` reads one approval back from the log
 and its kept values alone."""
 

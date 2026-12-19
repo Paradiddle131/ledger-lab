@@ -39,10 +39,11 @@ def test_the_samples_accrual_moves_only_what_it_declares(build: Build, before: P
     found = outcome.check("accrual", POSTED, before, build.database)
     assert found.held, [name for name, held in found.checks.items() if not held]
     assert found.measured == {
+        "posted_amount:elsewhere": {},
         "posted_amount:month": {"211100": "-1250.00", "600000": "1250.00"},
         "posted_amount:next_month": {"211100": "1250.00", "600000": "-1250.00"},
     }
-    assert len(found.checks) == 18
+    assert len(found.checks) == 19
 
 
 CENT_OFF = """
@@ -54,9 +55,14 @@ PAYMENT = """
 update payments set amount = amount + 1
 where payment_key = (select min(payment_key) from payments where entity_id = 'chicago')
 """
+STRAY = """
+insert into ledger select * replace (DATE '2026-09-15' as posting_date) from ledger
+where source_document_id = 'accrual sample' and debit > 0
+"""
 WRONG = {
     "one line a cent off": (CENT_OFF, ["posted_amount:month"]),
     "the reversal missing": (NO_REVERSAL, ["posted_amount:next_month"]),
+    "a line outside its months": (STRAY, ["posted_amount:elsewhere"]),
     "a payment changed too": (
         PAYMENT,
         ["chicago_payment_amount:unmoved", "duplicate_payment_amount_rate:unmoved"],
