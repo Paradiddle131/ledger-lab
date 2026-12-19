@@ -49,6 +49,7 @@ dev = [
   "cryptography==50.0.2",
   "openlineage-dbt==1.55.0",
   "apache-ossie-dbt",
+  "apache-ossie-ost",
   "atif[pydantic]==2.0.0",
 ]
 
@@ -56,9 +57,15 @@ dev = [
 package = false
 conflicts = [[{ group = "dev" }, { group = "contract" }]]
 
-# Apache's dbt converter for Ossie is not on PyPI yet, so it is pinned to a commit.
+# Apache's Ossie packages are not on PyPI yet, so each is pinned to a commit. The converter's
+# own copy of the Ossie model is overridden by the one its query runner (ost) is built on.
+override-dependencies = [
+  "apache-ossie @ git+https://github.com/apache/ossie@b9777239dcd47f1024b2b1efa386e59d5edfb3d3#subdirectory=python", # pragma: allowlist secret
+]
+
 [tool.uv.sources]
 apache-ossie-dbt = { git = "https://github.com/apache/ossie-converters", subdirectory = "dbt", rev = "c3ede40bcb4bf2ab67fdce741733413aeec826db" } # pragma: allowlist secret
+apache-ossie-ost = { git = "https://github.com/apache/ossie", subdirectory = "ost", rev = "b9777239dcd47f1024b2b1efa386e59d5edfb3d3" } # pragma: allowlist secret
 
 [tool.ruff]
 line-length = 100

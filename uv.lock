@@ -11,6 +11,9 @@ conflicts = [[
     { package = "ledger-lab", group = "dev" },
 ]]
 
+[manifest]
+overrides = [{ name = "apache-ossie", git = "https://github.com/apache/ossie?subdirectory=python&rev=b9777239dcd47f1024b2b1efa386e59d5edfb3d3" }]
+
 [[package]]
 name = "agate"
 version = "1.9.1"
@@ -160,7 +163,7 @@ wheels = [
 [[package]]
 name = "apache-ossie"
 version = "0.3.0.dev0"
-source = { git = "https://github.com/apache/ossie-converters?subdirectory=ossie%2Fpython&rev=c3ede40bcb4bf2ab67fdce741733413aeec826db#c3ede40bcb4bf2ab67fdce741733413aeec826db" }
+source = { git = "https://github.com/apache/ossie?subdirectory=python&rev=b9777239dcd47f1024b2b1efa386e59d5edfb3d3#b9777239dcd47f1024b2b1efa386e59d5edfb3d3" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
@@ -176,6 +179,17 @@ dependencies = [
     { name = "metricflow" },
     { name = "pydantic" },
     { name = "pyyaml" },
+    { name = "sqlglot" },
+]
+
+[[package]]
+name = "apache-ossie-ost"
+version = "0.3.0.dev0"
+source = { git = "https://github.com/apache/ossie?subdirectory=ost&rev=b9777239dcd47f1024b2b1efa386e59d5edfb3d3#b9777239dcd47f1024b2b1efa386e59d5edfb3d3" }
+dependencies = [
+    { name = "apache-ossie" },
+    { name = "duckdb", version = "2.0.0", source = { registry = "https://pypi.org/simple" } },
+    { name = "pytz" },
     { name = "sqlglot" },
 ]
 
@@ -1621,6 +1635,7 @@ contract = [
 ]
 dev = [
     { name = "apache-ossie-dbt" },
+    { name = "apache-ossie-ost" },
     { name = "atif", extra = ["pydantic"], marker = "extra == 'group-10-ledger-lab-dev'" },
     { name = "cryptography" },
     { name = "datacontract-cli" },
@@ -1661,6 +1676,7 @@ bigquery = [{ name = "dbt-bigquery", specifier = "==1.12.3" }]
 contract = [{ name = "datacontract-cli", extras = ["duckdb"], specifier = "==1.2.9" }]
 dev = [
     { name = "apache-ossie-dbt", git = "https://github.com/apache/ossie-converters?subdirectory=dbt&rev=c3ede40bcb4bf2ab67fdce741733413aeec826db" },
+    { name = "apache-ossie-ost", git = "https://github.com/apache/ossie?subdirectory=ost&rev=b9777239dcd47f1024b2b1efa386e59d5edfb3d3" },
     { name = "atif", extras = ["pydantic"], specifier = "==2.0.0" },
     { name = "cryptography", specifier = "==50.0.2" },
     { name = "datacontract-cli", specifier = "==1.2.9" },
