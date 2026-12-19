@@ -1,0 +1,144 @@
+"""The opt-in judge: figures by code, query choice by a decision model, agreed with the verdicts."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from agent import hosted
+from agent.evals import judge, trajectory
+from tests.agent.test_trajectory import OTHER, QUERY, REPLY, play, unread_quota  # noqa: F401
+
+WRONG = json.dumps({"reply": f"The rate is {{{OTHER}:1:duplicate_payment_amount_rate}}."})
+MADE_UP = json.dumps({"reply": "The rate is 0.5."})
+
+
+def decision(p: Any, **fields: Any) -> httpx.Response:
+    body = {"model": f"{judge.DEFAULT_MODEL}-20261208", "answers": {"right_choice": {"noul": p}}}
+    return httpx.Response(200, json=body | {"usage": {"cost": 0}} | fields)
+
+
+def decisions(*answers: httpx.Response) -> tuple[httpx.Client, list[dict[str, Any]]]:
+    asked: list[dict[str, Any]] = []
+    left = list(answers)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        assert request.url == judge.ENDPOINT
+        asked.append(json.loads(request.content))
+        return left.pop(0)
+
+    return httpx.Client(transport=httpx.MockTransport(answer)), asked
+
+
+def turn(
+    tmp_path: Path, warehouse: Path, monkeypatch: pytest.MonkeyPatch, query: str, *replies: str
+) -> Path:
+    plan, call = json.dumps({"calls": [query]}), json.dumps({"call": query})
+    return play(tmp_path, warehouse, monkeypatch, plan, call, *replies).path
+
+
+def steps_of(run: Path) -> list[dict[str, Any]]:
+    (path,) = (run / trajectory.FOLDER).iterdir()
+    return json.loads(path.read_text())["steps"]
+
+
+def test_a_planted_wrong_query_and_a_made_up_figure_are_judged_against_the_run(
+    warehouse: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    right = turn(tmp_path / "right", warehouse, monkeypatch, QUERY, REPLY)
+    wrong = turn(tmp_path / "wrong", warehouse, monkeypatch, OTHER, WRONG)
+    made_up = turn(tmp_path / "made-up", warehouse, monkeypatch, QUERY, MADE_UP, MADE_UP)
+    client, asked = decisions(decision(0.9), decision(0.2))
+    ((a,), _), ((b,), _), skipped = (
+        judge.judge(r, client, judge.DEFAULT_MODEL) for r in (right, wrong, made_up)
+    )
+    assert skipped == ([], None)
+    assert (a.query_right, a.said_right, a.faithful) == (True, True, True)
+    assert (b.query_right, b.said_right, b.faithful) == (False, False, True)
+    assert len(asked) == 2, "a withheld reply was never shown, so it is not asked about"
+    assert not judge.faithful(steps_of(made_up))
+    assert asked[0]["model"] == judge.DEFAULT_MODEL
+    assert asked[0]["questions"] == {"right_choice": judge.RIGHT_CHOICE}
+    assert asked[0]["provider"] == {"max_price": {"prompt": 0, "completion": 0, "request": 0}}
+    roles = [m["role"] for m in asked[0]["state"]]
+    assert roles[:2] == ["system", "user"] and "tool" in roles and roles[-1] == "user"
+    assert judge.agreement([(True, True), (False, False)]) == "1.000 balanced (1/1 yes, 1/1 no)"
+    assert (
+        judge.agreement([(True, False), (True, True)])
+        == "0.500 on one class only (1/2 yes, 0/0 no)"
+    )
+    client, _ = decisions(decision(0.2))
+    monkeypatch.setattr(httpx, "Client", lambda **_: client)
+    assert judge.main([str(wrong)]) == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert printed == [
+        f"{judge.DEFAULT_MODEL} on 1 shown golden turns (1 decisions requests)",
+        "right query, by the model: 1.000 on one class only (0/0 yes, 1/1 no)",
+        "figures, by code: 1.000 on one class only (1/1 yes, 0/0 no)",
+    ]
+
+
+def test_figures_are_held_only_by_result_values_the_question_and_the_verified_queries() -> None:
+    def steps(reply: str) -> list[dict[str, Any]]:
+        result = (
+            "q (c) returned 3 rows:\nrow 1: {q:1:c} = 0.25\nrow 2: {q:2:c} = 7\nrow 3: {q:3:c} = 9"
+        )
+        return [
+            {
+                "step_id": 1,
+                "source": "system",
+                "message": "Verified queries:\n- q: What was spent in 2024?",
+            },
+            {"step_id": 2, "source": "user", "message": "What did the 12 entities spend?"},
+            {
+                "step_id": 3,
+                "source": "agent",
+                "message": "",
+                "observation": {"results": [{"content": result}]},
+            },
+            {"step_id": 4, "source": "agent", "message": reply},
+        ]
+
+    assert judge.faithful(steps("In 2024 the 12 entities spent {q:1:c}, then 7 and 9."))
+    assert judge.faithful(steps("Row {q:2:c} of {q:3:c}."))
+    assert judge.faithful(steps("The first and third rows are {q:1:c} and {q:3:c}."))
+    assert not judge.faithful(steps("Entity {q:1:c} is 5 points up.")), "past the row count"
+    assert not judge.faithful(steps("Spend was {q:1:c}0."))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        decision(0.9, usage={"cost": 0.00075}),
+        decision(0.9, usage={}),
+        decision(0.9, usage={"cost": "0"}),
+        decision(0.9, model="liquid/d1.3"),
+    ],
+    ids=["priced", "no cost", "a string cost", "another model"],
+)
+def test_a_decision_not_shown_free_stops_the_pass(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: httpx.Response
+) -> None:
+    run = turn(tmp_path, warehouse, monkeypatch, QUERY, REPLY)
+    client, _ = decisions(answer)
+    with pytest.raises(hosted.PaidReply):
+        judge.judge(run, client, judge.DEFAULT_MODEL)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [httpx.Response(429, json={}), decision(None), decision(0.9, answers={})],
+    ids=["429", "null", "none"],
+)
+def test_a_failed_decision_stops_the_pass_with_its_reason(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: httpx.Response
+) -> None:
+    run = turn(tmp_path, warehouse, monkeypatch, QUERY, REPLY)
+    client, _ = decisions(answer)
+    rows, stopped = judge.judge(run, client, judge.DEFAULT_MODEL)
+    assert rows == [] and stopped

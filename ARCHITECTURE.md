@@ -13,7 +13,7 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
 
 1. **Ingest.** `ingest/fetch.py` downloads each `ingest/sources.yaml` source, checks its pinned SHA-256, runs its step (reshape, hash people's names) and lands a file.
 2. **Load.** `ingest/load.py` loads the landing bucket's files into BigQuery's `landed` dataset.
-3. **Model.** dbt in `models/` builds staging, intermediate, reference and mart layers. Marts are the data products: `payments`, `ledger`, `group_totals`, `budget_against_outturn`.
+3. **Model.** dbt in `models/` builds staging, intermediate, reference and mart layers. Marts are data products: `payments`, `ledger`, `group_totals`, `budget_against_outturn`.
 4. **Govern.** `semantics/` defines finance metrics (MetricFlow), glossary and verified queries. `access/` compiles who may read what.
 5. **Answer.** `agent/` takes a question from a persona, runs governed metric queries as that persona, and cites every figure it answers with.
 
@@ -66,13 +66,13 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 
 - loads the persona and its session (PostgreSQL, 30-day retention);
 - asks the model for a plan, then runs each metric query only if the Cedar tool policy (`agent/policy/`) allows it, as the persona;
-- renders figures from query results itself, so the model's text holds no digits;
+- renders figures from query results, so the model's text holds no digits;
 - withholds an answer holding a link, an address or words only untrusted input brought, after one retry;
 - writes a hash-chained audit record first.
 
 The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else, and each eval verdict names its model.
 A native mode asks BigQuery's own data agent as the persona.
-Evals in `agent/evals/` play golden and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`); each run is kept, anchored where the agent can only create (`agent/anchor.py`), and copied to BigQuery `audit_log` (`agent/audit_load.py`).
+Evals in `agent/evals/` play golden and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`; opt-in judge `agent/evals/judge.py`); runs are kept, anchored where the agent only creates (`agent/anchor.py`), and copied to BigQuery `audit_log` (`agent/audit_load.py`).
 
 ## Rules that shape the design
 
