@@ -16,6 +16,7 @@ from jsonschema import Draft202012Validator
 from metricflow_semantics.model.dbt_manifest_parser import (
     parse_manifest_from_dbt_generated_manifest,
 )
+from ossie import OssieSemanticModel
 from ossie_dbt.converter_issues import ConverterIssue
 from ossie_dbt.msi_to_ossie import MSIToOssieConverter
 
@@ -86,7 +87,18 @@ def ossie(manifest: Block) -> tuple[str, list[str]]:
     }
     semantic = parse_manifest_from_dbt_generated_manifest(json.dumps(ordered))
     result = MSIToOssieConverter().convert(semantic)
-    return result.output.to_ossie_yaml(), issues(result.issues)
+    return written(result.output), issues(result.issues)
+
+
+def written(model: OssieSemanticModel) -> str:
+    """The model as Ossie YAML in PyYAML's own string styles: datacontract, once imported,
+    registers its own on `yaml.SafeDumper`, which the Ossie writer extends."""
+    registered = yaml.SafeDumper.yaml_representers
+    yaml.SafeDumper.yaml_representers = yaml.representer.SafeRepresenter.yaml_representers
+    try:
+        return model.to_ossie_yaml()
+    finally:
+        yaml.SafeDumper.yaml_representers = registered
 
 
 def issues(found: list[ConverterIssue]) -> list[str]:

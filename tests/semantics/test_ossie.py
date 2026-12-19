@@ -147,3 +147,16 @@ def test_each_verified_query_gives_the_same_rows_through_ossies_lowering_but_the
         if cells(run_sql(build, sql)[1]) != cells(run_sql(build, query["sql"])[1]):
             found[query["id"]] = "different rows"
     assert found == LOWERING_GAPS
+
+
+def test_the_model_is_written_alike_after_another_library_restyles_yaml(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def literal(dumper: yaml.SafeDumper, value: str) -> yaml.ScalarNode:
+        return dumper.represent_scalar("tag:yaml.org,2002:str", value, style="|")
+
+    model = OssieSemanticModel.from_ossie_yaml((export.REPO / export.OSSIE).read_text())
+    plain = export.written(model)
+    restyled = yaml.SafeDumper.yaml_representers | {str: literal}
+    monkeypatch.setattr(yaml.SafeDumper, "yaml_representers", restyled)
+    assert export.written(model) == plain == (export.REPO / export.OSSIE).read_text()
