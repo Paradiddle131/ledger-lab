@@ -84,6 +84,6 @@ Evals in `agent/evals/` play a golden set and adversarial cases through `agent/a
 
 ## Testing
 
-`make check` runs lint, types, the test suite and the repository checks, offline; CI (`.github/`) runs it on every PR.
+`make check` runs lint, types, tests and repository checks offline; CI (`.github/`) runs it per PR, and signs releases.
 GCP tests run only through their `make` targets in the lab's own environment.
 `REVIEW.md` lists the sensitive areas, which keep every test.
