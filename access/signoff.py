@@ -1,9 +1,9 @@
 """The owner's signed record of each access review.
 
 `python -m access.signoff sign <records> --key <private key>` appends the date, the review's hash
-and an Ed25519 signature over both to the records file (kept outside git). `python -m
-access.signoff verify <records> --public-key <key>` exits 1 unless the newest record is signed,
-covers today's review and is under `INTERVAL` old."""
+and a DSSE envelope signing both (`workflow/dsse.py`) to the records file (kept outside git).
+`python -m access.signoff verify <records> --public-key <key>` exits 1 unless the newest record
+is signed, covers today's review and is under `INTERVAL` old."""
 
 import argparse
 import hashlib
@@ -12,15 +12,17 @@ import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import rfc8785
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_pem_private_key, load_pem_public_key
 
 from access.review import report
+from workflow.dsse import Unopened, opened, seal
 
 INTERVAL = timedelta(days=90)
+PAYLOAD_TYPE = "application/vnd.ledger-lab.access-review+json"
 
 
 class Stale(PermissionError):
@@ -31,23 +33,24 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def sign(key: Ed25519PrivateKey, review: str, at: datetime) -> dict[str, str]:
+def sign(key: Ed25519PrivateKey, review: str, at: datetime) -> dict[str, Any]:
     body = {"at": at.isoformat(), "review": digest(review)}
-    return body | {"signature": key.sign(rfc8785.dumps(body)).hex()}
+    return body | {"signature": seal(key, PAYLOAD_TYPE, rfc8785.dumps(body))}
 
 
 def verify(
-    key: Ed25519PublicKey, records: Sequence[dict[str, str]], review: str, at: datetime
+    key: Ed25519PublicKey, records: Sequence[dict[str, Any]], review: str, at: datetime
 ) -> None:
     if not records:
         raise Stale("no access review is signed")
     newest = records[-1]
     try:
         body = {"at": newest["at"], "review": newest["review"]}
-        key.verify(bytes.fromhex(newest["signature"]), rfc8785.dumps(body))
+        if opened(key, newest["signature"], PAYLOAD_TYPE) != rfc8785.dumps(body):
+            raise Unopened("the envelope signs another review or date")
         signed = datetime.fromisoformat(newest["at"])
         age = at - signed
-    except (InvalidSignature, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         raise Stale("the newest access review's signature does not match") from None
     if newest["review"] != digest(review):
         raise Stale("the grants changed since the newest signed access review")

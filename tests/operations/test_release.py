@@ -157,6 +157,7 @@ def test_the_gate_command_refuses_a_blocked_release(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("tests.models.dbt_build.git_out", lambda *_: COMMIT)
+    monkeypatch.setattr(release, "verify", lambda: None)
     monkeypatch.setattr(
         "agent.evals.runs.items", lambda *_: [runs.Item(*planned) for planned in PLANNED]
     )
@@ -234,3 +235,55 @@ def test_the_committed_release_rolls_back_to_the_one_before_it(tmp_path: Path) -
         assert release.rollback(copy) == release.number() - 1
     finally:
         release.git(REPO, "worktree", "remove", "--force", str(copy))
+
+
+def test_the_predicate_command_writes_what_ci_attests(manifest: dict, tmp_path: Path) -> None:
+    assert release.main(["--predicate", str(tmp_path / "p.json")]) == 0
+    assert json.loads((tmp_path / "p.json").read_text()) == release.predicate(manifest)
+
+
+def test_the_gate_refuses_a_release_ci_did_not_attest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("tests.models.dbt_build.git_out", lambda *_: COMMIT)
+    monkeypatch.setattr(
+        "agent.evals.runs.items", lambda *_: [runs.Item(*planned) for planned in PLANNED]
+    )
+
+    def unverified() -> str:
+        raise LookupError("no attestations found")
+
+    monkeypatch.setattr(release, "verify", unverified)
+    assert release.main(["--gate", str(played(tmp_path / "passed", PASSED))]) == 1
+    assert "no attestation from CI was verified: no attestations found" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://github.com/example-owner/example-repo.git",
+        "@".join(["git", "github.com:example-owner/example-repo.git"]),
+        "@".join(["ssh://git", "github.com/example-owner/example-repo"]),
+    ],
+)
+def test_the_attestation_is_looked_up_as_main_s_release_workflow_s_in_the_origin_repository(
+    origin: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[list[str]] = []
+    monkeypatch.setattr(release, "git", lambda *_: origin + "\n")
+
+    def gh(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        asked.append(command)
+        return subprocess.CompletedProcess(command, 1, "", "error: no attestations found\n")
+
+    monkeypatch.setattr(release.subprocess, "run", gh)
+    with pytest.raises(LookupError, match="^error: no attestations found$"):
+        release.verify()
+    (command,) = asked
+    assert command[command.index("-R") + 1] == "example-owner/example-repo"
+    signer = command[command.index("--signer-workflow") + 1]
+    assert signer == "example-owner/example-repo/.github/workflows/release.yml"
+    assert command[command.index("--source-ref") + 1] == "refs/heads/main"
+    assert "--deny-self-hosted-runners" in command
+    assert command[command.index("--predicate-type") + 1] == release.PREDICATE_TYPE
+    assert command[3:4] == [str(release.MANIFEST)]

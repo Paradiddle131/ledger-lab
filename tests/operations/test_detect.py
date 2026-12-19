@@ -8,7 +8,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent.audit import FileLog
 from operations.detect import detect, rules
 from tests.workflow.test_engine import ACCRUAL, KEY, Ledger, evidence
-from workflow.approval import Decision, _signed, seen, sign
+from workflow.approval import PAYLOAD_TYPE, Decision, _signed, seen, sign
+from workflow.dsse import seal
 from workflow.engine import Workflow
 
 FIRST_WRITE = "An identity's first write"
@@ -31,7 +32,7 @@ def decide(workflow: Workflow, turn: int, approver: str = "approver", at: str = 
     key = KEY if approver == "approver" else INTRUDER
     decision = sign(key, approver, proposal)
     if at:
-        signature = key.sign(_signed(approver, at, seen(proposal))).hex()
+        signature = seal(key, PAYLOAD_TYPE, _signed(approver, at, seen(proposal)))
         decision = Decision(approver, True, at, seen(proposal), signature)
     workflow.decide(run, decision)
 
