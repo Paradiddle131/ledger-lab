@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 import yaml
 
+from semantics import export
 from workflow.erp import identities
 
 REPO = Path(__file__).resolve().parents[1]
@@ -44,8 +45,8 @@ def named(records: dict[str, Any], record: str) -> set[str]:
 def test_the_data_agent_names_the_products_its_verified_queries_read(
     records: dict[str, Any], personas: dict[str, Any]
 ) -> None:
-    queries = (REPO / "semantics/verified_queries.yaml").read_text()
-    tables = set(re.findall(r"\b(?:from|join)\s+(\w+)", queries))
+    queries = export.checked(REPO, export.VERIFIED)["verified_queries"]
+    tables = {t for q in queries for t in re.findall(r"\b(?:from|join)\s+(\w+)", q["sql"])}
     owner = {t: p["id"] for p in personas["data_products"] for t in p.get("tables", [])}
     assert tables <= set(owner)
     assert named(records, "data-agent") == {owner[t] for t in tables}

@@ -21,6 +21,7 @@ from access.compile import open_persona
 from access.identities import identity
 from agent.ask import Audit
 from agent.audit import FileLog
+from semantics import export
 from tests import options_check, workers
 from tests.models.dbt_build import SAMPLED_SOURCES, git_out
 
@@ -138,7 +139,7 @@ def visibility() -> dict[str, Any]:
 
 @pytest.fixture(scope="session")
 def glossary() -> dict[str, Any]:
-    return load_checked(REPO / "semantics/glossary.yaml", REPO / "semantics/glossary.schema.json")
+    return export.checked(REPO, export.GLOSSARY)
 
 
 @pytest.fixture(scope="session")

@@ -1,9 +1,9 @@
 """Write the metric context, `semantics/context.json`, that the agent and catalog read, and the
-metrics as an Apache Ossie model, `semantics/ossie/ledger_lab.ossie.yaml`.
+metrics as an Apache Ossie model in the OKF bundle (`semantics/bundle.py`).
 
-The metrics come from dbt's parse of the tree, as the metric-versions gate reads it, and Apache's
-dbt converter turns that parse into Ossie. The glossary and verified queries come from their YAML
-files, each checked against its schema."""
+Metrics come from dbt's parse, as the metric-versions gate reads it, turned into Ossie by Apache's
+dbt converter. The bundle's glossary and verified queries are checked against their schemas, and
+its pin against the model."""
 
 import json
 import sys
@@ -19,14 +19,17 @@ from metricflow_semantics.model.dbt_manifest_parser import (
 from ossie_dbt.converter_issues import ConverterIssue
 from ossie_dbt.msi_to_ossie import MSIToOssieConverter
 
-from semantics import versions
+from semantics import bundle, versions
 
 REPO = Path(__file__).resolve().parents[1]
 CONTEXT = Path("semantics") / "context.json"
-OSSIE = Path("semantics") / "ossie" / "ledger_lab.ossie.yaml"
-GLOSSARY = Path("semantics") / "glossary"
-VERIFIED = Path("semantics") / "verified_queries"
+OSSIE = bundle.OSSIE
+GLOSSARY = Path("semantics") / "glossary.schema.json"
+VERIFIED = Path("semantics") / "verified_queries.schema.json"
+READERS = {GLOSSARY: bundle.glossary, VERIFIED: bundle.verified}
 META = ("version", "owner", "term", "role")
+# The model's hash, which the agent checks.
+PIN = "semantic_model_version"
 OWN = ("label", "type", "type_params", "filter", "time_granularity")
 RESOLVED = {"input_measures"}
 Block = dict[str, Any]
@@ -46,17 +49,18 @@ def pruned(value: Any) -> Any:
     return value
 
 
-def checked(repo: Path, stem: Path) -> Block:
-    """Load `<stem>.yaml` from the tree and check it against `<stem>.schema.json`."""
-    data = repo / stem.with_suffix(".yaml")
-    schema = json.loads((repo / stem.with_suffix(".schema.json")).read_text())
-    doc = yaml.safe_load(data.read_text())
+def checked(repo: Path, schema: Path) -> Block:
+    """The bundle's records that `schema` describes, checked against it."""
+    try:
+        doc = READERS[schema](repo)
+    except bundle.BundleError as e:
+        raise ExportError(f"{bundle.BUNDLE}: {e}") from e
     errors = sorted(
         f"{'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}"
-        for e in Draft202012Validator(schema).iter_errors(doc)
+        for e in Draft202012Validator(json.loads((repo / schema).read_text())).iter_errors(doc)
     )
     if errors:
-        raise ExportError(f"{stem.with_suffix('.yaml')} breaks its schema: {'; '.join(errors)}")
+        raise ExportError(f"{bundle.BUNDLE} breaks {schema.name}: {'; '.join(errors)}")
     return doc
 
 
@@ -131,7 +135,9 @@ def context(repo: Path = REPO) -> Block:
     """The tree's metric context, as built from the parse."""
     glossary = checked(repo, GLOSSARY)
     verified = checked(repo, VERIFIED)
-    return build(parsed(repo).get("metrics") or [], glossary, verified)
+    manifest = parsed(repo)
+    found = build(manifest.get("metrics") or [], glossary, verified)
+    return found | {PIN: bundle.version(ossie(manifest)[0])}
 
 
 def render(found: Block) -> str:
@@ -178,6 +184,7 @@ def main(argv: list[str], repo: Path = REPO) -> int:
             manifest.get("metrics") or [], checked(repo, GLOSSARY), checked(repo, VERIFIED)
         )
         model, lost = ossie(manifest)
+        fresh[PIN] = bundle.version(model)
     except ExportError as e:
         print(f"metric context: {e}", file=sys.stderr)
         return 1
@@ -189,6 +196,8 @@ def main(argv: list[str], repo: Path = REPO) -> int:
             model
         ):
             found.append(f"{OSSIE} differs from what the converter writes")
+        committed_model = ossie_file.read_text() if ossie_file.is_file() else ""
+        found += [stale] if (stale := bundle.stale_pin(repo, committed_model)) else []
         if found:
             lines = "\n".join(f"- {line}" for line in found)
             print(
@@ -201,6 +210,7 @@ def main(argv: list[str], repo: Path = REPO) -> int:
         return 0
     target.write_text(render(fresh))
     ossie_file.write_text(model)
+    bundle.pin(repo, model)
     print(f"metric context: wrote {CONTEXT} and {OSSIE} ({len(fresh['metrics'])} metrics)")
     for line in lost:
         print(f"Ossie converter: {line}")

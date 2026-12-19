@@ -11,13 +11,13 @@ from typing import Any
 
 import pytest
 
-from semantics import export
+from semantics import bundle, export
 from tests.semantics.test_metric_versions import git_repo, replaced, tracked
 
 Block = dict[str, Any]
 CHANGED = "duplicate_payment_amount_rate"
 PAYMENTS = "semantics/metricflow/payments.yml"
-VERIFIED = "semantics/verified_queries.yaml"
+VERIFIED = "semantics/okf/computations/duplicate-payment-amount-rate.md"
 # The copy holds the files that name the gate's BigQuery environment.
 TREE = tracked(
     "models", "semantics", "platform/group_env.py", "pyproject.toml", "uv.lock", ".python-version"
@@ -36,8 +36,8 @@ RATIO_CHANGED = (
     "      meta: {owner: payables-clerk, term: duplicate-payment-rate, role: headline,"
     " version: 2}\n"
 )
-QUERY = "    metric: duplicate_payment_amount_rate\n    version: 1\n"
-QUERY_CHANGED = "    metric: duplicate_payment_amount_rate\n    version: 2\n"
+QUERY = "x-ledger-lab-version: 1\n"
+QUERY_CHANGED = "x-ledger-lab-version: 2\n"
 
 
 @pytest.fixture(scope="module")
@@ -99,7 +99,8 @@ def test_one_definition_changed_changes_that_metric_alone(fresh: Block, tmp_path
     )
     after = export.context(repo)
     assert export.differences(export.render(fresh), after) == [
-        f"metrics.{CHANGED}: differs from a fresh export"
+        f"metrics.{CHANGED}: differs from a fresh export",
+        f"{export.PIN}: differs",
     ]
     entry = after["metrics"][CHANGED]
     assert entry["version"] == 2
@@ -119,6 +120,7 @@ def test_one_definition_changed_changes_that_metric_alone(fresh: Block, tmp_path
     written = subprocess.run(command, cwd=repo, capture_output=True, text=True)
     assert written.returncode == 0, written.stdout + written.stderr
     assert (repo / export.CONTEXT).read_text() == text
+    assert bundle.stale_pin(repo, (repo / bundle.OSSIE).read_text()) is None
 
 
 def test_a_query_or_term_out_of_step_with_the_metrics_is_refused(fresh: Block) -> None:

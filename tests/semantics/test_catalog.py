@@ -13,7 +13,7 @@ from fences import blocks, unquote, variable
 
 from agent import ask
 from operations import release
-from semantics import catalog, export
+from semantics import bundle, catalog, export
 
 PROJECT = "the-lab-project"
 ROOT = catalog.glossary(PROJECT)
@@ -150,10 +150,9 @@ def test_a_changed_definition_reaches_the_catalog_and_the_agent_in_one_release(
     assert old in metrics.read_text()
     metrics.write_text(metrics.read_text().replace(old, old.replace("1}", "2}")))
     # Its verified queries carry its version (`semantics/export.py` holds them equal).
-    queries = tree / "semantics" / "verified_queries.yaml"
-    pinned = "metric: spend_against_award\n    version: 1\n"
-    queries.write_text(queries.read_text().replace(pinned, pinned.replace("1", "2")))
-    (tree / catalog.CONTEXT).write_text(export.render(export.context(tree)))
+    for query in (tree / "semantics" / "okf" / "computations").glob("spend-against-award*.md"):
+        query.write_text(query.read_text().replace("version: 1\n", "version: 2\n"))
+    assert export.main([], tree) == 0
     assert release.components(tree)["metrics"] != before["metrics"]
     changed = json.loads((tree / catalog.CONTEXT).read_text())
     headers = {"Authorization": f"Bearer {catalog.token()}"}
@@ -162,7 +161,12 @@ def test_a_changed_definition_reaches_the_catalog_and_the_agent_in_one_release(
             catalog.publish(client, project, changed)
             found = catalog.read(client, catalog.glossary(project))
             assert found["query-spend-against-award"]["labels"]["version"] == "2"
-            assert ask.load_context(tree / catalog.CONTEXT)["spend-against-award"].version == 2
+            assert (
+                ask.load_context(tree / catalog.CONTEXT, tree / bundle.OSSIE)[
+                    "spend-against-award"
+                ].version
+                == 2
+            )
         finally:
             catalog.publish(client, project, CONTEXT)
         assert catalog.check(client, project, CONTEXT) == []

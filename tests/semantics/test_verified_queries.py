@@ -1,4 +1,4 @@
-"""Verified queries (`semantics/verified_queries.yaml`) checked against the semantic manifest.
+"""Verified queries (`semantics/okf/computations/`) checked against the semantic manifest.
 
 Each query's SQL must match `mf query` over the sample build and the invented contracts; planted
 wrong SQL must be refused."""
@@ -12,8 +12,8 @@ from typing import Any
 
 import duckdb
 import pytest
-from conftest import load_checked
 
+from semantics import export
 from tests.models.dbt_build import Build
 from tests.semantics.metric_cli import manifest, mf_query
 from tests.semantics.test_metrics import PLANTED, invented_contracts, parsed_with
@@ -24,9 +24,7 @@ Rows = list[dict[str, str]]
 
 
 def load() -> list[Query]:
-    return load_checked(
-        SEMANTICS / "verified_queries.yaml", SEMANTICS / "verified_queries.schema.json"
-    )["verified_queries"]
+    return export.checked(export.REPO, export.VERIFIED)["verified_queries"]
 
 
 QUERIES = load()

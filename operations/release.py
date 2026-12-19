@@ -21,25 +21,24 @@ import yaml
 from agent import hosted
 from agent.model import SCRIPTED
 from agent.policy.tools import POLICIES, SCHEMA
+from semantics import bundle
 
 REPO = Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "operations" / "release.yaml"
 PREDICATE_TYPE = "urn:ledger-lab:release:v1"
 SIGNER = ".github/workflows/release.yml"
 PROSE = frozenset({"description", "label"})
-# What one release holds, with the metric context the agent reads (`semantics/export.py`).
+# What one release holds, with the metric context the agent reads.
 CHECKS = ("agent/integrity.py", "agent/evals/score.py")
 UNIT = (
     "agent/prompts.yaml",
     "agent/policy/tools.cedar",
     "agent/policy/tools.cedarschema",
-    "semantics/glossary.yaml",
-    "semantics/verified_queries.yaml",
-    "semantics/metricflow",
-    "semantics/context.json",
+    "semantics",
     "operations/release.yaml",
     *CHECKS,
     # Callers, not digested.
+    "operations/release.py",
     "agent/ask.py",
     "agent/hosted.py",
     "agent/evals/runs.py",
@@ -66,7 +65,7 @@ def words(text: str) -> list[str]:
 
 def components(repo: Path = REPO) -> dict[str, str]:
     semantics = repo / "semantics"
-    queries = yaml.safe_load((semantics / "verified_queries.yaml").read_text())
+    queries = bundle.verified(repo)
     for query in queries["verified_queries"]:
         query["sql"] = words(query["sql"])
     policy = (repo / POLICIES.relative_to(REPO)).read_text()
@@ -74,7 +73,7 @@ def components(repo: Path = REPO) -> dict[str, str]:
         without_prose(yaml.safe_load(path.read_text()))
         for path in sorted((semantics / "metricflow").glob("*.yml"))
     ]
-    glossary = yaml.safe_load((semantics / "glossary.yaml").read_text())
+    glossary = bundle.glossary(repo)
     prompts = yaml.safe_load((repo / "agent" / "prompts.yaml").read_text())
     return {
         "prompts": digest(prompts | {"glossary": glossary}),
@@ -166,6 +165,10 @@ def git(repo: Path, *args: str) -> str:
     return done.stdout
 
 
+# A restored release must import its callers and digest itself.
+CHECKED = "import agent.ask, agent.evals.runs\nfrom operations.release import main\nmain()"
+
+
 def rollback(repo: Path = REPO) -> int:
     """Put the last commit of the release before the tree's back into `repo`, staged; its number."""
     to = yaml.safe_load((repo / "operations" / "release.yaml").read_text())["release"] - 1
@@ -173,8 +176,17 @@ def rollback(repo: Path = REPO) -> int:
         manifest = yaml.safe_load(git(repo, "show", f"{commit}:operations/release.yaml"))
         if manifest["release"] == to:
             git(repo, "restore", f"--source={commit}", "--staged", "--worktree", "--", *UNIT)
-            found = components(repo)
-            if {k: found[k] for k in manifest["components"]} != manifest["components"]:
+            printed = subprocess.run(  # noqa: S603
+                [sys.executable, "-c", CHECKED],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if printed.returncode:
+                raise LookupError(f"release {to}'s code cannot run: {printed.stderr}")
+            found = yaml.safe_load(printed.stdout)["components"]
+            if {k: found.get(k) for k in manifest["components"]} != manifest["components"]:
                 raise LookupError(f"{commit[:12]} does not hold release {to} whole")
             return to
     raise LookupError(f"no commit holds release {to}")

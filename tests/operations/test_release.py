@@ -26,10 +26,9 @@ def manifest() -> dict:
 
 @pytest.fixture
 def tree(tmp_path: Path) -> Path:
-    for part in release.UNIT:
-        copy = shutil.copytree if (REPO / part).is_dir() else shutil.copyfile
+    for part in release.git(REPO, "ls-files").splitlines():
         (tmp_path / part).parent.mkdir(parents=True, exist_ok=True)
-        copy(REPO / part, tmp_path / part)
+        shutil.copyfile(REPO / part, tmp_path / part)
     return tmp_path
 
 
@@ -77,15 +76,17 @@ def test_a_changed_metric_or_measure_is_another_release_and_its_prose_is_not(
 
 
 def test_a_changed_glossary_definition_is_another_release(manifest: dict, tree: Path) -> None:
-    edit(tree / "semantics" / "glossary.yaml", "definition: ", "definition: Roughly, ")
+    edit(
+        tree / "semantics" / "okf" / "terms" / "accrual.md", "\n\nAn entry", "\n\nRoughly, an entry"
+    )
     assert release.mismatches(manifest, tree) == ["prompts"]
 
 
 def test_a_changed_query_is_another_release_and_its_layout_is_not(
     manifest: dict, tree: Path
 ) -> None:
-    queries = tree / "semantics" / "verified_queries.yaml"
-    edit(queries, "      select\n", "      select  \n\n")
+    queries = tree / "semantics" / "okf" / "computations" / "spend-against-award.md"
+    edit(queries, "select\n", "select  \n\n")
     assert release.mismatches(manifest, tree) == []
     edit(queries, "as spend_against_award", "as spend_over_award")
     assert release.mismatches(manifest, tree) == ["tools"]
@@ -224,6 +225,16 @@ def test_a_rollback_restores_every_component_of_the_previous_release(
     assert imported.returncode == 0, imported.stderr
     with pytest.raises(LookupError, match=f"no commit holds release {first_release - 1}"):
         release.rollback(tree)
+
+
+def test_the_committed_release_rolls_back_to_the_one_before_it(tmp_path: Path) -> None:
+    # A worktree keeps a shallow clone's boundary, which a clone of it would lose.
+    copy = tmp_path / "copy"
+    release.git(REPO, "worktree", "add", "-q", "--detach", str(copy))
+    try:
+        assert release.rollback(copy) == release.number() - 1
+    finally:
+        release.git(REPO, "worktree", "remove", "--force", str(copy))
 
 
 def test_the_predicate_command_writes_what_ci_attests(manifest: dict, tmp_path: Path) -> None:
