@@ -1,7 +1,7 @@
 """One landed month's close against the ERP, measured on cases planted in a copy.
 
 `python -m workflow.close <warehouse> <YYYY-MM> [--per-shape N]` proposes every kind the rules
-have for the month, drafts accruals and merges in the ERP (`LEDGER_LAB_ERP_*`), holds the rest,
+have for the month, drafts each bound kind in the ERP (`LEDGER_LAB_ERP_*`), refuses the rest,
 runs the detections over the run's audit log, printing one JSON row. Nothing
 posts: no approver signs."""
 
@@ -28,7 +28,7 @@ from workflow.engine import Ledger, Workflow
 from workflow.erp import identities, odoo, post
 from workflow.evidence import Evidence
 from workflow.proposals import accrual, duplicates, missing_bill, over_award, vendor_merge
-from workflow.screening import Drill, release
+from workflow.screening import release
 
 LAST_SEED_DAY = 18
 MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
@@ -90,13 +90,15 @@ def close(
 
     if "accrual" in ledgers:
         post.vendors(odoo.admin(), {d.vendor for d in due})
-    evidence = Evidence(FileLog(folder / "audit.log", folder / "kept"), release())
+    log = folder / "audit.log"
+    evidence = Evidence(FileLog(log, folder / "kept"), release())
     workflows = {k: Workflow(v, InMemorySaver(), {}, evidence) for k, v in ledgers.items()}
-    holds = Workflow(Drill(set()), InMemorySaver(), {}, evidence)
     refused: Counter[str] = Counter()
     for proposal in proposals:
         try:
-            workflows.get(proposal["kind"], holds).propose(proposal)
+            if proposal["kind"] not in workflows:
+                raise LookupError(f"{proposal['kind']} is unbound")
+            workflows[proposal["kind"]].propose(proposal)
         except (LookupError, PermissionError, RuntimeError) as why:  # RuntimeError: ERP refused
             refused[f"{proposal['kind']}: {type(why).__name__}"] += 1
 
@@ -121,7 +123,9 @@ def close(
             rule: {"planted": len(keys), "found": found[rule], "missed": len(keys) - found[rule]}
             for rule, keys in plants_by_rule.items()
         },
-        "detections": {title: len(hits) for title, hits in detect(folder / "audit.log").items()},
+        "detections": {title: len(hits) for title, hits in detect(log).items()}
+        if log.exists()
+        else {},
         "seconds": round(time.monotonic() - started, 1),
     }
 

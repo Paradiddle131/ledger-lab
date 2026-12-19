@@ -33,7 +33,7 @@ def with_series(warehouse: Path, folder: Path) -> tuple[Path, str]:
     return books, vendor
 
 
-def test_a_month_closes_into_one_row_counting_only_its_own_proposals(
+def test_a_month_closes_into_one_row_counting_only_its_own_proposals_and_drafting_no_unbound_one(
     warehouse: Path, tmp_path: Path
 ) -> None:
     books, _ = with_series(warehouse, tmp_path)
@@ -45,6 +45,7 @@ def test_a_month_closes_into_one_row_counting_only_its_own_proposals(
     assert planted["duplicates"]["found"] == len(plants.DUPLICATE_SHAPES) - 1
     assert planted["over_award"] == {"planted": 1, "found": 1, "missed": 0}
     assert row["proposals"]["hold_duplicate_payment"] >= planted["duplicates"]["found"]
+    assert row["refused_drafts"] == {f"{k}: LookupError": n for k, n in row["proposals"].items()}
 
 
 @pytest.mark.stack

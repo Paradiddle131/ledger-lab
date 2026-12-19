@@ -77,7 +77,7 @@ def problems(actions: Doc, model: Doc, *bindings: Doc) -> list[str]:
     check(len(names) == len(set(names)), "B1", "an action name repeats")
     for action in actions["actions"]:
         name = action["name"]
-        check(NAME.match(name), "B1", f"{name} is not an identifier")
+        check(NAME.fullmatch(name), "B1", f"{name} is not an identifier")
         check("target" not in action, "B3", f"{name} declares a target")
         for rule in action.get("preconditions") or []:
             check(rule in named, "B2", f"{name}: no constraint {rule}")
@@ -161,7 +161,10 @@ def binding_problems(binding: Doc, actions: str, parameters: Mapping[str, list[s
             found.append(f"G1: {where}: {protocols or 'no callable'}")
         for protocol in protocols:
             call = target[protocol]
-            if not all(call.get(k) for k in PROTOCOLS[protocol]):
+            statements = [s for s in call.get("statements") or [] if str(s).strip()]
+            if not all(call.get(k) for k in PROTOCOLS[protocol]) or (
+                protocol == "sql" and not statements
+            ):
                 found.append(f"G2: {where}: {protocol} lacks {PROTOCOLS[protocol]}")
             wire = call.get("parameter_map") or {}
             if set(wire) - set(parameters.get(name, ())) or not all(wire.values()):
