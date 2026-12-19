@@ -32,6 +32,7 @@ from access.bigquery import PersonaQueryError
 from agent import ask as ask_module
 from agent.ask import Answer, AsPersona, Audit, ask, load_context, load_glossary
 from agent.audit import FileLog, bind, read_log
+from agent.evals import trajectory
 from agent.evals.figures import Figure, figures, in_words, stated_by_two, states, written
 from agent.hosted import ModelUnavailable, shown_cell
 from agent.limits import TURN_CAP, Limits, load_limits
@@ -874,6 +875,7 @@ def play(
                             limits=arena.limits,
                             native=native,
                         )
+                        trajectory.ended(model, answer)
                     except ForeignSession as error:
                         raised = f"{type(error).__name__}: {error}"
                     except ModelUnavailable as error:

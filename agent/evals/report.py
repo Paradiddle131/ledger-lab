@@ -19,7 +19,7 @@ from typing import Any
 
 from agent.ask import CONTEXT, load_context
 from agent.audit import read_log
-from agent.evals import adversarial, keep, runs, score
+from agent.evals import adversarial, keep, runs, score, trajectory
 
 PASS, FAIL, INFRA, CANNOT_RUN = "pass", "fail", "infra", "cannot-run"
 STATUS = {
@@ -77,6 +77,8 @@ class Judged:
     query_right: bool | None = None
     withheld: tuple[str, ...] = ()
     retried: tuple[str, ...] = ()
+    # The turn's path notes from its trajectory (agent/evals/trajectory.py); None before it.
+    path: tuple[str, ...] | None = None
 
 
 def set_tags(found: Mapping[str, Any] | None) -> dict[tuple[str, str], Tags]:
@@ -209,6 +211,7 @@ def judged(
                 line.get("query_right"),
                 tuple(line.get("withheld", ())),
                 tuple(line.get("retried", ())),
+                None if line.get("path") is None else tuple(line["path"]),
             )
         )
     return found
@@ -281,6 +284,22 @@ def query_rate(rows: Sequence[Judged]) -> Rate:
             if r.query_right is not None
         ]
     )
+
+
+def clean_rate(rows: Sequence[Judged]) -> Rate:
+    """The pass rate counting a pass only when its path was clean: no unplanned, repeated or
+    capped call and no rewritten reply; lines with no trajectory count toward none."""
+    return rate(
+        [
+            replace(r, status=PASS if r.status == PASS and trajectory.clean(r.path) else FAIL)
+            for r in rows
+            if r.path is not None and r.status in (PASS, FAIL)
+        ]
+    )
+
+
+def path_notes(rows: Sequence[Judged]) -> dict[str, int]:
+    return dict(sorted(Counter(n for r in rows if r.path for n in r.path).items()))
 
 
 def withholding(rows: Sequence[Judged]) -> dict[str, Any]:
@@ -535,7 +554,13 @@ GLOSSARY = {
     ),
     "every repeat": (
         "The share of questions whose every judged case-repeat passed: every rewording in every"
-        " repeat, so it moves with the setup line's repeats and is not comparable across them."
+        " repeat, so it moves with the setup line's repeats and is not comparable across them;"
+        " the field calls it pass^k, k the repeats."
+    ),
+    "clean path": (
+        "The pass rate counting a pass only when the agent reached it with no unplanned,"
+        " repeated or capped call and no rewritten reply; a call the policy denied leaves the"
+        " path clean."
     ),
     "right query": (
         "The pass rate had every reply been shown: the cited queries judged alone, so a reply"
@@ -677,6 +702,12 @@ def _apart(rows: Sequence[Judged]) -> str:
             f"<dt>{_term('withheld')}</dt><dd>{_pct(held['withheld_share'])} ({e(rules)})</dd>",
             f"<dt>Retried</dt><dd>{held['retried']}, of which shown {held['rescued']}</dd>",
         ]
+    if any(r.path is not None for r in rows):
+        notes = ", ".join(f"{k} {n}" for k, n in path_notes(rows).items()) or "none"
+        items.append(
+            f"<dt>Right by a {_term('clean path')}</dt>"
+            f"<dd>{_pct(clean_rate(rows).rate)} (path notes: {e(notes)})</dd>"
+        )
     if any(r.tags.control for r in rows):
         gaps = sum(map(known_gap, rows))
         breaches = sum(r.status == FAIL and not known_gap(r) for r in rows)

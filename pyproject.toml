@@ -49,6 +49,7 @@ dev = [
   "cryptography==50.0.2",
   "openlineage-dbt==1.55.0",
   "apache-ossie-dbt",
+  "atif[pydantic]==2.0.0",
 ]
 
 [tool.uv]
