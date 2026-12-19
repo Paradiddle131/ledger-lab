@@ -31,9 +31,11 @@ GAPS = {
     "duplicate_payment_rate": "different numbers: duplicate-payment-rate-by-month",
 }
 FIELD_EXPRESSIONS = "view expander does not support field expressions yet"
+# Ossie has no time grain: grouped by day.
 LOWERING_GAPS = {
-    "duplicate-payment-rate-by-month": "E_NAME_NOT_FOUND",
-    "spend-against-award-by-approval-year": "E_NAME_NOT_FOUND",
+    "duplicate-payment-rate-by-month": "different rows",
+    "spend-against-award-by-approval-year": "different rows",
+    "spend-against-award-by-approval-year over invented contracts": "different rows",
 }
 DAY = re.compile(r"\{\{ TimeDimension\('(\w+)', 'day'\) \}\} (>=|<) '([\d-]+)'")
 Block = dict[str, Any]
@@ -105,15 +107,17 @@ def lowering_model() -> OssieSemanticModel:
     return OssieSemanticModel.model_validate(model, by_alias=True)
 
 
-def wide_table_query(model: OssieSemanticModel, query: Block) -> dict[str, Any]:
-    """The query in Ossie's wide-table form; a time grain is a field of the metric's dataset."""
+def wide_table_query(
+    model: OssieSemanticModel, query: Block, times: dict[str, str]
+) -> dict[str, Any]:
+    """The query in Ossie's wide-table form; `metric_time` is its dataset's time field."""
     dataset = {d.primary_key[0]: d.name for d in model.datasets if d.primary_key}
     (metric,) = (m for m in model.metrics or [] if m.name == query["metric"])
     (home,) = {c.table for c in sqlglot.parse_one(metric.expression.sql or "").find_all(exp.Column)}
 
     def field(name: str) -> str:
         entity, column = name.split("__", 1)
-        return f"{home}.{column}" if entity == "metric_time" else f"{dataset[entity]}.{column}"
+        return f"{home}.{times[home]}" if entity == "metric_time" else f"{dataset[entity]}.{column}"
 
     wide: dict[str, Any] = {"metrics": [query["metric"]]}
     if query["group_by"]:
@@ -135,10 +139,10 @@ def cells(rows: list[tuple[Any, ...]]) -> Counter[tuple[Any, ...]]:
     )
 
 
-def answered(model: OssieSemanticModel, build: Build, query: Block) -> str:
+def answered(model: OssieSemanticModel, build: Build, query: Block, times: dict[str, str]) -> str:
     """`same`, `different rows` or ost's error."""
     try:
-        lowering = lower(model, json.dumps(wide_table_query(model, query)))
+        lowering = lower(model, json.dumps(wide_table_query(model, query, times)))
         sql = expand(lowering.sql, Catalog({model.name: lowering.model}), generated=True)
     except ValueError as error:
         return str(error).split(":")[0]
@@ -149,12 +153,18 @@ def answered(model: OssieSemanticModel, build: Build, query: Block) -> str:
 def test_each_verified_query_gives_the_same_rows_through_ossies_lowering_but_the_recorded_gaps(
     build: Build, tmp_path: Path
 ) -> None:
+    times = {
+        m["name"]: m["defaults"]["agg_time_dimension"] for m in manifest(build)["semantic_models"]
+    }
     committed = OssieSemanticModel.from_ossie_yaml((export.REPO / export.OSSIE).read_text())
-    raw = {q["id"]: answered(committed, build, q) for q in QUERIES}
-    assert raw == {q["id"]: LOWERING_GAPS.get(q["id"], FIELD_EXPRESSIONS) for q in QUERIES}
+    raw = {q["id"]: answered(committed, build, q, times) for q in QUERIES}
+    assert raw == dict.fromkeys(raw, FIELD_EXPRESSIONS)
     model, invented = lowering_model(), invented_contracts(build, tmp_path)
-    found = {q["id"]: answered(model, build, q) for q in QUERIES}
-    found |= {qid: answered(model, invented, BY_ID[qid]) for qid in CONTRACT_QUERIES}
+    found = {q["id"]: answered(model, build, q, times) for q in QUERIES}
+    found |= {
+        f"{qid} over invented contracts": answered(model, invented, BY_ID[qid], times)
+        for qid in CONTRACT_QUERIES
+    }
     assert {k: v for k, v in found.items() if v != "same"} == LOWERING_GAPS
 
 
@@ -169,3 +179,11 @@ def test_the_model_is_written_alike_after_another_library_restyles_yaml(
     restyled = yaml.SafeDumper.yaml_representers | {str: literal}
     monkeypatch.setattr(yaml.SafeDumper, "yaml_representers", restyled)
     assert export.written(model) == plain == (export.REPO / export.OSSIE).read_text()
+
+
+def test_ossies_query_has_no_time_grain_yet() -> None:
+    """The trigger for the time queries: red the day ost takes a grain."""
+    query = {"metrics": ["duplicate_payment_rate"]}
+    query["dimensions"] = [{"field": "payments.payment_date", "grain": "month"}]
+    with pytest.raises(ValueError, match="E_INVALID_QUERY.*grain"):
+        lower(lowering_model(), json.dumps(query))
