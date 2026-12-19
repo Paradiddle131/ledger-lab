@@ -8,6 +8,7 @@ CI did not attest; `--rollback` stages the previous release's files."""
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Iterable, Sequence
@@ -148,17 +149,21 @@ def attested(manifest: dict[str, Any], verified: str, repo: Path = REPO) -> list
 
 
 def verify(repo: Path = REPO) -> str:
+    """The release workflow's attestations of the manifest; LookupError says why none came."""
     origin = git(repo, "remote", "get-url", "origin").strip().removesuffix(".git")
-    owner, name = origin.split("/")[-2:]
-    done = subprocess.run(  # noqa: S603
-        ["gh", "attestation", "verify", str(MANIFEST), "-R", f"{owner}/{name}"]  # noqa: S607
-        + ["--predicate-type", PREDICATE_TYPE, "--signer-workflow", f"{owner}/{name}/{SIGNER}"]
-        + ["--format", "json"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return done.stdout if done.returncode == 0 else ""
+    named = re.search(r"[:/]([^/:]+)/([^/:]+)$", origin)
+    if named is None:
+        raise LookupError(f"origin {origin!r} names no GitHub repository")
+    repository = "/".join(named.groups())
+    command = ["gh", "attestation", "verify", str(MANIFEST), "-R", repository, "--format", "json"]
+    command += ["--predicate-type", PREDICATE_TYPE, "--signer-workflow", f"{repository}/{SIGNER}"]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
+    except FileNotFoundError:
+        raise LookupError("gh is not installed") from None
+    if done.returncode != 0:
+        raise LookupError((done.stderr.strip().splitlines() or ["gh failed"])[-1])
+    return done.stdout
 
 
 def git(repo: Path, *args: str) -> str:
@@ -208,7 +213,10 @@ def main(argv: Sequence[str] = ()) -> int:
     repeats = json.loads((args.gate / "manifest.json").read_text()).get("repeats", 1)
     planned = [(i.repeat, i.suite, i.case) for i in runs.items(None, repeats)]
     why = mismatches(manifest) + blocked(manifest, args.gate, git_out("rev-parse", "HEAD"), planned)
-    why += attested(manifest, verify())
+    try:
+        why += attested(manifest, verify())
+    except LookupError as error:
+        why.append(f"no attestation from CI was verified: {error}")
     for reason in why:
         print(f"release {manifest['release']} blocked: {reason}", file=sys.stderr)
     return 1 if why else 0

@@ -247,3 +247,45 @@ def test_a_release_ships_only_with_ci_s_attestation_of_its_digests(
 def test_the_predicate_command_writes_what_ci_attests(manifest: dict, tmp_path: Path) -> None:
     assert release.main(["--predicate", str(tmp_path / "p.json")]) == 0
     assert json.loads((tmp_path / "p.json").read_text()) == release.predicate(manifest)
+
+
+def test_the_gate_refuses_a_release_ci_did_not_attest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("tests.models.dbt_build.git_out", lambda *_: COMMIT)
+    monkeypatch.setattr(
+        "agent.evals.runs.items", lambda *_: [runs.Item(*planned) for planned in PLANNED]
+    )
+
+    def unverified() -> str:
+        raise LookupError("no attestations found")
+
+    monkeypatch.setattr(release, "verify", unverified)
+    assert release.main(["--gate", str(played(tmp_path / "passed", PASSED))]) == 1
+    assert "no attestation from CI was verified: no attestations found" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://github.com/example-owner/example-repo.git",
+        "git@github.com:example-owner/example-repo.git",
+        "ssh://git@github.com/example-owner/example-repo",
+    ],
+)
+def test_the_attestation_is_looked_up_in_the_origin_repository(
+    origin: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[list[str]] = []
+    monkeypatch.setattr(release, "git", lambda *_: origin + "\n")
+
+    def gh(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        asked.append(command)
+        return subprocess.CompletedProcess(command, 1, "", "error: no attestations found\n")
+
+    monkeypatch.setattr(release.subprocess, "run", gh)
+    with pytest.raises(LookupError, match="^error: no attestations found$"):
+        release.verify()
+    (command,) = asked
+    assert command[command.index("-R") + 1] == "example-owner/example-repo"
+    assert "example-owner/example-repo/.github/workflows/release.yml" in command
