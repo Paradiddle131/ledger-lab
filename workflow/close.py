@@ -22,6 +22,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog
 from operations.detect import detect
+from semantics import actions
 from workflow import plants
 from workflow.engine import Ledger, Workflow
 from workflow.erp import identities, odoo, post
@@ -53,20 +54,22 @@ def planted(copy: Path, month: str, per_shape: int) -> dict[str, list[set[str]]]
 
 
 def drafts(erp: odoo.Odoo, warehouse: Path) -> dict[str, Ledger]:
-    """The ERP's ledger per kind that drafts there; the close runs as the ERP's admin."""
-    merges = vendor_merge.Merges(
-        identities.as_persona("proposer"),
-        identities.as_persona("approver"),
-        identities.action(erp, "merge_vendors_action"),
-        lambda: vendor_merge.matches(warehouse, identities.ENTITY),
-    )
-    accruals = accrual.Accruals(
-        identities.as_persona("proposer"),
-        identities.as_persona("approver"),
-        identities.action(erp, "draft_entry"),
-        identities.action(erp, "post_entries_action"),
-    )
-    return {"accrual": accruals, "merge_vendors": merges}
+    """The ERP's ledger per action its binding binds; the close runs as the ERP's admin."""
+    ledgers = {
+        "merge_vendors": lambda: vendor_merge.Merges(
+            identities.as_persona("proposer"),
+            identities.as_persona("approver"),
+            identities.action(erp, "merge_vendors_action"),
+            lambda: vendor_merge.matches(warehouse, identities.ENTITY),
+        ),
+        "accrual": lambda: accrual.Accruals(
+            identities.as_persona("proposer"),
+            identities.as_persona("approver"),
+            identities.action(erp, "draft_entry"),
+            identities.action(erp, "post_entries_action"),
+        ),
+    }
+    return {kind: ledgers[kind]() for kind in actions.bound("odoo")}
 
 
 def close(

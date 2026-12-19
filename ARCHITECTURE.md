@@ -15,9 +15,9 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
 2. **Load.** `ingest/load.py` loads the landing bucket's files into BigQuery's `landed` dataset.
 3. **Model.** dbt in `models/` builds staging, intermediate, reference and mart layers. Marts are the data products: `payments`, `ledger`, `group_totals`, `budget_against_outturn`.
 4. **Govern.** `semantics/` defines finance metrics (MetricFlow), glossary and verified queries. `access/` compiles who may read what.
-5. **Answer.** `agent/` takes a question from a persona, runs governed metric queries as that persona, and cites every figure it answers with.
+5. **Answer.** `agent/` takes a persona's question, runs governed metric queries as that persona, and cites every figure it answers with.
 
-Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`); the GCP catalog's own lineage and quality scans cost money.
+Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`); the catalog's lineage scans cost money.
 
 ## Sources
 
@@ -37,7 +37,7 @@ Reference data: ECB euro rates, the GLEIF register (organisations versus people)
 |---|---|---|
 | `ingest/` | fetch kit, per-source steps, person hashing, bucket landing and BigQuery loads | the session; Cloud Storage |
 | `models/` | dbt models, seeds, tests, data contracts (`models/contracts/`) | DuckDB locally, BigQuery in the lab project |
-| `semantics/` | metrics (MetricFlow, Ossie), glossary, verified queries (OKF), version gate | over the dbt build; the catalog glossary |
+| `semantics/` | metrics (MetricFlow, Ossie), glossary, verified queries (OKF), version gate, the agent's actions (Ossie draft) | over the dbt build; the catalog glossary |
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation names no approver) | session and audit log; PostgreSQL and the ERP (Odoo) in the stack; a free model drafts accruals |
@@ -65,12 +65,12 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 `agent/ask.py` is the one entry point. For each turn it:
 
 - loads the persona and its session (PostgreSQL, 30-day retention);
-- asks the model for a plan, then runs each metric query only if the Cedar tool policy (`agent/policy/`) allows it, as the persona;
+- asks the model for a plan, then runs each metric query as the persona, only if the Cedar tool policy (`agent/policy/`) allows it;
 - renders figures from query results itself, so the model's text holds no digits;
 - withholds an answer holding a link, an address or words only untrusted input brought, after one retry;
 - writes a hash-chained audit record before answering.
 
-The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else, and each eval verdict names the model that gave it.
+The model is scripted for tests, a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else, and each eval verdict names the model that gave it.
 A native mode asks BigQuery's own data agent as the persona.
 Evals in `agent/evals/` play a golden set and adversarial cases through `agent/ask.py`; each run is kept, anchored where the agent can only create (`agent/anchor.py`), and copied to BigQuery `audit_log` (`agent/audit_load.py`).
 
@@ -84,6 +84,6 @@ Evals in `agent/evals/` play a golden set and adversarial cases through `agent/a
 
 ## Testing
 
-`make check` runs lint, types, tests and repository checks offline; CI (`.github/`) runs it per PR, and signs releases.
+`make check` runs lint, types, tests and repository checks offline; CI (`.github/`) runs it per PR and signs releases.
 GCP tests run only through their `make` targets in the lab's own environment.
 `REVIEW.md` lists the sensitive areas, which keep every test.
