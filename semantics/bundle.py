@@ -1,6 +1,7 @@
 """Read the OKF bundle, `semantics/okf/`, into the glossary and verified-query records."""
 
 import hashlib
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -67,11 +68,29 @@ def version(model: str) -> str:
     return "sha256:" + hashlib.sha256(model.encode()).hexdigest()
 
 
+def pinned(repo: Path) -> list[Path]:
+    """The concepts that pin the model: the model's own and each metric's."""
+    return [repo / MODEL, *sorted((repo / BUNDLE / "metrics").glob("*.md"))]
+
+
 def stale_pin(repo: Path, model: str) -> str | None:
-    pinned = concept(repo / MODEL)[0].get("semantic_model_version")
-    return None if pinned == version(model) else f"{MODEL} pins another model ({pinned})"
+    for path in pinned(repo):
+        head, name = concept(path)[0], path.relative_to(repo)
+        if head.get("semantic_model") != f"/{OSSIE.name}":
+            return f"{name} names another model ({head.get('semantic_model')})"
+        if head.get("semantic_model_version") != version(model):
+            return f"{name} pins another model ({head.get('semantic_model_version')})"
+    return None
 
 
 def pin(repo: Path, model: str) -> None:
-    path = repo / MODEL
-    path.write_text(PIN.sub(f"semantic_model_version: {version(model)}", path.read_text(), 1))
+    for path in pinned(repo):
+        path.write_text(PIN.sub(f"semantic_model_version: {version(model)}", path.read_text(), 1))
+
+
+def context(path: Path, model: Path) -> Block:
+    """The metric context at `path`, refused unless it was written with the model at `model`."""
+    found = json.loads(path.read_text(encoding="utf-8"))
+    if found.get("semantic_model_version") != version(model.read_text()):
+        raise BundleError(f"{path.name} is stale against {OSSIE}: run `python -m semantics.export`")
+    return found

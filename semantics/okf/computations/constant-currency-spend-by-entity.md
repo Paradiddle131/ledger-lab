@@ -11,7 +11,7 @@ x-ledger-lab-group-by:
 - group_total__entity_id
 ---
 
-Answers [`constant_currency_spend`](/ledger_lab.ossie.yaml#metric:constant_currency_spend) as MetricFlow does, over the local build.
+Answers [`constant_currency_spend`](/metrics/constant-currency-spend.md) as MetricFlow does, over the local build.
 
 # Computation
 

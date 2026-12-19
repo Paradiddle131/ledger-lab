@@ -11,7 +11,7 @@ x-ledger-lab-group-by: []
 x-ledger-lab-where: '{{ TimeDimension(''contract__last_ends_on'', ''day'') }} >= ''2026-10-31'''
 ---
 
-Answers [`remaining_commitment`](/ledger_lab.ossie.yaml#metric:remaining_commitment) as MetricFlow does, over the local build.
+Answers [`remaining_commitment`](/metrics/remaining-commitment.md) as MetricFlow does, over the local build.
 
 # Computation
 

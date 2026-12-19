@@ -11,7 +11,7 @@ x-ledger-lab-group-by:
 - metric_time__month
 ---
 
-Answers [`duplicate_payment_rate`](/ledger_lab.ossie.yaml#metric:duplicate_payment_rate) as MetricFlow does, over the local build.
+Answers [`duplicate_payment_rate`](/metrics/duplicate-payment-rate.md) as MetricFlow does, over the local build.
 
 # Computation
 

@@ -28,6 +28,8 @@ GLOSSARY = Path("semantics") / "glossary.schema.json"
 VERIFIED = Path("semantics") / "verified_queries.schema.json"
 READERS = {GLOSSARY: bundle.glossary, VERIFIED: bundle.verified}
 META = ("version", "owner", "term", "role")
+# The Ossie model the context was written with, which the agent checks the bundle against.
+PIN = "semantic_model_version"
 OWN = ("label", "type", "type_params", "filter", "time_granularity")
 RESOLVED = {"input_measures"}
 Block = dict[str, Any]
@@ -133,7 +135,9 @@ def context(repo: Path = REPO) -> Block:
     """The tree's metric context, as built from the parse."""
     glossary = checked(repo, GLOSSARY)
     verified = checked(repo, VERIFIED)
-    return build(parsed(repo).get("metrics") or [], glossary, verified)
+    manifest = parsed(repo)
+    found = build(manifest.get("metrics") or [], glossary, verified)
+    return found | {PIN: bundle.version(ossie(manifest)[0])}
 
 
 def render(found: Block) -> str:
@@ -180,6 +184,7 @@ def main(argv: list[str], repo: Path = REPO) -> int:
             manifest.get("metrics") or [], checked(repo, GLOSSARY), checked(repo, VERIFIED)
         )
         model, lost = ossie(manifest)
+        fresh[PIN] = bundle.version(model)
     except ExportError as e:
         print(f"metric context: {e}", file=sys.stderr)
         return 1
@@ -191,7 +196,8 @@ def main(argv: list[str], repo: Path = REPO) -> int:
             model
         ):
             found.append(f"{OSSIE} differs from what the converter writes")
-        found += [stale] if (stale := bundle.stale_pin(repo, model)) else []
+        committed_model = ossie_file.read_text() if ossie_file.is_file() else ""
+        found += [stale] if (stale := bundle.stale_pin(repo, committed_model)) else []
         if found:
             lines = "\n".join(f"- {line}" for line in found)
             print(

@@ -39,6 +39,7 @@ from agent.bigquery import (
 )
 from agent.limits import Limits, load_limits
 from agent.model import GlossaryTerm
+from semantics import bundle
 
 ENDPOINT = (
     "https://geminidataanalytics.googleapis.com/v1beta/projects/{project}/locations/global:chat"
@@ -137,7 +138,7 @@ UNITS = (
 
 def system_instruction(path: Path = CONTEXT, glossary: Sequence[GlossaryTerm] | None = None) -> str:
     """The system instruction: the metric definitions, then the glossary (`glossary` when given)."""
-    context = json.loads(path.read_text(encoding="utf-8"))
+    context = bundle.context(path, Path(__file__).resolve().parents[1] / bundle.OSSIE)
     metrics = [
         f"- {m['label']} (`{name}`, {m['type']}): {m['description']} Built from: "
         + json.dumps(m.get("type_params", {}), sort_keys=True)

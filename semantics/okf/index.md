@@ -12,4 +12,5 @@ license: MIT
 # Concepts
 
 * [Terms](terms/) - the finance glossary, each term owned by a persona
+* [Metrics](metrics/) - the requests each metric a verified query uses accepts
 * [Computations](computations/) - the verified queries, the only SQL an answer may cite

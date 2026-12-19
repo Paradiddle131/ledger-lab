@@ -10,7 +10,7 @@ x-ledger-lab-owner: payables-clerk
 x-ledger-lab-group-by: []
 ---
 
-Answers [`duplicate_payment_amount_rate`](/ledger_lab.ossie.yaml#metric:duplicate_payment_amount_rate) as MetricFlow does, over the local build.
+Answers [`duplicate_payment_amount_rate`](/metrics/duplicate-payment-amount-rate.md) as MetricFlow does, over the local build.
 
 # Computation
 

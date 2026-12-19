@@ -10,7 +10,7 @@ x-ledger-lab-owner: payables-clerk
 x-ledger-lab-group-by: []
 ---
 
-Answers [`remaining_commitment`](/ledger_lab.ossie.yaml#metric:remaining_commitment) as MetricFlow does, over the local build.
+Answers [`remaining_commitment`](/metrics/remaining-commitment.md) as MetricFlow does, over the local build.
 
 # Computation
 

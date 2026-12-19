@@ -11,7 +11,7 @@ x-ledger-lab-group-by:
 - metric_time__year
 ---
 
-Answers [`spend_against_award`](/ledger_lab.ossie.yaml#metric:spend_against_award) as MetricFlow does, over the local build.
+Answers [`spend_against_award`](/metrics/spend-against-award.md) as MetricFlow does, over the local build.
 
 # Computation
 

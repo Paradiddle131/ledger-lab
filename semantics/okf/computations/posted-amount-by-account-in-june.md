@@ -12,7 +12,7 @@ x-ledger-lab-group-by:
 x-ledger-lab-where: '{{ TimeDimension(''ledger_line__posting_date'', ''day'') }} >= ''2026-06-01'' and {{ TimeDimension(''ledger_line__posting_date'', ''day'') }} < ''2026-07-01'''
 ---
 
-Answers [`posted_amount`](/ledger_lab.ossie.yaml#metric:posted_amount) as MetricFlow does, over the local build.
+Answers [`posted_amount`](/metrics/posted-amount.md) as MetricFlow does, over the local build.
 
 # Computation
 

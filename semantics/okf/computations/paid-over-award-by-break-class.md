@@ -11,7 +11,7 @@ x-ledger-lab-group-by:
 - contract__break_class
 ---
 
-Answers [`paid_over_award`](/ledger_lab.ossie.yaml#metric:paid_over_award) as MetricFlow does, over the local build.
+Answers [`paid_over_award`](/metrics/paid-over-award.md) as MetricFlow does, over the local build.
 
 # Computation
 

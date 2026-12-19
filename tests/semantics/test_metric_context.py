@@ -99,7 +99,8 @@ def test_one_definition_changed_changes_that_metric_alone(fresh: Block, tmp_path
     )
     after = export.context(repo)
     assert export.differences(export.render(fresh), after) == [
-        f"metrics.{CHANGED}: differs from a fresh export"
+        f"metrics.{CHANGED}: differs from a fresh export",
+        f"{export.PIN}: differs",
     ]
     entry = after["metrics"][CHANGED]
     assert entry["version"] == 2
@@ -116,7 +117,6 @@ def test_one_definition_changed_changes_that_metric_alone(fresh: Block, tmp_path
     command = [sys.executable, "-m", "semantics.export"]
     stale = subprocess.run([*command, "--check"], cwd=repo, capture_output=True, text=True)
     assert stale.returncode == 1, stale.stdout + stale.stderr
-    assert f"{bundle.MODEL} pins another model" in stale.stderr
     written = subprocess.run(command, cwd=repo, capture_output=True, text=True)
     assert written.returncode == 0, written.stdout + written.stderr
     assert (repo / export.CONTEXT).read_text() == text

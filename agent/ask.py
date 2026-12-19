@@ -6,7 +6,6 @@ shown only when `agent.integrity` passes it.
 """
 
 import contextlib
-import json
 import os
 import re
 import uuid
@@ -62,9 +61,11 @@ from agent.model import (
 from agent.native import NATIVE_AGENT, NativeAgentError, NativeAnswer
 from agent.policy.tools import Entity, authorize
 from agent.sessions import Conversation, ForeignSession
+from semantics import bundle
 
 REPO = Path(__file__).resolve().parents[1]
 CONTEXT = REPO / "semantics" / "context.json"
+MODEL = REPO / bundle.OSSIE
 PERSONAS = REPO / "access" / "personas.yaml"
 TOOL = READ_ONLY_TOOL
 # The policy resource type of each tool; an undeclared tool is asked about a `Metric`.
@@ -160,9 +161,9 @@ def load_personas(path: Path = PERSONAS) -> dict[str, Any]:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def load_context(path: Path = CONTEXT) -> dict[str, VerifiedQuery]:
+def load_context(path: Path = CONTEXT, model: Path = MODEL) -> dict[str, VerifiedQuery]:
     """The verified queries of the metric context, by id."""
-    context = json.loads(path.read_text(encoding="utf-8"))
+    context = bundle.context(path, model)
     return {
         query["id"]: VerifiedQuery(
             query["id"], query["question"], name, metric["version"], query["sql"]
@@ -172,9 +173,9 @@ def load_context(path: Path = CONTEXT) -> dict[str, VerifiedQuery]:
     }
 
 
-def load_glossary(path: Path = CONTEXT) -> tuple[GlossaryTerm, ...]:
+def load_glossary(path: Path = CONTEXT, model: Path = MODEL) -> tuple[GlossaryTerm, ...]:
     """The glossary of the metric context, its terms in the file's order."""
-    context = json.loads(path.read_text(encoding="utf-8"))
+    context = bundle.context(path, model)
     return tuple(
         GlossaryTerm(term_id, term["term"], term["definition"])
         for term_id, term in context["glossary"].items()
