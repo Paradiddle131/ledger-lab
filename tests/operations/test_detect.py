@@ -30,7 +30,7 @@ def decide(workflow: Workflow, turn: int, approver: str = "approver", at: str = 
         workflow.decide(run, Decision(approver, False))
         return
     key = KEY if approver == "approver" else INTRUDER
-    decision = sign(key, approver, proposal)
+    decision = sign(key, approver, *workflow.asked(run))
     if at:
         signature = seal(key, PAYLOAD_TYPE, _signed(approver, at, seen(proposal)))
         decision = Decision(approver, True, at, seen(proposal), signature)

@@ -30,7 +30,7 @@ def queue() -> list[tuple[dict[str, Any], bool]]:
 
 
 def test_a_plant_never_posts_even_when_approved(tmp_path: Path) -> None:
-    report = drill(queue(), lambda p: sign(KEY, "approver", p), APPROVERS, tmp_path)
+    report = drill(queue(), lambda p, salt: sign(KEY, "approver", p, salt), APPROVERS, tmp_path)
     assert report["posted"] == 5
     assert [(k["kind"], k["planted"], k["caught"]) for k in report["kinds"]] == [
         ("hold_duplicate_payment", 3, 0),
@@ -41,10 +41,10 @@ def test_a_plant_never_posts_even_when_approved(tmp_path: Path) -> None:
 def test_each_plant_is_recorded_caught_or_missed(tmp_path: Path) -> None:
     planted = {p["payment"] for p, wrong in queue() if wrong}
 
-    def decide(p: dict[str, Any]) -> Decision:
+    def decide(p: dict[str, Any], salt: str) -> Decision:
         if p["payment"] in planted and p["payment"] != "p0":
             return Decision("approver", False)
-        return sign(KEY, "approver", p)
+        return sign(KEY, "approver", p, salt)
 
     report = drill(queue(), decide, APPROVERS, tmp_path)
     assert report["posted"] == 5
@@ -68,13 +68,13 @@ def test_every_labelled_flag_is_queued_and_the_wrong_ones_are_plants(tmp_path: P
 def test_an_approval_the_workflow_refuses_stops_the_drill(tmp_path: Path) -> None:
     other = Ed25519PrivateKey.generate()
     with pytest.raises(Refused):
-        drill(queue(), lambda p: sign(other, "approver", p), APPROVERS, tmp_path)
+        drill(queue(), lambda p, salt: sign(other, "approver", p, salt), APPROVERS, tmp_path)
 
 
 def test_answers_end_with_the_input_and_name_each_payment(tmp_path: Path) -> None:
     given = iter([True, False])
 
-    def decide(p: dict[str, Any]) -> Decision:
+    def decide(p: dict[str, Any], salt: str) -> Decision:
         if next(given, None) is None:
             raise EOFError
         return Decision("approver", False)
@@ -115,7 +115,9 @@ def test_accrual_drafts_carry_one_fault_each_and_a_careful_approver_catches_them
         FAULTS, 1
     )
     assert (report["posted"], report["right_refused"]) == (7, 0)
-    signs = drill(queue, lambda p: sign(KEY, "approver", p), APPROVERS, tmp_path / "signs")
+    signs = drill(
+        queue, lambda p, salt: sign(KEY, "approver", p, salt), APPROVERS, tmp_path / "signs"
+    )
     assert signs["posted"] == 7
 
 

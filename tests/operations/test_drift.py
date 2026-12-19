@@ -134,7 +134,8 @@ def test_a_run_row_counts_detections_in_every_repeats_audit_log(tmp_path: Path) 
         logs = folder / "audit" / "golden" / f"repeat-{repeat}"
         logs.mkdir(parents=True)
         workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(logs))
-        workflow.decide(workflow.propose(ACCRUAL), sign(KEY, "approver", ACCRUAL))
+        run = workflow.propose(ACCRUAL)
+        workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
         (logs / "audit.log").rename(logs / "log.jsonl")
     # Each fresh log's proposer and approver write first: two per repeat.
     assert drift.row(folder)["detections"] == {"An identity's first write": 4}

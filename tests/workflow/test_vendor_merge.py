@@ -84,7 +84,8 @@ def test_only_an_approved_merge_leaves_one_vendor_with_both_histories(
     assert histories(erp, names) == dict.fromkeys(names, 1)
 
     approved = proposal(match, ACCRUAL["requester"] | {"turn": 2})
-    assert workflow.decide(workflow.propose(approved), sign(KEY, "approver", approved)) == "posted"
+    run = workflow.propose(approved)
+    assert workflow.decide(run, sign(KEY, "approver", *workflow.asked(run))) == "posted"
     assert histories(erp, names) == {names[0]: 2}
 
 
@@ -111,7 +112,7 @@ def test_a_merge_whose_match_or_vendors_moved_since_approval_is_refused(
     else:
         identities.merge(approver, action, [first, newer])  # a vendor the approver never saw
     with pytest.raises(Refused):
-        workflow.decide(run, sign(KEY, "approver", asked))
+        workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     assert workflow.status(run) == "stopped"
     assert histories(erp, names) == {names[0]: 1 if moved == "restated match" else 2, names[1]: 1}
 

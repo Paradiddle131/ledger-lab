@@ -96,5 +96,5 @@ def rebuild(
         "draft"
     ]
     decision = Decision(record["approver"], True, record["at"], seen(proposal), record["signature"])
-    verify(approvers, decision, proposal)
+    verify(approvers, decision, proposal, salt)
     return proposal, decision

@@ -258,7 +258,7 @@
         "decision": {"enum": ["approved", "rejected"]},
         "posting": {"description": "The ERP's reference to the entry the approval posts, recorded before it posts.", "$ref": "#/$defs/token"},
         "signature": {
-          "description": "The approver's DSSE envelope, Ed25519 over approver, at and the SHA-256 of the proposal (workflow/approval.py); only on an approval.",
+          "description": "The approver's DSSE envelope, Ed25519 over approver, at and the proposal sealed under its draft's salt, the same seal as `seen` (workflow/approval.py); only on an approval.",
           "type": "object",
           "required": ["payload", "payloadType", "signatures"],
           "additionalProperties": false,

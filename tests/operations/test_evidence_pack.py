@@ -26,8 +26,9 @@ def test_the_pack_holds_every_record_and_rebuilds_an_approval(
     for question in QUESTIONS:
         ask("accountant-chicago", question, as_persona=as_persona, audit=audit)
     workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, Evidence(audit.log, RELEASE))
-    approval = sign(KEY, "approver", ACCRUAL)
-    assert workflow.decide(workflow.propose(ACCRUAL), approval) == "posted"
+    run = workflow.propose(ACCRUAL)
+    approval = sign(KEY, "approver", *workflow.asked(run))
+    assert workflow.decide(run, approval) == "posted"
 
     population = evidence.pack(audit.log, tmp_path / "pack", APPROVERS)
 
@@ -62,7 +63,8 @@ def test_a_log_whose_chain_does_not_verify_makes_no_pack(audit: Audit, tmp_path:
 def test_an_approval_without_its_approvers_key_makes_no_pack(audit: Audit, tmp_path: Path) -> None:
     assert isinstance(audit.log, FileLog)
     workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, Evidence(audit.log, RELEASE))
-    workflow.decide(workflow.propose(ACCRUAL), sign(KEY, "approver", ACCRUAL))
+    run = workflow.propose(ACCRUAL)
+    workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     with pytest.raises(ValueError, match="no public key for approvers"):
         evidence.pack(audit.log, tmp_path / "pack", {})
     assert not (tmp_path / "pack").exists()

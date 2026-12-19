@@ -142,7 +142,7 @@ def steps(
     ledger.draft(run, asked)
     if entries() != drafted:
         failed.append("running the draft step again drafted another entry")
-    status = workflow.decide(run, sign(key, "approver", asked))
+    status = workflow.decide(run, sign(key, "approver", *workflow.asked(run)))
     say(f"approve and post: {status}, records {[r['kind'] for r in log.records()[-2:]]}")
 
     posted = [("ref", "in", refs), ("state", "=", "posted"), ("move_type", "=", "entry")]

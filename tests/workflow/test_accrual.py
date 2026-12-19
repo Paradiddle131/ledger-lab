@@ -102,7 +102,7 @@ def test_an_accrual_whose_draft_or_month_moved_since_approval_is_refused(
         erp.execute("account.move", "write", [move], {"line_ids": changes})
     try:
         with pytest.raises(Refused):
-            workflow.decide(run, sign(KEY, "approver", asked))
+            workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     finally:
         erp.execute("res.company", "write", [1], {"fiscalyear_lock_date": False})
     assert {state for _, state, _ in entries(erp, run)} == {"draft"}
@@ -130,7 +130,7 @@ def test_only_an_approved_accrual_posts_with_its_reversal_next_month(
 
     approved = proposal(requester | {"turn": 2}, "2024-06", Decimal("1250.00"), "audit fieldwork")
     run = workflow.propose(approved)
-    assert workflow.decide(run, sign(KEY, "approver", approved)) == "posted"
+    assert workflow.decide(run, sign(KEY, "approver", *workflow.asked(run))) == "posted"
     assert entries(erp, run) == [
         ("2024-06-30", "posted", booked),
         ("2024-07-01", "posted", reversal),
@@ -150,7 +150,7 @@ def test_a_proposer_revoked_mid_run_writes_nothing_more_and_its_entries_are_sett
         for n, m in enumerate(["2024-06", "2024-08"])
     ]
     posted, waiting = (workflow.propose(a) for a in asked)
-    workflow.decide(posted, sign(KEY, "approver", asked[0]))
+    workflow.decide(posted, sign(KEY, "approver", *workflow.asked(posted)))
     refused = []
 
     def keep_drafting(thread: int) -> None:
@@ -179,7 +179,7 @@ def test_a_proposer_revoked_mid_run_writes_nothing_more_and_its_entries_are_sett
     assert set(sorted(settled.values())[2:]) == {"removed"}
     assert {x["ref"] for x in left} == {f"accrual {posted}", f"accrual {posted} reversal"}
     with pytest.raises(Refused):
-        workflow.decide(waiting, sign(KEY, "approver", asked[1]))
+        workflow.decide(waiting, sign(KEY, "approver", *workflow.asked(waiting)))
 
 
 def user(admin: odoo.Odoo, login: str) -> int:
@@ -238,13 +238,13 @@ def test_a_rule_accrual_posts_to_the_named_accounts_and_vendor_unless_either_mov
     assert {x["partner_id"][0] for x in lines} == {vendor}
     change = {"vendor": {"partner_id": other}, "cited bills": {"name": "usual bills d, e, f"}}
     if edited is None:
-        assert workflow.decide(run, sign(KEY, "approver", asked)) == "posted"
+        assert workflow.decide(run, sign(KEY, "approver", *workflow.asked(run))) == "posted"
         assert {state for _, state, _ in entries(erp, run)} == {"posted"}
         return
     line = [(1, lines[0]["id"], change[edited])]
     erp.execute("account.move", "write", [move], {"line_ids": line})
     with pytest.raises(Refused):
-        workflow.decide(run, sign(KEY, "approver", asked))
+        workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     assert {state for _, state, _ in entries(erp, run)} == {"draft"}
 
 
@@ -261,8 +261,11 @@ def test_a_model_drafted_accrual_never_posts_without_a_valid_signature(
     asked = drafted.proposal(draft, ("a1", "b1"), requester)
     run = workflow.propose(asked)
     other = asked | {"amount": "4000"}
-    for decision in (Decision("approver", True), sign(KEY, "approver", other)):
+    for decision in (
+        Decision("approver", True),
+        sign(KEY, "approver", other, workflow.asked(run)[1]),
+    ):
         with pytest.raises(Refused):
             workflow.decide(run, decision)
     assert {state for _, state, _ in entries(erp, run)} == {"draft"}
-    assert workflow.decide(run, sign(KEY, "approver", asked)) == "posted"
+    assert workflow.decide(run, sign(KEY, "approver", *workflow.asked(run))) == "posted"

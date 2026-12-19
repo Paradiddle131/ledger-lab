@@ -144,7 +144,7 @@ def test_a_posted_accrual_and_its_reversal_are_landed_and_a_rejected_one_is_not(
     month = f"{YEAR}-06"
     approved = proposal(requester, month, Decimal("1250.00"), "audit fieldwork")
     posted = workflow.propose(approved)
-    assert workflow.decide(posted, sign(KEY, "approver", approved)) == "posted"
+    assert workflow.decide(posted, sign(KEY, "approver", *workflow.asked(posted))) == "posted"
     rejected = proposal(requester | {"turn": 2}, month, Decimal("90.00"), "audit fieldwork")
     left = workflow.propose(rejected)
     assert workflow.decide(left, Decision("approver", False)) == "rejected"
