@@ -203,6 +203,8 @@ def test_a_rollback_restores_every_component_of_the_previous_release(
     assert versions() != first
 
     monkeypatch.setattr(release.rollback, "__defaults__", (tree,))
+    # The tree holds only the release unit; the rollback's digest imports the rest from here.
+    monkeypatch.setenv("PYTHONPATH", f"{tree}{os.pathsep}{REPO}")
     assert release.main(["--rollback"]) == 0
 
     assert f"release {first_release} restored and staged" in capsys.readouterr().out
@@ -225,3 +227,9 @@ def test_a_rollback_restores_every_component_of_the_previous_release(
     assert imported.returncode == 0, imported.stderr
     with pytest.raises(LookupError, match=f"no commit holds release {first_release - 1}"):
         release.rollback(tree)
+
+
+def test_the_committed_release_rolls_back_to_the_one_before_it(tmp_path: Path) -> None:
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", "--shared", str(REPO), str(clone)], check=True)  # noqa: S603, S607
+    assert release.rollback(clone) == release.number() - 1

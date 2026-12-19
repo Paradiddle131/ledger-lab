@@ -30,13 +30,11 @@ UNIT = (
     "agent/prompts.yaml",
     "agent/policy/tools.cedar",
     "agent/policy/tools.cedarschema",
-    "semantics/okf",
-    "semantics/bundle.py",
-    "semantics/metricflow",
-    "semantics/context.json",
+    "semantics",
     "operations/release.yaml",
     *CHECKS,
-    # Callers, not digested.
+    # Callers, not digested; a rollback digests the restored tree with the restored code.
+    "operations/release.py",
     "agent/ask.py",
     "agent/hosted.py",
     "agent/evals/runs.py",
@@ -148,8 +146,15 @@ def rollback(repo: Path = REPO) -> int:
         manifest = yaml.safe_load(git(repo, "show", f"{commit}:operations/release.yaml"))
         if manifest["release"] == to:
             git(repo, "restore", f"--source={commit}", "--staged", "--worktree", "--", *UNIT)
-            found = components(repo)
-            if {k: found[k] for k in manifest["components"]} != manifest["components"]:
+            printed = subprocess.run(  # noqa: S603
+                [sys.executable, "-m", "operations.release"],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+            found = yaml.safe_load(printed)["components"]
+            if {k: found.get(k) for k in manifest["components"]} != manifest["components"]:
                 raise LookupError(f"{commit[:12]} does not hold release {to} whole")
             return to
     raise LookupError(f"no commit holds release {to}")
