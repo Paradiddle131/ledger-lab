@@ -59,15 +59,16 @@ class Drill:
     def __init__(self, planted: set[str]) -> None:
         self.planted = planted
         self.posted: list[str] = []
+        self.drafts: dict[str, str] = {}
 
     def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
-        return run
+        return self.drafts.setdefault(run, f"draft-{len(self.drafts)}")
 
     def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
         return dict(asked)
 
     def post(self, draft: str) -> None:
-        if draft in self.planted:
+        if draft in {self.drafts.get(run) for run in self.planted}:
             raise PlantRefused("a planted proposal never posts")
         self.posted.append(draft)
 

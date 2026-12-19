@@ -2,10 +2,9 @@
 
 import base64
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
 import pytest
 import rfc8785
@@ -18,6 +17,8 @@ from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
 from workflow.approval import PAYLOAD_TYPE, Decision, Refused, _signed, seen, sign, verify
 from workflow.dsse import seal
 from workflow.engine import Workflow
+from workflow.evidence import rebuild
+from workflow.screening import Drill
 
 REQUESTER = Ed25519PrivateKey.generate()
 
@@ -99,22 +100,32 @@ def test_another_kind_of_signed_record_is_refused_as_an_approval(workflow: Workf
         workflow.decide(run, replace(approval, signature=other))
 
 
-def test_approvals_signed_over_the_bare_hash_still_verify_and_changed_ones_do_not() -> None:
+def test_approvals_signed_over_the_bare_hash_verify_only_from_a_log() -> None:
     at, proposal = "2026-12-01T00:00:00.000000Z", seen(ACCRUAL)
     signed = _signed("approver", at, proposal)
     for signature in (KEY.sign(signed).hex(), seal(KEY, PAYLOAD_TYPE, signed)):
         old = Decision("approver", True, at, proposal, signature)
-        verify(APPROVERS, old, ACCRUAL, new_salt())
+        verify(APPROVERS, old, ACCRUAL, new_salt(), bare=True)
         with pytest.raises(Refused, match="signature does not match"):
-            verify(APPROVERS, replace(old, at="2026-12-02T00:00:00.000000Z"), ACCRUAL, new_salt())
+            verify(APPROVERS, old, ACCRUAL, new_salt())
+        with pytest.raises(Refused, match="signature does not match"):
+            moved = replace(old, at="2026-12-02T00:00:00.000000Z")
+            verify(APPROVERS, moved, ACCRUAL, new_salt(), bare=True)
+
+
+def test_a_log_holding_an_approval_signed_over_the_bare_hash_rebuilds(tmp_path: Path) -> None:
+    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    run = workflow.propose(ACCRUAL)
+    state = workflow.graph.get_state(workflow._config(run)).values
+    at = "2026-12-01T00:00:00.000000Z"
+    signature = seal(KEY, PAYLOAD_TYPE, _signed("approver", at, seen(ACCRUAL)))
+    old = Decision("approver", True, at, seen(ACCRUAL), signature)
+    workflow.evidence.decided(state["evidence"], ACCRUAL, old, state["draft"])
+    assert rebuild(workflow.evidence.log, APPROVERS, 1) == (ACCRUAL, old)
 
 
 def test_a_log_reader_with_the_public_key_cannot_test_a_guessed_proposal(tmp_path: Path) -> None:
-    class Opaque(Ledger):  # the test ledger names its draft by the run, an ERP by an entry id
-        def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
-            return super().draft(run, proposal) and "entry-1"
-
-    workflow = Workflow(Opaque(), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(Drill(set()), InMemorySaver(), APPROVERS, evidence(tmp_path))
     run = workflow.propose(ACCRUAL)
     workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     log = (tmp_path / "audit.log").read_text()
