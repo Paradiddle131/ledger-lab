@@ -71,7 +71,7 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 - writes a hash-chained audit record first.
 
 The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else, and each eval verdict names its model.
-A native mode asks BigQuery's own data agent as the persona.
+A native mode asks BigQuery's data agent as the persona.
 Evals in `agent/evals/` play golden and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`); each run is kept, anchored where the agent can only create (`agent/anchor.py`), and copied to BigQuery `audit_log` (`agent/audit_load.py`).
 
 ## Rules that shape the design
