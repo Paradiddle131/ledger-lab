@@ -37,7 +37,7 @@ UNIT = (
     "semantics",
     "operations/release.yaml",
     *CHECKS,
-    # Callers, not digested; a rollback digests with them.
+    # Callers, not digested.
     "operations/release.py",
     "agent/ask.py",
     "agent/hosted.py",
@@ -165,7 +165,7 @@ def git(repo: Path, *args: str) -> str:
     return done.stdout
 
 
-# The restored callers must import, and the restored release digests itself.
+# A restored release must import its callers and digest itself.
 CHECKED = "import agent.ask, agent.evals.runs\nfrom operations.release import main\nmain()"
 
 
