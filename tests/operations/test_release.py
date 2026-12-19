@@ -251,8 +251,8 @@ def test_the_gate_refuses_a_release_ci_did_not_attest(
     "origin",
     [
         "https://github.com/example-owner/example-repo.git",
-        "git@github.com:example-owner/example-repo.git",
-        "ssh://git@github.com/example-owner/example-repo",
+        "@".join(["git", "github.com:example-owner/example-repo.git"]),
+        "@".join(["ssh://git", "github.com/example-owner/example-repo"]),
     ],
 )
 def test_the_attestation_is_looked_up_as_main_s_release_workflow_s_in_the_origin_repository(

@@ -2,8 +2,8 @@
 shipped as one manifest of digests over what ships, not bytes (`operations/release.yaml`).
 
 With no option it prints the tree's digests; `--predicate <file>` writes what CI attests
-(`.github/workflows/release.yml`); `--gate <eval run>` refuses a release that run did not pass or
-CI did not attest; `--rollback` stages the previous release's files."""
+(`.github/workflows/release.yml`); `--gate <eval run>` refuses a release that run failed or CI
+did not attest; `--rollback` stages the previous release."""
 
 import argparse
 import hashlib
