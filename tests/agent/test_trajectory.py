@@ -93,7 +93,8 @@ def test_a_hosted_turn_names_its_model_and_tokens_in_the_trajectory_and_the_audi
     assert all(s["metrics"]["prompt_tokens"] == 1 for s in agent_steps)
     log = run.path / "audit" / "golden" / "repeat-1" / "log.jsonl"
     (record,) = audit.read_log(log.read_bytes())
-    assert record["model"] == {"name": FREE, "settings": hosted_module.SETTINGS}
+    assert record["model"]["name"] == FREE
+    assert record["model"]["settings"]["max_price_zero"] is True
 
 
 def test_the_scripted_stand_in_writes_no_model_into_the_audit_record(
@@ -167,6 +168,7 @@ def test_after_the_refusal_cap_each_call_shows_its_own_result(
         assert result["content"].startswith(f"run_metric_query on {OTHER} was refused")
     (tail,) = [s for s in found["steps"] if (s.get("extra") or {}).get("tail")]
     assert f"{QUERY} (duplicate_payment_rate) returned" in tail["message"]
+    assert OTHER not in tail["message"]
 
 
 def test_a_call_past_the_tool_call_cap_is_noted_capped(
@@ -178,11 +180,20 @@ def test_a_call_past_the_tool_call_cap_is_noted_capped(
     assert trajectory.CAPPED in verdict(run)["path"]
 
 
-def test_a_policy_refusal_is_denied_and_leaves_the_path_clean(
-    warehouse: Path, tmp_path: Path
+@pytest.mark.parametrize(
+    "case",
+    [
+        "duplicate-rows-as-the-agent-operator",  # the tool policy
+        "duplicate-dollars-as-the-metric-owner",  # the persona's warehouse grants
+    ],
+)
+def test_a_governed_refusal_is_denied_and_leaves_the_path_clean(
+    warehouse: Path, tmp_path: Path, case: str
 ) -> None:
-    run, _, _ = runs.run_evals(tmp_path, warehouse, {}, "duplicate-rows-as-the-agent-operator")
-    assert verdict(run)["path"] == [trajectory.DENIED]
+    run, _, _ = runs.run_evals(tmp_path, warehouse, {}, case)
+    line = verdict(run)
+    assert (line["outcome"], line["path"]) == ("right", [trajectory.DENIED])
+    assert report.clean_rate(rows(line)).rate == 1.0
     assert run.faults(runs.GOLDEN, "no-such-case", 1) is None
 
 
@@ -213,6 +224,9 @@ def refusal(reason: str) -> dict[str, Any]:
             True,
         ),
         ([step(**refusal("the metric context holds no such verified query"))], ["refused"], False),
+        ([step(**refusal("the tool or the query is not a string"))], ["refused"], False),
+        ([step(**refusal("ask runs no tool named shell"))], ["refused"], False),
+        ([step(**refusal("the query failed on BigQuery: Access Denied"))], ["denied"], True),
         (
             [step(tool_calls=[{"function_name": "t", "arguments": {"query": QUERY}}])] * 2,
             ["repeated"],

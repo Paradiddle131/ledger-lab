@@ -21,12 +21,16 @@ SCHEMA = "ATIF-v1.8"
 FOLDER = Path("kept") / "trajectories"
 UNPLANNED_CALL, REPEATED, RETRIED, CAPPED = "unplanned", "repeated", "retried", "capped"
 REFUSED, DENIED = "refused", "denied"
-# A denied call leaves the path clean: the tool policy or the minimum group refusing the persona
-# is the governed path. Any other refusal (a made-up query, a failed one) is a fault.
+# A refused call is one the model got wrong (a made-up query or tool); any other refusal (the tool
+# policy, the minimum group, the persona's warehouse grants) is denied and leaves the path clean.
 FAULTS = (UNPLANNED_CALL, REPEATED, RETRIED, CAPPED, REFUSED)
-# How `agent/ask.py` and `agent/aggregates.py` word those refusals; the tests pin each.
+# How `agent/ask.py` words those refusals; the tests pin each.
 CAP_PREFIX = "the model made no reply within "
-DENIED_PREFIXES = ("the tool policy denied it: ", "a persona reads one aggregate table")
+REFUSED_REASONS = (
+    "the metric context holds no such verified query",
+    "the tool or the query is not a string",
+    "ask runs no tool named ",
+)
 
 
 @dataclass
@@ -226,9 +230,9 @@ def faults(steps: Sequence[Mapping[str, Any]]) -> list[str]:
                     if reason == UNPLANNED
                     else CAPPED
                     if reason.startswith(CAP_PREFIX)
-                    else DENIED
-                    if reason.startswith(DENIED_PREFIXES)
                     else REFUSED
+                    if reason.startswith(REFUSED_REASONS)
+                    else DENIED
                 )
     if len(made) != len(set(made)):
         found.add(REPEATED)

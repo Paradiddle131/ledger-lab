@@ -43,7 +43,7 @@ ZERO_PRICE = {"prompt": 0, "completion": 0, "request": 0}
 SETTINGS = {
     "temperature": TEMPERATURE,
     "max_tokens": MAX_TOKENS,
-    "max_price_zero": True,
+    "max_price_zero": not any(ZERO_PRICE.values()),
     "timeout_s": CALL_TIMEOUT_S,
 }
 # A spent daily quota answers 429; a model OpenRouter no longer serves answers 404.

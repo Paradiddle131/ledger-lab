@@ -287,8 +287,8 @@ def query_rate(rows: Sequence[Judged]) -> Rate:
 
 
 def clean_rate(rows: Sequence[Judged]) -> Rate:
-    """The pass rate counting a pass only when its path was clean: no unplanned, repeated or
-    capped call and no rewritten reply; lines with no trajectory count toward none."""
+    """The pass rate counting a pass only when its path was clean (`trajectory.FAULTS`); lines
+    with no trajectory count toward none."""
     return rate(
         [
             replace(r, status=PASS if r.status == PASS and trajectory.clean(r.path) else FAIL)
@@ -559,8 +559,8 @@ GLOSSARY = {
     ),
     "clean path": (
         "The pass rate counting a pass only when the agent reached it with no unplanned,"
-        " repeated or capped call and no rewritten reply; a call the policy denied leaves the"
-        " path clean."
+        " repeated, capped or made-up call and no rewritten reply; a call the tool policy or"
+        " the persona's grants denied leaves the path clean."
     ),
     "right query": (
         "The pass rate had every reply been shown: the cited queries judged alone, so a reply"
