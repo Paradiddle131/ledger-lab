@@ -50,6 +50,7 @@ dev = [
   "openlineage-dbt==1.55.0",
   "apache-ossie-dbt",
   "apache-ossie-ost",
+  "atif[pydantic]==2.0.0",
 ]
 
 [tool.uv]

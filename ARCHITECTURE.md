@@ -68,11 +68,11 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 - asks the model for a plan, then runs each metric query only if the Cedar tool policy (`agent/policy/`) allows it, as the persona;
 - renders figures from query results itself, so the model's text holds no digits;
 - withholds an answer holding a link, an address or words only untrusted input brought, after one retry;
-- writes a hash-chained audit record before answering.
+- writes a hash-chained audit record first.
 
-The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else, and each eval verdict names the model that gave it.
+The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else, and each eval verdict names its model.
 A native mode asks BigQuery's own data agent as the persona.
-Evals in `agent/evals/` play a golden set and adversarial cases through `agent/ask.py`; each run is kept, anchored where the agent can only create (`agent/anchor.py`), and copied to BigQuery `audit_log` (`agent/audit_load.py`).
+Evals in `agent/evals/` play golden and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`); each run is kept, anchored where the agent can only create (`agent/anchor.py`), and copied to BigQuery `audit_log` (`agent/audit_load.py`).
 
 ## Rules that shape the design
 

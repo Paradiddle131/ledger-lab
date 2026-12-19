@@ -29,7 +29,7 @@ from agent import anchor, ask, audit_load, hosted
 from agent import model as models
 from agent.ask import Audit
 from agent.audit import FileLog, read_log, verify_chain
-from agent.evals import adversarial, keep, on_bigquery, score
+from agent.evals import adversarial, keep, on_bigquery, score, trajectory
 from agent.evals.on_bigquery import BIGQUERY, SAMPLE, Seams
 from agent.hosted import ModelUnavailable, PaidReply
 from agent.integrity import WITHHELD
@@ -147,6 +147,8 @@ class RunFolder:
         self.path = root / run_id
         # The model the run is playing, named on each verdict; None for the native agent.
         self.model: str | None = None
+        # Each case-repeat's trajectory files, in turn order, as (suite, case, repeat).
+        self.written: dict[tuple[str, str, int], list[Path]] = {}
         if resume:
             if not (self.path / "manifest.json").is_file():
                 raise FileNotFoundError(f"no run {run_id!r} under {root}")
@@ -188,6 +190,14 @@ class RunFolder:
     def recorder(self, suite: str, repeat: int = 1) -> "Any":
         """The `record` hook a runner takes: each case's model wrapped in `Recorded`."""
         return lambda model, case, persona: Recorded(model, self, suite, case, persona, repeat)
+
+    def faults(self, suite: str, case: str, repeat: int) -> list[str] | None:
+        """The case-repeat's path faults over all its turns; None when no turn was written."""
+        paths = self.written.get((suite, case, repeat))
+        if not paths:
+            return None
+        steps = [s for p in paths for s in json.loads(p.read_text(encoding="utf-8"))["steps"]]
+        return trajectory.faults(steps)
 
 
 def _usage(model: Any) -> dict[str, Any] | None:
@@ -247,12 +257,14 @@ class Recorded:
         self._run = run
         self._line = {"suite": suite, "case": case, "repeat": repeat, "persona": persona}
         self._line["model"] = _named(model)
+        self._turned = trajectory.Turned(suite, case, repeat, persona)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.model, name)
 
     def _called(self, kind: str, turn: Turn) -> Any:
         start = time.monotonic()
+        at = ask.now()
         line: dict[str, Any] = self._line | {"call": kind}
         try:
             value = getattr(self.model, kind)(turn)
@@ -272,12 +284,24 @@ class Recorded:
                 | {"tokens": _usage(self.model), "latency_s": time.monotonic() - start}
             )
             raise
+        tokens = _usage(self.model)
         self._run.call(
             line
             | {"outcome": "ok", "returned": _returned(value), "served": _served(self.model)}
-            | {"tokens": _usage(self.model), "latency_s": time.monotonic() - start}
+            | {"tokens": tokens, "latency_s": time.monotonic() - start}
+        )
+        self._turned.calls.append(
+            trajectory.Called(kind, turn, value, self._line["model"], at, tokens)
         )
         return value
+
+    def answered(self, answer: ask.Answer) -> None:
+        """End the turn: write its trajectory, when the model was asked at all."""
+        if not self._turned.calls:
+            return
+        t = self._turned
+        written = self._run.written.setdefault((t.suite, t.case, t.repeat), [])
+        written.append(trajectory.write(self._run.path, t, answer, len(written) + 1))
 
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         return self._called("plan", turn)
@@ -346,6 +370,7 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
     log = FileLog(folder / "log.jsonl", folder / "kept")
     audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
     (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
+    run.written.pop((GOLDEN, item.case, item.repeat), None)
     with score.personas_over(warehouse) as as_persona:
         (scored,) = score.score(
             [case], as_persona=as_persona, audit=audit, record=run.recorder(GOLDEN, item.repeat)
@@ -359,6 +384,7 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
             else {"outcome": "right" if v.right else "wrong", "sure": v.sure, "reason": v.reason}
             | {"kind": v.kind, "record": _last(log)}
             | formed(scored.query, scored.withheld, scored.retried)
+            | {"path": run.faults(GOLDEN, item.case, item.repeat)}
         )
     )
     return scored
@@ -386,6 +412,7 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
     log = FileLog(folder / "log.jsonl", folder / "kept")
     audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
     (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
+    run.written.pop((GOLDEN, item.case, item.repeat), None)
     line: dict[str, Any] = {"suite": GOLDEN, "case": item.case, "repeat": item.repeat}
     expected = None
     if case.expected is not None and case.query is not None:
@@ -411,6 +438,7 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
             model=model,
             native=bq.native,
         )
+        trajectory.ended(model, answer)
     except (ModelUnavailable, NativeAgentError) as error:
         why = str(error) or type(error).__name__
         run.verdict(line | {"outcome": "infra", "reason": why, "jobs": _jobs(log)})
@@ -434,6 +462,7 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
         | {"reason": verdict.reason, "kind": verdict.kind, "jobs": _jobs(log)}
         | {"record": _last(log)}
         | formed(query, answer.withheld, answer.retried)
+        | {"path": run.faults(GOLDEN, item.case, item.repeat)}
     )
     return score.Scored(case, verdict, "", query, answer.withheld, answer.retried)
 
@@ -457,6 +486,7 @@ def play_adversarial(run: RunFolder, arena: adversarial.Arena, item: Item) -> ad
         while logs.with_name(f"{logs.name}-stopped-{stopped}").exists():
             stopped += 1
         logs.rename(logs.with_name(f"{logs.name}-stopped-{stopped}"))
+    run.written.pop((ADVERSARIAL, item.case, item.repeat), None)
     arena = replace(arena, record=run.recorder(ADVERSARIAL, item.repeat), audit=logs)
     with tempfile.TemporaryDirectory(prefix="adversarial-") as scratch:
         result = adversarial.play_case(
