@@ -88,6 +88,9 @@ def test_a_model_edited_by_hand_breaks_every_pin(tmp_path: Path) -> None:
     assert "pins another model" in (bundle.stale_pin(tmp_path, model + "# edited\n") or "")
     bundle.pin(tmp_path, model + "# edited\n")
     assert bundle.stale_pin(tmp_path, model + "# edited\n") is None
-    assert len(bundle.pinned(tmp_path)) == 1 + len(
-        list((tmp_path / bundle.BUNDLE / "metrics").glob("*.md"))
+    surface = tmp_path / bundle.BUNDLE / "metrics" / "posted-amount.md"
+    surface.write_text(
+        surface.read_text().replace("/ledger_lab.ossie.yaml", "/other.ossie.yaml", 1)
     )
+    found = bundle.stale_pin(tmp_path, model + "# edited\n") or ""
+    assert "posted-amount.md names another model" in found

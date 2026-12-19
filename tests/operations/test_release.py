@@ -227,6 +227,10 @@ def test_a_rollback_restores_every_component_of_the_previous_release(
 
 
 def test_the_committed_release_rolls_back_to_the_one_before_it(tmp_path: Path) -> None:
-    clone = tmp_path / "clone"
-    subprocess.run(["git", "clone", "-q", "--shared", str(REPO), str(clone)], check=True)  # noqa: S603, S607
-    assert release.rollback(clone) == release.number() - 1
+    # A worktree keeps a shallow clone's boundary, which a clone of it would lose.
+    copy = tmp_path / "copy"
+    release.git(REPO, "worktree", "add", "-q", "--detach", str(copy))
+    try:
+        assert release.rollback(copy) == release.number() - 1
+    finally:
+        release.git(REPO, "worktree", "remove", "--force", str(copy))

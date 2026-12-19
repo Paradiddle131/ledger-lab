@@ -173,9 +173,9 @@ def load_context(path: Path = CONTEXT, model: Path = MODEL) -> dict[str, Verifie
     }
 
 
-def load_glossary(path: Path = CONTEXT, model: Path = MODEL) -> tuple[GlossaryTerm, ...]:
+def load_glossary(path: Path = CONTEXT) -> tuple[GlossaryTerm, ...]:
     """The glossary of the metric context, its terms in the file's order."""
-    context = bundle.context(path, model)
+    context = bundle.context(path, MODEL)
     return tuple(
         GlossaryTerm(term_id, term["term"], term["definition"])
         for term_id, term in context["glossary"].items()
@@ -290,6 +290,7 @@ def ask(
         mine = minimum_group.aggregate_tables(personas, aggregates, persona)
         persona_read = minimum_group.persona_reads(records, persona, mine)
         if native is not None:
+            bundle.context(CONTEXT, MODEL)  # the native agent reads the context itself
             ordered = minimum_group.in_catalogue_order(aggregates, mine)
             handed = minimum_group.native_handed(ordered, persona_read)
             asking = (persona, session, question, turn)

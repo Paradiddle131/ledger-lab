@@ -139,6 +139,10 @@ def git(repo: Path, *args: str) -> str:
     return done.stdout
 
 
+# The restored callers must import, and the restored release digests itself.
+CHECKED = "import agent.ask, agent.evals.runs\nfrom operations.release import main\nmain()"
+
+
 def rollback(repo: Path = REPO) -> int:
     """Put the last commit of the release before the tree's back into `repo`, staged; its number."""
     to = yaml.safe_load((repo / "operations" / "release.yaml").read_text())["release"] - 1
@@ -147,14 +151,14 @@ def rollback(repo: Path = REPO) -> int:
         if manifest["release"] == to:
             git(repo, "restore", f"--source={commit}", "--staged", "--worktree", "--", *UNIT)
             printed = subprocess.run(  # noqa: S603
-                [sys.executable, "-m", "operations.release"],
+                [sys.executable, "-c", CHECKED],
                 cwd=repo,
                 capture_output=True,
                 text=True,
                 check=False,
             )
             if printed.returncode:
-                raise LookupError(f"release {to}'s code cannot digest it: {printed.stderr}")
+                raise LookupError(f"release {to}'s code cannot run: {printed.stderr}")
             found = yaml.safe_load(printed.stdout)["components"]
             if {k: found.get(k) for k in manifest["components"]} != manifest["components"]:
                 raise LookupError(f"{commit[:12]} does not hold release {to} whole")
