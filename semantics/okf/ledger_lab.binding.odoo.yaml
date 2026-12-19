@@ -1,0 +1,20 @@
+# The actions the stack's ERP runs, each through its workflow ledger; an action left out is
+# declared but not performable: the agent only recommends it.
+version: 0.3.0.dev0
+name: odoo
+actions_ref:
+  name: ledger_lab_actions
+  iri: ./ledger_lab.actions.yaml
+actions:
+- name: accrual
+  target:
+    nonportable_extensions:
+    - vendor_name: LEDGER_LAB
+      data:
+        callable: workflow.proposals.accrual:Accruals
+- name: merge_vendors
+  target:
+    nonportable_extensions:
+    - vendor_name: LEDGER_LAB
+      data:
+        callable: workflow.proposals.vendor_merge:Merges

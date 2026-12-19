@@ -1,0 +1,65 @@
+# The agent's write operations as an Apache Ossie actions document (core-spec/actions.md, draft).
+# semantics/actions.py checks it; ledger_lab.binding.odoo.yaml says which ones can run.
+version: 0.3.0.dev0
+name: ledger_lab_actions
+description: What the finance agent may propose; a named approver's signature posts it.
+semantic_model_ref:
+  name: semantic_model
+  iri: ./ledger_lab.ossie.yaml
+constraints:
+- name: MonthIsOpen
+  description: The accrual's month is after the ERP company's fiscal-year and hard lock dates.
+  external_ref:
+    uri: urn:ledger-lab:erp:lock-dates
+- name: DraftIsTheProposal
+  description: The ERP drafts hold exactly the signed proposal's entries, still unposted.
+  external_ref:
+    uri: urn:ledger-lab:workflow:rebuild
+- name: PaidOverAward
+  datasets: [chicago_contracts]
+  description: The payment's contract is paid beyond its fixed award.
+  expression:
+    sql: chicago_contracts.paid_over_award > 0
+actions:
+- name: accrual
+  description: Accrue a month's received but unbilled cost on its last day, reversed on the next month's first.
+  parameters:
+  - name: month
+    datatype: String
+    description: The month to accrue, YYYY-MM.
+  - name: amount
+    datatype: Decimal
+    description: The amount accrued, in the company currency.
+  - name: description
+    datatype: String
+    description: The entries' line label.
+  - name: vendor
+    datatype: String
+    required: false
+    description: The vendor the cost is owed to.
+  affects:
+  - dataset: ledger
+    operation: create
+  preconditions: [MonthIsOpen, DraftIsTheProposal]
+  reversibility:
+    kind: irreversible
+- name: merge_vendors
+  description: Merge the ERP vendor records that one legal entity (LEI) matches into one.
+  parameters:
+  - name: lei
+    datatype: String
+    description: The legal entity identifier the records share.
+  preconditions: [DraftIsTheProposal]
+  reversibility:
+    kind: irreversible
+- name: hold_duplicate_payment
+  description: Hold a payment that likely repeats an earlier one to the same vendor.
+  parameters:
+  - field: payments.payment
+    description: The later payment.
+- name: hold_over_award_payment
+  description: Hold a payment that takes its contract past its award.
+  parameters:
+  - field: payments.payment
+    description: The payment that crosses the award.
+  preconditions: [PaidOverAward]

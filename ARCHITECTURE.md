@@ -15,9 +15,9 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
 2. **Load.** `ingest/load.py` loads the landing bucket's files into BigQuery's `landed` dataset.
 3. **Model.** dbt in `models/` builds staging, intermediate, reference and mart layers. Marts are data products: `payments`, `ledger`, `group_totals`, `budget_against_outturn`.
 4. **Govern.** `semantics/` defines finance metrics (MetricFlow), glossary and verified queries. `access/` compiles who may read what.
-5. **Answer.** `agent/` takes a question from a persona, runs governed metric queries as that persona, and cites every figure it answers with.
+5. **Answer.** `agent/` takes a persona's question, runs governed metric queries as that persona, and cites every figure it answers with.
 
-Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`); the GCP catalog's own lineage and quality scans cost money.
+Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`); the GCP catalog's lineage and quality scans cost money.
 
 ## Sources
 
@@ -37,7 +37,7 @@ Reference data: ECB euro rates, the GLEIF register (organisations versus people)
 |---|---|---|
 | `ingest/` | fetch kit, per-source steps, person hashing, bucket landing and BigQuery loads | the session; Cloud Storage |
 | `models/` | dbt models, seeds, tests, data contracts (`models/contracts/`) | DuckDB locally, BigQuery in the lab project |
-| `semantics/` | metrics (MetricFlow, Ossie), glossary, verified queries (OKF), version gate | over the dbt build; the catalog glossary |
+| `semantics/` | metrics (MetricFlow, Ossie), glossary, verified queries (OKF), version gate, actions (Ossie draft) | over the dbt build; the catalog glossary |
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation names no approver) | session and audit log; PostgreSQL and the ERP (Odoo) in the stack; a free model drafts accruals |
@@ -71,7 +71,7 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 - writes a hash-chained audit record first.
 
 The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else, and each eval verdict names its model.
-A native mode asks BigQuery's own data agent as the persona.
+A native mode asks BigQuery's data agent as the persona.
 Evals in `agent/evals/` play golden and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`; opt-in judge `agent/evals/judge.py`); runs are kept, anchored where the agent only creates (`agent/anchor.py`), and copied to BigQuery `audit_log` (`agent/audit_load.py`).
 
 ## Rules that shape the design
