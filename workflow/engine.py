@@ -19,6 +19,7 @@ from psycopg.rows import DictRow, dict_row
 
 from workflow.approval import Decision, Refused, seen, verify
 from workflow.evidence import Evidence
+from workflow.outcome import Outcome
 
 Status = Literal["waiting", "rejected", "posted", "stopped"]
 
@@ -120,6 +121,10 @@ class Workflow:
     def asked(self, run: str) -> tuple[dict[str, Any], str]:
         state = self.graph.get_state(self._config(run)).values
         return state["proposal"], state["evidence"]["salt"]
+
+    def checked(self, run: str, outcome: Outcome) -> None:
+        state = self.graph.get_state(self._config(run)).values
+        self.evidence.checked(state["evidence"], state["proposal"]["kind"], outcome)
 
     def status(self, run: str) -> Status:
         snapshot = self.graph.get_state(self._config(run))

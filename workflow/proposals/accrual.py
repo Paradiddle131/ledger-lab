@@ -44,6 +44,27 @@ def dates(month: str) -> tuple[date, date]:
     return following - timedelta(days=1), following
 
 
+def expected(proposal: Mapping[str, Any]) -> list[tuple[str, dict[str, Any], dict[str, Decimal]]]:
+    """The posting's movement of `posted_amount` per account, in its month and the next."""
+    amount, (debit, credit) = Decimal(proposal["amount"]), ACCOUNTS
+    found = []
+    for name, day, sign in zip(
+        ("month", "next_month"), dates(proposal["month"]), (1, -1), strict=True
+    ):
+        start = day.replace(day=1)
+        end = (start + timedelta(days=32)).replace(day=1)
+        bounds = f"ledger.posting_date >= DATE '{start}' AND ledger.posting_date < DATE '{end}'"
+        query = {
+            "metrics": ["posted_amount"],
+            "dimensions": ["ledger.account"],
+            "filters": [bounds],
+        }
+        found.append(
+            (f"posted_amount:{name}", query, {debit: sign * amount, credit: -sign * amount})
+        )
+    return found
+
+
 Line = tuple[int, Any, str, float, float, Any]
 
 

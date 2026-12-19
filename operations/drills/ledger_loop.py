@@ -34,7 +34,7 @@ from ingest import load
 from ingest.erp import extract
 from ingest.fetch import land_files
 from tests.models.dbt_build import DBT, PROJECT, build_data, built, git_out, run_dbt
-from workflow import plants
+from workflow import outcome, plants
 from workflow.approval import sign
 from workflow.close import REQUESTER, drafts
 from workflow.engine import Workflow
@@ -45,7 +45,7 @@ from workflow.screening import release
 
 MONTH = "2026-06"
 QUERY = "posted-amount-by-account-in-june"
-KINDS = ("proposal", "approval", "posting", "answer")
+KINDS = ("proposal", "approval", "posting", "outcome", "answer")
 SCRATCH = "drill-"
 DATASET = "drill_"
 RELEASE = Path(__file__).resolve().parents[1] / "release.yaml"
@@ -118,6 +118,7 @@ def steps(
     failed = []
     scratch = folder / "landing"
     shutil.copytree(landing, scratch)
+    land(scratch, [])  # the builds before and after differ by the drill's posting alone
     for step in ("before", "after"):
         (folder / step).mkdir()
     warehouse = built(folder / "before", "landed", scratch).database
@@ -152,6 +153,12 @@ def steps(
     for line in lines:
         say(f"ledger line: {line[1]} {line[3]} {line[4]} debit {line[5]} credit {line[6]}")
     after = built(folder / "after", "landed", scratch)
+    measured = outcome.check("accrual", asked, warehouse, after.database)
+    workflow.checked(run, measured)
+    say(f"outcome: {sum(measured.checks.values())} of {len(measured.checks)} checks held")
+    if not measured.held:
+        missed = [name for name, held in measured.checks.items() if not held]
+        failed.append(f"the posting moved the metrics otherwise than declared: {missed}")
 
     audit = Audit(log, git_out("rev-parse", "HEAD"), build_data(after.database.parent))
     question = next(c for c in score.load_cases(score.GOLDEN) if c.query == QUERY).question
