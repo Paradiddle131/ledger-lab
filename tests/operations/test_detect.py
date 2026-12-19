@@ -5,6 +5,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agent import audit
 from agent.audit import FileLog
 from operations.detect import detect, rules
 from tests.workflow.test_engine import ACCRUAL, KEY, Ledger, evidence
@@ -30,9 +31,10 @@ def decide(workflow: Workflow, turn: int, approver: str = "approver", at: str = 
         workflow.decide(run, Decision(approver, False))
         return
     key = KEY if approver == "approver" else INTRUDER
-    decision = sign(key, approver, proposal)
+    asked, salt = workflow.asked(run)
+    decision = sign(key, approver, asked, salt)
     if at:
-        signature = seal(key, PAYLOAD_TYPE, _signed(approver, at, seen(proposal)))
+        signature = seal(key, PAYLOAD_TYPE, _signed(approver, at, audit.seal(salt, asked)))
         decision = Decision(approver, True, at, seen(proposal), signature)
     workflow.decide(run, decision)
 

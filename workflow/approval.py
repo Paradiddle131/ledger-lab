@@ -1,4 +1,4 @@
-"""An approval: who approved, when, and a hash of exactly the proposal they saw, signed.
+"""An approval: who approved, when, and exactly the proposal they saw, salted, signed.
 
 Each approver signs with their own private key (`sign`); the workflow holds only the named
 approvers' public keys, so whoever runs it cannot approve in their name. `verify` refuses an
@@ -14,6 +14,7 @@ import rfc8785
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from agent import audit
 from workflow.dsse import Unopened, opened, seal
 
 PAYLOAD_TYPE = "application/vnd.ledger-lab.approval+json"
@@ -44,37 +45,43 @@ def now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def sign(key: Ed25519PrivateKey, approver: str, proposal: Mapping[str, Any]) -> Decision:
+def sign(key: Ed25519PrivateKey, approver: str, proposal: Mapping[str, Any], salt: str) -> Decision:
     at = now()
-    proposal_hash = seen(proposal)
-    signature = seal(key, PAYLOAD_TYPE, _signed(approver, at, proposal_hash))
-    return Decision(approver, True, at, proposal_hash, signature)
+    signature = seal(key, PAYLOAD_TYPE, _signed(approver, at, audit.seal(salt, dict(proposal))))
+    return Decision(approver, True, at, seen(proposal), signature)
 
 
 def verify(
-    approvers: Mapping[str, Ed25519PublicKey], decision: Decision, proposal: Mapping[str, Any]
+    approvers: Mapping[str, Ed25519PublicKey],
+    decision: Decision,
+    proposal: Mapping[str, Any],
+    salt: str,
+    bare: bool = False,
 ) -> None:
     """Refuses an unnamed approver or the requester; an approval also needs its signature over
-    this proposal. A rejection is unsigned."""
+    this proposal. A rejection is unsigned; `bare` admits older logs' signatures."""
     if decision.approver not in approvers:
         raise Refused(f"{decision.approver!r} is not a named approver")
     if decision.approver == proposal["requester"]["persona"]:
         raise Refused("the requester cannot decide their own proposal")
     if not decision.approved:
         return
-    signed = _signed(decision.approver, decision.at, decision.seen)
+    if decision.seen != seen(proposal):
+        raise Refused("the proposal changed after it was approved")
+    salted = _signed(decision.approver, decision.at, audit.seal(salt, dict(proposal)))
+    old = _signed(decision.approver, decision.at, decision.seen)
     if isinstance(decision.signature, str):  # raw hex, in logs written before envelopes
+        if not bare:
+            raise Refused("the approval's signature does not match: not an envelope")
         try:
-            approvers[decision.approver].verify(bytes.fromhex(decision.signature), signed)
+            approvers[decision.approver].verify(bytes.fromhex(decision.signature), old)
         except (InvalidSignature, ValueError):
             raise Refused("the approval's signature does not match") from None
-        payload = signed
+        payload = old
     else:
         try:
             payload = opened(approvers[decision.approver], decision.signature, PAYLOAD_TYPE)
         except Unopened as e:
             raise Refused(f"the approval's signature does not match: {e}") from None
-    if payload != signed:
+    if payload not in ((salted, old) if bare else (salted,)):
         raise Refused("the approval's signature does not match its approver, time or proposal")
-    if decision.seen != seen(proposal):
-        raise Refused("the proposal changed after it was approved")

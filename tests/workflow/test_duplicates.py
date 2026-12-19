@@ -154,7 +154,7 @@ def test_only_an_approved_hold_reaches_the_erp(tmp_path: Path) -> None:
     held, kept = (proposal(f, ACCRUAL["requester"]) for f in flags(warehouse))
     runs = [workflow.propose(held), workflow.propose(kept)]
     assert ledger.posted == []
-    workflow.decide(runs[0], sign(KEY, "approver", held))
+    workflow.decide(runs[0], sign(KEY, "approver", *workflow.asked(runs[0])))
     workflow.decide(runs[1], Decision("approver", False))
     assert ledger.posted == [runs[0]]
     decisions = [r for r in workflow.evidence.log.records() if r["kind"] == "approval"]

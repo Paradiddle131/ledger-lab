@@ -80,13 +80,16 @@ def test_a_decided_run_takes_no_second_decision_or_proposal(
     run = workflow.propose(ACCRUAL)
     assert (
         workflow.decide(
-            run, sign(KEY, "approver", ACCRUAL) if approved else Decision("approver", False)
+            run,
+            sign(KEY, "approver", *workflow.asked(run))
+            if approved
+            else Decision("approver", False),
         )
         == status
     )
     assert workflow.propose(ACCRUAL) == run
     with pytest.raises(ValueError, match="not waiting"):
-        workflow.decide(run, sign(KEY, "approver", ACCRUAL))
+        workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     assert workflow.status(run) == status
     assert (ledger.drafted, ledger.posted) == ([run], [run] if approved else [])
 
@@ -96,7 +99,7 @@ def test_a_post_that_failed_is_not_retried_by_proposing_again(tmp_path: Path) ->
     workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
     run = workflow.propose(ACCRUAL)
     with pytest.raises(TimeoutError):
-        workflow.decide(run, sign(KEY, "approver", ACCRUAL))
+        workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     workflow.propose(ACCRUAL)
     assert (workflow.status(run), ledger.posted) == ("stopped", [run])
 
@@ -105,7 +108,7 @@ def test_an_approval_whose_books_moved_posts_nothing(workflow: Workflow, ledger:
     run = workflow.propose(ACCRUAL)
     ledger.restated = {"amount": "1300.00"}
     with pytest.raises(Refused, match="changed after the approval"):
-        workflow.decide(run, sign(KEY, "approver", ACCRUAL))
+        workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     assert (workflow.status(run), ledger.posted) == ("stopped", [])
 
 
@@ -191,7 +194,7 @@ def test_a_killed_run_resumes_at_the_approval_with_one_draft(
     with Workflow.connect(stack_ledger, APPROVERS, evidence(tmp_path)) as workflow:
         run = workflow.propose(ACCRUAL)
         assert (run, workflow.status(run), stack_ledger.drafted) == (drafted, "waiting", redrafts)
-        assert workflow.decide(run, sign(KEY, "approver", ACCRUAL)) == "posted"
+        assert workflow.decide(run, sign(KEY, "approver", *workflow.asked(run))) == "posted"
         workflow.propose(ACCRUAL)
         assert (workflow.status(run), stack_ledger.drafted) == ("posted", redrafts)
     assert stack_ledger.rows() == [(run, True)]
