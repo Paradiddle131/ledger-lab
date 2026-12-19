@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +17,7 @@ import yaml
 from ossie import OssieSemanticModel
 from ossie_dbt.ossie_to_msi import OssieToMSIConverter
 from ossie_ost.expander import Catalog, expand
-from ossie_ost.lowering import lower
+from ossie_ost.lowering import Entry, Query, lower
 from sqlglot import exp
 
 from semantics import export
@@ -140,7 +140,6 @@ def cells(rows: list[tuple[Any, ...]]) -> Counter[tuple[Any, ...]]:
 
 
 def answered(model: OssieSemanticModel, build: Build, query: Block, times: dict[str, str]) -> str:
-    """`same`, `different rows` or ost's error."""
     try:
         lowering = lower(model, json.dumps(wide_table_query(model, query, times)))
         sql = expand(lowering.sql, Catalog({model.name: lowering.model}), generated=True)
@@ -181,10 +180,6 @@ def test_the_model_is_written_alike_after_another_library_restyles_yaml(
     assert export.written(model) == plain == (export.REPO / export.OSSIE).read_text()
 
 
-def test_ossies_query_has_no_time_grain_yet() -> None:
-    query = {
-        "metrics": ["duplicate_payment_rate"],
-        "dimensions": [{"field": "payments.payment_date", "grain": "month"}],
-    }
-    with pytest.raises(ValueError, match="E_INVALID_QUERY.*grain"):
-        lower(lowering_model(), json.dumps(query))
+def test_ossies_query_has_no_part_for_a_time_grain_yet_so_the_gaps_hold() -> None:
+    assert [f.name for f in fields(Query)] == ["dimensions", "metrics", "filters", "filter_texts"]
+    assert [f.name for f in fields(Entry)] == ["text", "parts", "name", "key", "alias"]
