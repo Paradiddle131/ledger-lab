@@ -77,7 +77,7 @@ def test_real_over_award_payments_are_proposed_and_only_an_approval_holds_one(
     workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
     held, kept = (proposal(f, ACCRUAL["requester"]) for f in found[:2])
     runs = [workflow.propose(held), workflow.propose(kept)]
-    assert workflow.decide(runs[0], sign(KEY, "approver", held)) == "posted"
+    assert workflow.decide(runs[0], sign(KEY, "approver", *workflow.asked(runs[0]))) == "posted"
     assert workflow.decide(runs[1], Decision("approver", False)) == "rejected"
     assert ledger.posted == [runs[0]]
     records = [r for r in workflow.evidence.log.records() if r["kind"] == "approval"]

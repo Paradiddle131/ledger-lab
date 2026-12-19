@@ -32,7 +32,7 @@ def workflow(ledger: Ledger, tmp_path: Path) -> Workflow:
 
 def test_an_approval_rebuilds_from_its_record_alone(workflow: Workflow, ledger: Ledger) -> None:
     run = workflow.propose(ACCRUAL)
-    approval = sign(KEY, "approver", ACCRUAL)
+    approval = sign(KEY, "approver", *workflow.asked(run))
     assert workflow.decide(run, approval) == "posted"
     log = workflow.evidence.log
     records = log.records()
@@ -43,8 +43,8 @@ def test_an_approval_rebuilds_from_its_record_alone(workflow: Workflow, ledger: 
     ]
     verify_links(records)
     assert rebuild(log, APPROVERS, 1) == (ACCRUAL, approval)
-    forged = sign(Ed25519PrivateKey.generate(), "approver", ACCRUAL)
     run = workflow.propose(ACCRUAL | {"amount": "9.99"})
+    forged = sign(Ed25519PrivateKey.generate(), "approver", *workflow.asked(run))
     state = workflow.graph.get_state(workflow._config(run)).values
     workflow.evidence.decided(state["evidence"], state["proposal"], forged, state["draft"])
     with pytest.raises(Refused, match="signature"):
@@ -64,7 +64,7 @@ def test_a_run_whose_record_is_not_written_does_not_post(
 
     monkeypatch.setattr(workflow.evidence.log, "append", refuse)
     with pytest.raises(OSError, match="disk"):
-        workflow.decide(run, sign(KEY, "approver", ACCRUAL))
+        workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     assert (workflow.status(run), ledger.posted) == ("waiting", [])
 
 
@@ -72,12 +72,12 @@ def test_a_run_whose_record_is_not_written_does_not_post(
 def test_a_run_stopped_after_its_record_keeps_that_decision(workflow: Workflow, then: str) -> None:
     run = workflow.propose(ACCRUAL)
     state = workflow.graph.get_state(workflow._config(run)).values
-    approval = sign(KEY, "approver", ACCRUAL)
+    approval = sign(KEY, "approver", *workflow.asked(run))
     workflow.evidence.decided(state["evidence"], ACCRUAL, approval, state["draft"])
     decision = {
         "same": approval,
         "rejected": Decision("approver", False),
-        "other-approver": sign(AUDITOR, "auditor", ACCRUAL),
+        "other-approver": sign(AUDITOR, "auditor", *workflow.asked(run)),
     }[then]
     status = "posted" if then == "same" else None
     if status is None:
@@ -101,7 +101,7 @@ def test_two_decisions_at_once_record_and_apply_one(
         return read()
 
     monkeypatch.setattr(log, "records", slow)
-    decisions = [sign(KEY, "approver", ACCRUAL), Decision("approver", False)]
+    decisions = [sign(KEY, "approver", *workflow.asked(run)), Decision("approver", False)]
     with ThreadPoolExecutor(2) as pool:
         outcomes = [
             f.exception() or f.result()

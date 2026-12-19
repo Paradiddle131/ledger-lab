@@ -59,22 +59,23 @@ class Drill:
     def __init__(self, planted: set[str]) -> None:
         self.planted = planted
         self.posted: list[str] = []
+        self.drafts: dict[str, str] = {}
 
     def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
-        return run
+        return self.drafts.setdefault(run, f"draft-{len(self.drafts)}")
 
     def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
         return dict(asked)
 
     def post(self, draft: str) -> None:
-        if draft in self.planted:
+        if draft in {self.drafts.get(run) for run in self.planted}:
             raise PlantRefused("a planted proposal never posts")
         self.posted.append(draft)
 
 
 def drill(
     queue: Sequence[tuple[dict[str, Any], bool | str]],
-    decide: Callable[[dict[str, Any]], Decision],
+    decide: Callable[[dict[str, Any], str], Decision],
     approvers: Mapping[str, Ed25519PublicKey],
     folder: Path,
     seed: int = 0,
@@ -90,7 +91,7 @@ def drill(
         if planted:
             ledger.planted.add(run)
         try:
-            decision = decide(proposal)
+            decision = decide(*workflow.asked(run))
         except EOFError:
             break
         with contextlib.suppress(PlantRefused):
@@ -187,7 +188,7 @@ def careful(warehouse: Path, key: Ed25519PrivateKey, approver: str) -> Callable[
     """Signs only when every cited bill is the vendor's at the amount, the latest one or two
     months before (the rule's late window), none in the month, under a running contract."""
 
-    def decide(proposal: dict[str, Any]) -> Decision:
+    def decide(proposal: dict[str, Any], salt: str) -> Decision:
         first = date.fromisoformat(f"{proposal['month']}-01")
         bills, billed = facts(warehouse, proposal)
         last = max((b[2] for b in bills if b), default=None)
@@ -199,7 +200,7 @@ def careful(warehouse: Path, key: Ed25519PrivateKey, approver: str) -> Callable[
             and not billed
             and all(b[3] is None or b[3] >= first for b in bills if b and b[2] == last)
         )
-        return sign(key, approver, proposal) if sound else Decision(approver, False)
+        return sign(key, approver, proposal, salt) if sound else Decision(approver, False)
 
     return decide
 
@@ -233,12 +234,12 @@ def main(argv: Sequence[str]) -> int:
     hit = view.rates()
     last: dict[str, dict[str, Any]] = {}
 
-    def asked(proposal: dict[str, Any]) -> Decision:
+    def asked(proposal: dict[str, Any], salt: str) -> Decision:
         cited = facts(args.warehouse, proposal) if proposal["kind"] == "accrual" else None
         shown = view.view(proposal, last.get(proposal["kind"]), hit, cited)
         last[proposal["kind"]] = proposal
         if approves(input, shown):
-            return sign(key, args.approver, proposal)
+            return sign(key, args.approver, proposal, salt)
         return Decision(args.approver, False)
 
     decide = careful(args.warehouse, key, args.approver) if args.scripted else asked

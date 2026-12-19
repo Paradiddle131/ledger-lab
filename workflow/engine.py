@@ -112,10 +112,14 @@ class Workflow:
             if self.status(run) != "waiting":
                 raise ValueError(f"run {run} is not waiting for a decision")
             state = self.graph.get_state(self._config(run)).values
-            verify(self.approvers, decision, state["proposal"])
+            verify(self.approvers, decision, state["proposal"], state["evidence"]["salt"])
             self.evidence.decided(state["evidence"], state["proposal"], decision, state["draft"])
             self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
         return self.status(run)
+
+    def asked(self, run: str) -> tuple[dict[str, Any], str]:
+        state = self.graph.get_state(self._config(run)).values
+        return state["proposal"], state["evidence"]["salt"]
 
     def status(self, run: str) -> Status:
         snapshot = self.graph.get_state(self._config(run))
