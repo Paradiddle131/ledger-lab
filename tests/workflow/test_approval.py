@@ -5,6 +5,7 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 import rfc8785
@@ -37,6 +38,12 @@ def workflow(ledger: Ledger, tmp_path: Path) -> Workflow:
 
 
 Signer = Callable[[str], Decision]
+AT = "2026-12-01T00:00:00.000000Z"
+
+
+def bare(signature: dict[str, Any] | str) -> Decision:
+    """An approval signed over the bare hash, as logs before salted seals hold."""
+    return Decision("approver", True, AT, seen(ACCRUAL), signature)
 
 
 @pytest.mark.parametrize(
@@ -46,6 +53,11 @@ Signer = Callable[[str], Decision]
         (lambda salt: sign(REQUESTER, "approver", ACCRUAL, salt), "signature"),
         (lambda salt: sign(KEY, "approver", ACCRUAL | {"amount": "1.00"}, salt), "changed"),
         (lambda salt: sign(KEY, "approver", ACCRUAL, new_salt()), "its approver, time"),
+        (
+            lambda salt: bare(seal(KEY, PAYLOAD_TYPE, _signed("approver", AT, seen(ACCRUAL)))),
+            "time",
+        ),
+        (lambda salt: bare(KEY.sign(_signed("approver", AT, seen(ACCRUAL))).hex()), "envelope"),
         (
             lambda salt: replace(sign(KEY, "approver", ACCRUAL, salt), at="2030-01-01T00:00:00Z"),
             "its approver, time",
@@ -59,6 +71,8 @@ Signer = Callable[[str], Decision]
         "forged",
         "proposal-changed",
         "other-salt",
+        "bare-envelope",
+        "bare-hex",
         "time-moved",
         "requester",
         "requester-rejects",
