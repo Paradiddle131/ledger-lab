@@ -182,8 +182,9 @@ def test_the_model_is_written_alike_after_another_library_restyles_yaml(
 
 
 def test_ossies_query_has_no_time_grain_yet() -> None:
-    """The trigger for the time queries: red the day ost takes a grain."""
-    query = {"metrics": ["duplicate_payment_rate"]}
-    query["dimensions"] = [{"field": "payments.payment_date", "grain": "month"}]
+    query = {
+        "metrics": ["duplicate_payment_rate"],
+        "dimensions": [{"field": "payments.payment_date", "grain": "month"}],
+    }
     with pytest.raises(ValueError, match="E_INVALID_QUERY.*grain"):
         lower(lowering_model(), json.dumps(query))
