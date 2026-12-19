@@ -1,9 +1,8 @@
 """An opt-in judge of a run's golden turns: figures by code, query choice by a decision model.
 
-`python -m agent.evals.judge <run folder> [--limit N]` asks the model `LEDGER_LAB_JUDGE_MODEL`
-names (Raven-1 by default) on OpenRouter's decisions API, one call a turn, and prints each
-question's agreement with the run's own verdicts. Each call counts against the key's free daily
-requests; a reply that reports a cost is refused.
+`python -m agent.evals.judge <run> [--limit N]` asks `LEDGER_LAB_JUDGE_MODEL` (Raven-1 by
+default) on OpenRouter's decisions API once a shown turn, and prints agreement with the run's
+verdicts. Calls spend the key's free daily requests; a priced model is refused unrun.
 """
 
 import argparse
@@ -50,8 +49,7 @@ class Judged:
 
 
 def messages(steps: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The trajectory as chat messages; a runtime notice goes as a user message, as decision
-    models ignore a system message past the first."""
+    """Chat messages; decision models ignore a later system message, so notices go as user ones."""
     out: list[dict[str, Any]] = []
     for step in steps:
         if step["step_id"] == 1:
@@ -87,8 +85,7 @@ def messages(steps: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
 
 def faithful(steps: Sequence[Mapping[str, Any]]) -> bool:
-    """Each figure the model wrote in its last reply, its cell references aside, is a value the
-    turn's results, the question or the verified queries hold."""
+    """Each figure in the model's last reply is held by a result, the question or a query."""
     reply = next(
         (
             s["message"]
@@ -103,65 +100,81 @@ def faithful(steps: Sequence[Mapping[str, Any]]) -> bool:
     texts = [s["message"] for s in steps[:2]] + [
         r["content"] for s in steps for r in (s.get("observation") or {}).get("results", [])
     ]
-    held = {f.value for text in texts for f in figures.figures(text)}
+    # Row labels hold the positions 1 to N, which an ordinal in the reply may state.
+    held = {f.value for text in texts for f in figures.figures(REFERENCE.sub(" ", text))}
     readings: dict[int, set[Any]] = {}
-    for f in figures.figures(REFERENCE.sub("", reply)):
+    for f in figures.figures(REFERENCE.sub(" ", reply)):
         readings.setdefault(f.token, set()).add(f.value)
     return all(values & held for values in readings.values())
 
 
 def right_choice(client: httpx.Client, model: str, steps: Sequence[Mapping[str, Any]]) -> bool:
+    """Raises `PaidReply` on a decision not shown free or made by another model."""
     response = client.post(
         ENDPOINT,
         json={
             "model": model,
             "state": messages(steps),
             "questions": {"right_choice": RIGHT_CHOICE},
+            # A priced model is refused unrun.
+            "provider": {"max_price": hosted.ZERO_PRICE},
         },
         timeout=hosted.CALL_TIMEOUT_S,
     )
     response.raise_for_status()
     answered = response.json()
-    cost = (answered.get("usage") or {}).get("cost")
-    if cost:
-        raise hosted.PaidReply(f"{model}'s decision reports a cost of {cost}")
-    return (answered["answers"]["right_choice"].get("noul") or 0) > 0.5
+    usage = answered.get("usage")
+    cost = usage.get("cost") if isinstance(usage, dict) else None
+    if isinstance(cost, bool) or not isinstance(cost, int | float) or cost != 0:
+        raise hosted.PaidReply(f"{model}'s decision reports a cost of {cost!r}, not zero")
+    named = answered.get("model")
+    # The served model is named with a date: `<id>-20261208`.
+    if not isinstance(named, str) or not named.startswith(model):
+        raise hosted.PaidReply(f"the decision names the model {named!r}, not {model!r}")
+    p = answered["answers"]["right_choice"]["noul"]
+    if isinstance(p, bool) or not isinstance(p, int | float):
+        raise ValueError(f"the decision's answer is {p!r}, not a probability")
+    return p > 0.5
 
 
-def judge(run: Path, client: httpx.Client, model: str, limit: int | None = None) -> list[Judged]:
+def judge(
+    run: Path, client: httpx.Client, model: str, limit: int | None = None
+) -> tuple[list[Judged], str | None]:
+    """The judged turns, and why the pass stopped early."""
     verdicts = {
         (v["case"], v["repeat"]): v
         for v in map(json.loads, (run / "verdicts.jsonl").read_text().splitlines())
         if v["suite"] == "golden"
     }
-    out = []
-    for path in sorted((run / trajectory.FOLDER).glob("golden__*.trajectory.json"))[:limit]:
+    out: list[Judged] = []
+    for path in sorted((run / trajectory.FOLDER).glob("golden__*.trajectory.json")):
+        if limit is not None and len(out) >= limit:
+            break
         t = json.loads(path.read_text())
-        extra = t["extra"]
-        if extra["turn"] != 1 or (key := (extra["case"], extra["repeat"])) not in verdicts:
+        key = (t["extra"]["case"], t["extra"]["repeat"])
+        verdict = verdicts.get(key) or {}
+        # A withheld reply was never shown, and an infrastructure verdict judged nothing.
+        if t["extra"]["turn"] != 1 or verdict.get("withheld") or verdict.get("query_right") is None:
             continue
-        steps = t["steps"]
-        out.append(
-            Judged(
-                *key,
-                verdicts[key]["query_right"],
-                right_choice(client, model, steps),
-                faithful(steps),
-            )
-        )
-    return out
+        try:
+            said = right_choice(client, model, t["steps"])
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+            return out, f"{type(error).__name__}: {error}"
+        out.append(Judged(*key, verdict["query_right"], said, faithful(t["steps"])))
+    return out, None
 
 
 def agreement(pairs: Sequence[tuple[bool, bool]]) -> str:
-    """Balanced accuracy of `said` against `label`, with each class's count."""
     rates, counts = [], []
     for label in (True, False):
         said = [s for lab, s in pairs if lab is label]
         counts.append(f"{sum(s is label for s in said)}/{len(said)} {'yes' if label else 'no'}")
         if said:
             rates.append(sum(s is label for s in said) / len(said))
-    balanced = f"{sum(rates) / len(rates):.3f}" if rates else "n/a"
-    return f"{balanced} balanced ({', '.join(counts)})"
+    if len(rates) < 2:
+        rate = f"{rates[0]:.3f}" if rates else "n/a"
+        return f"{rate} on one class only ({', '.join(counts)})"
+    return f"{sum(rates) / 2:.3f} balanced ({', '.join(counts)})"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -172,12 +185,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     model = os.environ.get(MODEL_VARIABLE) or DEFAULT_MODEL
     key = os.environ.get(hosted.KEY_VARIABLE)
     with httpx.Client(headers={"Authorization": f"Bearer {key}"} if key else {}) as client:
-        rows = judge(args.run, client, model, args.limit)
-    print(f"{model} on {len(rows)} golden turns ({len(rows)} decisions requests)")
+        rows, stopped = judge(args.run, client, model, args.limit)
+    asked = len(rows) + bool(stopped)
+    print(f"{model} on {len(rows)} shown golden turns ({asked} decisions requests)")
     print("right query, by the model:", agreement([(r.query_right, r.said_right) for r in rows]))
     # A shown reply passed the integrity rule, so each label is yes.
     print("figures, by code:", agreement([(True, r.faithful) for r in rows]))
-    return 0
+    if stopped:
+        print(f"stopped early: {stopped}")
+    return 1 if stopped else 0
 
 
 if __name__ == "__main__":
