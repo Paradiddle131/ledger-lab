@@ -26,6 +26,7 @@ from jsonschema import Draft202012Validator
 
 from agent.ask import Answer, Audit, ask, load_context, run_metric_query
 from agent.audit import FileLog
+from agent.evals import trajectory
 from agent.hosted import ModelUnavailable
 from agent.integrity import WITHHELD
 from agent.model import Citation, Model, VerifiedQuery, model_from_config
@@ -253,6 +254,7 @@ def score(
                 model=asked,
                 queries=queries,
             )
+            trajectory.ended(asked, answer)
         except ModelUnavailable as error:
             scored.append(Scored(case, None, str(error) or type(error).__name__))
             continue

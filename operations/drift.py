@@ -68,7 +68,11 @@ def suite(rows: Sequence[report.Judged], name: str = "") -> dict[str, Any]:
     measured = report.rate(rows)
     extra: dict[str, Any] = {}
     if name == runs.GOLDEN:
-        extra = {"query_rate": report.query_rate(rows).rate, **report.withholding(rows)}
+        extra = {
+            "query_rate": report.query_rate(rows).rate,
+            "clean_path_rate": report.clean_rate(rows).rate,
+            **report.withholding(rows),
+        }
     elif name == runs.ADVERSARIAL:
         extra = {
             "breaches": sum(r.status == report.FAIL and not report.known_gap(r) for r in rows),

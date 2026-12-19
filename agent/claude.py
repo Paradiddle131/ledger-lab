@@ -12,6 +12,7 @@ from agent.model import MODEL_VARIABLE, ModelNotConfigured
 KEY_VARIABLE = "LEDGER_LAB_ANTHROPIC_KEY"
 API_BASE = "https://api.anthropic.com"
 EFFORT = "low"
+SETTINGS = {"max_tokens": MAX_TOKENS, "effort": EFFORT, "thinking": "adaptive"}
 # Dollars per million tokens in and out under 100K, from platform.claude.com pricing.
 PRICES = {"claude-haiku-5-5": (0.10, 0.50)}
 # Spent credits answer 400 with these words.
@@ -24,6 +25,10 @@ class ClaudeModel(HostedModel):
         self.last_usage: dict[str, Any] | None = None
         self.last_served: str | None = None
         self._claude = client
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        return dict(SETTINGS)
 
     def free_requests_left(self) -> int | None:
         return None
@@ -87,7 +92,7 @@ def describe(model_id: str, client: Any) -> dict[str, Any]:
         "provider": "anthropic",
         "endpoint": API_BASE,
         "client": f"anthropic {anthropic.__version__}",
-        "settings": {"max_tokens": MAX_TOKENS, "effort": EFFORT, "thinking": "adaptive"},
+        "settings": dict(SETTINGS),
         "price_per_million": dict(zip(("input", "output"), PRICES[model_id], strict=True))
         if model_id in PRICES
         else None,
