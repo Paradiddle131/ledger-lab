@@ -273,5 +273,6 @@ def test_the_attestation_is_looked_up_as_main_s_release_workflow_s_in_the_origin
     signer = command[command.index("--signer-workflow") + 1]
     assert signer == "example-owner/example-repo/.github/workflows/release.yml"
     assert command[command.index("--source-ref") + 1] == "refs/heads/main"
+    assert "--deny-self-hosted-runners" in command
     assert command[command.index("--predicate-type") + 1] == release.PREDICATE_TYPE
     assert command[3:4] == [str(release.MANIFEST)]

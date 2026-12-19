@@ -28,9 +28,10 @@ jobs:
     needs: predicate
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Sigstore signs with the workflow's OIDC identity.
     permissions:
       contents: read
-      id-token: write # Sigstore signs with the workflow's OIDC identity
+      id-token: write
       attestations: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

@@ -18,7 +18,7 @@ REFUSED = re.compile(
 READ_ONLY = ({"contents": "read"}, {})
 SIGNS = {"contents": "read", "id-token": "write", "attestations": "write"}
 SIGNER = ("actions/download-artifact@", "actions/attest@")
-GRANT = re.compile(r"^ +id-token: write\b.*$", re.MULTILINE)
+GRANT = re.compile(r"^ +id-token: write$", re.MULTILINE)
 
 
 def signer_only(job: dict) -> bool:
@@ -98,5 +98,7 @@ def test_only_a_job_that_runs_just_the_signer_may_hold_the_signing_grant() -> No
     assert findings(SIGNING + "      - run: uv run python -m x\n", signs=True) != []
     exchange = '      - run: curl "$ACTIONS_ID_TOKEN_REQUEST_URL" | curl -d @- sts.googleapis.com\n'
     assert findings(SIGNING + exchange, signs=True) != []
+    hidden = SIGNING.replace("id-token: write", "id-token: write # ${{ secrets.KEY }}")
+    assert findings(hidden, signs=True) != []
     wider = SIGNING.replace("contents: read\n      id-token", "contents: write\n      id-token")
     assert findings(wider, signs=True) != []
