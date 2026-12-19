@@ -151,9 +151,11 @@ def rollback(repo: Path = REPO) -> int:
                 cwd=repo,
                 capture_output=True,
                 text=True,
-                check=True,
-            ).stdout
-            found = yaml.safe_load(printed)["components"]
+                check=False,
+            )
+            if printed.returncode:
+                raise LookupError(f"release {to}'s code cannot digest it: {printed.stderr}")
+            found = yaml.safe_load(printed.stdout)["components"]
             if {k: found.get(k) for k in manifest["components"]} != manifest["components"]:
                 raise LookupError(f"{commit[:12]} does not hold release {to} whole")
             return to

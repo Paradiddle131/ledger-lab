@@ -26,10 +26,9 @@ def manifest() -> dict:
 
 @pytest.fixture
 def tree(tmp_path: Path) -> Path:
-    for part in release.UNIT:
-        copy = shutil.copytree if (REPO / part).is_dir() else shutil.copyfile
+    for part in release.git(REPO, "ls-files").splitlines():
         (tmp_path / part).parent.mkdir(parents=True, exist_ok=True)
-        copy(REPO / part, tmp_path / part)
+        shutil.copyfile(REPO / part, tmp_path / part)
     return tmp_path
 
 
@@ -203,8 +202,6 @@ def test_a_rollback_restores_every_component_of_the_previous_release(
     assert versions() != first
 
     monkeypatch.setattr(release.rollback, "__defaults__", (tree,))
-    # The tree holds only the release unit; the rollback's digest imports the rest from here.
-    monkeypatch.setenv("PYTHONPATH", f"{tree}{os.pathsep}{REPO}")
     assert release.main(["--rollback"]) == 0
 
     assert f"release {first_release} restored and staged" in capsys.readouterr().out
