@@ -264,7 +264,7 @@ class Recorded:
 
     def _called(self, kind: str, turn: Turn) -> Any:
         start = time.monotonic()
-        at = trajectory.now()
+        at = ask.now()
         line: dict[str, Any] = self._line | {"call": kind}
         try:
             value = getattr(self.model, kind)(turn)

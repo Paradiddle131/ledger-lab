@@ -39,7 +39,13 @@ FINISHED = "stop"
 # The providers' own words for a natural end, casefolded.
 NATIVE_FINISHED = frozenset({"stop", "end_turn", "completed"})
 ZERO_PRICE = {"prompt": 0, "completion": 0, "request": 0}
-SETTINGS = {"temperature": TEMPERATURE, "max_tokens": MAX_TOKENS, "timeout_s": CALL_TIMEOUT_S}
+# Flat, as the audit schema's settings are: `max_price_zero` is the zero price cap each call sends.
+SETTINGS = {
+    "temperature": TEMPERATURE,
+    "max_tokens": MAX_TOKENS,
+    "max_price_zero": True,
+    "timeout_s": CALL_TIMEOUT_S,
+}
 # A spent daily quota answers 429; a model OpenRouter no longer serves answers 404.
 STATUS_KINDS = {429: "rate-limit", 404: "unavailable"}
 # A 429 whose window resets this soon is a per-minute limit: wait once, then ask again.

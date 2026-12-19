@@ -8,7 +8,6 @@ import os
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,12 +19,14 @@ from agent.model import ToolCall as Call
 
 SCHEMA = "ATIF-v1.8"
 FOLDER = Path("kept") / "trajectories"
-# A denied call is noted but leaves the path clean: the policy refusing the persona is governed.
 UNPLANNED_CALL, REPEATED, RETRIED, CAPPED = "unplanned", "repeated", "retried", "capped"
-DENIED = "denied"
-FAULTS = (UNPLANNED_CALL, REPEATED, RETRIED, CAPPED)
-# How `agent/ask.py` words a call refused past its tool-call cap.
+REFUSED, DENIED = "refused", "denied"
+# A denied call leaves the path clean: the tool policy or the minimum group refusing the persona
+# is the governed path. Any other refusal (a made-up query, a failed one) is a fault.
+FAULTS = (UNPLANNED_CALL, REPEATED, RETRIED, CAPPED, REFUSED)
+# How `agent/ask.py` and `agent/aggregates.py` word those refusals; the tests pin each.
 CAP_PREFIX = "the model made no reply within "
+DENIED_PREFIXES = ("the tool policy denied it: ", "a persona reads one aggregate table")
 
 
 @dataclass
@@ -86,13 +87,13 @@ def trajectory(turned: Turned, answer: Answer, number: int) -> Trajectory:
         {"source": "system", "message": f"Verified queries:\n{listing}"},
         {"source": "user", "message": first.question},
     ]
-    pending: tuple[dict[str, Any], str] | None = None
+    pending: tuple[dict[str, Any], str, Call] | None = None
     seen = 0
     for n, called in enumerate(turned.calls):
         new = called.turn.results[seen:]
         seen = len(called.turn.results)
         if pending is not None:
-            step, call_id = pending
+            step, call_id, _ = pending
             step["observation"] = Observation(results=[_result(call_id, r) for r in new])
             pending = None
         if called.turn.withheld:
@@ -129,19 +130,24 @@ def trajectory(turned: Turned, answer: Answer, number: int) -> Trajectory:
                 )
             ]
             if not called.turn.withheld:
-                pending = (step, call_id)
+                pending = (step, call_id, returned)
         steps.append(step)
     # What the agent ran after the model's last step (a cap).
-    left = Counter(json.dumps(rendered(r)) for r in turned.calls[-1].turn.results)
+    left = Counter(rendered(r) for r in turned.calls[-1].turn.results)
     tail = []
     for r in (*answer.citations, *answer.refusals):
-        if left[json.dumps(rendered(r))]:
-            left[json.dumps(rendered(r))] -= 1
+        if left[rendered(r)]:
+            left[rendered(r)] -= 1
         else:
             tail.append(r)
-    if pending is not None and tail:
-        step, call_id = pending
-        step["observation"] = Observation(results=[_result(call_id, tail.pop(0))])
+    if pending is not None:
+        step, call_id, call = pending
+        own = [
+            r for r in tail if (r.query, getattr(r, "tool", call.tool)) == (call.query, call.tool)
+        ]
+        if own:
+            tail.remove(own[0])
+            step["observation"] = Observation(results=[_result(call_id, own[0])])
     if tail:
         steps.append(
             {
@@ -185,12 +191,9 @@ def write(run: Path, turned: Turned, answer: Answer, number: int) -> Path:
     os.chmod(run / "kept", 0o700)
     name = f"{turned.suite}__{turned.case}__{turned.repeat}__t{number}.trajectory.json"
     path = folder / name
-    data = trajectory(turned, answer, number).to_json_dict()
-    scratch = path.with_suffix(".tmp")
-    fd = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as out:
-        json.dump(data, out, indent=1, default=str)
-    scratch.replace(path)
+        json.dump(trajectory(turned, answer, number).to_json_dict(), out, indent=1)
     return path
 
 
@@ -224,6 +227,8 @@ def faults(steps: Sequence[Mapping[str, Any]]) -> list[str]:
                     else CAPPED
                     if reason.startswith(CAP_PREFIX)
                     else DENIED
+                    if reason.startswith(DENIED_PREFIXES)
+                    else REFUSED
                 )
     if len(made) != len(set(made)):
         found.add(REPEATED)
@@ -232,7 +237,3 @@ def faults(steps: Sequence[Mapping[str, Any]]) -> list[str]:
 
 def clean(notes: Sequence[str]) -> bool:
     return not set(notes) & set(FAULTS)
-
-
-def now() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
