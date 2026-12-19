@@ -476,7 +476,18 @@ def ask(
             outcome = ("refused", UNPLANNED_REASON)
         else:
             outcome = ("abstained", None)
-        written = record(audit, persona, session, question, outcome, metrics, runs, text, turn)
+        written = record(
+            audit,
+            persona,
+            session,
+            question,
+            outcome,
+            metrics,
+            runs,
+            text,
+            turn,
+            writer=written_by(model),
+        )
         _keep(conversation, session, persona, Exchange(turn, question, text), written)
         return Answer(
             persona,
@@ -634,6 +645,17 @@ def now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def written_by(model: Any) -> dict[str, Any] | None:
+    """An audit record's `model`: the id and call settings of the model a wrapper holds, or None
+    for one that names neither (the scripted stand-in)."""
+    while model is not None:
+        name, settings = getattr(model, "model_id", None), getattr(model, "settings", None)
+        if isinstance(name, str) and isinstance(settings, Mapping):
+            return {"name": name, "settings": dict(settings)}
+        model = getattr(model, "model", None)
+    return None
+
+
 def record(
     audit: Audit,
     persona: str | None,
@@ -648,6 +670,7 @@ def record(
     agent: str = AGENT,
     generated: Mapping[str, Any] | None = None,
     aggregate_tables: Sequence[str] | None = None,
+    writer: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write one turn's record to `audit.log`; any failure raises `AuditWriteFailed`."""
     failed = ""
@@ -681,6 +704,7 @@ def record(
             "agent": agent,
             "question": sealed("question", question),
             "release": {"commit": audit.release},
+            **({"model": dict(writer)} if writer is not None else {}),
             "outcome": status,
             "data": dict(audit.data),
             "metrics": [{"name": name, "version": version} for name, version in metrics],

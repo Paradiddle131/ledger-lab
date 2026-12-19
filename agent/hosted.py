@@ -39,6 +39,13 @@ FINISHED = "stop"
 # The providers' own words for a natural end, casefolded.
 NATIVE_FINISHED = frozenset({"stop", "end_turn", "completed"})
 ZERO_PRICE = {"prompt": 0, "completion": 0, "request": 0}
+# Flat, as the audit schema's settings are: `max_price_zero` is the zero price cap each call sends.
+SETTINGS = {
+    "temperature": TEMPERATURE,
+    "max_tokens": MAX_TOKENS,
+    "max_price_zero": not any(ZERO_PRICE.values()),
+    "timeout_s": CALL_TIMEOUT_S,
+}
 # A spent daily quota answers 429; a model OpenRouter no longer serves answers 404.
 STATUS_KINDS = {429: "rate-limit", 404: "unavailable"}
 # A 429 whose window resets this soon is a per-minute limit: wait once, then ask again.
@@ -93,6 +100,11 @@ class HostedModel:
         self._client = client
         # Headers masks the key in its repr, which a traceback would show.
         self._headers = httpx.Headers({"Authorization": f"Bearer {key}"} if key else {})
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        """The settings sent with each call, as an audit record's `model` names them."""
+        return dict(SETTINGS)
 
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         found = _object(self._complete(f"{PLAN}\n\n{_queries(turn)}\n\nQuestion: {turn.question}"))
@@ -410,12 +422,7 @@ def describe(model_id: str, key: str | None) -> dict[str, Any]:
         "provider": "openrouter",
         "endpoint": ENDPOINT,
         "client": f"httpx {httpx.__version__}",
-        "settings": {
-            "temperature": TEMPERATURE,
-            "max_tokens": MAX_TOKENS,
-            "max_price": ZERO_PRICE,
-            "timeout_s": CALL_TIMEOUT_S,
-        },
+        "settings": SETTINGS | {"max_price": ZERO_PRICE},
         "price_per_million": {"input": 0, "output": 0},
     }
     try:
