@@ -6,7 +6,7 @@ unnamed approver, a bad signature, a changed proposal and the proposal's request
 
 import hashlib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -29,7 +29,7 @@ class Decision:
     approved: bool
     at: str = ""
     seen: str = ""
-    signature: dict[str, Any] | str = field(default_factory=dict)
+    signature: dict[str, Any] | str = ""
 
 
 def seen(proposal: Mapping[str, Any]) -> str:
