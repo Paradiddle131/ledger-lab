@@ -91,8 +91,7 @@ def ossie(manifest: Block) -> tuple[str, list[str]]:
 
 
 def written(model: OssieSemanticModel) -> str:
-    """The model as Ossie YAML in PyYAML's own string styles: datacontract, once imported,
-    registers its own on `yaml.SafeDumper`, which the Ossie writer extends."""
+    """Immune to datacontract, which restyles `yaml.SafeDumper` strings on import."""
     registered = yaml.SafeDumper.yaml_representers
     yaml.SafeDumper.yaml_representers = yaml.representer.SafeRepresenter.yaml_representers
     try:

@@ -1,5 +1,4 @@
-"""Metrics and verified queries through the committed Ossie model: back to MetricFlow by Apache's
-converter, and as Ossie wide-table queries by Apache's reference lowering (`ost`).
+"""The committed Ossie model, back through Apache's converter and through its lowering (`ost`).
 
 A closed gap fails here: it is the trigger for Ossie alone."""
 
@@ -91,8 +90,7 @@ def test_each_metric_gives_the_same_numbers_through_ossie_but_the_recorded_gaps(
 
 
 def lowering_model() -> OssieSemanticModel:
-    """The committed model with each field's expression moved into its dataset's source query:
-    the same rows, since ost's expander does not take field expressions yet."""
+    """Field expressions moved into each source query: ost's expander takes none yet."""
     model = yaml.safe_load((export.REPO / export.OSSIE).read_text())
     for dataset in model["datasets"]:
         columns = [f"{f['expression']['sql']} AS {f['name']}" for f in dataset["fields"]]
@@ -103,7 +101,7 @@ def lowering_model() -> OssieSemanticModel:
 
 
 def wide_table_query(model: OssieSemanticModel, query: Block) -> dict[str, Any] | str:
-    """The verified query as an Ossie wide-table query, or why it has none."""
+    """The query in Ossie's wide-table form, or why it has none."""
     dataset = {d.primary_key[0]: d.name for d in model.datasets if d.primary_key}
 
     def field(name: str) -> str:
