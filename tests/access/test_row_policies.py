@@ -389,6 +389,10 @@ def test_a_publish_writes_as_the_publisher_through_the_agent(
     assert body["maximumBytesBilled"] == str(row_policies.MAX_BYTES_BILLED)
 
 
+def test_the_publisher_and_visibility_cap_is_the_owners_figure() -> None:
+    assert row_policies.MAX_BYTES_BILLED == 1_000_000_000
+
+
 @pytest.mark.parametrize(
     "env",
     [
