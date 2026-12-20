@@ -1,5 +1,6 @@
-"""CI holds no GCP credential or lab project, runs `make check` on every pull request, and only
-the release workflow, on main, may sign."""
+"""CI holds no GCP credential or lab project, runs every gate of `make check` on every pull request,
+only the release workflow, on main, may sign, and only a job running no code from the checkout may
+write on the PR."""
 
 import re
 from pathlib import Path
@@ -19,10 +20,24 @@ READ_ONLY = ({"contents": "read"}, {})
 SIGNS = {"contents": "read", "id-token": "write", "attestations": "write"}
 SIGNER = ("actions/download-artifact@", "actions/attest@")
 GRANT = re.compile(r"^ +id-token: write$", re.MULTILINE)
+REPORTS = {"contents": "read", "actions": "read", "pull-requests": "write"}
+# Commands that run nothing from the checkout: a clone, the API, and the rules collection's scripts;
+# no second command and no shell substitution, only the expressions Actions fills in.
+OUTSIDE = re.compile(r"(git clone|gh |python3 \.\./loadout/)(?:[^;&|`$\n]|\$\{\{[^}]*\}\})*")
 
 
 def signer_only(job: dict) -> bool:
     return all(set(s) <= {"uses", "with"} and s["uses"].startswith(SIGNER) for s in job["steps"])
+
+
+def runs_nothing_checked_out(job: dict) -> bool:
+    return all(
+        OUTSIDE.fullmatch(s["run"].strip()) if "run" in s else s["uses"].startswith(READERS)
+        for s in job["steps"]
+    )
+
+
+READERS = ("actions/checkout@", "actions/download-artifact@")
 
 
 def findings(text: str, signs: bool = False) -> list[str]:
@@ -34,6 +49,8 @@ def findings(text: str, signs: bool = False) -> list[str]:
         found.append(f"top-level permissions are {workflow.get('permissions')!r}, not read-only")
     for name, job in (workflow.get("jobs") or {}).items():
         grant = job.get("permissions", {})
+        if grant == REPORTS and runs_nothing_checked_out(job):
+            continue
         if grant not in READ_ONLY and not (signs and grant == SIGNS and signer_only(job)):
             found.append(f"job {name} widens permissions to {grant!r}")
     return found
@@ -53,12 +70,15 @@ def test_only_main_reaches_the_signing_workflow() -> None:
     assert workflow.get("on", workflow.get(True)) == {"push": {"branches": ["main"]}}
 
 
-def test_make_check_runs_on_every_pull_request_and_on_main() -> None:
+def test_every_gate_of_make_check_runs_on_every_pull_request_and_on_main() -> None:
     workflow = yaml.safe_load((FOLDER / "check.yml").read_text())
     triggers = workflow.get("on", workflow.get(True))
     assert "pull_request" in triggers and triggers["push"]["branches"] == ["main"]
-    runs = [s.get("run") for job in workflow["jobs"].values() for s in job["steps"]]
-    assert "make check" in runs, runs
+    makefile = (FOLDER.parents[1] / "Makefile").read_text()
+    gates = set(re.search(r"^check: (.*)$", makefile, re.MULTILINE)[1].split())
+    runs = " ".join(s.get("run", "") for job in workflow["jobs"].values() for s in job["steps"])
+    ran = {t for line in re.findall(r"\bmake ([\w -]+)", runs) for t in line.split()}
+    assert gates <= ran, f"no job runs {sorted(gates - ran)}"
 
 
 SAFE = "permissions:\n  contents: read\njobs:\n  c:\n    steps:\n"
@@ -90,6 +110,22 @@ SIGNING = (
     "      id-token: write\n      attestations: write\n    steps:\n"
     "      - uses: actions/attest@abc\n"
 )
+
+
+REPORTER = (
+    "permissions:\n  contents: read\njobs:\n  r:\n    permissions:\n      contents: read\n"
+    "      actions: read\n      pull-requests: write\n    steps:\n"
+    "      - uses: actions/checkout@abc\n"
+    "      - run: python3 ../loadout/skills/review/scripts/ci_report.py --pr 1\n"
+)
+
+
+def test_only_a_job_that_runs_nothing_checked_out_may_write_on_the_pr() -> None:
+    assert findings(REPORTER) == []
+    for planted in ("make check", "uv run python -m x", "python3 tool.py", "gh api x; make check",
+                    "python3 ../loadout/x.py && ./run.sh", "gh api $(./leak.sh)x | sh"):
+        assert findings(REPORTER + f"      - run: {planted}\n") != [], planted
+    assert findings(REPORTER + "      - uses: some/action@abc\n") != []
 
 
 def test_only_a_job_that_runs_just_the_signer_may_hold_the_signing_grant() -> None:
