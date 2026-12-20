@@ -85,6 +85,18 @@ def test_every_gate_of_make_check_runs_on_every_pull_request_and_on_main() -> No
     assert gates <= ran, f"no job runs {sorted(gates - ran)}"
 
 
+def test_dependabot_proposes_every_pinned_ecosystem_weekly_and_ci_skips_its_report() -> None:
+    config = yaml.safe_load((FOLDER.parent / "dependabot.yml").read_text())
+    ecosystems = {u["package-ecosystem"]: u for u in config["updates"]}
+    assert set(ecosystems) == {"uv", "github-actions", "opentofu"}
+    assert ecosystems["opentofu"]["directory"] == "/platform/gcp"
+    for update in ecosystems.values():
+        assert update["schedule"]["interval"] == "weekly"
+        assert update["cooldown"]["default-days"] == 7
+    report = yaml.safe_load((FOLDER / "check.yml").read_text())["jobs"]["report"]
+    assert "github.actor != 'dependabot[bot]'" in report["if"]
+
+
 SAFE = "permissions:\n  contents: read\njobs:\n  c:\n    steps:\n"
 
 

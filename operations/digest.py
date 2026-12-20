@@ -28,6 +28,10 @@ def get(url: str) -> bytes:
         return answer.read()
 
 
+def unreachable(error: Exception) -> str:
+    return f"unreachable: {type(error).__name__}: {error}"
+
+
 def text(html: str) -> str:
     return unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))).strip()
 
@@ -35,9 +39,17 @@ def text(html: str) -> str:
 def gcp(since: dt.datetime) -> list[str]:
     lines = []
     for label, slug in GCP.items():
-        feed = ET.fromstring(get(f"https://docs.cloud.google.com/feeds/{slug}-release-notes.xml"))  # noqa: S314 (Google's feed)
-        for entry in feed.iter(f"{ATOM}entry"):
-            day = dt.datetime.fromisoformat(entry.findtext(f"{ATOM}updated", ""))
+        try:
+            page = get(f"https://docs.cloud.google.com/feeds/{slug}-release-notes.xml")
+            feed = ET.fromstring(page)  # noqa: S314 (Google's own feed)
+            entries = [
+                (e, dt.datetime.fromisoformat(e.findtext(f"{ATOM}updated", "")))
+                for e in feed.iter(f"{ATOM}entry")
+            ]
+        except Exception as error:
+            lines.append(f"{label}: {unreachable(error)}")
+            continue
+        for entry, day in entries:
             if day < since:
                 continue
             html = entry.findtext(f"{ATOM}content") or ""
@@ -47,24 +59,26 @@ def gcp(since: dt.datetime) -> list[str]:
 
 
 def openrouter(since: dt.datetime) -> list[str]:
-    models = json.loads(get("https://openrouter.ai/api/v1/models"))["data"]
-    free = [m for m in models if m["id"].endswith(":free")]
-    lines = [f"{len(models)} models, {len(free)} free"]
-    for m in free:
-        if dt.datetime.fromtimestamp(m.get("created", 0), dt.UTC) >= since:
-            lines.append(f"new free model: {m['id']}")
+    try:
+        models = json.loads(get("https://openrouter.ai/api/v1/models"))["data"]
+        free = [m for m in models if m["id"].endswith(":free")]
+        lines = [f"{len(models)} models, {len(free)} free"]
+        for m in free:
+            if dt.datetime.fromtimestamp(m.get("created", 0), dt.UTC) >= since:
+                lines.append(f"new free model: {m['id']}")
+    except Exception as error:
+        lines = [f"catalogue: {unreachable(error)}"]
     for model in OPENROUTER:
         try:
             data = json.loads(get(f"https://openrouter.ai/api/v1/models/{model}/endpoints"))["data"]
-        except OSError as error:
-            lines.append(f"{model}: no endpoints ({error})")
-            continue
-        ends = f", expires {data['expiration_date']}" if data.get("expiration_date") else ""
-        for end in data["endpoints"]:
-            lines.append(
+            ends = f", expires {data['expiration_date']}" if data.get("expiration_date") else ""
+            lines += [
                 f"{model} on {end['provider_name']}: status {end.get('status')}, "
                 f"uptime {end.get('uptime_last_30m')}%, prompt {end['pricing'].get('prompt')}{ends}"
-            )
+                for end in data["endpoints"]
+            ]
+        except Exception as error:
+            lines.append(f"{model}: {unreachable(error)}")
     return lines
 
 
@@ -87,9 +101,9 @@ def digest(since: dt.datetime) -> str:
         try:
             lines = read() or ["nothing new"]
         except Exception as error:  # one feed down must not hide the others
-            lines = [f"unreachable: {type(error).__name__}: {error}"]
+            lines = [unreachable(error)]
         out += ["", f"## {title}", *(f"- {line}" for line in lines)]
-    return "\n".join(out) + "\n"
+    return "\n".join(out).replace("@", "@\u200b") + "\n"  # a feed's @name must not notify anyone
 
 
 def main() -> int:

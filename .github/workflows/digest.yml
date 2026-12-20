@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: digest
+  cancel-in-progress: false
 defaults:
   run:
     shell: bash
@@ -28,7 +31,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          n=$(gh api "repos/${{ github.repository }}/issues?state=open&per_page=100" \
+          n=$(gh api "repos/${{ github.repository }}/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
             --jq '[.[] | select(.title == "Stack digest" and .user.login == "github-actions[bot]")][0].number // empty')
           [[ $n =~ ^[0-9]*$ ]]
           echo "number=$n" >> "$GITHUB_OUTPUT"

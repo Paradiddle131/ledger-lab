@@ -71,14 +71,39 @@ def test_the_digest_keeps_what_changed_in_the_window_and_the_watched_models_stat
     assert not any("a/old:free" in line or "a/paid" in line for line in lines)
     watched = f"- {digest.OPENROUTER[1]} on P: status -5, uptime 0%, prompt 0, expires 2027-01-31"
     assert watched in lines
-    assert any(line.startswith(f"- {digest.OPENROUTER[0]}: no endpoints") for line in lines)
+    assert any(
+        line.startswith(f"- {digest.OPENROUTER[0]}: unreachable: HTTPError") for line in lines
+    )
     assert "- | claude-haiku-5-5 | Active |" in lines
     assert not any("claude-old" in line for line in lines)
 
 
-def test_a_source_that_fails_is_one_line_and_the_others_still_print(web) -> None:
-    web(missing="/api/v1/models")
+@pytest.mark.parametrize(
+    ("missing", "line", "kept"),
+    [
+        ("/api/v1/models", "- catalogue: unreachable: HTTPError", f"- {digest.OPENROUTER[1]} on P"),
+        ("/dataplex-release-notes.xml", "- Dataplex: unreachable: HTTPError", "- BigQuery 12-18"),
+        ("/model-deprecations.md", "## Anthropic deprecations\n- unreachable:", "- BigQuery 12-18"),
+    ],
+)
+def test_a_feed_that_fails_is_one_line_and_the_others_still_print(
+    web, missing: str, line: str, kept: str
+) -> None:
+    web(missing=missing)
     text = digest.digest(SINCE)
-    assert "## OpenRouter\n- unreachable: HTTPError: HTTP Error 404: Not Found\n" in text
-    assert "- BigQuery 12-18 Feature: A & B are GA." in text
-    assert "- | claude-haiku-5-5 | Active |" in text
+    assert line in text
+    assert kept in text
+
+
+def test_a_malformed_model_answer_is_one_line_and_a_feed_cannot_mention_anyone(
+    web, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    web()
+    monkeypatch.setattr(digest, "OPENROUTER", [digest.OPENROUTER[1], "a/broken"])
+    served = digest.get
+    broken = json.dumps({"data": {"endpoints": [{"provider_name": "@someone"}]}}).encode()
+    monkeypatch.setattr(digest, "get", lambda url: broken if "a/broken" in url else served(url))
+    text = digest.digest(SINCE)
+    assert "- a/broken: unreachable: KeyError: 'pricing'" in text
+    assert f"- {digest.OPENROUTER[0]} on P: status -5" in text
+    assert "@someone" not in text
