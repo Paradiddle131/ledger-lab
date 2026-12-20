@@ -96,8 +96,8 @@ def test_kcmd_gets_the_labs_project_region_and_token_and_a_failure_hides_who_and
         "#!/bin/sh\nfor q in 'config get-value project' 'config get-value compute/region' \\\n"
         "  'auth application-default print-access-token'; do gcloud -q $q; done\n"
         "echo 'API not used in project 123456789012' >&2\n"
-        "echo 'denied for lab-agent@the-lab-project.iam.gserviceaccount.com' >&2\n"
-        "echo 'on serviceAccounts/lab-agent%40the-lab-project.iam.gserviceaccount.com' >&2\n"
+        "echo 'denied for lab-agent@the-lab.iam.example' >&2\n"
+        "echo 'on serviceAccounts/lab-agent%40the-lab.iam.example' >&2\n"
         "exit 3\n"
     )
     for script in (gcloud, fake):
