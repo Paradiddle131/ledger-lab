@@ -228,8 +228,12 @@ def as_persona_on_bigquery(
 
             def act(persona: str, max_bytes_billed: int = MAX_BYTES_BILLED) -> PersonaSession:
                 account = identity(access, persona).service_account(project)
-                token = mint(chain(account, project, os.environ), client)
-                return PersonaSession(project, token, client, max_bytes_billed)
+                return PersonaSession(
+                    project,
+                    mint(chain(account, project, os.environ), client),
+                    client,
+                    max_bytes_billed,
+                )
 
             yield act
 
