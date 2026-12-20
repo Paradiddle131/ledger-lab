@@ -37,5 +37,5 @@ A wake where it prints `own` and the mode is `full` gives such an item back to `
 
 - Call GCP outside this lab's own environment (`AGENTS.md`, own project only); label the item `needs-gcp` instead.
 - Commit a download, a sample whose licence is unconfirmed, or a person's name.
-- Call a paid model other than the Claude Haiku `AGENTS.md` allows.
+- Call a paid model other than those `AGENTS.md` allows.
 - Edit a guardrail in `AGENTS.md`; post a conflict packet on the issue.
