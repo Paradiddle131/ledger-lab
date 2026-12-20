@@ -22,15 +22,20 @@ class BundleError(Exception):
     """A concept breaks the bundle's layout; the message names the file."""
 
 
-def concept(path: Path) -> tuple[Block, str]:
-    text = path.read_text()
-    parts = text.split("---\n", 2)
+def front(path: Path) -> tuple[Block, str]:
+    """A concept's frontmatter and body, its body's blank edge lines stripped."""
+    parts = path.read_text().split("---\n", 2)
     if len(parts) != 3 or parts[0]:
         raise BundleError(f"{path.name} has no frontmatter")
     head = yaml.safe_load(parts[1])
-    if not isinstance(head, dict) or not head.get("type"):
+    return (head if isinstance(head, dict) else {}), parts[2].strip("\n")
+
+
+def concept(path: Path) -> tuple[Block, str]:
+    head, body = front(path)
+    if not head.get("type"):
         raise BundleError(f"{path.name} has no type")
-    return head, parts[2].strip("\n")
+    return head, body
 
 
 def concepts(repo: Path, folder: str) -> list[tuple[str, Block, str]]:

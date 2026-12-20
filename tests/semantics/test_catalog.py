@@ -78,21 +78,48 @@ def test_outside_the_labs_own_environment_kcmd_is_never_run(
     assert "own environment" in capsys.readouterr().err
 
 
-def test_kcmd_is_answered_the_labs_project_and_region_and_a_failure_hides_the_project(
+def test_kcmd_gets_the_labs_project_region_and_token_and_a_failure_hides_who_and_which(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    gcloud = tmp_path / "real" / "gcloud"
+    gcloud.parent.mkdir()
+    # Answers as gcloud does: config from CLOUDSDK_* first, an error naming the account.
+    gcloud.write_text(
+        '#!/bin/sh\ncase "$*" in\n'
+        '  "-q config get-value project") echo "$CLOUDSDK_CORE_PROJECT" ;;\n'
+        '  "-q config get-value compute/region") echo "$CLOUDSDK_COMPUTE_REGION" ;;\n'
+        '  "auth print-access-token --verbosity=error") echo "[jane.doe@example.org]" >&2 ;;\n'
+        "esac\n"
+    )
     fake = tmp_path / "kcmd"
     fake.write_text(
-        "#!/bin/sh\ngcloud -q config get-value project; gcloud -q config get-value compute/region\n"
-        "exit 3\n"
+        "#!/bin/sh\nfor q in 'config get-value project' 'config get-value compute/region' \\\n"
+        "  'auth application-default print-access-token'; do gcloud -q $q; done\n"
+        "echo 'API not used in project 123456789012' >&2; exit 3\n"
     )
-    fake.chmod(0o700)
+    for script in (gcloud, fake):
+        script.chmod(0o700)
     monkeypatch.setattr(catalog, "KCMD", fake)
-    monkeypatch.setenv("LEDGER_LAB_GCP_PROJECT", "the-lab-project")
+    monkeypatch.setenv("PATH", f"{gcloud.parent}{os.pathsep}{os.environ['PATH']}")
     (tmp_path / "workspace").mkdir()
     with pytest.raises(catalog.CatalogError) as failed:
         catalog.kcmd(["pull"], tmp_path / "workspace", "the-lab-project", "pull")
-    assert str(failed.value) == f"pull failed:\n<project>\n{catalog.LOCATION}"
+    assert str(failed.value).splitlines() == [
+        "pull failed:",
+        "<project>",
+        catalog.LOCATION,
+        "[<hidden>]",
+        "API not used in project <hidden>",
+    ]
+
+
+def test_the_read_back_refuses_an_empty_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / bundle.BUNDLE).mkdir(parents=True)
+    (tmp_path / "workspace" / "bundle").mkdir(parents=True)
+    monkeypatch.setattr(catalog, "pulled", lambda project, scratch: tmp_path / "workspace")
+    assert catalog.check("p", tmp_path) == [f"{bundle.BUNDLE}: no concept to compare"]
 
 
 def test_the_context_set_is_in_the_region_platform_gcp_declares() -> None:

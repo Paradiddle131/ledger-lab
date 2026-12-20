@@ -17,3 +17,17 @@ resource "google_dataplex_entry_group_iam_member" "agent_edits_catalog" {
   member         = "serviceAccount:${data.google_service_account.agent.email}"
   depends_on     = [google_project_service.catalog]
 }
+
+# kcmd waits on each push's operation, which lives on the project, not the group.
+resource "google_project_iam_custom_role" "catalog_operation_reader" {
+  role_id     = "labCatalogOperationReader"
+  title       = "Reads catalog operations"
+  description = "Lets a catalog push wait on its own operation, nothing else."
+  permissions = ["dataplex.operations.get"]
+}
+
+resource "google_project_iam_member" "agent_reads_catalog_operations" {
+  project = var.project
+  role    = google_project_iam_custom_role.catalog_operation_reader.name
+  member  = "serviceAccount:${data.google_service_account.agent.email}"
+}

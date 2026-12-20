@@ -7,6 +7,7 @@ and installed on first use. Lab's own environment only; the owner creates the co
 import argparse
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -15,8 +16,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from semantics import bundle
 
 REPO = Path(__file__).resolve().parents[1]
@@ -24,21 +23,21 @@ KCMD = REPO / "semantics" / "kcmd" / "node_modules" / ".bin" / "kcmd"
 # platform/gcp/variables.tf's default region.
 LOCATION = "us-central1"
 CONTEXT_SET = "ledger-lab-okf"
-# kcmd asks gcloud for project, region and token: answer the lab's alone.
+# kcmd asks gcloud for an application-default token, which cloud sessions lack.
 SHIM = """#!/bin/sh
 case "$*" in
   "-q auth application-default print-access-token")
     exec "$KCMD_GCLOUD" auth print-access-token --verbosity=error ;;
-  "-q config get-value project") printf '%s\\n' "$LEDGER_LAB_GCP_PROJECT" ;;
-  "-q config get-value compute/region") printf '%s\\n' "$KCMD_REGION" ;;
   *) exec "$KCMD_GCLOUD" "$@" ;;
 esac
 """
+# gcloud and API errors name the account's email and the project's number.
+HIDDEN = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+|\d{6,}")
 Record = dict[str, Any]
 
 
 class CatalogError(Exception):
-    """Names the step; the project id is replaced."""
+    """Names the step; the project id, emails and long numbers are hidden."""
 
 
 def lab_project(env: Mapping[str, str]) -> str | None:
@@ -54,8 +53,12 @@ def lab_project(env: Mapping[str, str]) -> str | None:
 def kcmd(args: Sequence[str], workspace: Path, project: str, step: str) -> str:
     if not KCMD.is_file():
         install = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--silent"]
-        if subprocess.run(install, cwd=KCMD.parents[2], check=False).returncode != 0:  # noqa: S603
-            raise CatalogError(f"{step}: kcmd did not install (npm ci in {KCMD.parents[2].name}/)")
+        try:
+            done = subprocess.run(install, cwd=KCMD.parents[2], check=False, timeout=600)  # noqa: S603
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise CatalogError(f"{step}: kcmd did not install ({type(error).__name__})") from None
+        if done.returncode != 0:
+            raise CatalogError(f"{step}: kcmd did not install (npm ci in semantics/kcmd/)")
     shim = workspace.parent / "bin"
     shim.mkdir(exist_ok=True)
     (shim / "gcloud").write_text(SHIM)
@@ -63,7 +66,8 @@ def kcmd(args: Sequence[str], workspace: Path, project: str, step: str) -> str:
     env = os.environ | {
         "PATH": f"{shim}{os.pathsep}{os.environ.get('PATH', '')}",
         "KCMD_GCLOUD": shutil.which("gcloud") or "gcloud",
-        "KCMD_REGION": LOCATION,
+        "CLOUDSDK_CORE_PROJECT": project,
+        "CLOUDSDK_COMPUTE_REGION": LOCATION,
         "NODE_USE_ENV_PROXY": "1",
         "NODE_NO_WARNINGS": "1",
     }
@@ -79,7 +83,7 @@ def kcmd(args: Sequence[str], workspace: Path, project: str, step: str) -> str:
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise CatalogError(f"{step}: {type(error).__name__}") from None
-    out = (done.stdout + done.stderr).replace(project, "<project>")
+    out = HIDDEN.sub("<hidden>", (done.stdout + done.stderr).replace(project, "<project>"))
     if done.returncode != 0:
         raise CatalogError(f"{step} failed:\n{out.strip()}")
     return out
@@ -99,8 +103,8 @@ def records(folder: Path, *, from_catalog: bool) -> dict[str, Record]:
     for path in sorted(folder.rglob("*.md")):
         if any(part.startswith(".") for part in path.relative_to(folder).parts):
             continue
-        _, front, body = path.read_text(encoding="utf-8").split("---\n", 2)
-        head: Record = yaml.safe_load(front) or {}
+        head: Record
+        head, body = bundle.front(path)
         entry = path.relative_to(folder).with_suffix("").as_posix()
         if entry == "index":
             entry, head = "agents", {"type": "knowledge-base"} | head
@@ -110,7 +114,7 @@ def records(folder: Path, *, from_catalog: bool) -> dict[str, Record]:
         else:
             labels = bundle.labels(head)
             head.pop("extra", None)
-        found[entry] = head | {"labels": labels, "body": body.strip()}
+        found[entry] = head | {"labels": labels, "body": body}
     return found
 
 
@@ -135,7 +139,8 @@ def check(project: str, repo: Path = REPO) -> list[str]:
     with tempfile.TemporaryDirectory(prefix="catalog-") as scratch:
         workspace = pulled(project, Path(scratch))
         theirs = records(workspace / "bundle", from_catalog=True)
-    return differences(records(repo / bundle.BUNDLE, from_catalog=False), theirs)
+    ours = records(repo / bundle.BUNDLE, from_catalog=False)
+    return differences(ours, theirs) if ours else [f"{bundle.BUNDLE}: no concept to compare"]
 
 
 def publish(project: str, repo: Path = REPO) -> str:

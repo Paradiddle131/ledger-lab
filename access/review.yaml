@@ -8,7 +8,7 @@ accounts:
     kind: automation
     declared: data.google_service_account.agent
     duties: The sessions' credential; builds the warehouse models, lands the verified files and acts as any persona in the tests.
-    reach: The largest concentration of access in the lab; its declared builder role reads and replaces every table of every warehouse dataset; it reads every tagged column in clear, writes the landing and eval runs buckets, only creates and reads in the audit heads bucket, edits the catalog context set's entries without deleting the set, and can act as every persona, its own owner and every other owner among them, and as the publisher; by hand it holds no data role on the project and reads the billing export only through its cost view, and on the billing account it reads the budgets, spending, pricing, payment details and credits of every project the account bills, not the lab project's alone.
+    reach: The largest concentration of access in the lab; its declared builder role reads and replaces every table of every warehouse dataset; it reads every tagged column in clear, writes the landing and eval runs buckets, only creates and reads in the audit heads bucket, edits the catalog context set's entries without deleting the set and reads its push operations, and can act as every persona, its own owner and every other owner among them, and as the publisher; by hand it holds no data role on the project and reads the billing export only through its cost view, and on the billing account it reads the budgets, spending, pricing, payment details and credits of every project the account bills, not the lab project's alone.
     billing_account_roles_granted_by_hand:
       - roles/billing.viewer
     custom_roles_granted_by_hand:

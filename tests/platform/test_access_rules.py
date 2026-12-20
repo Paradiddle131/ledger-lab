@@ -324,6 +324,7 @@ def test_the_access_rules_grant_exactly_these_and_the_fences_their_own() -> None
         ("google_storage_bucket_iam_member", "agent_anchors_heads"),
         ("google_storage_bucket_iam_member", "agent_reads_heads"),
         ("google_dataplex_entry_group_iam_member", "agent_edits_catalog"),
+        ("google_project_iam_member", "agent_reads_catalog_operations"),
     }
     assert set(found) == set(ACCESS_GRANTS) | fences
     for key, (for_each, role, member) in ACCESS_GRANTS.items():
@@ -482,6 +483,10 @@ def test_project_roles_reach_only_the_kill_switch_and_the_personas_query_and_age
         "persona_runs_queries": (QUERY_RUNNER, PERSONA_IN_SET),
         "publisher_runs_queries": (QUERY_RUNNER, PUBLISHER),
         "persona_asks_native_agent": (NATIVE_AGENT_USER, PERSONA_IN_SET),
+        "agent_reads_catalog_operations": (
+            "${google_project_iam_custom_role.catalog_operation_reader.name}",
+            AGENT,
+        ),
     }
 
 
@@ -511,6 +516,7 @@ def test_only_the_query_builder_row_publisher_and_fence_item_reader_roles_are_cu
         "native_chat",
         "token_minter",
         "view_reader",
+        "catalog_operation_reader",
     }
 
 

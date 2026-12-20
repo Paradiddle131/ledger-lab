@@ -265,7 +265,12 @@ def test_no_project_level_role_reaches_anyone_but_the_kill_switch_and_the_query_
         for (rtype, name), body in blocks("resource").items()
         if rtype == "google_project_iam_member"
         and name
-        not in {"persona_runs_queries", "publisher_runs_queries", "persona_asks_native_agent"}
+        not in {
+            "persona_runs_queries",
+            "publisher_runs_queries",
+            "persona_asks_native_agent",
+            "agent_reads_catalog_operations",
+        }
     ]
     assert members, "the kill switch's roles are project-level"
     assert set(members) == {"serviceAccount:${google_service_account.kill_switch.email}"}
@@ -345,6 +350,11 @@ def test_the_heads_grants_hold_no_right_to_overwrite_or_delete() -> None:
 
 def test_the_agent_edits_the_context_set_alone_and_holds_no_iam_write_or_group_delete() -> None:
     (grant,) = [b for (t, _), b in blocks("resource").items() if t.startswith("google_dataplex_")]
+    reader = blocks("resource")[("google_project_iam_custom_role", "catalog_operation_reader")]
+    assert [unquote(p) for p in reader["permissions"]] == ["dataplex.operations.get"]
+    waits = blocks("resource")[("google_project_iam_member", "agent_reads_catalog_operations")]
+    assert waits["role"] == "${google_project_iam_custom_role.catalog_operation_reader.name}"
+    assert unquote(waits["member"]) == AGENT_MEMBER
     assert unquote(grant["entry_group_id"]) == catalog.CONTEXT_SET
     assert grant["location"] == "${var.region}"
     assert unquote(grant["member"]) == AGENT_MEMBER
