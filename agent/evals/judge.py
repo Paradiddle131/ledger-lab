@@ -153,8 +153,8 @@ def judge(
     run: Path, client: httpx.Client, model: str, limit: int | None = None
 ) -> tuple[list[Judged], str | None]:
     """The judged turns, and why the pass stopped early."""
-    if not (run / "manifest.json").is_file():
-        raise FileNotFoundError(f"{run} holds no eval run")
+    if keep.newest_log(run) is None and not (run / "verdicts.jsonl").is_file():
+        raise FileNotFoundError(f"{run} holds no played eval run")
     verdicts = {(v["case"], v["repeat"]): v for v in keep.verdicts(run) if v["suite"] == "golden"}
     out: list[Judged] = []
     for path in sorted((run / trajectory.FOLDER).glob("golden__*.trajectory.json")):

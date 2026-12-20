@@ -94,9 +94,21 @@ def test_a_planted_wrong_query_and_a_made_up_figure_are_judged_against_the_run(
     }
 
 
-def test_a_folder_that_holds_no_run_is_refused_not_judged_as_empty(tmp_path: Path) -> None:
+@pytest.mark.parametrize("manifest", [False, True], ids=["missing", "manifest only"])
+def test_a_folder_that_holds_no_played_run_is_refused_unasked(
+    tmp_path: Path, manifest: bool
+) -> None:
+    folder = tmp_path / "no-run"
+    if manifest:
+        folder.mkdir()
+        (folder / "manifest.json").write_text("{}")
+    client, asked = decisions()
     with pytest.raises(FileNotFoundError):
-        judge.main([str(tmp_path / "no-run"), "--json"])
+        judge.judge(folder, client, judge.DEFAULT_MODEL)
+    for mode in ([], ["--json"]):
+        with pytest.raises(FileNotFoundError):
+            judge.main([str(folder), *mode])
+    assert asked == []
 
 
 def test_figures_are_held_only_by_result_values_the_question_and_the_verified_queries() -> None:
