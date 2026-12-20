@@ -17,7 +17,8 @@ MADE_UP = json.dumps({"reply": "The rate is 0.5."})
 
 def decision(p: Any, **fields: Any) -> httpx.Response:
     body = {"model": f"{judge.DEFAULT_MODEL}-20261208", "answers": {"right_choice": {"noul": p}}}
-    return httpx.Response(200, json=body | {"usage": {"cost": 0}} | fields)
+    # The provider's JSON may hold NaN, which httpx's own encoder refuses to write.
+    return httpx.Response(200, content=json.dumps(body | {"usage": {"cost": 0.000001}} | fields))
 
 
 def decisions(*answers: httpx.Response) -> tuple[httpx.Client, list[dict[str, Any]]]:
@@ -64,7 +65,7 @@ def test_a_planted_wrong_query_and_a_made_up_figure_are_judged_against_the_run(
     assert not judge.faithful(steps_of(made_up))
     assert asked[0]["model"] == judge.DEFAULT_MODEL
     assert asked[0]["questions"] == {"right_choice": judge.RIGHT_CHOICE}
-    assert asked[0]["provider"] == {"max_price": {"prompt": 0, "completion": 0, "request": 0}}
+    assert asked[0]["provider"] == {"max_price": {"prompt": 0.02, "completion": 0, "request": 0}}
     roles = [m["role"] for m in asked[0]["state"]]
     assert roles[:2] == ["system", "user"] and "tool" in roles and roles[-1] == "user"
     assert judge.agreement([(True, True), (False, False)]) == "1.000 balanced (1/1 yes, 1/1 no)"
@@ -77,7 +78,7 @@ def test_a_planted_wrong_query_and_a_made_up_figure_are_judged_against_the_run(
     assert judge.main([str(wrong)]) == 0
     printed = capsys.readouterr().out.splitlines()
     assert printed == [
-        f"{judge.DEFAULT_MODEL} on 1 shown golden turns (1 decisions requests)",
+        f"{judge.DEFAULT_MODEL} on 1 shown golden turns (1 decisions requests, $0.000001)",
         "right query, by the model: 1.000 on one class only (0/0 yes, 1/1 no)",
         "figures, by code: 1.000 on one class only (1/1 yes, 0/0 no)",
     ]
@@ -114,20 +115,48 @@ def test_figures_are_held_only_by_result_values_the_question_and_the_verified_qu
 @pytest.mark.parametrize(
     "answer",
     [
-        decision(0.9, usage={"cost": 0.00075}),
+        decision(0.9, usage={"cost": 0.0014}),
         decision(0.9, usage={}),
         decision(0.9, usage={"cost": "0"}),
-        decision(0.9, model="liquid/d1.3"),
+        decision(0.9, usage={"cost": float("nan")}),
+        decision(0.9, usage={"cost": -0.000001}),
+        decision(0.9, model="liquid/d1.3-ultra-20261210"),
     ],
-    ids=["priced", "no cost", "a string cost", "another model"],
+    ids=["past a whole window", "no cost", "a string cost", "nan", "negative", "another model"],
 )
-def test_a_decision_not_shown_free_stops_the_pass(
+def test_a_decision_past_the_cap_or_by_another_model_stops_the_pass(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: httpx.Response
 ) -> None:
     run = turn(tmp_path, warehouse, monkeypatch, QUERY, REPLY)
     client, _ = decisions(answer)
-    with pytest.raises(hosted.PaidReply):
-        judge.judge(run, client, judge.DEFAULT_MODEL)
+    rows, stopped = judge.judge(run, client, judge.DEFAULT_MODEL)
+    assert rows == [] and stopped and stopped.startswith("PaidReply")
+
+
+def test_only_d1_3_may_cost_anything(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = turn(tmp_path, warehouse, monkeypatch, QUERY, REPLY)
+    free = "langchain/raven-1"
+    client, asked = decisions(
+        decision(0.9, model=f"{free}-20261208", usage={"cost": 0}),
+        decision(0.9, model=f"{free}-20261208", usage={"cost": 0.000001}),
+        decision(0.9, usage={"cost": 0.000022}),
+    )
+    (row,), stopped = judge.judge(run, client, free)
+    assert (
+        stopped is None
+        and row.cost == 0
+        and asked[0]["provider"] == {"max_price": hosted.ZERO_PRICE}
+    )
+    rows, stopped = judge.judge(run, client, free)
+    assert rows == [] and stopped and "past its cap" in stopped
+    (row,), stopped = judge.judge(run, client, judge.DEFAULT_MODEL)
+    assert (
+        stopped is None
+        and row.cost == 0.000022
+        and asked[2]["provider"] == {"max_price": judge.MAX_PRICE}
+    )
 
 
 @pytest.mark.parametrize(

@@ -76,7 +76,7 @@ Evals in `agent/evals/` play golden and adversarial cases, each turn an ATIF tra
 
 ## Rules that shape the design
 
-- **Zero cost.** Free-tier GCP services and regions, free models first, Claude Haiku on credits as their fallback or its own run beside them. `platform/cost_check.py` reads the cost around every GCP step and fails on any; budget, quotas and kill switch are in `platform/gcp/`.
+- **Zero cost.** Free-tier GCP services and regions, free models first, Claude Haiku on credits as fallback or own run, d1.3 judging evals. `platform/cost_check.py` reads the cost around every GCP step and fails on any; budget, quotas and kill switch are in `platform/gcp/`.
 - **The lab's own project only.** `platform/gcp_project.py` alone names the GCP project, from `LEDGER_LAB_GCP_PROJECT`. A session that also carries `GCP_PROJECT` is someone else's: nothing calls GCP there.
 - **Public repository.** No data, secret or identifier is committed; configuration comes from the environment. `make scan` and `make fresh-clone` check it.
 - **People are hashed.** A payee who may be a person is replaced by a keyed hash before anything is written.
