@@ -22,7 +22,6 @@ Steering lines at the top of the open issue titled `Autopilot digest`, which onl
 2. Any other `ready` issue, oldest first.
 
 Labels: `ready` is the skill's `agent:ready`; `blocked` stands for its `blocked: *`; `owner-machine` work runs only on the owner's computer, so wakes skip it.
-A review's nits stay on the PR's review record; they are not filed as issues.
 
 ## Environment holds
 
@@ -31,7 +30,7 @@ A wake where it prints `own` and the mode is `full` gives such an item back to `
 
 ## Gates
 
-`cloud`: `make check`; where `platform/gcp_project.py` prints `own`, also `make landed`; where Docker runs (start `dockerd` if needed), also `make stack-test`, then `make stack-down`.
+`cloud`: the review skill's `ci_wait.py` (CI runs `make check`); where `platform/gcp_project.py` prints `own`, also `make landed`; where Docker runs (start `dockerd` if needed), also `make stack-test`, then `make stack-down`.
 
 ## Never
 
