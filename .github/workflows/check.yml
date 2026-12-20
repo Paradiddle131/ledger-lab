@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # The rules collection's guards (`ids`, `portable`, `words`), at ../loadout where the Makefile looks.
-      - run: git clone --depth 1 -b claude/project-thread-ro5ipa "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
+      - run: git clone --depth 1 "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
       - run: make lint typecheck ids portable words scan contract metric-versions
       # Reported on the PR, never failing the run: the advisories it ignores are listed in the Makefile.
       - run: make audit > audit.txt 2>&1 || true
@@ -46,7 +46,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: git clone --depth 1 -b claude/project-thread-ro5ipa "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
+      - run: git clone --depth 1 "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
       # Every fourth test pytest collects; the `check` job proves the four lists cover the collection once.
       - run: |
           make sync
@@ -102,7 +102,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: git clone --depth 1 -b claude/project-thread-ro5ipa "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
+      - run: git clone --depth 1 "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ../ci
