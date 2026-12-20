@@ -1,0 +1,11 @@
+{
+  "name": "ledger-lab-kcmd",
+  "private": true,
+  "description": "Google's kcmd, pinned for `semantics/catalog.py`.",
+  "dependencies": {
+    "@google-cloud/kcmd": "0.2.6"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

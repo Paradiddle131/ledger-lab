@@ -4,11 +4,14 @@ title: How much did Chicago pay beyond the award on its fixed-award contracts, b
 runtime: duckdb
 attester:
   resource: /references/attester.md
-x-ledger-lab-metric: paid_over_award
-x-ledger-lab-version: 1
-x-ledger-lab-owner: payables-clerk
 x-ledger-lab-group-by:
 - contract__break_class
+extra:
+  resource:
+    labels:
+      metric: paid_over_award
+      version: "1"
+      owner: payables-clerk
 ---
 
 Answers [`paid_over_award`](/metrics/paid-over-award.md) as MetricFlow does, over the local build.

@@ -76,7 +76,7 @@ personas:
   - id: metric-owner
     name: Metric owner
     kind: human
-    duties: Defines and versions the governed metrics, in `semantics/` and the catalog glossary.
+    duties: Defines and versions the governed metrics, in `semantics/` and the catalog context set.
   - id: agent-operator
     name: Agent operator
     kind: human

@@ -8,7 +8,7 @@ accounts:
     kind: automation
     declared: data.google_service_account.agent
     duties: The sessions' credential; builds the warehouse models, lands the verified files and acts as any persona in the tests.
-    reach: The largest concentration of access in the lab; its declared builder role reads and replaces every table of every warehouse dataset; it reads every tagged column in clear, writes the landing and eval runs buckets, only creates and reads in the audit heads bucket, writes the metric glossary without deleting, and can act as every persona, its own owner and every other owner among them, and as the publisher; by hand it holds no data role on the project and reads the billing export only through its cost view, and on the billing account it reads the budgets, spending, pricing, payment details and credits of every project the account bills, not the lab project's alone.
+    reach: The largest concentration of access in the lab; its declared builder role reads and replaces every table of every warehouse dataset; it reads every tagged column in clear, writes the landing and eval runs buckets, only creates and reads in the audit heads bucket, edits the catalog context set's entries without deleting the set and reads its push operations, and can act as every persona, its own owner and every other owner among them, and as the publisher; by hand it holds no data role on the project and reads the billing export only through its cost view, and on the billing account it reads the budgets, spending, pricing, payment details and credits of every project the account bills, not the lab project's alone.
     billing_account_roles_granted_by_hand:
       - roles/billing.viewer
     custom_roles_granted_by_hand:
@@ -40,7 +40,7 @@ accounts:
           - bigquery.tables.getData
     # Each limit is tested, except the last, which says what nothing limits.
     limits:
-      - Its declared rights reach only the warehouse datasets, the policy-tag taxonomy and its tags, the three buckets, the metric glossary and the persona accounts, never the project.
+      - Its declared rights reach only the warehouse datasets, the policy-tag taxonomy and its tags, the three buckets, the catalog context set and the persona accounts; on the project it reads Dataplex operations alone.
       - Its builder role sets no dataset or table access and deletes no dataset; setting a row access policy's grantees is its one access write.
       - It mints tokens on the persona accounts and the publisher only, so it acts as a persona or the publisher and as nobody else, and acting as one it holds that account's grants alone.
       - None of its declared roles holds a permission that moves a spend fence.
@@ -93,7 +93,7 @@ conflicts:
     not_checkable: No grant creates or pays a vendor. Vendors arrive with the landed public records, the approver's post grant only merges active vendors with bills, none a user or a company, and the payables clerk reads the payments its duty processes.
   - id: make-and-deploy-change
     duties: [make change, deploy change]
-    not_checkable: Metric definitions live in `semantics/` and the catalog glossary, so making a change and deploying it are merging it and applying platform/gcp, rights on the repository and the project that no catalogue records.
+    not_checkable: Metric definitions live in `semantics/` and the catalog context set, so making a change and deploying it are merging it and applying platform/gcp, rights on the repository and the project that no catalogue records.
   - id: administer-access-and-run-transactions
     duties: [administer access, run transactions]
     not_checkable: Drafting and posting entries are grants, but administering access is changing the catalogues and applying them, which no catalogue records; no persona holds it, and the agent account's row-policy grantees and its tokens for every persona are shown in its section instead.

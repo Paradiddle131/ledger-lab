@@ -10,6 +10,7 @@ import yaml
 from fences import CONFIG, GCP, blocks, declared, local, one, same_workflow, unquote, variable
 
 from access.row_policies import PUBLISHER
+from semantics import catalog
 
 REPO = GCP.parents[1]
 QUOTA = "google_service_usage_consumer_quota_override"
@@ -38,8 +39,7 @@ ALLOWED = {
     # The native agent's APIs bill per token after the free window; `agent/native.py` stops first.
     "google_project_service",
     # The catalog bills metadata only past 1 MiB a month.
-    "google_dataplex_glossary",
-    "google_dataplex_glossary_iam_member",
+    "google_dataplex_entry_group_iam_member",
 }
 ACCOUNT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 AGENT_MEMBER = "serviceAccount:${data.google_service_account.agent.email}"
@@ -259,16 +259,18 @@ def test_only_the_agent_mints_tokens_and_only_for_persona_accounts_and_the_publi
     assert [unquote(p) for p in minter["permissions"]] == ["iam.serviceAccounts.getAccessToken"]
 
 
-def test_no_project_level_role_reaches_anyone_but_the_kill_switch_and_the_query_roles() -> None:
-    members = [
-        unquote(body["member"])
+def test_project_level_roles_reach_the_kill_switch_and_the_agent_only_to_read_operations() -> None:
+    members = {
+        (unquote(body["role"]), unquote(body["member"]))
         for (rtype, name), body in blocks("resource").items()
         if rtype == "google_project_iam_member"
         and name
         not in {"persona_runs_queries", "publisher_runs_queries", "persona_asks_native_agent"}
-    ]
-    assert members, "the kill switch's roles are project-level"
-    assert set(members) == {"serviceAccount:${google_service_account.kill_switch.email}"}
+    }
+    kill_switch = "serviceAccount:${google_service_account.kill_switch.email}"
+    reader = "${google_project_iam_custom_role.catalog_operation_reader.name}"
+    assert {m for _, m in members} == {kill_switch, AGENT_MEMBER}
+    assert {r for r, m in members if m == AGENT_MEMBER} == {reader}
 
 
 USER = "roles/storage.objectUser"
@@ -343,19 +345,18 @@ def test_the_heads_grants_hold_no_right_to_overwrite_or_delete() -> None:
         assert not {"storage.objects.delete", "storage.objects.update"} & set(recorded[role])
 
 
-def test_the_glossary_role_holds_only_the_term_calls_and_is_granted_on_the_glossary_alone() -> None:
-    role = blocks("resource")[("google_project_iam_custom_role", "glossary_publisher")]
-    permissions = {unquote(p) for p in role["permissions"]}
-    # One permission per call `semantics/catalog.py` makes: list, create and patch terms.
-    assert permissions == {
-        "dataplex.glossaryTerms.list",
-        "dataplex.glossaryTerms.create",
-        "dataplex.glossaryTerms.update",
-    }
-    grants = [b for (t, _), b in blocks("resource").items() if t.startswith("google_dataplex_")]
-    (grant,) = [g for g in grants if "member" in g]
-    assert grant["glossary_id"] == "${google_dataplex_glossary.metrics.glossary_id}"
+def test_the_agent_edits_the_context_set_alone_and_holds_no_iam_write_or_group_delete() -> None:
+    (grant,) = [b for (t, _), b in blocks("resource").items() if t.startswith("google_dataplex_")]
+    reader = blocks("resource")[("google_project_iam_custom_role", "catalog_operation_reader")]
+    assert [unquote(p) for p in reader["permissions"]] == ["dataplex.operations.get"]
+    assert unquote(grant["entry_group_id"]) == catalog.CONTEXT_SET
+    assert grant["location"] == "${var.region}"
     assert unquote(grant["member"]) == AGENT_MEMBER
+    role = unquote(grant["role"])
+    recorded = json.loads((REPO / "tests/platform/predefined_roles.json").read_text())["roles"]
+    assert recorded[role], role
+    assert not {p for p in recorded[role] if p.endswith("setIamPolicy")}
+    assert "dataplex.entryGroups.delete" not in recorded[role]
 
 
 def test_a_deployed_workflow_matches_on_its_steps_not_its_comments_or_layout() -> None:
