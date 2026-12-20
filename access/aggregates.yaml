@@ -1,7 +1,7 @@
 # Aggregate tables a persona with an `aggregate` grant reads instead of rows, each at one grain.
 # Shape: access/aggregates.schema.json.
 
-# A table names its source, grouping, sums and units (always payees); `max` takes a per-row payee count.
+# A table names its source, grouping, sums and units (payees or employees); `max` takes a per-row payee count.
 # `entity_rows: true` keeps each entity apart. No table groups by or sums a tagged column.
 
 # A table of all-entity figures needs `minimum_entities` entities behind each group, else a persona
@@ -49,3 +49,15 @@ products:
         entity_group_by: [entity_id, basis, currency]
         entity_sum: [amount]
         units: {name: payees, max: payees}
+  # Read across pay periods, a group whose headcount moves by one gives away that person's pay.
+  # `one_count_over: payroll_period` shows each series only at its most frequent headcount.
+  payroll:
+    entity_rows: true
+    tables:
+      - name: payroll_by_period
+        from: payroll
+        group_by: [currency, fiscal_year, payroll_period, department_code, title_code, pay_element]
+        sum: [amount]
+        entity_group_by: [entity_id]
+        units: {name: employees, count_distinct: employee_key}
+        one_count_over: payroll_period

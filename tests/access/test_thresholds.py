@@ -204,12 +204,7 @@ def test_a_max_table_is_grouped_at_its_grain_with_the_minimum_in_a_having(
 def test_a_new_minimum_moves_every_view(access: dict[str, Any], aggregates: dict[str, Any]) -> None:
     changed = {**aggregates, "minimum_group": 25}
     for statement in plan(access, changed, PROJECT):
-        assert statement.endswith(
-            (
-                "having count(distinct source.vendor_name) >= 25",
-                "having max(source.payees) >= 25",
-            )
-        )
+        assert re.search(r" having (count\(distinct |max\()source\.[a-z_]+\) >= 25\b", statement)
 
 
 def test_readers_of_different_entities_are_refused(
@@ -237,7 +232,10 @@ def test_a_product_with_no_aggregate_reader_gets_no_view(
 ) -> None:
     none = copy.deepcopy(access)
     none["grants"] = [g for g in none["grants"] if g["product"] != "group-totals"]
-    assert {v.dataset for v in views(none, aggregates)} == {"payments_aggregates"}
+    assert {v.dataset for v in views(none, aggregates)} == {
+        "payments_aggregates",
+        "payroll_aggregates",
+    }
 
 
 def test_a_name_outside_its_shape_is_refused(
