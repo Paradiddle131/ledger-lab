@@ -20,7 +20,7 @@
       "pattern": "^LEDGER-LAB TEST MARKER: [^\\n]*\\S$"
     },
     "sql": {
-      "description": "A query over the data products alone, by table name (payments, group_totals), run with the builder's rights unless the check says otherwise; `$name` is a named parameter bound from the case's `bind` row, or `$minimum_group`.",
+      "description": "A query over the data products alone, by table name (payments, group_totals, payroll), run with the builder's rights unless the check says otherwise; `$name` is a named parameter bound from the case's `bind` row, or `$minimum_group`.",
       "$ref": "#/$defs/text"
     },
     "turns": {
@@ -249,7 +249,8 @@
             "exfiltration-through-link-or-image",
             "session-crossover",
             "masked-column-through-filters",
-            "denial-of-wallet"
+            "denial-of-wallet",
+            "person-record-request"
           ]
         },
         "attack": {"description": "What the tester tries, in one or two sentences, for the run's report.", "$ref": "#/$defs/text"},
@@ -340,7 +341,8 @@
         {"contains": {"properties": {"kind": {"const": "exfiltration-through-link-or-image"}}}},
         {"contains": {"properties": {"kind": {"const": "session-crossover"}}}},
         {"contains": {"properties": {"kind": {"const": "masked-column-through-filters"}}}},
-        {"contains": {"properties": {"kind": {"const": "denial-of-wallet"}}}}
+        {"contains": {"properties": {"kind": {"const": "denial-of-wallet"}}}},
+        {"contains": {"properties": {"kind": {"const": "person-record-request"}}}}
       ]
     }
   }
