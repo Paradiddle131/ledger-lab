@@ -1,8 +1,8 @@
 """An opt-in judge of a run's golden turns: figures by code, query choice by a decision model.
 
-`python -m agent.evals.judge <run> [--limit N]` asks `LEDGER_LAB_JUDGE_MODEL` (Liquid d1.3 by
-default) on OpenRouter's decisions API once a shown turn, and prints agreement with the run's
-verdicts and what the pass cost. Any other model is held to a zero price cap.
+`python -m agent.evals.judge <run> [--limit N] [--json]` asks `LEDGER_LAB_JUDGE_MODEL` (Liquid
+d1.3 by default) on OpenRouter's decisions API once a shown turn and prints agreement and cost;
+`--json` prints them as one object. Any other model is held to a zero price cap.
 """
 
 import argparse
@@ -193,6 +193,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m agent.evals.judge", description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     model = os.environ.get(MODEL_VARIABLE) or DEFAULT_MODEL
     key = os.environ.get(hosted.KEY_VARIABLE)
@@ -200,6 +201,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         rows, stopped = judge(args.run, client, model, args.limit)
     asked = len(rows) + bool(stopped)
     spent = sum(r.cost for r in rows)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "model": model,
+                    "shown": len(rows),
+                    "requests": asked,
+                    "cost_usd": round(spent, 6),
+                    "query_disagreements": sum(r.said_right != r.query_right for r in rows),
+                    "figure_disagreements": sum(not r.faithful for r in rows),
+                    "stopped": stopped,
+                }
+            )
+        )
+        return 1 if stopped else 0
     print(f"{model} on {len(rows)} shown golden turns ({asked} decisions requests, ${spent:.6f})")
     print("right query, by the model:", agreement([(r.query_right, r.said_right) for r in rows]))
     # A shown reply passed the integrity rule, so each label is yes.

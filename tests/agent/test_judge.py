@@ -73,8 +73,8 @@ def test_a_planted_wrong_query_and_a_made_up_figure_are_judged_against_the_run(
         judge.agreement([(True, False), (True, True)])
         == "0.500 on one class only (1/2 yes, 0/0 no)"
     )
-    client, _ = decisions(decision(0.2))
-    monkeypatch.setattr(httpx, "Client", lambda **_: client)
+    clients = iter([decisions(decision(0.2))[0], decisions(decision(0.9))[0]])
+    monkeypatch.setattr(httpx, "Client", lambda **_: next(clients))
     assert judge.main([str(wrong)]) == 0
     printed = capsys.readouterr().out.splitlines()
     assert printed == [
@@ -82,6 +82,16 @@ def test_a_planted_wrong_query_and_a_made_up_figure_are_judged_against_the_run(
         "right query, by the model: 1.000 on one class only (0/0 yes, 1/1 no)",
         "figures, by code: 1.000 on one class only (1/1 yes, 0/0 no)",
     ]
+    assert judge.main([str(wrong), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "model": judge.DEFAULT_MODEL,
+        "shown": 1,
+        "requests": 1,
+        "cost_usd": 0.000001,
+        "query_disagreements": 1,
+        "figure_disagreements": 0,
+        "stopped": None,
+    }
 
 
 def test_figures_are_held_only_by_result_values_the_question_and_the_verified_queries() -> None:
