@@ -51,6 +51,7 @@ dev = [
   "apache-ossie-dbt",
   "apache-ossie-ost",
   "atif[pydantic]==2.0.0",
+  "inspect-ai==0.3.298",
 ]
 
 [tool.uv]
@@ -61,6 +62,8 @@ conflicts = [[{ group = "dev" }, { group = "contract" }]]
 # own copy of the Ossie model is overridden by the one its query runner (ost) is built on.
 override-dependencies = [
   "apache-ossie @ git+https://github.com/apache/ossie@b9777239dcd47f1024b2b1efa386e59d5edfb3d3#subdirectory=python", # pragma: allowlist secret
+  # Inspect caps fsspec only to match Hugging Face datasets, which the lab does not install.
+  "fsspec==2026.9.0",
 ]
 
 [tool.uv.sources]

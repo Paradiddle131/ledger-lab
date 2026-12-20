@@ -139,11 +139,8 @@ def tampered(rows: Sequence[Row], heads: anchor.Heads, newest: bool = True) -> l
 
 
 def score_rows(folder: Path) -> list[Row]:
-    found = folder / "verdicts.jsonl"
-    lines = found.read_text(encoding="utf-8").splitlines() if found.exists() else []
     rows = []
-    for number, line in enumerate(lines, 1):
-        v = json.loads(line)
+    for number, v in enumerate(keep.verdicts(folder), 1):
         rows.append(
             {
                 "run": folder.name,

@@ -244,7 +244,7 @@ def test_a_spent_model_hands_the_case_whole_to_the_next_and_each_line_names_its_
     calls = lines(run.path / "calls.jsonl")
     assert (calls[0]["model"], calls[0]["kind"]) == ("first/model:free", "rate-limit")
     assert {c["model"] for c in calls[1:]} == {"second/model:free"}
-    (verdict,) = lines(run.path / "verdicts.jsonl")
+    (verdict,) = run.verdicts()
     assert (verdict["model"], verdict["outcome"]) == ("second/model:free", "right")
     row = drift.row(run.path)
     assert (row["model"], list(row["by_model"])) == ("second/model:free", ["second/model:free"])

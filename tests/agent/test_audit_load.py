@@ -12,7 +12,7 @@ import sqlglot
 
 from agent import anchor, audit_load
 from agent.audit import GENESIS, ChainBroken, canonical, read_log, record_digest
-from agent.evals import runs
+from agent.evals import keep, runs
 from ingest.load import LoadError
 from tests.agent.test_eval_runs import GOLDEN_CASE
 
@@ -83,7 +83,7 @@ def test_a_run_loads_one_row_per_record_and_verdict_and_no_kept_value(run: Path)
     tables = Tables()
     added = audit_load.load([run], tables)
     assert added[audit_load.RECORDS] == runs.verified_logs(run / "audit") == 2
-    verdicts = (run / "verdicts.jsonl").read_text().splitlines()
+    verdicts = keep.verdicts(run)
     assert added[audit_load.SCORES] == len(verdicts) == 2
     assert leaked(run, tables.rows) == []
 

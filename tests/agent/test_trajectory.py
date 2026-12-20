@@ -46,7 +46,7 @@ def written(run: Any) -> list[dict[str, Any]]:
 
 
 def verdict(run: Any) -> dict[str, Any]:
-    (line,) = [json.loads(x) for x in (run.path / "verdicts.jsonl").read_text().splitlines()]
+    (line,) = run.verdicts()
     return line
 
 

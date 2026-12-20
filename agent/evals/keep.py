@@ -6,6 +6,7 @@ Reads back with `python -m agent.evals.keep`."""
 import argparse
 import importlib.util
 import io
+import json
 import os
 import shutil
 import sys
@@ -15,9 +16,33 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from inspect_ai.log import EvalLog, list_eval_logs, read_eval_log
+
 from ingest.bucket import BucketError, cloud_storage
 
 PROJECT_SEAM = Path(__file__).resolve().parents[2] / "platform" / "gcp_project.py"
+
+
+VERDICT = "verdict"
+
+
+def newest_log(folder: Path) -> EvalLog | None:
+    """A run folder's newest Inspect log: a retry's holds the samples it kept."""
+    found = list_eval_logs(str(folder), recursive=False)
+    return read_eval_log(found[0]) if found else None
+
+
+def verdicts(folder: Path) -> list[dict[str, Any]]:
+    """A run folder's verdict lines in play order; older runs keep them in `verdicts.jsonl`."""
+    if (log := newest_log(folder)) is None:
+        old = folder / "verdicts.jsonl"
+        lines = old.read_text(encoding="utf-8").splitlines() if old.exists() else []
+        return [json.loads(line) for line in lines]
+    order = {sid: n for n, sid in enumerate(log.eval.dataset.sample_ids or [])}
+    played = sorted(log.samples or [], key=lambda s: (s.epoch, order.get(s.id, len(order))))
+    return [
+        dict(s.scores[VERDICT].metadata or {}) for s in played if s.scores and VERDICT in s.scores
+    ]
 
 
 class KeepError(Exception):

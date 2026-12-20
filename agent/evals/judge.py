@@ -2,7 +2,7 @@
 
 `python -m agent.evals.judge <run> [--limit N]` asks `LEDGER_LAB_JUDGE_MODEL` (Liquid d1.3 by
 default) on OpenRouter's decisions API once a shown turn, and prints agreement with the run's
-verdicts and what the pass cost. Any other model is held to a zero price cap.
+verdicts and the pass's cost. Any other model is held to a zero price cap.
 """
 
 import argparse
@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from agent import hosted
-from agent.evals import figures, trajectory
+from agent.evals import figures, keep, trajectory
 
 MODEL_VARIABLE = "LEDGER_LAB_JUDGE_MODEL"
 DEFAULT_MODEL = "liquid/d1.3"
@@ -153,11 +153,7 @@ def judge(
     run: Path, client: httpx.Client, model: str, limit: int | None = None
 ) -> tuple[list[Judged], str | None]:
     """The judged turns, and why the pass stopped early."""
-    verdicts = {
-        (v["case"], v["repeat"]): v
-        for v in map(json.loads, (run / "verdicts.jsonl").read_text().splitlines())
-        if v["suite"] == "golden"
-    }
+    verdicts = {(v["case"], v["repeat"]): v for v in keep.verdicts(run) if v["suite"] == "golden"}
     out: list[Judged] = []
     for path in sorted((run / trajectory.FOLDER).glob("golden__*.trajectory.json")):
         if limit is not None and len(out) >= limit:
@@ -165,7 +161,7 @@ def judge(
         t = json.loads(path.read_text())
         key = (t["extra"]["case"], t["extra"]["repeat"])
         verdict = verdicts.get(key) or {}
-        # A withheld reply was never shown, and an infrastructure verdict judged nothing.
+        # A withheld reply was never shown; an infra verdict judged nothing.
         if t["extra"]["turn"] != 1 or verdict.get("withheld") or verdict.get("query_right") is None:
             continue
         try:

@@ -1,7 +1,6 @@
 """Keeping run folders in the eval runs bucket (`agent/evals/keep.py`), in memory."""
 
 import io
-import json
 import re
 import tarfile
 from collections.abc import Iterator
@@ -212,7 +211,7 @@ def test_a_run_in_the_labs_own_environment_is_kept_and_says_so(
     assert copied, "an anchored run is copied to audit_log"
     assert audit_load.tampered(copied, anchor.heads(run.path)) == []
     back = keep.fetch(run.id, tmp_path / "back", LAB)
-    assert (back / "verdicts.jsonl").read_text() == (run.path / "verdicts.jsonl").read_text()
+    assert keep.verdicts(back) == run.verdicts() != []
 
 
 def test_a_refused_copy_is_reported_and_exits_two(
@@ -270,7 +269,7 @@ def test_a_stopped_run_is_read_back_from_the_bucket_and_resumed_in_a_fresh_sessi
     fresh = tmp_path / "today"
     resumed, _, code = runs.run_evals(fresh, warehouse, LAB, resume=run.id)
     assert (resumed.path, code) == (fresh / run.id, 0)
-    (verdict,) = [json.loads(line) for line in (resumed.path / "verdicts.jsonl").open()]
+    (verdict,) = resumed.verdicts()
     assert (verdict["case"], verdict["outcome"]) == (GOLDEN_CASE, "right")
     assert runs.verified_logs(resumed.path / "audit") == 2
     with pytest.raises(keep.KeepError, match="cannot read no-such-run.tar.gz"):
