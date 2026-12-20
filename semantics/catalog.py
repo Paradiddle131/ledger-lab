@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,9 @@ esac
 """
 # gcloud and API errors name the account's email and the project's number.
 HIDDEN = re.compile(r"[\w.+-]+(@|%40)[\w-]+(\.[\w-]+)+|\d{6,}")
+# A pull reads every entry's links at once and can pass Dataplex's per-minute read quota.
+RATE_LIMITED = "(status 429)"
+BACKOFF = (30, 60)
 Record = dict[str, Any]
 
 
@@ -71,22 +75,29 @@ def kcmd(args: Sequence[str], workspace: Path, project: str, step: str) -> str:
         "NODE_USE_ENV_PROXY": "1",
         "NODE_NO_WARNINGS": "1",
     }
-    try:
-        done = subprocess.run(  # noqa: S603
-            [str(KCMD), *args],
-            cwd=workspace,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=600,
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise CatalogError(f"{step}: {type(error).__name__}") from None
-    out = HIDDEN.sub("<hidden>", done.stdout + done.stderr).replace(project, "<project>")
-    if done.returncode != 0:
-        raise CatalogError(f"{step} failed:\n{out.strip()}")
-    return out
+    for wait in (*BACKOFF, None):
+        try:
+            done = subprocess.run(  # noqa: S603
+                [str(KCMD), *args],
+                cwd=workspace,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=600,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise CatalogError(f"{step}: {type(error).__name__}") from None
+        out = HIDDEN.sub("<hidden>", done.stdout + done.stderr).replace(project, "<project>")
+        if done.returncode == 0:
+            return out
+        if wait is None or RATE_LIMITED not in out:
+            raise CatalogError(f"{step} failed:\n{out.strip()}")
+        time.sleep(wait)
+        if args[0] == "init":
+            for left in workspace.iterdir():
+                shutil.rmtree(left) if left.is_dir() else left.unlink()
+    raise AssertionError("unreachable")
 
 
 def pulled(project: str, scratch: Path) -> Path:

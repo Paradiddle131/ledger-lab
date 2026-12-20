@@ -118,6 +118,34 @@ def test_kcmd_gets_the_labs_project_region_and_token_and_a_failure_hides_who_and
     ]
 
 
+def test_a_rate_limited_pull_starts_again_from_an_empty_workspace_and_then_gives_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tries = tmp_path / "tries"
+    fake = tmp_path / "kcmd"
+    # Leaves a half pull behind; a non-empty workspace means it was not cleared.
+    fake.write_text(
+        '#!/bin/sh\necho try >> "$TRIES"\n[ -z "$(ls)" ] || exit 9\ntouch half\n'
+        '[ "$(wc -l < "$TRIES")" -ge "$PASS_ON" ] && exit 0\n'
+        "echo 'Error: failed to read entry links (status 429)' >&2; exit 1\n"
+    )
+    fake.chmod(0o700)
+    monkeypatch.setattr(catalog, "KCMD", fake)
+    monkeypatch.setattr(catalog, "BACKOFF", (0, 0))
+    monkeypatch.setenv("TRIES", str(tries))
+    monkeypatch.setenv("PASS_ON", "3")
+    (tmp_path / "workspace").mkdir()
+    catalog.kcmd(["init"], tmp_path / "workspace", "p", "pull")
+    assert tries.read_text().count("try") == 3
+    tries.unlink()
+    monkeypatch.setenv("PASS_ON", "4")
+    for left in (tmp_path / "workspace").iterdir():
+        left.unlink()
+    with pytest.raises(catalog.CatalogError, match="status 429"):
+        catalog.kcmd(["init"], tmp_path / "workspace", "p", "pull")
+    assert tries.read_text().count("try") == 3
+
+
 def test_an_empty_bundle_is_neither_pushed_nor_read_back_as_a_match(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
