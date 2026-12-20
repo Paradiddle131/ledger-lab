@@ -1,0 +1,33 @@
+{
+  "name": "appropriations-chicago",
+  "meta": {
+      "pinned": {
+          "rows": 3477,
+          "dollars": 18842061980,
+          "negative_lines": 10
+      },
+      "names": []
+  },
+  "expectations": [
+    {"type": "expect_table_columns_to_match_ordered_list", "kwargs": {"column_list": ["fund_type", "fund_code", "fund_description", "department_number", "department_description", "appropriation_authority", "appropriation_authority_description", "appropriation_account", "appropriation_account_description", "_ordinance_amount_", "dollars", "is_negative"]}, "notes": "Schema: every landed column in order, then the query's own; a landed column more or less breaks it."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "fund_type"}, "notes": "Every ordinance line has its fund_type."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "fund_code"}, "notes": "Every ordinance line has its fund_code."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "fund_description"}, "notes": "Every ordinance line has its fund_description."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "department_number"}, "notes": "Every ordinance line has its department_number."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "department_description"}, "notes": "Every ordinance line has its department_description."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "appropriation_authority"}, "notes": "Every ordinance line has its appropriation_authority."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "appropriation_authority_description"}, "notes": "Every ordinance line has its appropriation_authority_description."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "appropriation_account"}, "notes": "Every ordinance line has its appropriation_account."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "appropriation_account_description"}, "notes": "Every ordinance line has its appropriation_account_description."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "_ordinance_amount_"}, "notes": "Every ordinance line has its _ordinance_amount_."},
+    {"type": "expect_compound_columns_to_be_unique", "kwargs": {"column_list": ["fund_code", "department_number", "appropriation_authority", "appropriation_account"]}, "notes": "Key: one line per fund, department, authority and account."},
+    {"type": "expect_column_values_to_be_in_set", "kwargs": {"column": "fund_type", "value_set": ["CDBG", "GRANTS", "LOCAL"]}, "notes": "The ordinance's three kinds of fund."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "fund_code", "regex": "^\\w{4}$"}, "notes": "A fund code, as the payroll's without its letter."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "department_number", "regex": "^\\d{1,2}$"}, "notes": "A department number, as the payroll's without its letter."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "appropriation_account", "regex": "^\\w{4}$"}, "notes": "An account code, as the payroll's without its letter."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "_ordinance_amount_", "regex": "^-?\\d+$"}, "notes": "Whole dollars with their sign."},
+    {"type": "expect_table_row_count_to_equal", "kwargs": {"value": {"$PARAMETER": "rows"}}, "notes": "Pinned: every line the pin serves."},
+    {"type": "expect_column_sum_to_be_between", "kwargs": {"column": "dollars", "min_value": {"$PARAMETER": "dollars"}, "max_value": {"$PARAMETER": "dollars"}}, "notes": "Pinned: the ordinance's total dollars."},
+    {"type": "expect_column_sum_to_be_between", "kwargs": {"column": "is_negative", "min_value": {"$PARAMETER": "negative_lines"}, "max_value": {"$PARAMETER": "negative_lines"}}, "notes": "Pinned mess: some lines take money off (turnover and reserves)."}
+  ]
+}

@@ -25,6 +25,10 @@ sources:
         identifier: sec_annual_filings
       - name: sec-revenue-frames
         identifier: sec_revenue_frames
+      - name: payroll-chicago
+        identifier: payroll_chicago
+      - name: appropriations-chicago
+        identifier: appropriations_chicago
 
 seeds:
   - name: vendor_contracts_sample

@@ -296,7 +296,7 @@ def test_the_matrix_agrees_with_the_bigquery_grants_as_the_access_rules_tests_de
         (p, d, DATASET_ROLES["read"]) for p, d in expected_purpose_grants()
     }
     routes = purpose_routes(purposes, table_products())
-    assert set(routes) == {"payments", "ledger", "group-totals"}
+    assert set(routes) == {"payments", "ledger", "payroll", "group-totals"}
     assert bigquery_contradictions(visibility, grants, readers, routes) == []
 
 

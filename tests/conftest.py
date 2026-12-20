@@ -16,7 +16,7 @@ import pytest
 import yaml
 from jsonschema import Draft202012Validator
 
-from access.bigquery import PersonaQueryError, PersonaSession, chain, mint
+from access.bigquery import MAX_BYTES_BILLED, PersonaQueryError, PersonaSession, chain, mint
 from access.compile import open_persona
 from access.identities import identity
 from agent.ask import Audit
@@ -217,7 +217,7 @@ __all__ = ["SAMPLED_SOURCES", "git_out"]
 @pytest.fixture
 def as_persona_on_bigquery(
     access: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> Iterator[Callable[[str], PersonaSession]]:
+) -> Iterator[Callable[..., PersonaSession]]:
     """BigQuery mode of `as_persona` (`access/bigquery.py`); its token stays in memory."""
     # Imported here: platform/ is on pytest's path only in this process.
     from gcp_project import lab_project
@@ -226,10 +226,13 @@ def as_persona_on_bigquery(
         project = lab_project()
         with httpx.Client(timeout=60) as client:
 
-            def act(persona: str) -> PersonaSession:
+            def act(persona: str, max_bytes_billed: int = MAX_BYTES_BILLED) -> PersonaSession:
                 account = identity(access, persona).service_account(project)
                 return PersonaSession(
-                    project, mint(chain(account, project, os.environ), client), client
+                    project,
+                    mint(chain(account, project, os.environ), client),
+                    client,
+                    max_bytes_billed,
                 )
 
             yield act

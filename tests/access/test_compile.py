@@ -215,8 +215,9 @@ def test_a_tag_reader_change_changes_what_is_compiled_with_no_code_edit(
     persona = reader(columns, "individual-id", "clear")
     moved = copy.deepcopy(columns)
     for tag in moved["tags"]:
-        tag["clear"].remove(persona)
-        tag["masked"].append(persona)
+        if persona in tag["clear"]:
+            tag["clear"].remove(persona)
+            tag["masked"].append(persona)
 
     def rules(doc: Doc) -> dict[str, str]:
         (rows,) = [
@@ -941,6 +942,8 @@ LANDED_SOURCES = (
     "uk-transport-spend",
     "ecb-rates",
     "nl-government-budget",
+    "payroll-chicago",
+    "appropriations-chicago",
 )
 
 

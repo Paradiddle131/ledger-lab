@@ -237,6 +237,7 @@ def test_a_purpose_persona_reaches_its_purposes_views_and_no_product_dataset_wit
     assert tabled == {
         "warehouse dataset payments",
         "warehouse dataset ledger",
+        "warehouse dataset payroll",
         "warehouse dataset group_totals",
     }
 
@@ -248,6 +249,7 @@ def test_the_publisher_writes_the_governed_copies_reads_the_marts_and_acts_as_no
     assert {k for k, source in roles(section).items() if source == "declared"} == {
         ("Publishes the governed copies (custom role)", "warehouse dataset payments"),
         ("Publishes the governed copies (custom role)", "warehouse dataset ledger"),
+        ("Publishes the governed copies (custom role)", "warehouse dataset payroll"),
         ("Runs BigQuery queries (custom role)", "the lab project"),
         ("roles/bigquery.dataViewer", "warehouse dataset intermediate"),
     }

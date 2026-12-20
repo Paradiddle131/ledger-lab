@@ -14,7 +14,7 @@ import httpx
 from access import purpose_views, thresholds
 from access.bigquery import PersonaQueryError, PersonaSession, chain, mint, service_account
 from access.purpose_views import same_query
-from access.row_policies import ENTITY, PUBLISHER, clear_readers, path
+from access.row_policies import ENTITY, MAX_BYTES_BILLED, PUBLISHER, clear_readers, path
 from tests.access.test_visibility import Catalogues, Row, mask
 
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -251,7 +251,7 @@ class BigQueryEngine:
 
     catalogues: Catalogues
     project: str
-    session: Callable[[str], PersonaSession]
+    session: Callable[[str, int], PersonaSession]
     fixed: str | None = FIXED
     opened: dict[str, PersonaSession] = field(default_factory=dict)
     sources: dict[str, BigQueryReader] = field(default_factory=dict)
@@ -273,10 +273,11 @@ class BigQueryEngine:
                 self.client = self.client or httpx.Client(timeout=60)
                 accounts = chain(service_account(PUBLISHER, self.project), self.project, os.environ)
                 self.opened[persona] = PersonaSession(
-                    self.project, mint(accounts, self.client), self.client
+                    self.project, mint(accounts, self.client), self.client, MAX_BYTES_BILLED
                 )
             else:
-                self.opened[persona] = self.session(persona)
+                # The matrix reads whole tagged columns, past the agent's cap on payroll's.
+                self.opened[persona] = self.session(persona, MAX_BYTES_BILLED)
         return self.opened[persona]
 
     def close(self) -> None:
