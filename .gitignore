@@ -67,3 +67,6 @@ logs/
 # The access review's signing key and its records file never enter the tree.
 *.pem
 access-reviews.jsonl
+
+# Local code graph index (spannercg)
+.spannercg/
