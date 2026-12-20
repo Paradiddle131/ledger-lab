@@ -86,9 +86,10 @@ jobs:
           cat tests-*/shard.txt | sort | cmp - <(sort tests-0/all.txt)
           echo "check: $(wc -l < tests-0/all.txt) tests ran once each, and every other gate passed"
   # Posts the run's report on the PR. It holds the PR write grant, so it runs no code from the checkout.
+  # Dependabot's runs get a read-only token, so its PRs go without.
   report:
     needs: [gates, test, check]
-    if: always() && github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

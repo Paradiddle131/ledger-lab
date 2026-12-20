@@ -1,5 +1,5 @@
-"""CI holds no GCP credential or lab project, runs every gate of `make check` on every pull request,
-and only the release workflow, on main, may sign."""
+"""CI holds no GCP credential or lab project and runs every gate of `make check` on every pull
+request; only a job that runs nothing checked out may write, and only the release job may sign."""
 
 import re
 from pathlib import Path
@@ -15,11 +15,15 @@ REFUSED = re.compile(
     rf"{VARIABLE}|\b{FOREIGN}\b|GOOGLE_\w+|CLOUDSDK_\w+|\b(?:secrets|vars)\s*[.\[]"
     r"|google-github-actions/|googleapis|id-token|ACTIONS_ID_TOKEN|pull_request_target|workflow_run"
 )
-READ_ONLY = ({"contents": "read"}, {})
 SIGNS = {"contents": "read", "id-token": "write", "attestations": "write"}
 SIGNER = ("actions/download-artifact@", "actions/attest@")
 GRANT = re.compile(r"^ +id-token: write$", re.MULTILINE)
-REPORTS = {"contents": "read", "actions": "read", "pull-requests": "write"}
+READ_ONLY = ({}, {"contents": "read"}, {"contents": "read", "issues": "read"})
+READERS = ("actions/checkout@", "actions/download-artifact@")
+WRITES = (
+    ({"contents": "read", "actions": "read", "pull-requests": "write"}, READERS),
+    ({"issues": "write"}, ("actions/download-artifact@",)),
+)
 OUTSIDE = re.compile(r"(git clone|gh |python3 \.\./loadout/)(?:[^;&|`$\n]|\$\{\{[^}]*\}\})*")
 
 
@@ -27,14 +31,11 @@ def signer_only(job: dict) -> bool:
     return all(set(s) <= {"uses", "with"} and s["uses"].startswith(SIGNER) for s in job["steps"])
 
 
-def runs_nothing_checked_out(job: dict) -> bool:
+def runs_nothing_checked_out(job: dict, readers: tuple[str, ...]) -> bool:
     return all(
-        OUTSIDE.fullmatch(s["run"].strip()) if "run" in s else s["uses"].startswith(READERS)
+        OUTSIDE.fullmatch(s["run"].strip()) if "run" in s else s["uses"].startswith(readers)
         for s in job["steps"]
     )
-
-
-READERS = ("actions/checkout@", "actions/download-artifact@")
 
 
 def findings(text: str, signs: bool = False) -> list[str]:
@@ -46,7 +47,7 @@ def findings(text: str, signs: bool = False) -> list[str]:
         found.append(f"top-level permissions are {workflow.get('permissions')!r}, not read-only")
     for name, job in (workflow.get("jobs") or {}).items():
         grant = job.get("permissions", {})
-        if grant == REPORTS and runs_nothing_checked_out(job):
+        if any(grant == g and runs_nothing_checked_out(job, r) for g, r in WRITES):
             continue
         if grant not in READ_ONLY and not (signs and grant == SIGNS and signer_only(job)):
             found.append(f"job {name} widens permissions to {grant!r}")
@@ -80,6 +81,18 @@ def test_every_gate_of_make_check_runs_on_every_pull_request_and_on_main() -> No
     if 'platform/gcp_project.py)" = elsewhere' in runs and "pytest -n auto" in runs:
         ran.add("test")
     assert gates <= ran, f"no job runs {sorted(gates - ran)}"
+
+
+def test_dependabot_proposes_every_pinned_ecosystem_weekly_and_ci_skips_its_report() -> None:
+    config = yaml.safe_load((FOLDER.parent / "dependabot.yml").read_text())
+    ecosystems = {u["package-ecosystem"]: u for u in config["updates"]}
+    assert set(ecosystems) == {"uv", "github-actions", "opentofu"}
+    assert ecosystems["opentofu"]["directory"] == "/platform/gcp"
+    for update in ecosystems.values():
+        assert update["schedule"]["interval"] == "weekly"
+        assert update["cooldown"]["default-days"] == 7
+    report = yaml.safe_load((FOLDER / "check.yml").read_text())["jobs"]["report"]
+    assert "github.actor != 'dependabot[bot]'" in report["if"]
 
 
 SAFE = "permissions:\n  contents: read\njobs:\n  c:\n    steps:\n"
@@ -119,6 +132,21 @@ REPORTER = (
     "      - uses: actions/checkout@abc\n"
     "      - run: python3 ../loadout/skills/review/scripts/ci_report.py --pr 1\n"
 )
+
+
+POSTER = (
+    "permissions:\n  contents: read\njobs:\n  p:\n    permissions:\n      issues: write\n"
+    "    steps:\n      - uses: actions/download-artifact@abc\n"
+    "      - run: gh api repos/o/r/issues/${{ needs.read.outputs.issue }}/comments -F body=@d.md\n"
+)
+
+
+def test_only_a_job_that_runs_nothing_checked_out_may_write_on_an_issue() -> None:
+    assert findings(POSTER) == []
+    assert findings(POSTER.replace("issues: write", "contents: read\n      issues: read")) == []
+    assert findings(POSTER.replace("issues: write", "issues: read\n      actions: read")) != []
+    assert findings(POSTER + "      - uses: actions/checkout@abc\n") != []
+    assert findings(POSTER.replace("issues: write", "issues: write\n      contents: write")) != []
 
 
 def test_only_a_job_that_runs_nothing_checked_out_may_write_on_the_pr() -> None:
