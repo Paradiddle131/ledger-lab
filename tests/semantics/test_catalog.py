@@ -95,26 +95,36 @@ def test_kcmd_gets_the_labs_project_region_and_token_and_a_failure_hides_who_and
     fake.write_text(
         "#!/bin/sh\nfor q in 'config get-value project' 'config get-value compute/region' \\\n"
         "  'auth application-default print-access-token'; do gcloud -q $q; done\n"
+        'p="$CLOUDSDK_CORE_PROJECT"\n'
+        'echo "projects/$p/locations/us-central1/entryGroups/ledger-lab-okf (status 429)" >&2\n'
         "echo 'API not used in project 123456789012' >&2\n"
-        "echo 'denied for lab-agent@the-lab.iam.example' >&2\n"
-        "echo 'on serviceAccounts/lab-agent%40the-lab.iam.example' >&2\n"
+        'echo "denied for lab-agent@${p}.iam.gserviceaccount.com" >&2\n'
+        'echo "on serviceAccounts/lab-agent%40${p}.iam.gserviceaccount.com" >&2\n'
+        'echo "and ${p}@appspot.gserviceaccount.com" >&2\n'
         "exit 3\n"
     )
     for script in (gcloud, fake):
         script.chmod(0o700)
     monkeypatch.setattr(catalog, "KCMD", fake)
+    monkeypatch.setattr(catalog, "BACKOFF", (0, 0))
     monkeypatch.setenv("PATH", f"{gcloud.parent}{os.pathsep}{os.environ['PATH']}")
     (tmp_path / "workspace").mkdir()
     with pytest.raises(catalog.CatalogError) as failed:
-        catalog.kcmd(["pull"], tmp_path / "workspace", "the-lab-project", "pull")
-    assert str(failed.value).splitlines() == [
+        catalog.kcmd(["pull"], tmp_path / "workspace", "the-lab-482913", "pull")
+    error = str(failed.value)
+    assert "the-lab" not in error
+    assert "@" not in error and "%40" not in error
+    assert re.search(r"\d{6,}", error) is None
+    assert error.splitlines() == [
         "pull failed:",
-        "<project>",
+        "<hidden>",
         catalog.LOCATION,
         "[<hidden>]",
+        "projects/<hidden>/locations/us-central1/entryGroups/ledger-lab-okf (status 429)",
         "API not used in project <hidden>",
         "denied for <hidden>",
         "on serviceAccounts/<hidden>",
+        "and <hidden>",
     ]
 
 
@@ -154,6 +164,9 @@ def test_an_empty_bundle_is_neither_pushed_nor_read_back_as_a_match(
     monkeypatch.setattr(catalog, "pulled", lambda project, scratch: tmp_path / "workspace")
     assert catalog.check("p", tmp_path) == [f"{bundle.BUNDLE}: no concept to compare"]
     monkeypatch.setattr(catalog, "kcmd", lambda *a: pytest.fail("kcmd ran"))
+    with pytest.raises(catalog.CatalogError, match="holds no concept"):
+        catalog.publish("p", tmp_path)
+    (tmp_path / bundle.BUNDLE / "index.md").write_text("---\ntitle: Index only\n---\n")
     with pytest.raises(catalog.CatalogError, match="holds no concept"):
         catalog.publish("p", tmp_path)
 

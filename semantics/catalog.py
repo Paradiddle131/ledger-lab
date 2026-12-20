@@ -32,8 +32,8 @@ case "$*" in
   *) exec "$KCMD_GCLOUD" "$@" ;;
 esac
 """
-# gcloud and API errors name the account's email and the project's number.
-HIDDEN = re.compile(r"[\w.+-]+(@|%40)[\w-]+(\.[\w-]+)+|\d{6,}")
+# gcloud and API errors name the account's email, the project's id and its number.
+EMAIL = r"[\w.+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+"
 # A pull reads every entry's links at once and can pass Dataplex's per-minute read quota.
 RATE_LIMITED = "(status 429)"
 BACKOFF = (30, 60)
@@ -52,6 +52,11 @@ def lab_project(env: Mapping[str, str]) -> str | None:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.lab_project_or_none(env)
+
+
+def hidden(text: str, project: str) -> str:
+    """One pass over the raw text, an email tried first, so no rule meets another's leftovers."""
+    return re.sub(rf"{EMAIL}|{re.escape(project)}|\d{{6,}}", "<hidden>", text)
 
 
 def kcmd(args: Sequence[str], workspace: Path, project: str, step: str) -> str:
@@ -88,7 +93,7 @@ def kcmd(args: Sequence[str], workspace: Path, project: str, step: str) -> str:
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise CatalogError(f"{step}: {type(error).__name__}") from None
-        out = HIDDEN.sub("<hidden>", done.stdout + done.stderr).replace(project, "<project>")
+        out = hidden(done.stdout + done.stderr, project)
         if done.returncode == 0:
             return out
         if wait is None or RATE_LIMITED not in out:
@@ -155,7 +160,7 @@ def check(project: str, repo: Path = REPO) -> list[str]:
 
 
 def publish(project: str, repo: Path = REPO) -> str:
-    if not records(repo / bundle.BUNDLE, from_catalog=False):
+    if not records(repo / bundle.BUNDLE, from_catalog=False).keys() - {"agents"}:
         raise CatalogError(f"push: {bundle.BUNDLE} holds no concept, so nothing is pushed")
     with tempfile.TemporaryDirectory(prefix="catalog-") as scratch:
         workspace = pulled(project, Path(scratch))
