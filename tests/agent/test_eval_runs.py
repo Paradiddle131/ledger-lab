@@ -295,6 +295,29 @@ def test_a_run_played_before_the_inspect_task_is_not_resumed(
         runs.run_evals(tmp_path, warehouse, {}, resume=run.id)
 
 
+def test_a_dotenv_file_above_the_checkout_stops_the_run_before_it_starts(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkout = tmp_path / "above" / "checkout"
+    checkout.mkdir(parents=True)
+    (tmp_path / "above" / ".env").write_text("LEDGER_LAB_DOTENV_PROBE=loaded\n")
+    monkeypatch.setattr(runs, "REPO", checkout)
+    with pytest.raises(ValueError, match="would change the run's environment"):
+        runs.run_evals(tmp_path / "runs", warehouse, os.environ, GOLDEN_CASE)
+    assert "LEDGER_LAB_DOTENV_PROBE" not in os.environ and not (tmp_path / "runs").exists()
+
+
+def test_a_run_that_fails_on_anything_but_a_spent_quota_raises(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(item: runs.Item) -> None:
+        raise KeyError("boom")
+
+    monkeypatch.setattr(runs, "played", broken)
+    with pytest.raises(RuntimeError, match="ended error"):
+        runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE)
+
+
 def test_a_run_resumes_from_another_folder(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

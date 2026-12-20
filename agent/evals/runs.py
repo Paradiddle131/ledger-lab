@@ -578,6 +578,9 @@ def run_evals(
 
     With `bq`, golden runs on BigQuery and adversarial on `ground`."""
     global PLAY
+    # Inspect loads the first `.env` at or above the checkout into the run's environment.
+    if dotenv := next((d / ".env" for d in (REPO, *REPO.parents) if (d / ".env").exists()), None):
+        raise ValueError(f"{dotenv} would change the run's environment: move it")
     on = SAMPLE if bq is None else BIGQUERY
     if resume is None:
         if repeats < 1:

@@ -2,12 +2,10 @@
 
 from inspect_ai import Task, task
 from inspect_ai.dataset import Sample
-from inspect_ai.scorer import Score, Target, accuracy, scorer
+from inspect_ai.scorer import Score, Target, scorer
 from inspect_ai.solver import Generate, TaskState, solver
 
 from agent.evals import keep, runs
-
-NO_VERDICT = frozenset({"infra", "INFRA", "CANNOT_RUN"})
 
 
 @solver
@@ -20,13 +18,11 @@ def play_case():
     return solve
 
 
-@scorer(metrics=[accuracy()])
+@scorer(metrics=[])
 def verdict():
     async def scored(state: TaskState, target: Target) -> Score:
         line = state.store.get(keep.VERDICT)
-        if line["outcome"] in NO_VERDICT:
-            return Score.unscored(metadata=line)
-        return Score(value=1.0 if line["outcome"] in ("right", "PASS") else 0.0, metadata=line)
+        return Score(value=line["outcome"], metadata=line)
 
     return scored
 
