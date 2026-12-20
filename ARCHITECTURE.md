@@ -41,7 +41,7 @@ Reference data: ECB euro rates, the GLEIF register (organisations versus people)
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation names no approver) | session and audit log; PostgreSQL and the ERP (Odoo) in the stack; a free model drafts accruals |
-| `operations/` | release manifest and eval gate, drills, backup and restore, evidence pack, drift rows | data and a check; the stack |
+| `operations/` | release manifest and eval gate, drills, backup and restore, evidence pack, drift rows, stack digest | data and a check; the stack |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
 | `platform/` | GCP definitions (OpenTofu), container stack with its Airflow DAGs (`platform/dags/`), cost and project checks | GCP free tier; Docker |
 | `tests/` | pytest suites | the session |
@@ -49,12 +49,12 @@ Reference data: ECB euro rates, the GLEIF register (organisations versus people)
 ## Two engines, one model
 
 Every model runs on DuckDB in-process, so the platform builds with nothing to start.
-The same dbt project targets BigQuery when the session is the lab's own environment (`models/profiles.yml`).
+The same dbt project targets BigQuery in the lab's own environment (`models/profiles.yml`).
 `make warehouse-parity` compares the two builds and fails on a product dataset table its catalogue omits.
 
 ## Access
 
-Personas (`access/personas.yaml`) are the people and agents who use the data: entity accountants, a group controller, an auditor, an approver and others.
+Personas (`access/personas.yaml`) are the people and agents who use the data: entity accountants, a group controller, an auditor and an approver.
 Grants give each persona products, entities and purposes; policy tags guard personal columns, which masked readers read from a masked copy; aggregate grants allow only groups above a minimum size.
 On DuckDB, `access/compile.py` builds a database file per persona that holds only what it may read, and tests act as each persona against it.
 On BigQuery the same catalogues generate service accounts, row access policies, policy tags and views, declared in `platform/gcp/`.

@@ -1,5 +1,5 @@
-"""CI holds no GCP credential or lab project, runs every gate of `make check` on every pull request,
-and only the release workflow, on main, may sign."""
+"""CI holds no GCP credential or lab project and runs every gate of `make check` on every pull
+request; only a job that runs nothing checked out may write, and only the release job may sign."""
 
 import re
 from pathlib import Path
@@ -15,11 +15,10 @@ REFUSED = re.compile(
     rf"{VARIABLE}|\b{FOREIGN}\b|GOOGLE_\w+|CLOUDSDK_\w+|\b(?:secrets|vars)\s*[.\[]"
     r"|google-github-actions/|googleapis|id-token|ACTIONS_ID_TOKEN|pull_request_target|workflow_run"
 )
-READ_ONLY = ({"contents": "read"}, {})
 SIGNS = {"contents": "read", "id-token": "write", "attestations": "write"}
 SIGNER = ("actions/download-artifact@", "actions/attest@")
 GRANT = re.compile(r"^ +id-token: write$", re.MULTILINE)
-REPORTS = {"contents": "read", "actions": "read", "pull-requests": "write"}
+WRITES = ({"contents": "read", "actions": "read", "pull-requests": "write"}, {"issues": "write"})
 OUTSIDE = re.compile(r"(git clone|gh |python3 \.\./loadout/)(?:[^;&|`$\n]|\$\{\{[^}]*\}\})*")
 
 
@@ -37,18 +36,22 @@ def runs_nothing_checked_out(job: dict) -> bool:
 READERS = ("actions/checkout@", "actions/download-artifact@")
 
 
+def read_only(grant: object) -> bool:
+    return isinstance(grant, dict) and set(grant.values()) <= {"read"}
+
+
 def findings(text: str, signs: bool = False) -> list[str]:
     found = [
         f"names {m.group(0)!r}" for m in REFUSED.finditer(GRANT.sub("", text) if signs else text)
     ]
     workflow = yaml.safe_load(text) or {}
-    if workflow.get("permissions") not in READ_ONLY:
+    if not read_only(workflow.get("permissions")):
         found.append(f"top-level permissions are {workflow.get('permissions')!r}, not read-only")
     for name, job in (workflow.get("jobs") or {}).items():
         grant = job.get("permissions", {})
-        if grant == REPORTS and runs_nothing_checked_out(job):
+        if grant in WRITES and runs_nothing_checked_out(job):
             continue
-        if grant not in READ_ONLY and not (signs and grant == SIGNS and signer_only(job)):
+        if not read_only(grant) and not (signs and grant == SIGNS and signer_only(job)):
             found.append(f"job {name} widens permissions to {grant!r}")
     return found
 
@@ -119,6 +122,21 @@ REPORTER = (
     "      - uses: actions/checkout@abc\n"
     "      - run: python3 ../loadout/skills/review/scripts/ci_report.py --pr 1\n"
 )
+
+
+POSTER = (
+    "permissions:\n  contents: read\njobs:\n  p:\n    permissions:\n      issues: write\n"
+    "    steps:\n      - uses: actions/download-artifact@abc\n"
+    "      - run: gh api repos/o/r/issues/${{ needs.read.outputs.issue }}/comments -F body=@d.md\n"
+)
+
+
+def test_only_a_job_that_runs_nothing_checked_out_may_write_on_an_issue() -> None:
+    assert findings(POSTER) == []
+    assert findings(POSTER.replace("issues: write", "issues: read\n      actions: read")) == []
+    assert findings(POSTER + "      - run: python3 -I operations/digest.py\n") != []
+    assert findings(POSTER + "      - uses: actions/checkout@abc\n      - run: ./x.sh\n") != []
+    assert findings(POSTER.replace("issues: write", "issues: write\n      contents: write")) != []
 
 
 def test_only_a_job_that_runs_nothing_checked_out_may_write_on_the_pr() -> None:
