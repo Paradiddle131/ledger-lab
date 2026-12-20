@@ -94,6 +94,11 @@ def test_a_planted_wrong_query_and_a_made_up_figure_are_judged_against_the_run(
     }
 
 
+def test_a_folder_that_holds_no_run_is_refused_not_judged_as_empty(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        judge.main([str(tmp_path / "no-run"), "--json"])
+
+
 def test_figures_are_held_only_by_result_values_the_question_and_the_verified_queries() -> None:
     def steps(reply: str) -> list[dict[str, Any]]:
         result = (
