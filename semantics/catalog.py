@@ -32,7 +32,7 @@ case "$*" in
 esac
 """
 # gcloud and API errors name the account's email and the project's number.
-HIDDEN = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+|\d{6,}")
+HIDDEN = re.compile(r"[\w.+-]+(@|%40)[\w-]+(\.[\w-]+)+|\d{6,}")
 Record = dict[str, Any]
 
 
@@ -83,7 +83,7 @@ def kcmd(args: Sequence[str], workspace: Path, project: str, step: str) -> str:
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise CatalogError(f"{step}: {type(error).__name__}") from None
-    out = HIDDEN.sub("<hidden>", (done.stdout + done.stderr).replace(project, "<project>"))
+    out = HIDDEN.sub("<hidden>", done.stdout + done.stderr).replace(project, "<project>")
     if done.returncode != 0:
         raise CatalogError(f"{step} failed:\n{out.strip()}")
     return out
@@ -144,6 +144,8 @@ def check(project: str, repo: Path = REPO) -> list[str]:
 
 
 def publish(project: str, repo: Path = REPO) -> str:
+    if not records(repo / bundle.BUNDLE, from_catalog=False):
+        raise CatalogError(f"push: {bundle.BUNDLE} holds no concept, so nothing is pushed")
     with tempfile.TemporaryDirectory(prefix="catalog-") as scratch:
         workspace = pulled(project, Path(scratch))
         shutil.rmtree(workspace / "bundle")

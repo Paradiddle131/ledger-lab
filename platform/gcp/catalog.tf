@@ -22,7 +22,7 @@ resource "google_dataplex_entry_group_iam_member" "agent_edits_catalog" {
 resource "google_project_iam_custom_role" "catalog_operation_reader" {
   role_id     = "labCatalogOperationReader"
   title       = "Reads catalog operations"
-  description = "Lets a catalog push wait on its own operation, nothing else."
+  description = "Reads any Dataplex operation in the project by name, so a push can wait on its own."
   permissions = ["dataplex.operations.get"]
 }
 

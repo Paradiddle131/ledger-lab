@@ -259,21 +259,18 @@ def test_only_the_agent_mints_tokens_and_only_for_persona_accounts_and_the_publi
     assert [unquote(p) for p in minter["permissions"]] == ["iam.serviceAccounts.getAccessToken"]
 
 
-def test_no_project_level_role_reaches_anyone_but_the_kill_switch_and_the_query_roles() -> None:
-    members = [
-        unquote(body["member"])
+def test_project_level_roles_reach_the_kill_switch_and_the_agent_only_to_read_operations() -> None:
+    members = {
+        (unquote(body["role"]), unquote(body["member"]))
         for (rtype, name), body in blocks("resource").items()
         if rtype == "google_project_iam_member"
         and name
-        not in {
-            "persona_runs_queries",
-            "publisher_runs_queries",
-            "persona_asks_native_agent",
-            "agent_reads_catalog_operations",
-        }
-    ]
-    assert members, "the kill switch's roles are project-level"
-    assert set(members) == {"serviceAccount:${google_service_account.kill_switch.email}"}
+        not in {"persona_runs_queries", "publisher_runs_queries", "persona_asks_native_agent"}
+    }
+    kill_switch = "serviceAccount:${google_service_account.kill_switch.email}"
+    reader = "${google_project_iam_custom_role.catalog_operation_reader.name}"
+    assert {m for _, m in members} == {kill_switch, AGENT_MEMBER}
+    assert {r for r, m in members if m == AGENT_MEMBER} == {reader}
 
 
 USER = "roles/storage.objectUser"
@@ -352,9 +349,6 @@ def test_the_agent_edits_the_context_set_alone_and_holds_no_iam_write_or_group_d
     (grant,) = [b for (t, _), b in blocks("resource").items() if t.startswith("google_dataplex_")]
     reader = blocks("resource")[("google_project_iam_custom_role", "catalog_operation_reader")]
     assert [unquote(p) for p in reader["permissions"]] == ["dataplex.operations.get"]
-    waits = blocks("resource")[("google_project_iam_member", "agent_reads_catalog_operations")]
-    assert waits["role"] == "${google_project_iam_custom_role.catalog_operation_reader.name}"
-    assert unquote(waits["member"]) == AGENT_MEMBER
     assert unquote(grant["entry_group_id"]) == catalog.CONTEXT_SET
     assert grant["location"] == "${var.region}"
     assert unquote(grant["member"]) == AGENT_MEMBER

@@ -40,7 +40,7 @@ accounts:
           - bigquery.tables.getData
     # Each limit is tested, except the last, which says what nothing limits.
     limits:
-      - Its declared rights reach only the warehouse datasets, the policy-tag taxonomy and its tags, the three buckets, the catalog context set and the persona accounts, never the project.
+      - Its declared rights reach only the warehouse datasets, the policy-tag taxonomy and its tags, the three buckets, the catalog context set and the persona accounts; on the project it reads Dataplex operations alone.
       - Its builder role sets no dataset or table access and deletes no dataset; setting a row access policy's grantees is its one access write.
       - It mints tokens on the persona accounts and the publisher only, so it acts as a persona or the publisher and as nobody else, and acting as one it holds that account's grants alone.
       - None of its declared roles holds a permission that moves a spend fence.
