@@ -1,12 +1,11 @@
 """The weekly stack digest: what changed upstream that Dependabot cannot see.
 
-    python3 -I operations/digest.py [--days 7] > digest.md
+    python3 -I operations/digest.py > digest.md
 
 Reads Google Cloud release notes, OpenRouter's catalogue and the endpoints of the models the lab
 calls, and Anthropic's deprecations; stdlib only, no key. A failing source prints one line.
 """
 
-import argparse
 import datetime as dt
 import json
 import re
@@ -43,15 +42,14 @@ def gcp(since: dt.datetime) -> list[str]:
             page = get(f"https://docs.cloud.google.com/feeds/{slug}-release-notes.xml")
             feed = ET.fromstring(page)  # noqa: S314 (Google's own feed)
             entries = [
-                (e, dt.datetime.fromisoformat(e.findtext(f"{ATOM}updated", "")))
+                (e, day)
                 for e in feed.iter(f"{ATOM}entry")
+                if (day := dt.datetime.fromisoformat(e.findtext(f"{ATOM}updated", ""))) >= since
             ]
         except Exception as error:
             lines.append(f"{label}: {unreachable(error)}")
             continue
         for entry, day in entries:
-            if day < since:
-                continue
             html = entry.findtext(f"{ATOM}content") or ""
             for head, body in re.findall(r"<h3>(.*?)</h3>(.*?)(?=<h3>|\Z)", html, re.S):
                 lines.append(f"{label} {day:%m-%d} {text(head)}: {text(body)[:160]}")
@@ -74,7 +72,7 @@ def openrouter(since: dt.datetime) -> list[str]:
             ends = f", expires {data['expiration_date']}" if data.get("expiration_date") else ""
             lines += [
                 f"{model} on {end['provider_name']}: status {end.get('status')}, "
-                f"uptime {end.get('uptime_last_30m')}%, prompt {end['pricing'].get('prompt')}{ends}"
+                f"uptime% {end.get('uptime_last_30m')}, prompt {end['pricing'].get('prompt')}{ends}"
                 for end in data["endpoints"]
             ]
         except Exception as error:
@@ -84,10 +82,12 @@ def openrouter(since: dt.datetime) -> list[str]:
 
 def anthropic() -> list[str]:
     page = get("https://platform.claude.com/docs/en/about-claude/model-deprecations.md").decode()
-    rows = [
-        r.strip() for r in page.splitlines() if r.startswith("|") and any(m in r for m in CLAUDE)
+    table = [r.strip() for r in page.splitlines() if r.startswith("|")]
+    if not table:
+        raise ValueError("the deprecations page holds no table")
+    return [r for r in table if any(m in r for m in CLAUDE)] or [
+        f"no deprecation row for {', '.join(CLAUDE)}"
     ]
-    return rows or [f"no deprecation row for {', '.join(CLAUDE)}"]
 
 
 def digest(since: dt.datetime) -> str:
@@ -106,13 +106,5 @@ def digest(since: dt.datetime) -> str:
     return "\n".join(out).replace("@", "@\u200b") + "\n"  # a feed's @name must not notify anyone
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--days", type=int, default=7)
-    days = parser.parse_args().days
-    sys.stdout.write(digest(dt.datetime.now(dt.UTC) - dt.timedelta(days=days)))
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.stdout.write(digest(dt.datetime.now(dt.UTC) - dt.timedelta(days=7)))

@@ -18,7 +18,12 @@ REFUSED = re.compile(
 SIGNS = {"contents": "read", "id-token": "write", "attestations": "write"}
 SIGNER = ("actions/download-artifact@", "actions/attest@")
 GRANT = re.compile(r"^ +id-token: write$", re.MULTILINE)
-WRITES = ({"contents": "read", "actions": "read", "pull-requests": "write"}, {"issues": "write"})
+READ_ONLY = ({}, {"contents": "read"}, {"contents": "read", "issues": "read"})
+READERS = ("actions/checkout@", "actions/download-artifact@")
+WRITES = (
+    ({"contents": "read", "actions": "read", "pull-requests": "write"}, READERS),
+    ({"issues": "write"}, ("actions/download-artifact@",)),
+)
 OUTSIDE = re.compile(r"(git clone|gh |python3 \.\./loadout/)(?:[^;&|`$\n]|\$\{\{[^}]*\}\})*")
 
 
@@ -26,18 +31,11 @@ def signer_only(job: dict) -> bool:
     return all(set(s) <= {"uses", "with"} and s["uses"].startswith(SIGNER) for s in job["steps"])
 
 
-def runs_nothing_checked_out(job: dict) -> bool:
+def runs_nothing_checked_out(job: dict, readers: tuple[str, ...]) -> bool:
     return all(
-        OUTSIDE.fullmatch(s["run"].strip()) if "run" in s else s["uses"].startswith(READERS)
+        OUTSIDE.fullmatch(s["run"].strip()) if "run" in s else s["uses"].startswith(readers)
         for s in job["steps"]
     )
-
-
-READERS = ("actions/checkout@", "actions/download-artifact@")
-
-
-def read_only(grant: object) -> bool:
-    return isinstance(grant, dict) and set(grant.values()) <= {"read"}
 
 
 def findings(text: str, signs: bool = False) -> list[str]:
@@ -45,13 +43,13 @@ def findings(text: str, signs: bool = False) -> list[str]:
         f"names {m.group(0)!r}" for m in REFUSED.finditer(GRANT.sub("", text) if signs else text)
     ]
     workflow = yaml.safe_load(text) or {}
-    if not read_only(workflow.get("permissions")):
+    if workflow.get("permissions") not in READ_ONLY:
         found.append(f"top-level permissions are {workflow.get('permissions')!r}, not read-only")
     for name, job in (workflow.get("jobs") or {}).items():
         grant = job.get("permissions", {})
-        if grant in WRITES and runs_nothing_checked_out(job):
+        if any(grant == g and runs_nothing_checked_out(job, r) for g, r in WRITES):
             continue
-        if not read_only(grant) and not (signs and grant == SIGNS and signer_only(job)):
+        if grant not in READ_ONLY and not (signs and grant == SIGNS and signer_only(job)):
             found.append(f"job {name} widens permissions to {grant!r}")
     return found
 
@@ -145,9 +143,9 @@ POSTER = (
 
 def test_only_a_job_that_runs_nothing_checked_out_may_write_on_an_issue() -> None:
     assert findings(POSTER) == []
-    assert findings(POSTER.replace("issues: write", "issues: read\n      actions: read")) == []
-    assert findings(POSTER + "      - run: python3 -I operations/digest.py\n") != []
-    assert findings(POSTER + "      - uses: actions/checkout@abc\n      - run: ./x.sh\n") != []
+    assert findings(POSTER.replace("issues: write", "contents: read\n      issues: read")) == []
+    assert findings(POSTER.replace("issues: write", "issues: read\n      actions: read")) != []
+    assert findings(POSTER + "      - uses: actions/checkout@abc\n") != []
     assert findings(POSTER.replace("issues: write", "issues: write\n      contents: write")) != []
 
 

@@ -69,7 +69,7 @@ def test_the_digest_keeps_what_changed_in_the_window_and_the_watched_models_stat
     assert "- 3 models, 2 free" in lines
     assert "- new free model: a/new:free" in lines
     assert not any("a/old:free" in line or "a/paid" in line for line in lines)
-    watched = f"- {digest.OPENROUTER[1]} on P: status -5, uptime 0%, prompt 0, expires 2027-01-31"
+    watched = f"- {digest.OPENROUTER[1]} on P: status -5, uptime% 0, prompt 0, expires 2027-01-31"
     assert watched in lines
     assert any(
         line.startswith(f"- {digest.OPENROUTER[0]}: unreachable: HTTPError") for line in lines
@@ -93,6 +93,24 @@ def test_a_feed_that_fails_is_one_line_and_the_others_still_print(
     text = digest.digest(SINCE)
     assert line in text
     assert kept in text
+
+
+def test_a_feed_with_a_bad_date_or_a_page_with_no_table_is_one_line(
+    web, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    web()
+    served = digest.get
+    naive = FEED.replace("2026-12-18T00:00:00-08:00", "2026-12-18T00:00:00").encode()
+    pages = {"dataplex": naive, "deprecations": b"moved"}
+    monkeypatch.setattr(
+        digest,
+        "get",
+        lambda url: next((v for k, v in pages.items() if k in url), None) or served(url),
+    )
+    text = digest.digest(SINCE)
+    assert "- Dataplex: unreachable: TypeError" in text
+    assert "- BigQuery 12-18 Feature: A & B are GA." in text
+    assert "## Anthropic deprecations\n- unreachable: ValueError" in text
 
 
 def test_a_malformed_model_answer_is_one_line_and_a_feed_cannot_mention_anyone(

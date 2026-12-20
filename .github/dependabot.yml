@@ -1,4 +1,3 @@
-# Weekly version updates, minor and patch grouped per ecosystem; a release waits a week before a PR proposes it.
 version: 2
 updates:
   - package-ecosystem: uv

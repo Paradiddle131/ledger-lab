@@ -1,5 +1,4 @@
-# Each Monday, `operations/digest.py` adds the week's upstream changes as a comment on the open issue
-# titled "Stack digest", opening it the first time. Only `post` writes, and it runs nothing checked out.
+# Only `post` writes, and it runs nothing checked out.
 name: digest
 on:
   schedule:
@@ -7,9 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: digest
-  cancel-in-progress: false
+concurrency: digest
 defaults:
   run:
     shell: bash
