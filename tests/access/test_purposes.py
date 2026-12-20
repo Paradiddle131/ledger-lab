@@ -1009,6 +1009,10 @@ LANDED_READ = {
         "audit.group_totals_left_out": (8, LEFT_OUT),
         "audit.ledger": (12, {"chicago": 163176}),
     },
+    "payroll-officer": {
+        "payroll_review.payroll": (16, {"chicago": 1512358}),
+        "payroll_review.appropriations": (14, {"chicago": 3477}),
+    },
 }
 
 
