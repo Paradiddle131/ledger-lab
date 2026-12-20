@@ -23,9 +23,8 @@ from sqlglot import exp
 import tests.access.visibility_on_bigquery as engine
 import tests.models.dbt_build
 from access import purpose_views, thresholds
-from access.bigquery import MAX_BYTES_BILLED
 from access.identities import identity
-from access.row_policies import PUBLISHER, clear_readers
+from access.row_policies import MAX_BYTES_BILLED, PUBLISHER, clear_readers
 from tests.conftest import REPO
 
 
