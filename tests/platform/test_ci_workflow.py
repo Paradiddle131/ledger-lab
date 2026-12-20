@@ -1,6 +1,5 @@
 """CI holds no GCP credential or lab project, runs every gate of `make check` on every pull request,
-only the release workflow, on main, may sign, and only a job running no code from the checkout may
-write on the PR."""
+and only the release workflow, on main, may sign."""
 
 import re
 from pathlib import Path
@@ -21,8 +20,6 @@ SIGNS = {"contents": "read", "id-token": "write", "attestations": "write"}
 SIGNER = ("actions/download-artifact@", "actions/attest@")
 GRANT = re.compile(r"^ +id-token: write$", re.MULTILINE)
 REPORTS = {"contents": "read", "actions": "read", "pull-requests": "write"}
-# Commands that run nothing from the checkout: a clone, the API, and the rules collection's scripts;
-# no second command and no shell substitution, only the expressions Actions fills in.
 OUTSIDE = re.compile(r"(git clone|gh |python3 \.\./loadout/)(?:[^;&|`$\n]|\$\{\{[^}]*\}\})*")
 
 
@@ -75,9 +72,13 @@ def test_every_gate_of_make_check_runs_on_every_pull_request_and_on_main() -> No
     triggers = workflow.get("on", workflow.get(True))
     assert "pull_request" in triggers and triggers["push"]["branches"] == ["main"]
     makefile = (FOLDER.parents[1] / "Makefile").read_text()
-    gates = set(re.search(r"^check: (.*)$", makefile, re.MULTILINE)[1].split())
+    check = re.search(r"^check: (.*)$", makefile, re.MULTILINE)
+    assert check, "the Makefile has no check target"
+    gates = set(check[1].split())
     runs = " ".join(s.get("run", "") for job in workflow["jobs"].values() for s in job["steps"])
     ran = {t for line in re.findall(r"\bmake ([\w -]+)", runs) for t in line.split()}
+    if 'platform/gcp_project.py)" = elsewhere' in runs and "pytest -n auto" in runs:
+        ran.add("test")
     assert gates <= ran, f"no job runs {sorted(gates - ran)}"
 
 

@@ -52,9 +52,13 @@ jobs:
           make sync
           uv run --no-sync pytest --collect-only --disable-warnings | grep '::' | awk '!seen[$0]++' > all.txt
           awk -v k=${{ matrix.shard }} 'NR % 4 == k' all.txt > shard.txt
-      - run: make test
+      # `make test` outside the lab's own project, with the list as arguments: in PYTEST_ADDOPTS it would also
+      # reach the pytest runs the tests start.
+      - run: |
+          test "$(uv run --no-sync python -E platform/gcp_project.py)" = elsewhere
+          uv run --no-sync pytest -n auto @shard.txt --junitxml=junit.xml
         env:
-          PYTEST_ADDOPTS: "@shard.txt --junitxml=junit.xml"
+          LOADOUT: ../loadout
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
