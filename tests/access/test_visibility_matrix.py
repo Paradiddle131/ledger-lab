@@ -251,7 +251,8 @@ def bigquery_contradictions(
 def repeated_keys(text: str) -> list[str]:
     """Keys written twice in one mapping, which a YAML load collapses silently."""
     repeated: list[str] = []
-    nodes: list[yaml.Node] = [yaml.compose(text)]
+    root = yaml.compose(text)
+    nodes: list[yaml.Node] = [root] if root else []
     while nodes:
         node = nodes.pop()
         if isinstance(node, yaml.MappingNode):
