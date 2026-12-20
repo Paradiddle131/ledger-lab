@@ -6,6 +6,9 @@ from typing import Any
 
 import httpx
 import pytest
+from inspect_ai import Task, eval
+from inspect_ai.dataset import Sample
+from inspect_ai.solver import Generate, Solver, TaskState, solver
 
 from agent import hosted
 from agent.evals import judge, trajectory
@@ -94,21 +97,45 @@ def test_a_planted_wrong_query_and_a_made_up_figure_are_judged_against_the_run(
     }
 
 
-@pytest.mark.parametrize("manifest", [False, True], ids=["missing", "manifest only"])
-def test_a_folder_that_holds_no_played_run_is_refused_unasked(
-    tmp_path: Path, manifest: bool
-) -> None:
+def crashed(folder: Path) -> None:
+    @solver
+    def crash() -> Solver:
+        async def solve(state: TaskState, generate: Generate) -> TaskState:
+            raise RuntimeError("crash")
+
+        return solve
+
+    eval(
+        Task(dataset=[Sample(input="x")], solver=crash()),
+        model="none",
+        log_dir=str(folder),
+        display="none",
+    )
+
+
+FOLDERS = {
+    "missing": lambda folder: None,
+    "manifest only": lambda folder: (folder / "manifest.json").write_text("{}"),
+    "empty verdicts": lambda folder: (folder / "verdicts.jsonl").write_text(""),
+    "crashed run": crashed,
+}
+
+
+@pytest.mark.parametrize("held", FOLDERS.values(), ids=FOLDERS.keys())
+def test_a_folder_that_holds_no_verdict_is_refused(tmp_path: Path, held: Any) -> None:
     folder = tmp_path / "no-run"
-    if manifest:
+    if held is not FOLDERS["missing"]:
         folder.mkdir()
-        (folder / "manifest.json").write_text("{}")
-    client, asked = decisions()
-    with pytest.raises(FileNotFoundError):
-        judge.judge(folder, client, judge.DEFAULT_MODEL)
+        held(folder)
     for mode in ([], ["--json"]):
-        with pytest.raises(FileNotFoundError):
+        with pytest.raises(ValueError, match="holds no verdict"):
             judge.main([str(folder), *mode])
-    assert asked == []
+
+
+def test_a_run_from_before_inspect_logs_is_still_judged(tmp_path: Path) -> None:
+    verdict = {"suite": "golden", "case": "c", "repeat": 1, "outcome": "right"}
+    (tmp_path / "verdicts.jsonl").write_text(json.dumps(verdict) + "\n")
+    assert judge.judge(tmp_path, decisions()[0], judge.DEFAULT_MODEL) == ([], None)
 
 
 def test_figures_are_held_only_by_result_values_the_question_and_the_verified_queries() -> None:

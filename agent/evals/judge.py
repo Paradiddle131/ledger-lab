@@ -153,9 +153,9 @@ def judge(
     run: Path, client: httpx.Client, model: str, limit: int | None = None
 ) -> tuple[list[Judged], str | None]:
     """The judged turns, and why the pass stopped early."""
-    if keep.newest_log(run) is None and not (run / "verdicts.jsonl").is_file():
-        raise FileNotFoundError(f"{run} holds no played eval run")
-    verdicts = {(v["case"], v["repeat"]): v for v in keep.verdicts(run) if v["suite"] == "golden"}
+    if not (found := keep.verdicts(run)):
+        raise ValueError(f"{run} holds no verdict to judge")
+    verdicts = {(v["case"], v["repeat"]): v for v in found if v["suite"] == "golden"}
     out: list[Judged] = []
     for path in sorted((run / trajectory.FOLDER).glob("golden__*.trajectory.json")):
         if limit is not None and len(out) >= limit:
