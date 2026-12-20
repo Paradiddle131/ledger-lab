@@ -33,7 +33,9 @@ class Tools:
     ) -> None:
         self.tags = [t["id"] for t in columns["tags"] if t["id"] != drop_tag]
         self.taxonomies = taxonomies
-        tagged = [c.split(".", 1)[1] for c in columns["products"]["payments"]["columns"]]
+        tagged = [
+            c.split(".", 1)[1] for p in columns["products"].values() for c in p.get("columns", {})
+        ]
         self.columns = [c for c in ["payment_key", "entity_id", *tagged] if c != drop_column]
         self.written: dict[str, list[dict[str, Any]]] = {}
         self.commands: list[list[str]] = []
@@ -65,7 +67,7 @@ def test_each_tagged_column_of_the_clear_copy_gets_its_tag(
 ) -> None:
     tools = Tools(columns)
     tag(access, columns, PROJECT, WHERE, tools)
-    assert list(tools.written) == [f"{PROJECT}:payments.payments"]
+    assert list(tools.written) == [f"{PROJECT}:payments.payments", f"{PROJECT}:payroll.payroll"]
     want = {c.split(".", 1)[1]: t for c, t in columns["products"]["payments"]["columns"].items()}
     for field in tools.written[f"{PROJECT}:payments.payments"]:
         if field["name"] in want:

@@ -39,16 +39,16 @@ BUILDER = "${google_project_iam_custom_role.warehouse_builder.name}"
 QUERY_RUNNER = "${google_project_iam_custom_role.query_runner.name}"
 ROW_PUBLISHER = "${google_project_iam_custom_role.row_publisher.name}"
 VIEW_READER = "${google_project_iam_custom_role.view_reader.name}"
-# Who reads every tag in clear; pinned here, so widening it is a reviewed change.
-CLEAR_READERS = {"payables-clerk", "auditor"}
-# Who reads every tag masked; the metric owner and the agent operator hold no tag role.
-MASKED_READERS = {
-    "accountant-chicago",
-    "accountant-uk-transport",
-    "accountant-nl-government",
-    "group-controller",
-    "approver",
+# Who reads each tag in clear and masked; pinned here, so widening one is a reviewed change.
+# The metric owner and the agent operator hold no tag role.
+ACCOUNTANTS = {"accountant-chicago", "accountant-uk-transport", "accountant-nl-government"}
+PAYMENT_TAGS = {"bank-account-number", "bank-account-holder", "individual-id"}
+CLEAR_READERS = {tag: {"payables-clerk", "auditor"} for tag in PAYMENT_TAGS} | {
+    "employee-id": {"payroll-officer", "auditor"}
 }
+MASKED_READERS = {
+    tag: ACCOUNTANTS | {"group-controller", "approver", "payroll-officer"} for tag in PAYMENT_TAGS
+} | {"employee-id": ACCOUNTANTS | {"group-controller", "approver", "payables-clerk"}}
 
 
 def catalogue(name: str) -> dict[str, Any]:
@@ -428,6 +428,8 @@ def test_a_purposes_views_read_its_tables_products_and_never_the_marts() -> None
         ("audit", "payments"),
         ("audit", "group_totals"),
         ("audit", "ledger"),
+        ("audit", "payroll"),
+        ("payroll_review", "payroll"),
     }
 
 
@@ -458,7 +460,7 @@ def test_no_persona_reads_a_product_with_tables_but_through_its_purposes() -> No
     assert not {d for _, d, _ in expected_dataset_grants()} & {
         dataset_id(p) for p in purpose_products()
     }
-    assert purpose_products() == {"payments", "ledger", "group-totals"}
+    assert purpose_products() == {"payments", "ledger", "payroll", "group-totals"}
 
 
 def test_grants_land_on_the_resource_their_map_names() -> None:
@@ -628,7 +630,7 @@ def test_tofu_generates_the_native_askers_as_the_personas_the_mode_shows_a_table
 
 def test_the_publisher_writes_the_governed_datasets_only() -> None:
     assert squash(local("governed")) == GOVERNED_FROM_FILE
-    assert expected_governed() == {"payments", "ledger"}
+    assert expected_governed() == {"payments", "ledger", "payroll"}
     assert "intermediate" not in expected_governed()
 
 
@@ -703,12 +705,12 @@ def test_the_builder_role_builds_tables_with_row_policies_and_policy_tags() -> N
 
 def test_each_tag_is_read_in_clear_by_the_pinned_readers_only() -> None:
     for tag in catalogue("columns.yaml")["tags"]:
-        assert set(tag["clear"]) == CLEAR_READERS, tag["id"]
+        assert set(tag["clear"]) == CLEAR_READERS[tag["id"]], tag["id"]
 
 
 def test_each_tag_is_read_masked_by_the_pinned_readers_only() -> None:
     for tag in catalogue("columns.yaml")["tags"]:
-        assert set(tag["masked"]) == MASKED_READERS, tag["id"]
+        assert set(tag["masked"]) == MASKED_READERS[tag["id"]], tag["id"]
 
 
 def test_the_metric_owner_and_the_agent_operator_read_no_group_totals_or_payments_dataset() -> None:

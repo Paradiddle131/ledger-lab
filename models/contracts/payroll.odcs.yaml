@@ -1,0 +1,113 @@
+# Payroll contract (Open Data Contract Standard); `make contract` gates breaking changes.
+
+apiVersion: v3.2.0
+kind: DataContract
+id: payroll
+name: Payroll
+version: 1.0.0
+status: active
+description:
+  purpose: One row per employee, pay period and pay element of one entity's closed payroll year.
+  usage: Read by rows only by the payroll persona; every row is about one person.
+  limitations: The employee is a keyed hash; a title, department and pay on one row can still name them through the City's salaries file.
+servers:
+  - server: local
+    type: duckdb
+    database: target/ledger_lab.cli.duckdb
+    schema: main
+schema:
+  - name: payroll
+    physicalName: payroll
+    physicalType: table
+    description: The payroll data product, as the `payroll` mart builds it.
+    properties:
+      - name: payroll_key
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        unique: true
+        primaryKey: true
+        description: |-
+          A key naming one row: a hash of every landed column, numbered among identical rows.
+      - name: entity_id
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: |-
+          The entity whose employees are paid (`chicago`).
+      - name: currency
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: |-
+          The currency of `amount` (`USD`).
+      - name: fiscal_year
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        description: |-
+          The payroll year, the City's fiscal and calendar year.
+      - name: payroll_period
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        description: |-
+          The pay period, 1 to 24 in the year.
+      - name: employee_key
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        classification: personal
+        description: |-
+          The keyed hash of the City's dataset id for one employee; the City's own file joins that id to the name.
+      - name: department_code
+        logicalType: string
+        physicalType: VARCHAR
+        description: |-
+          The department as the Budget Ordinance numbers it.
+      - name: department_name
+        logicalType: string
+        physicalType: VARCHAR
+        description: |-
+          The department's name, as served.
+      - name: fund_code
+        logicalType: string
+        physicalType: VARCHAR
+        description: |-
+          The fund as the Budget Ordinance codes it.
+      - name: fund_name
+        logicalType: string
+        physicalType: VARCHAR
+        description: |-
+          The fund's name, as served.
+      - name: appropriation_code
+        logicalType: string
+        physicalType: VARCHAR
+        description: |-
+          The ordinance account the pay is charged to.
+      - name: appropriation_name
+        logicalType: string
+        physicalType: VARCHAR
+        description: |-
+          The account's name, as served.
+      - name: title_code
+        logicalType: string
+        physicalType: VARCHAR
+        description: |-
+          The job title's code.
+      - name: title_name
+        logicalType: string
+        physicalType: VARCHAR
+        description: |-
+          The job title, as served.
+      - name: pay_element
+        logicalType: string
+        physicalType: VARCHAR
+        description: |-
+          What the pay is for, as served.
+      - name: amount
+        logicalType: number
+        physicalType: DECIMAL(18,2)
+        required: true
+        description: |-
+          The dollars paid, with the sign served: a correction is negative.

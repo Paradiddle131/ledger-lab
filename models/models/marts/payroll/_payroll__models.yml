@@ -1,0 +1,150 @@
+models:
+  - name: payroll
+    description: >
+      The payroll data product: Chicago's payroll costing for a closed year, one row per employee,
+      pay period and pay element. Each row is about one person, so only rows readers see it.
+    columns:
+      - name: payroll_key
+        data_type: string
+        description: "The row's key: unique, and the same in every landing made with the same hash key."
+        data_tests: [unique, not_null]
+      - name: entity_id
+        data_type: string
+        description: The entity whose employees are paid.
+        data_tests: [not_null]
+      - name: currency
+        data_type: string
+        description: The currency of `amount`.
+        data_tests: [not_null]
+      - name: fiscal_year
+        data_type: integer
+        description: The payroll year, the City's fiscal and calendar year.
+        data_tests: [not_null]
+      - name: payroll_period
+        data_type: integer
+        description: The pay period, 1 to 24 in the year.
+        data_tests: [not_null]
+      - name: employee_key
+        data_type: string
+        description: "The keyed hash of the City's dataset id for the employee: a person."
+        data_tests: [not_null]
+      - name: department_code
+        data_type: string
+        description: The department as the Budget Ordinance numbers it (`57`).
+      - name: department_name
+        data_type: string
+        description: The department's name, as served.
+      - name: fund_code
+        data_type: string
+        description: The fund as the Budget Ordinance codes it (`0100`).
+      - name: fund_name
+        data_type: string
+        description: The fund's name, as served.
+      - name: appropriation_code
+        data_type: string
+        description: The ordinance account the pay is charged to (`0005`, salaries on payroll).
+      - name: appropriation_name
+        data_type: string
+        description: The account's name, as served.
+      - name: title_code
+        data_type: string
+        description: The job title's code (`9161`).
+      - name: title_name
+        data_type: string
+        description: The job title, as served.
+      - name: pay_element
+        data_type: string
+        description: What the pay is for, as served (`REGULAR SALARY`, `OT 1_5`).
+      - name: amount
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18,2)' }}"
+        description: The dollars paid, with the sign served (a correction is negative).
+        data_tests: [not_null]
+  - name: payroll_masked
+    description: >
+      The payroll as its masked readers would read it: the employee's keyed hash hashed again by
+      its tag's rule, every other column as in `payroll`.
+    columns:
+      - name: payroll_key
+        data_type: string
+      - name: entity_id
+        data_type: string
+      - name: currency
+        data_type: string
+      - name: fiscal_year
+        data_type: integer
+      - name: payroll_period
+        data_type: integer
+      - name: employee_key
+        data_type: string
+      - name: department_code
+        data_type: string
+      - name: department_name
+        data_type: string
+      - name: fund_code
+        data_type: string
+      - name: fund_name
+        data_type: string
+      - name: appropriation_code
+        data_type: string
+      - name: appropriation_name
+        data_type: string
+      - name: title_code
+        data_type: string
+      - name: title_name
+        data_type: string
+      - name: pay_element
+        data_type: string
+      - name: amount
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18,2)' }}"
+  - name: appropriations
+    description: >
+      Chicago's Budget Ordinance for the payroll's year, one row per line, coded as the payroll is,
+      so pay charged to an account compares with what the account was appropriated.
+    columns:
+      - name: appropriation_key
+        data_type: string
+        description: "The line's key: year, fund, department, authority and account."
+        data_tests: [unique, not_null]
+      - name: entity_id
+        data_type: string
+        description: The entity the ordinance appropriates for.
+        data_tests: [not_null]
+      - name: currency
+        data_type: string
+        description: The currency of `appropriated`.
+        data_tests: [not_null]
+      - name: fiscal_year
+        data_type: integer
+        description: The ordinance's fiscal year.
+        data_tests: [not_null]
+      - name: fund_type
+        data_type: string
+        description: "`LOCAL`, `GRANTS` or `CDBG`, as served."
+      - name: fund_code
+        data_type: string
+        description: The fund's code, as in the payroll.
+      - name: fund_name
+        data_type: string
+        description: The fund's name, as served.
+      - name: department_code
+        data_type: string
+        description: The department's number, as in the payroll.
+      - name: department_name
+        data_type: string
+        description: The department's name, as served.
+      - name: appropriation_authority_code
+        data_type: string
+        description: The appropriation authority within the department.
+      - name: appropriation_authority_name
+        data_type: string
+        description: The authority's name, as served.
+      - name: appropriation_code
+        data_type: string
+        description: The account, as in the payroll (`0005`).
+      - name: appropriation_name
+        data_type: string
+        description: The account's name, as served.
+      - name: appropriated
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18,2)' }}"
+        description: The dollars the ordinance appropriates to the line.
+        data_tests: [not_null]

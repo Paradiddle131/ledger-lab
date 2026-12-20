@@ -85,9 +85,23 @@ FIXTURES: dict[str, Callable[[Path], Path]] = {
     "sec-revenue-frames": lambda d: from_sample(
         SEEDS / "staging/sec/sec_revenue_frames_sample.csv", d / "sec-revenue-frames"
     ),
+    "payroll-chicago": lambda d: from_sample(
+        SEEDS / "staging/payroll/chicago_payroll_sample.csv", d / "payroll-chicago"
+    ),
+    "appropriations-chicago": lambda d: from_sample(
+        SEEDS / "staging/payroll/chicago_appropriations_sample.csv", d / "appropriations-chicago"
+    ),
 }
 
 FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
+    "appropriations-chicago": {"rows": 7, "dollars": 1611628398, "negative_lines": 0},
+    "payroll-chicago": {
+        "rows": 34,
+        "employees": 14,
+        "cents": 10977763,
+        "negative_amounts": 1,
+        "periods": 2,
+    },
     "chicago-contracts": {
         "rows": 84,
         "contracts": 42,
@@ -247,6 +261,8 @@ def test_a_column_that_can_hold_a_name_carries_only_rules_whose_result_is_a_coun
 
 
 RULES = {
+    "appropriations-chicago": 20,
+    "payroll-chicago": 33,
     "chicago-contracts": 51,
     "chicago-payments": 33,
     "ecb-rates": 20,
@@ -318,6 +334,49 @@ def on_first(assignment: str) -> str:
 
 EXTRA_COLUMN = ["alter table t add column served_later varchar"]
 PLANTS: list[tuple[str, str, list[str], str]] = [
+    (
+        "appropriations-chicago",
+        "schema",
+        EXTRA_COLUMN,
+        "expect_table_columns_to_match_ordered_list",
+    ),
+    (
+        "appropriations-chicago",
+        "null-key",
+        [on_first("appropriation_account = null")],
+        "expect_column_values_to_not_be_null on appropriation_account",
+    ),
+    (
+        "appropriations-chicago",
+        "out-of-range",
+        [on_first("department_number = '100'")],
+        "expect_column_values_to_match_regex on department_number",
+    ),
+    (
+        "appropriations-chicago",
+        "mess",
+        [on_first("_ordinance_amount_ = '-' || _ordinance_amount_")],
+        "expect_column_sum_to_be_between on is_negative",
+    ),
+    ("payroll-chicago", "schema", EXTRA_COLUMN, "expect_table_columns_to_match_ordered_list"),
+    (
+        "payroll-chicago",
+        "null-key",
+        [on_first("employee_dataset_id = null")],
+        "expect_column_values_to_not_be_null on employee_dataset_id",
+    ),
+    (
+        "payroll-chicago",
+        "out-of-range",
+        [on_first("amount = '2000000.00'")],
+        "expect_column_values_to_be_between on amount_cents",
+    ),
+    (
+        "payroll-chicago",
+        "mess",
+        [on_first("employee_dataset_id = 'INVENTED000001'")],
+        "expect_column_values_to_match_regex on employee_dataset_id",
+    ),
     ("chicago-contracts", "schema", EXTRA_COLUMN, "expect_table_columns_to_match_ordered_list"),
     (
         "chicago-contracts",
@@ -819,12 +878,37 @@ def budget_counts(path: Path) -> dict[str, Any]:
     return {"rows": b["rows"], "articles_on_several_rows": b["articles_on_several_rows"]}
 
 
+def payroll_counts(path: Path) -> dict[str, Any]:
+    with duckdb.connect() as con:
+        [counted] = con.execute(
+            "select count(*), count(distinct employee_dataset_id),"
+            " sum(cast(amount as decimal(18, 2)) * 100)::bigint,"
+            " count(*) filter (where amount like '-%'), count(distinct payroll_period)"
+            " from read_parquet(?)",
+            [str(path)],
+        ).fetchall()
+    keys = ("rows", "employees", "cents", "negative_amounts", "periods")
+    return dict(zip(keys, counted, strict=True))
+
+
+def appropriations_counts(path: Path) -> dict[str, Any]:
+    with duckdb.connect() as con:
+        [counted] = con.execute(
+            "select count(*), sum(cast(_ordinance_amount_ as bigint)),"
+            " count(*) filter (where _ordinance_amount_ like '-%') from read_parquet(?)",
+            [str(path)],
+        ).fetchall()
+    return dict(zip(("rows", "dollars", "negative_lines"), counted, strict=True))
+
+
 COUNTED: dict[str, Callable[[Path], dict[str, Any]]] = {
+    "appropriations-chicago": appropriations_counts,
     "chicago-contracts": contracts_counts,
     "chicago-payments": payments_counts,
     "ecb-rates": ecb_counts,
     "gleif-legal-entities": register_counts,
     "nl-government-budget": budget_counts,
+    "payroll-chicago": payroll_counts,
     "sec-annual-filings": filings_counts,
     "sec-revenue-frames": frames_counts,
     "uk-transport-spend": spend_counts,

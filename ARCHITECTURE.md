@@ -13,7 +13,7 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
 
 1. **Ingest.** `ingest/fetch.py` downloads each `ingest/sources.yaml` source, checks its pinned SHA-256, runs its step (reshape, hash people's names) and lands a file.
 2. **Load.** `ingest/load.py` loads the landing bucket's files into BigQuery's `landed` dataset.
-3. **Model.** dbt in `models/` builds staging, intermediate, reference and mart layers. Marts are data products: `payments`, `ledger`, `group_totals`, `budget_against_outturn`.
+3. **Model.** dbt in `models/` builds staging, intermediate, reference and mart layers. Marts are data products: `payments`, `payroll`, `ledger`, `group_totals`, `budget_against_outturn`.
 4. **Govern.** `semantics/` defines finance metrics (MetricFlow), glossary and verified queries. `access/` compiles who may read what.
 5. **Answer.** `agent/` takes a persona's question, runs governed metric queries as that persona, and cites every figure it answers with.
 
@@ -21,11 +21,11 @@ Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (
 
 ## Sources
 
-Three public bodies give three currencies and fiscal calendars:
+Three public bodies, three currencies and fiscal calendars:
 
 | Entity | Data | Currency |
 |---|---|---|
-| City of Chicago | contracts and payments | USD |
+| City of Chicago | contracts, payments, payroll, appropriations | USD |
 | UK Department for Transport | monthly spending over £25,000 | GBP |
 | Dutch central government | budget against outturn | EUR |
 
@@ -56,7 +56,7 @@ The same dbt project targets BigQuery when the session is the lab's own environm
 
 Personas (`access/personas.yaml`) are the people and agents who use the data: entity accountants, a group controller, an auditor, an approver and others.
 Grants give each persona products, entities and purposes; policy tags guard personal columns, which masked readers read from a masked copy; aggregate grants allow only groups above a minimum size.
-On DuckDB, `access/compile.py` builds a database file per persona that holds only what it may read, and tests act as each persona against it.
+On DuckDB, `access/compile.py` builds a database file per persona holding only what it may read; tests act as each persona against it.
 On BigQuery the same catalogues generate service accounts, row access policies, policy tags and views, declared in `platform/gcp/`.
 `access/visibility.yaml` states what each persona must and must not see; tests check both engines against it.
 

@@ -904,7 +904,7 @@ def test_payment_review_and_audit_are_the_purposes_that_list_every_column_of_the
         for p in purposes["purposes"]
         if all(set(c) == set(base[t]) for t, c in p["tables"].items())
     }
-    assert whole == {"payment-review", "audit"}
+    assert whole == {"payment-review", "payroll-review", "audit"}
 
 
 def semantic_columns(table: str, columns: list[str]) -> set[str]:

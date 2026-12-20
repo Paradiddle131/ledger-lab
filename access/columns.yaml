@@ -16,6 +16,7 @@ tags:
       - accountant-nl-government
       - group-controller
       - approver
+      - payroll-officer
     processing:
       purpose: Pay a vendor from the ERP.
       basis: None yet; no bank account is processed until the ledger product carries these columns.
@@ -33,6 +34,7 @@ tags:
       - accountant-nl-government
       - group-controller
       - approver
+      - payroll-officer
     processing:
       purpose: Pay a vendor from the ERP.
       basis: None yet; no bank account is processed until the ledger product carries these columns.
@@ -50,6 +52,7 @@ tags:
       - accountant-nl-government
       - group-controller
       - approver
+      - payroll-officer
     processing:
       purpose: Reconcile public payments to awards, contracts and the ledger, and test finance agents on them.
       basis: Proposed, for the controller to confirm, legitimate interests in research on payments the City of Chicago publishes under its terms of use and the UK Department for Transport under the Open Government Licence; a payee who may be a person is a keyed hash from landing on.
@@ -57,6 +60,24 @@ tags:
       controller: The lab's owner.
       dpia: Not yet screened by the controller; published sources, hashed before landing, no decision about a person.
       profiling: None; rules flag payments and contracts for a person to review, and score no person.
+  - id: employee-id
+    marks: A keyed hash that stands for one employee, whose pay, title and department sit on the same row.
+    masking: hash
+    clear: [payroll-officer, auditor]
+    masked:
+      - accountant-chicago
+      - accountant-uk-transport
+      - accountant-nl-government
+      - group-controller
+      - payables-clerk
+      - approver
+    processing:
+      purpose: Practise payroll controls and privacy on pay the City of Chicago publishes under its terms of use.
+      basis: Proposed, for the controller to confirm, legitimate interests in research on published pay records; the City's dataset id is a keyed hash from landing on, and the name is never fetched.
+      retention: Kept while the landing holds the closed year's rows; no erasure of one employee exists yet.
+      controller: The lab's owner.
+      dpia: Not yet screened by the controller; published records, hashed before landing, no decision about a person.
+      profiling: None.
 
 # Tags per product: each column its data contract classifies `personal`, keyed `<table>.<column>`.
 # A tag masks a whole column, so the payments mart splits the published payee into two columns.
@@ -68,3 +89,6 @@ products:
       payments.vendor_person_key: individual-id
   ledger:
     awaiting: [bank-account-number, bank-account-holder]
+  payroll:
+    columns:
+      payroll.employee_key: employee-id

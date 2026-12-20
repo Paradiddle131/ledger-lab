@@ -22,7 +22,7 @@ from jsonschema import Draft202012Validator
 
 from ingest import StepError, lineage
 from ingest.bucket import Bucket, BucketError, is_bucket
-from ingest.chicago import together
+from ingest.chicago import payroll, together
 from ingest.ecb import rates
 from ingest.entities import REGISTER
 from ingest.filings import facts, frames
@@ -53,6 +53,8 @@ STEPS: dict[str, Callable[[Any], bytes]] = {
     "ecb-rates": rates.step,
     "gleif-legal-entities": legal_entities.step,
     "nl-government-budget": budget.step,
+    "payroll-chicago": payroll.payroll_step,
+    "appropriations-chicago": payroll.appropriations_step,
 }
 SET_STEPS: dict[str, Callable[[dict[str, Any]], bytes | dict[str, bytes]]] = {
     spend.SET: spend.step,

@@ -179,7 +179,8 @@ def test_the_owner_statements_grant_each_policy_to_exactly_its_accounts(
     entities = {f"`{e['id'].replace('-', '_')}_rows`": e["id"] for e in access["entities"]}
     on = re.compile(
         rf" ON `{PROJECT}\.((payments)\."
-        r"(?:payments|payments_masked|chicago_contract_reconciliation)|(ledger)\.ledger)` "
+        r"(?:payments|payments_masked|chicago_contract_reconciliation)|(ledger)\.ledger"
+        r"|(payroll)\.(?:payroll|payroll_masked|appropriations))` "
     )
     publishers = set()
     for statement in statements:
@@ -193,12 +194,13 @@ def test_the_owner_statements_grant_each_policy_to_exactly_its_accounts(
             continue
         entity = next(e for name, e in entities.items() if name in statement)
         assert statement.endswith(f" FILTER USING (entity_id = '{entity}');"), statement
-        held = readers(access, table.group(2) or table.group(3), entity)
+        product = table.group(2) or table.group(3) or table.group(4)
+        held = readers(access, product, entity)
         want = (
-            held & clear(columns, "payments")
-            if table.group(1) == "payments.payments"
-            else held - clear(columns, "payments")
-            if table.group(1) == "payments.payments_masked"
+            held & clear(columns, product)
+            if table.group(1) in ("payments.payments", "payroll.payroll")
+            else held - clear(columns, product)
+            if table.group(1).endswith("_masked")
             else held
         )
         assert grantees == {account(p) for p in want}
@@ -208,6 +210,9 @@ def test_the_owner_statements_grant_each_policy_to_exactly_its_accounts(
         "payments.payments_masked",
         "payments.chicago_contract_reconciliation",
         "ledger.ledger",
+        "payroll.payroll",
+        "payroll.payroll_masked",
+        "payroll.appropriations",
     }
 
 
@@ -290,6 +295,10 @@ def test_a_publish_checks_then_replaces_the_rows_in_one_transaction(
             for t in ("payments", "payments_masked", "chicago_contract_reconciliation")
         ),
         publish_sql(PROJECT, "ledger", "ledger"),
+        *(
+            publish_sql(PROJECT, "payroll", t)
+            for t in ("payroll", "payroll_masked", "appropriations")
+        ),
     ]
     assert warehouse.writes[0] == (
         f"BEGIN TRANSACTION; DELETE FROM `{PROJECT}.payments.payments` WHERE TRUE;"  # noqa: S608

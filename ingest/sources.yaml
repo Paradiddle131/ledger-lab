@@ -21,6 +21,25 @@ sources:
     licence: https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html
     publisher: City of Chicago
     names_people: true
+  # Not `chicago-…`: that prefix makes a source a member of the contracts and payments set.
+  # A closed year only: the City corrects the extract in place. The query asks for no name.
+  payroll-chicago:
+    query:
+      url: https://data.cityofchicago.org/resource/dawh-m56b.csv?$limit=2000000&$select=payroll_year,payroll_period,fund,department,appropriation,title,pay_element,employee_dataset_id,amount
+      order: {$order: "payroll_year, payroll_period, fund, department, appropriation, title, pay_element, employee_dataset_id, amount"}
+      cut_off: {$where: "payroll_year = 2025"}
+    sha256: 315f9e99bd8d41d57029c2aa08a58d436d37cd9fbed16b136ffb44b6fa13bf4b  # pragma: allowlist secret
+    licence: https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html
+    publisher: City of Chicago
+    names_people: true
+  # The 2025 Budget Ordinance: one row per fund, department and account, the payroll's codes.
+  appropriations-chicago:
+    url: https://data.cityofchicago.org/resource/t59y-fr3k.csv?$limit=100000&$order=fund_type,fund_code,fund_description,department_number,department_description,appropriation_authority,appropriation_authority_description,appropriation_account,appropriation_account_description,_ordinance_amount_
+    sha256: 94de79fa7fa825365e8b8b43ea4bbb17e583d7be4c5b90eba0b07333efd52b40  # pragma: allowlist secret
+    licence: https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html
+    publisher: City of Chicago
+    names_people: false
+    no_people: budget lines by fund, department and account; no payee or employee column
   # Amounts in thousands of euros; one file for every year, rewritten at each budget moment.
   nl-government-budget:
     url: https://www.rijksfinancien.nl/sites/default/files/bestanden/open_data/Begrotingsstaten_2013-2027.csv

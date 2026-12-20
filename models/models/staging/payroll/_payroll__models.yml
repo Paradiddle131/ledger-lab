@@ -1,0 +1,46 @@
+models:
+  - name: stg_chicago__payroll
+    description: >
+      One row per landed row of Chicago's payroll costing for a closed year, typed, each code
+      split from its name. The employee is the keyed hash the landing gave the City's dataset id.
+    columns:
+      - name: payroll_key
+        description: A hash of every landed column, numbered among identical rows.
+        data_tests: [unique, not_null]
+      - name: employee_key
+        data_tests: [not_null]
+      - name: amount
+        data_tests: [not_null]
+  - name: stg_chicago__appropriations
+    description: One row per line of Chicago's 2025 Budget Ordinance, typed, in the payroll's codes.
+
+seeds:
+  - name: chicago_payroll_sample
+    description: >
+      Invented employees on real codes, for the builds inside `make check`: real pay rows would
+      name a person through their title and pay, which the City publishes by name.
+    config:
+      column_types:
+        payroll_year: string
+        payroll_period: string
+        fund: string
+        department: string
+        appropriation: string
+        title: string
+        pay_element: string
+        employee_dataset_id: string
+        amount: string
+  - name: chicago_appropriations_sample
+    description: Real lines of the 2025 Budget Ordinance, as landed, for the same codes.
+    config:
+      column_types:
+        fund_type: string
+        fund_code: string
+        fund_description: string
+        department_number: string
+        department_description: string
+        appropriation_authority: string
+        appropriation_authority_description: string
+        appropriation_account: string
+        appropriation_account_description: string
+        _ordinance_amount_: string

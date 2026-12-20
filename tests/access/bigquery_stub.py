@@ -55,9 +55,18 @@ PURPOSES, AGGREGATES = load("purposes.yaml"), load("aggregates.yaml")
 PURPOSE_VIEWS = purpose_views.views(ACCESS, COLUMNS, PURPOSES, AGGREGATES)
 AGGREGATE_VIEWS = thresholds.views(ACCESS, AGGREGATES)
 BASE = {
-    "intermediate": ["payments", "payments_masked", "chicago_contract_reconciliation", "ledger"],
+    "intermediate": [
+        "payments",
+        "payments_masked",
+        "chicago_contract_reconciliation",
+        "ledger",
+        "payroll",
+        "payroll_masked",
+        "appropriations",
+    ],
     "payments": ["payments", "payments_masked", "chicago_contract_reconciliation"],
     "ledger": ["ledger"],
+    "payroll": ["payroll", "payroll_masked", "appropriations"],
     "group_totals": ["group_totals", "group_totals_left_out"],
 }
 
@@ -70,7 +79,7 @@ def fingerprint(value: str) -> int:
 def readable(who: str) -> set[str]:
     """The datasets `platform/gcp` grants the identity to read and list."""
     if who == PUBLISHER:
-        return {"payments", "ledger", "intermediate"}
+        return {"payments", "ledger", "payroll", "intermediate"}
     found = {
         v.dataset
         for v in PURPOSE_VIEWS
@@ -157,7 +166,7 @@ class Warehouse:
         for dataset, tables in BASE.items():
             self.db.execute(f'create schema {name}."_{dataset}"')
             for table in tables:
-                governed = dataset in ("payments", "ledger")
+                governed = dataset in ("payments", "ledger", "payroll")
                 rows = rows_of(who, dataset, table) if governed else "true"
                 select = f"select * from w.{table} where {rows}"  # noqa: S608
                 if (FAULT, who, dataset, table) == (

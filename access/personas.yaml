@@ -29,6 +29,12 @@ data_products:
     scope: group
     holds: Figures summed across all entities in one currency.
     tables: [group_totals, group_totals_left_out]
+  - id: payroll
+    scope: entity
+    holds: >-
+      One entity's payroll for a closed year, a row per employee, pay period and pay element, and
+      the appropriations it is charged against (Chicago).
+    tables: [payroll, appropriations]
   - id: audit-log
     scope: group
     holds: One record per agent answer, proposal, approval and posting.
@@ -55,6 +61,10 @@ personas:
     name: Payables clerk
     kind: human
     duties: Processes vouchers and payments for the entity with the full payment chain.
+  - id: payroll-officer
+    name: Payroll officer, City of Chicago
+    kind: human
+    duties: Runs and checks one entity's payroll, employee by employee.
   - id: approver
     name: Approver
     kind: human
@@ -88,6 +98,7 @@ grants:
   - {persona: group-controller, entity: nl-government, product: payments, access: read}
   - {persona: group-controller, product: group-totals, access: read}
   - {persona: payables-clerk, entity: chicago, product: payments, access: read}
+  - {persona: payroll-officer, entity: chicago, product: payroll, access: read}
   - {persona: approver, entity: chicago, product: payments, access: read}
   - {persona: approver, entity: chicago, product: ledger, access: post}
   - {persona: approver, product: group-totals, access: aggregate}
@@ -95,6 +106,7 @@ grants:
   - {persona: auditor, entity: uk-transport, product: payments, access: read}
   - {persona: auditor, entity: nl-government, product: payments, access: read}
   - {persona: auditor, entity: chicago, product: ledger, access: read}
+  - {persona: auditor, entity: chicago, product: payroll, access: read}
   - {persona: auditor, product: group-totals, access: read}
   - {persona: auditor, product: audit-log, access: read}
   - {persona: metric-owner, entity: chicago, product: payments, access: aggregate}

@@ -1,0 +1,50 @@
+{
+  "name": "payroll-chicago",
+  "meta": {
+      "pinned": {
+          "rows": 1512358,
+          "employees": 37507,
+          "cents": 439382373439,
+          "negative_amounts": 16500,
+      "periods": 24
+      },
+      "names": [
+          "employee_dataset_id"
+      ]
+  },
+  "expectations": [
+    {"type": "expect_table_columns_to_match_ordered_list", "kwargs": {"column_list": ["payroll_year", "payroll_period", "fund", "department", "appropriation", "title", "pay_element", "employee_dataset_id", "amount", "period_number", "amount_cents", "is_negative"]}, "notes": "Schema: every landed column in order, then the query's own; a landed column more or less breaks it."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "payroll_year", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "payroll_period", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "fund", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "department", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "appropriation", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "title", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "pay_element", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "employee_dataset_id", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "amount", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "payroll_year"}, "notes": "Every row is charged in full; the City serves no blank payroll_year."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "payroll_period"}, "notes": "Every row is charged in full; the City serves no blank payroll_period."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "fund"}, "notes": "Every row is charged in full; the City serves no blank fund."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "department"}, "notes": "Every row is charged in full; the City serves no blank department."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "appropriation"}, "notes": "Every row is charged in full; the City serves no blank appropriation."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "title"}, "notes": "Every row is charged in full; the City serves no blank title."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "pay_element"}, "notes": "Every row is charged in full; the City serves no blank pay_element."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "employee_dataset_id"}, "notes": "Every row is charged in full; the City serves no blank employee_dataset_id."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "amount"}, "notes": "Every row is charged in full; the City serves no blank amount."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "employee_dataset_id", "regex": "^id:[0-9a-f]{64}$"}, "notes": "An employee leaves only as a keyed hash, never the City's dataset id."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "fund", "regex": "^F\\S+ - .+$"}, "notes": "A fund is its code and name; the models split them."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "department", "regex": "^D\\d+ - .+$"}, "notes": "A department is its code and name."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "appropriation", "regex": "^A\\w{4} - .+$"}, "notes": "An appropriation account is its code and name."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "title", "regex": "^T\\S+ - .+$"}, "notes": "A job title is its code and name."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "amount", "regex": "^-?\\d+(?:\\.\\d{1,2})?$"}, "notes": "Dollars with at most two decimals, never in exponent form."},
+    {"type": "expect_column_distinct_values_to_equal_set", "kwargs": {"column": "payroll_year", "value_set": ["2025"]}, "notes": "The pinned closed year only."},
+    {"type": "expect_column_values_to_be_between", "kwargs": {"column": "period_number", "min_value": 1, "max_value": 24}, "notes": "Range: twenty-four pay periods a year."},
+    {"type": "expect_column_unique_value_count_to_be_between", "kwargs": {"column": "period_number", "min_value": {"$PARAMETER": "periods"}, "max_value": {"$PARAMETER": "periods"}}, "notes": "Pinned: every pay period of the year is served."},
+    {"type": "expect_column_values_to_be_between", "kwargs": {"column": "amount_cents", "min_value": -100000000, "max_value": 100000000}, "notes": "Range: a plausibility bound on one row, not the measured extremes (-82,303.03 to 481,932.00)."},
+    {"type": "expect_table_row_count_to_equal", "kwargs": {"value": {"$PARAMETER": "rows"}}, "notes": "Pinned: every row the pin serves."},
+    {"type": "expect_column_unique_value_count_to_be_between", "kwargs": {"column": "employee_dataset_id", "min_value": {"$PARAMETER": "employees"}, "max_value": {"$PARAMETER": "employees"}}, "notes": "Pinned: the employees paid in the year."},
+    {"type": "expect_column_sum_to_be_between", "kwargs": {"column": "amount_cents", "min_value": {"$PARAMETER": "cents"}, "max_value": {"$PARAMETER": "cents"}}, "notes": "Pinned: the year's pay to the cent, so a row lost or doubled breaks it."},
+    {"type": "expect_column_sum_to_be_between", "kwargs": {"column": "is_negative", "min_value": {"$PARAMETER": "negative_amounts"}, "max_value": {"$PARAMETER": "negative_amounts"}}, "notes": "Pinned mess: corrections are served as negative rows."}
+  ]
+}
