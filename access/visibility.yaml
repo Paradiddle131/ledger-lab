@@ -70,10 +70,10 @@ personas:
     products:
       payments: {chicago: clear, uk-transport: clear, nl-government: clear}
       ledger: {chicago: clear, uk-transport: denied, nl-government: denied}
-      payroll: {chicago: clear, uk-transport: denied, nl-government: denied}
+      payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
       group-totals: clear
       audit-log: clear
-    columns: {bank-account-number: clear, bank-account-holder: clear, individual-id: clear, employee-id: clear}
+    columns: {bank-account-number: clear, bank-account-holder: clear, individual-id: clear, employee-id: masked}
   # Payments and group totals differ by one grain; their difference can unmask a dropped group.
   metric-owner:
     products:

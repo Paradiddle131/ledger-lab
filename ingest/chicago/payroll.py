@@ -73,7 +73,6 @@ def _hashed_ids(con: duckdb.DuckDBPyConnection) -> str:
 
 def payroll_step(raw: bytes) -> bytes:
     """Every served row, its employee id replaced by its keyed hash."""
-    identifier_hasher()  # refuses before any row is read
     return _landed(raw, PAYROLL, _hashed_ids)
 
 

@@ -44,11 +44,11 @@ VIEW_READER = "${google_project_iam_custom_role.view_reader.name}"
 ACCOUNTANTS = {"accountant-chicago", "accountant-uk-transport", "accountant-nl-government"}
 PAYMENT_TAGS = {"bank-account-number", "bank-account-holder", "individual-id"}
 CLEAR_READERS = {tag: {"payables-clerk", "auditor"} for tag in PAYMENT_TAGS} | {
-    "employee-id": {"payroll-officer", "auditor"}
+    "employee-id": {"payroll-officer"}
 }
 MASKED_READERS = {
     tag: ACCOUNTANTS | {"group-controller", "approver", "payroll-officer"} for tag in PAYMENT_TAGS
-} | {"employee-id": ACCOUNTANTS | {"group-controller", "approver", "payables-clerk"}}
+} | {"employee-id": ACCOUNTANTS | {"auditor", "group-controller", "approver", "payables-clerk"}}
 
 
 def catalogue(name: str) -> dict[str, Any]:
@@ -428,7 +428,6 @@ def test_a_purposes_views_read_its_tables_products_and_never_the_marts() -> None
         ("audit", "payments"),
         ("audit", "group_totals"),
         ("audit", "ledger"),
-        ("audit", "payroll"),
         ("payroll_review", "payroll"),
     }
 

@@ -9,7 +9,7 @@ status: active
 description:
   purpose: One row per employee, pay period and pay element of one entity's closed payroll year.
   usage: Read by rows only by the payroll persona; every row is about one person.
-  limitations: The employee is a keyed hash; a title, department and pay on one row can still name them through the City's salaries file.
+  limitations: The employee is a keyed hash; a title, department and pay on one row can still name them through the City's own payroll costing, which serves the same row with the clear id and the name.
 servers:
   - server: local
     type: duckdb

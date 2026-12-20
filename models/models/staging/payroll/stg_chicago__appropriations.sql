@@ -12,5 +12,5 @@ select
     appropriation_authority_description as appropriation_authority_name,
     appropriation_account as appropriation_code,
     appropriation_account_description as appropriation_name,
-    cast(_ordinance_amount_ as decimal(18, 2)) as appropriated
+    cast(_ordinance_amount_ as {{ dbt.type_numeric() }}) as appropriated
 from {{ landed_or_sample('landing', 'appropriations-chicago', 'chicago_appropriations_sample') }}

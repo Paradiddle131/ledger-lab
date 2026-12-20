@@ -1,0 +1,8 @@
+fund_type,fund_code,fund_description,department_number,department_description,appropriation_authority,appropriation_authority_description,appropriation_account,appropriation_account_description,_ordinance_amount_
+LOCAL,0100,Corporate Fund,5,Office of Budget and Management,2005,Office of Budget and Management,0005,Salaries and Wages - on Payroll,3888086
+LOCAL,0100,Corporate Fund,57,Chicago Police Department,1005,Chicago Police Department,0005,Salaries and Wages - on Payroll,1403816719
+LOCAL,0100,Corporate Fund,57,Chicago Police Department,1005,Chicago Police Department,0020,Overtime,100000000
+LOCAL,0100,Corporate Fund,57,Chicago Police Department,1005,Chicago Police Department,0022,Duty Availability,39000000
+LOCAL,0300,Vehicle Tax Fund,84,Chicago Department of Transportation,2125,Division of Engineering,0005,Salaries and Wages - on Payroll,7631777
+LOCAL,0300,Vehicle Tax Fund,84,Chicago Department of Transportation,2135,Division of Infrastructure Management,0005,Salaries and Wages - on Payroll,7223595
+LOCAL,0300,Vehicle Tax Fund,84,Chicago Department of Transportation,2155,Division of In-House Construction,0005,Salaries and Wages - on Payroll,50068221

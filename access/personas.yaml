@@ -106,7 +106,6 @@ grants:
   - {persona: auditor, entity: uk-transport, product: payments, access: read}
   - {persona: auditor, entity: nl-government, product: payments, access: read}
   - {persona: auditor, entity: chicago, product: ledger, access: read}
-  - {persona: auditor, entity: chicago, product: payroll, access: read}
   - {persona: auditor, product: group-totals, access: read}
   - {persona: auditor, product: audit-log, access: read}
   - {persona: metric-owner, entity: chicago, product: payments, access: aggregate}

@@ -150,8 +150,15 @@ def test_no_agent_persona_reads_a_tag_in_clear(
         assert agents.isdisjoint(tag["clear"]), tag["id"]
 
 
-def test_the_auditor_reads_every_tag_in_clear(columns: dict[str, Any]) -> None:
-    assert [t["id"] for t in columns["tags"] if "auditor" not in t["clear"]] == []
+def test_the_auditor_reads_in_clear_every_tag_of_the_products_it_reads(
+    columns: dict[str, Any], access: dict[str, Any]
+) -> None:
+    read = {g["product"] for g in access["grants"] if g["persona"] == "auditor"}
+    owed = {tag for p in read for tag in columns["products"].get(p, {}).get("columns", {}).values()}
+    assert owed
+    assert [
+        t["id"] for t in columns["tags"] if t["id"] in owed and "auditor" not in t["clear"]
+    ] == []
 
 
 def test_entity_accountants_read_every_tag_masked(

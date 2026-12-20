@@ -31,6 +31,5 @@ select
     substr({{ part }}, {{ dbt.position("' - '", part) }} + 3) as {{ part }}_name,
     {%- endfor %}
     pay_element,
-    cast(amount as decimal(18, 2)) as amount,
-    copy_number
+    cast(amount as {{ dbt.type_numeric() }}) as amount
 from numbered

@@ -56,7 +56,7 @@ models:
         data_type: string
         description: What the pay is for, as served (`REGULAR SALARY`, `OT 1_5`).
       - name: amount
-        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18,2)' }}"
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: The dollars paid, with the sign served (a correction is negative).
         data_tests: [not_null]
   - name: payroll_masked
@@ -95,7 +95,7 @@ models:
       - name: pay_element
         data_type: string
       - name: amount
-        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18,2)' }}"
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
   - name: appropriations
     description: >
       Chicago's Budget Ordinance for the payroll's year, one row per line, coded as the payroll is,
@@ -145,6 +145,6 @@ models:
         data_type: string
         description: The account's name, as served.
       - name: appropriated
-        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18,2)' }}"
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: The dollars the ordinance appropriates to the line.
         data_tests: [not_null]

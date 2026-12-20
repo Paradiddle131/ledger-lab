@@ -952,17 +952,17 @@ def kinds(tally: Mapping[str, Counter[str]]) -> dict[str, int]:
 SAMPLE_PROVEN = {
     "aggregate": 6,
     "aggregate invented": 2,
-    "clear": 13,
+    "clear": 12,
     "clear invented": 5,
-    "denied": 33,
+    "denied": 34,
     "denied invented": 60,
     "draft": 1,
     "post": 1,
-    "tag clear": 4,
+    "tag clear": 3,
     "tag clear invented": 4,
     "tag denied": 6,
     "tag denied invented": 6,
-    "tag masked": 11,
+    "tag masked": 12,
     "tag masked invented": 13,
 }
 
@@ -1660,11 +1660,13 @@ LANDED_PROVEN = {
         "tag masked invented": 2,
     },
     "auditor": {
-        "clear": 5,
+        "clear": 4,
         "clear invented": 2,
+        "denied": 1,
         "denied invented": 4,
-        "tag clear": 2,
+        "tag clear": 1,
         "tag clear invented": 2,
+        "tag masked": 1,
     },
     "metric-owner": {
         "aggregate": 3,

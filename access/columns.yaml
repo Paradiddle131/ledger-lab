@@ -63,8 +63,9 @@ tags:
   - id: employee-id
     marks: A keyed hash that stands for one employee, whose pay, title and department sit on the same row.
     masking: hash
-    clear: [payroll-officer, auditor]
+    clear: [payroll-officer]
     masked:
+      - auditor
       - accountant-chicago
       - accountant-uk-transport
       - accountant-nl-government
@@ -73,7 +74,7 @@ tags:
       - approver
     processing:
       purpose: Practise payroll controls and privacy on pay the City of Chicago publishes under its terms of use.
-      basis: Proposed, for the controller to confirm, legitimate interests in research on published pay records; the City's dataset id is a keyed hash from landing on, and the name is never fetched.
+      basis: Proposed, for the controller to confirm, legitimate interests in research on published pay records; the City's dataset id is a keyed hash from landing on and the name is never fetched, though the City's own extract serves each row with both, so the hash alone does not hide who a row is.
       retention: Kept while the landing holds the closed year's rows; no erasure of one employee exists yet.
       controller: The lab's owner.
       dpia: Not yet screened by the controller; published records, hashed before landing, no decision about a person.
