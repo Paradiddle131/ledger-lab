@@ -225,9 +225,7 @@ def test_the_proposer_holds_no_data_role(as_persona: AsPersona, access: Doc, age
 def test_the_bigquery_mode_impersonates_the_persona_account_in_the_lab_project(
     access: Doc, persona: str
 ) -> None:
-    project = lab_project_or_none()
-    if project is None:
-        pytest.skip("LEDGER_LAB_GCP_PROJECT is unset: the lab has no BigQuery to act in")
+    project = lab_project_or_none() or "example-lab-project"
     account = SERVICE_ACCOUNT.fullmatch(identity(access, persona).service_account(project))
     assert account is not None, "not a service account address GCP can create"
     assert (account["persona"], account["project"]) == (persona, project)
