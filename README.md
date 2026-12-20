@@ -50,6 +50,7 @@ The agent's entry point is `ask()` in `agent/ask.py`.
 | `make cost-check` | print this month's GCP cost and spend fences |
 
 Targets named `bigquery-*`, `ingest-live`, `warehouse-parity`, `fences-live`, `heads-live` and `catalog-publish` call GCP and run only in the lab's own environment (below).
+`catalog-publish` also needs Node 22.12 or later for Google's `kcmd`.
 
 ## Configuration
 

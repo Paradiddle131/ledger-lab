@@ -36,8 +36,8 @@ RATIO_CHANGED = (
     "      meta: {owner: payables-clerk, term: duplicate-payment-rate, role: headline,"
     " version: 2}\n"
 )
-QUERY = "x-ledger-lab-version: 1\n"
-QUERY_CHANGED = "x-ledger-lab-version: 2\n"
+QUERY = "version: \"1\"\n"
+QUERY_CHANGED = "version: \"2\"\n"
 
 
 @pytest.fixture(scope="module")

@@ -323,7 +323,7 @@ def test_the_access_rules_grant_exactly_these_and_the_fences_their_own() -> None
         ("google_storage_bucket_iam_member", "agent_keeps_eval_runs"),
         ("google_storage_bucket_iam_member", "agent_anchors_heads"),
         ("google_storage_bucket_iam_member", "agent_reads_heads"),
-        ("google_dataplex_glossary_iam_member", "agent_publishes_glossary"),
+        ("google_dataplex_entry_group_iam_member", "agent_edits_catalog"),
     }
     assert set(found) == set(ACCESS_GRANTS) | fences
     for key, (for_each, role, member) in ACCESS_GRANTS.items():
@@ -509,7 +509,6 @@ def test_only_the_query_builder_row_publisher_and_fence_item_reader_roles_are_cu
         "topic_reader",
         "account_reader",
         "native_chat",
-        "glossary_publisher",
         "token_minter",
         "view_reader",
     }

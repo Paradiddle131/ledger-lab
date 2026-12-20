@@ -37,15 +37,19 @@ def concepts(repo: Path, folder: str) -> list[tuple[str, Block, str]]:
     return [(p.stem, *concept(p)) for p in sorted((repo / BUNDLE / folder).glob("*.md"))]
 
 
+def labels(head: Block) -> Block:
+    """The entry labels kcmd pushes from `extra.resource.labels`."""
+    return ((head.get("extra") or {}).get("resource") or {}).get("labels") or {}
+
+
 def glossary(repo: Path) -> Block:
     terms = []
     for slug, head, body in concepts(repo, "terms"):
-        definition, _, rest = body.partition("\n\n")
-        term = {"id": slug, "term": head.get("title"), "definition": definition}
-        if f"{X}owner" in head:
-            term["owner"] = head[f"{X}owner"]
-        if rest:
-            term["see_also"] = SEE_ALSO.findall(rest)
+        term = {"id": slug, "term": head.get("title"), "definition": head.get("description")}
+        if "owner" in labels(head):
+            term["owner"] = labels(head)["owner"]
+        if body:
+            term["see_also"] = SEE_ALSO.findall(body)
         terms.append(term)
     return {"terms": terms}
 
@@ -55,7 +59,10 @@ def verified(repo: Path) -> Block:
     for slug, head, body in concepts(repo, "computations"):
         sql = SQL.search(body)
         query = {"id": slug, "question": head.get("title")}
-        query |= {k: head.get(f"{X}{k.replace('_', '-')}") for k in ("metric", "version", "owner")}
+        query |= {k: labels(head).get(k) for k in ("metric", "owner")}
+        # A label holds text only.
+        version = str(labels(head).get("version"))
+        query["version"] = int(version) if version.isdigit() else None
         query["group_by"] = head.get(f"{X}group-by")
         if f"{X}where" in head:
             query["where"] = head[f"{X}where"]

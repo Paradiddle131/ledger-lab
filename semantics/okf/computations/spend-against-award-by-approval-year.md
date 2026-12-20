@@ -4,11 +4,14 @@ title: What share of the fixed awards of the contracts Chicago first approved in
 runtime: duckdb
 attester:
   resource: /references/attester.md
-x-ledger-lab-metric: spend_against_award
-x-ledger-lab-version: 1
-x-ledger-lab-owner: payables-clerk
 x-ledger-lab-group-by:
 - metric_time__year
+extra:
+  resource:
+    labels:
+      metric: spend_against_award
+      version: "1"
+      owner: payables-clerk
 ---
 
 Answers [`spend_against_award`](/metrics/spend-against-award.md) as MetricFlow does, over the local build.

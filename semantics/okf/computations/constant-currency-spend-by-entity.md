@@ -4,11 +4,14 @@ title: What did each entity spend, in euros at constant rates, with null for an 
 runtime: duckdb
 attester:
   resource: /references/attester.md
-x-ledger-lab-metric: constant_currency_spend
-x-ledger-lab-version: 2
-x-ledger-lab-owner: group-controller
 x-ledger-lab-group-by:
 - group_total__entity_id
+extra:
+  resource:
+    labels:
+      metric: constant_currency_spend
+      version: "2"
+      owner: group-controller
 ---
 
 Answers [`constant_currency_spend`](/metrics/constant-currency-spend.md) as MetricFlow does, over the local build.

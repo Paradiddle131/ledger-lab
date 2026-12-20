@@ -10,6 +10,7 @@ import yaml
 from fences import CONFIG, GCP, blocks, declared, local, one, same_workflow, unquote, variable
 
 from access.row_policies import PUBLISHER
+from semantics import catalog
 
 REPO = GCP.parents[1]
 QUOTA = "google_service_usage_consumer_quota_override"
@@ -38,8 +39,7 @@ ALLOWED = {
     # The native agent's APIs bill per token after the free window; `agent/native.py` stops first.
     "google_project_service",
     # The catalog bills metadata only past 1 MiB a month.
-    "google_dataplex_glossary",
-    "google_dataplex_glossary_iam_member",
+    "google_dataplex_entry_group_iam_member",
 }
 ACCOUNT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 AGENT_MEMBER = "serviceAccount:${data.google_service_account.agent.email}"
@@ -343,19 +343,16 @@ def test_the_heads_grants_hold_no_right_to_overwrite_or_delete() -> None:
         assert not {"storage.objects.delete", "storage.objects.update"} & set(recorded[role])
 
 
-def test_the_glossary_role_holds_only_the_term_calls_and_is_granted_on_the_glossary_alone() -> None:
-    role = blocks("resource")[("google_project_iam_custom_role", "glossary_publisher")]
-    permissions = {unquote(p) for p in role["permissions"]}
-    # One permission per call `semantics/catalog.py` makes: list, create and patch terms.
-    assert permissions == {
-        "dataplex.glossaryTerms.list",
-        "dataplex.glossaryTerms.create",
-        "dataplex.glossaryTerms.update",
-    }
-    grants = [b for (t, _), b in blocks("resource").items() if t.startswith("google_dataplex_")]
-    (grant,) = [g for g in grants if "member" in g]
-    assert grant["glossary_id"] == "${google_dataplex_glossary.metrics.glossary_id}"
+def test_the_agent_edits_the_context_set_alone_and_holds_no_iam_write_or_group_delete() -> None:
+    (grant,) = [b for (t, _), b in blocks("resource").items() if t.startswith("google_dataplex_")]
+    assert unquote(grant["entry_group_id"]) == catalog.CONTEXT_SET
+    assert grant["location"] == "${var.region}"
     assert unquote(grant["member"]) == AGENT_MEMBER
+    role = unquote(grant["role"])
+    recorded = json.loads((REPO / "tests/platform/predefined_roles.json").read_text())["roles"]
+    assert recorded[role], role
+    assert not {p for p in recorded[role] if p.endswith("setIamPolicy")}
+    assert "dataplex.entryGroups.delete" not in recorded[role]
 
 
 def test_a_deployed_workflow_matches_on_its_steps_not_its_comments_or_layout() -> None:
