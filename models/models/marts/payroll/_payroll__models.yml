@@ -148,3 +148,36 @@ models:
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: The dollars the ordinance appropriates to the line.
         data_tests: [not_null]
+  - name: pay_against_appropriations
+    description: >
+      Each fund, department and payroll account of the year twice: what the ordinance appropriated
+      to it and what the payroll charged to it, each with how many employees were paid from it.
+    columns:
+      - name: entity_id
+        data_type: string
+        data_tests: [not_null]
+      - name: currency
+        data_type: string
+      - name: fiscal_year
+        data_type: integer
+        data_tests: [not_null]
+      - name: fund_code
+        data_type: string
+      - name: department_code
+        data_type: string
+      - name: appropriation_code
+        data_type: string
+        description: A payroll account (`0005`); accounts no pay is charged to are left out.
+      - name: measure
+        data_type: string
+        description: "`appropriated` or `paid`."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [appropriated, paid]
+      - name: amount
+        data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
+        description: The dollars appropriated to or paid from the line.
+      - name: employees
+        data_type: integer
+        description: The distinct employees paid from the line, on both of its rows.

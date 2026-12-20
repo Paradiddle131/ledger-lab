@@ -62,10 +62,11 @@ BASE = {
         "payroll",
         "payroll_masked",
         "appropriations",
+        "pay_against_appropriations",
     ],
     "payments": ["payments", "payments_masked", "chicago_contract_reconciliation"],
     "ledger": ["ledger"],
-    "payroll": ["payroll", "payroll_masked", "appropriations"],
+    "payroll": ["payroll", "payroll_masked", "appropriations", "pay_against_appropriations"],
     "group_totals": ["group_totals", "group_totals_left_out"],
 }
 

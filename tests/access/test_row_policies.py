@@ -180,7 +180,7 @@ def test_the_owner_statements_grant_each_policy_to_exactly_its_accounts(
     on = re.compile(
         rf" ON `{PROJECT}\.((payments)\."
         r"(?:payments|payments_masked|chicago_contract_reconciliation)|(ledger)\.ledger"
-        r"|(payroll)\.(?:payroll|payroll_masked|appropriations))` "
+        r"|(payroll)\.(?:payroll|payroll_masked|appropriations|pay_against_appropriations))` "
     )
     publishers = set()
     for statement in statements:
@@ -213,6 +213,7 @@ def test_the_owner_statements_grant_each_policy_to_exactly_its_accounts(
         "payroll.payroll",
         "payroll.payroll_masked",
         "payroll.appropriations",
+        "payroll.pay_against_appropriations",
     }
 
 
@@ -297,7 +298,7 @@ def test_a_publish_checks_then_replaces_the_rows_in_one_transaction(
         publish_sql(PROJECT, "ledger", "ledger"),
         *(
             publish_sql(PROJECT, "payroll", t)
-            for t in ("payroll", "payroll_masked", "appropriations")
+            for t in ("payroll", "payroll_masked", "appropriations", "pay_against_appropriations")
         ),
     ]
     assert warehouse.writes[0] == (

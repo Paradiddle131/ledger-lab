@@ -841,6 +841,19 @@ ABSENT_COLUMNS = {
             "excess_in_2002_row",
         ],
     },
+    "payroll-officer": {
+        "pay_against_appropriations": [
+            "entity_id",
+            "currency",
+            "fiscal_year",
+            "fund_code",
+            "department_code",
+            "appropriation_code",
+            "measure",
+            "amount",
+            "employees",
+        ],
+    },
 }
 
 

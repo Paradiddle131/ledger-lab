@@ -61,3 +61,10 @@ products:
         entity_group_by: [entity_id]
         units: {name: employees, count_distinct: employee_key}
         one_count_over: payroll_period
+      # A year's pay and appropriations by payroll account, kept by its largest line's headcount.
+      - name: pay_by_account
+        from: pay_against_appropriations
+        group_by: [currency, fiscal_year, appropriation_code, measure]
+        sum: [amount]
+        entity_group_by: [entity_id]
+        units: {name: employees, max: employees}
