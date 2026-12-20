@@ -41,7 +41,7 @@ dev = [
   "rfc8785==0.1.4",
   "sqlglot==30.31.0",
   "ruff==0.17.5",
-  "types-pyyaml==6.0.12.20250915",
+  "types-pyyaml==6.0.12.20261206",
   "psycopg[binary]==3.2.12",
   "pytest-xdist==3.8.0",
   "langgraph==1.3.0",
