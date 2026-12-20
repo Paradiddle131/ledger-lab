@@ -122,8 +122,14 @@ REPORTER = (
 
 def test_only_a_job_that_runs_nothing_checked_out_may_write_on_the_pr() -> None:
     assert findings(REPORTER) == []
-    for planted in ("make check", "uv run python -m x", "python3 tool.py", "gh api x; make check",
-                    "python3 ../loadout/x.py && ./run.sh", "gh api $(./leak.sh)x | sh"):
+    for planted in (
+        "make check",
+        "uv run python -m x",
+        "python3 tool.py",
+        "gh api x; make check",
+        "python3 ../loadout/x.py && ./run.sh",
+        "gh api $(./leak.sh)x | sh",
+    ):
         assert findings(REPORTER + f"      - run: {planted}\n") != [], planted
     assert findings(REPORTER + "      - uses: some/action@abc\n") != []
 
