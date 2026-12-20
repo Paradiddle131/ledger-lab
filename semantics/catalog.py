@@ -21,10 +21,10 @@ from semantics import bundle
 
 REPO = Path(__file__).resolve().parents[1]
 KCMD = REPO / "semantics" / "kcmd" / "node_modules" / ".bin" / "kcmd"
-# platform/gcp/variables.tf's default region; a test holds them equal.
+# platform/gcp/variables.tf's default region.
 LOCATION = "us-central1"
 CONTEXT_SET = "ledger-lab-okf"
-# kcmd reads the project, region and token from gcloud; this answers them for the lab alone.
+# kcmd asks gcloud for project, region and token: answer the lab's alone.
 SHIM = """#!/bin/sh
 case "$*" in
   "-q auth application-default print-access-token")
@@ -38,7 +38,7 @@ Record = dict[str, Any]
 
 
 class CatalogError(Exception):
-    """The message names the step, with the project's id replaced."""
+    """Names the step; the project id is replaced."""
 
 
 def lab_project(env: Mapping[str, str]) -> str | None:
@@ -52,7 +52,6 @@ def lab_project(env: Mapping[str, str]) -> str | None:
 
 
 def kcmd(args: Sequence[str], workspace: Path, project: str, step: str) -> str:
-    """kcmd's output, run in `workspace` on the lab's project and region alone."""
     if not KCMD.is_file():
         install = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--silent"]
         if subprocess.run(install, cwd=KCMD.parents[2], check=False).returncode != 0:  # noqa: S603
@@ -87,7 +86,6 @@ def kcmd(args: Sequence[str], workspace: Path, project: str, step: str) -> str:
 
 
 def pulled(project: str, scratch: Path) -> Path:
-    """A fresh workspace holding the context set as kcmd pulls it."""
     workspace = scratch / "workspace"
     workspace.mkdir()
     scope = f"{project}.{LOCATION}.{CONTEXT_SET}"
@@ -96,8 +94,7 @@ def pulled(project: str, scratch: Path) -> Path:
 
 
 def records(folder: Path, *, from_catalog: bool) -> dict[str, Record]:
-    """Each concept's fields as the catalog keeps them, by entry id: its labels (`extra` in the
-    bundle, kcmd's `x-kcmd` residue after a pull), every other frontmatter key, and its body."""
+    """Each concept's frontmatter, labels and body, by entry id."""
     found = {}
     for path in sorted(folder.rglob("*.md")):
         if any(part.startswith(".") for part in path.relative_to(folder).parts):
@@ -106,7 +103,6 @@ def records(folder: Path, *, from_catalog: bool) -> dict[str, Record]:
         head: Record = yaml.safe_load(front) or {}
         entry = path.relative_to(folder).with_suffix("").as_posix()
         if entry == "index":
-            # kcmd keeps the root index as the `agents` entry of type `knowledge-base`.
             entry, head = "agents", {"type": "knowledge-base"} | head
         if from_catalog:
             residue: Record = head.pop("x-kcmd", None) or {}
@@ -119,7 +115,6 @@ def records(folder: Path, *, from_catalog: bool) -> dict[str, Record]:
 
 
 def differences(ours: Mapping[str, Record], theirs: Mapping[str, Record]) -> list[str]:
-    """One line per entry the catalog lacks, holds otherwise or holds beyond the bundle."""
     found = []
     for entry in sorted(ours.keys() | theirs.keys()):
         if entry not in theirs:
@@ -144,7 +139,6 @@ def check(project: str, repo: Path = REPO) -> list[str]:
 
 
 def publish(project: str, repo: Path = REPO) -> str:
-    """kcmd's summary of what the push changed."""
     with tempfile.TemporaryDirectory(prefix="catalog-") as scratch:
         workspace = pulled(project, Path(scratch))
         shutil.rmtree(workspace / "bundle")
