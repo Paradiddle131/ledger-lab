@@ -1,11 +1,8 @@
-"""Push the OKF bundle, `semantics/okf/`, to the lab's Knowledge Catalog context set with Google's
-`kcmd`, and read it back.
+"""Push the OKF bundle, `semantics/okf/`, to the lab's catalog context set with Google's `kcmd`.
 
-`python -m semantics.catalog publish` pulls the context set into a fresh workspace, lays the bundle
-over it and pushes, so a concept the bundle drops is deleted; then it reads back. `check` only
-reads back. kcmd is pinned in `semantics/kcmd/`, installed there on first use (Node 22.12 or
-later). Lab's own environment only, into the context set `platform/gcp/catalog.tf` grants; the
-owner creates it."""
+`python -m semantics.catalog publish` lays the bundle over a fresh pull and pushes, so a dropped
+concept is deleted, then reads back; `check` only reads back. kcmd is pinned in `semantics/kcmd/`
+and installed on first use. Lab's own environment only; the owner creates the context set."""
 
 import argparse
 import importlib.util
