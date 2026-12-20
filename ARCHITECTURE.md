@@ -49,7 +49,7 @@ Reference data: ECB euro rates, the GLEIF register (organisations versus people)
 ## Two engines, one model
 
 Every model runs on DuckDB in-process, so the platform builds with nothing to start.
-The same dbt project targets BigQuery when the session is the lab's own GCP environment (`models/profiles.yml`).
+The same dbt project targets BigQuery when the session is the lab's own environment (`models/profiles.yml`).
 `make warehouse-parity` compares the two builds and fails on a product dataset table its catalogue omits.
 
 ## Access
@@ -70,9 +70,9 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 - withholds an answer holding a link, an address or words only untrusted input brought, after one retry;
 - writes a hash-chained audit record first.
 
-The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else, and each eval verdict names its model.
+The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else; each verdict names its model.
 A native mode asks BigQuery's data agent as the persona.
-Evals in `agent/evals/` play golden and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`; opt-in judge `agent/evals/judge.py`); runs are kept, anchored where the agent only creates (`agent/anchor.py`), and copied to BigQuery `audit_log` (`agent/audit_load.py`).
+Evals in `agent/evals/` are one Inspect AI task (`agent/evals/task.py`) of golden and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`); runs are kept, anchored where the agent only creates (`agent/anchor.py`), and copied to `audit_log` (`agent/audit_load.py`).
 
 ## Rules that shape the design
 

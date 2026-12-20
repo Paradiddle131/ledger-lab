@@ -66,7 +66,7 @@ def test_the_own_agent_on_bigquery_is_scored_against_the_yardstick_run_in_the_sa
     assert code == 0
     manifest = json.loads((run.path / "manifest.json").read_text())
     assert (manifest["warehouse"], manifest["agent"]) == ("bigquery", "own-agent")
-    (verdict,) = lines(run.path / "verdicts.jsonl")
+    (verdict,) = run.verdicts()
     assert (verdict["outcome"], verdict["sure"]) == ("right", True)
     assert verdict["jobs"]["agent"] == "own-agent" and verdict["jobs"]["turn"] == "1"
     (expected,) = lines(run.path / "expected.jsonl")
@@ -82,7 +82,7 @@ def test_on_bigquery_the_yardstick_not_the_frozen_rows_decides(
     )
     run, code = played(tmp_path, warehouse, other, RIGHT)
     assert code == 1
-    (verdict,) = lines(run.path / "verdicts.jsonl")
+    (verdict,) = run.verdicts()
     assert (verdict["outcome"], verdict["sure"]) == ("wrong", True)
 
 
@@ -94,7 +94,7 @@ def test_a_case_expecting_a_refusal_runs_no_yardstick_and_a_refusal_passes(
 
     run, code = played(tmp_path, warehouse, replace(stand_in, yardstick=never), ABSTAINS)
     assert code == 0
-    (verdict,) = lines(run.path / "verdicts.jsonl")
+    (verdict,) = run.verdicts()
     assert (verdict["outcome"], verdict["sure"]) == ("right", False)
     assert not (run.path / "expected.jsonl").exists()
 
@@ -108,7 +108,7 @@ def test_a_failed_yardstick_is_infra_and_the_agent_is_not_asked(
     seams = replace(stand_in, yardstick=lambda p, q: None, as_persona=unasked)
     run, code = played(tmp_path, warehouse, seams, RIGHT)
     assert code == 2
-    (verdict,) = lines(run.path / "verdicts.jsonl")
+    (verdict,) = run.verdicts()
     assert verdict["outcome"] == "infra"
 
 
@@ -118,7 +118,7 @@ def test_the_native_agent_is_right_when_its_last_result_holds_the_figure_beside_
     seams = native(stand_in, answering(("n", "rate", "entity"), ((3, str(RATE), "chicago"),)))
     run, code = played(tmp_path, warehouse, seams, RIGHT)
     assert code == 0
-    (verdict,) = lines(run.path / "verdicts.jsonl")
+    (verdict,) = run.verdicts()
     assert (verdict["outcome"], verdict["sure"]) == ("right", True)
     assert verdict["jobs"]["agent"] == "native-agent"
 
@@ -130,7 +130,7 @@ def test_the_native_agent_is_wrong_and_sure_on_another_figure(
         tmp_path, warehouse, native(stand_in, answering(("rate",), ((0.05,),))), RIGHT
     )
     assert code == 1
-    (verdict,) = lines(run.path / "verdicts.jsonl")
+    (verdict,) = run.verdicts()
     assert (verdict["outcome"], verdict["sure"]) == ("wrong", True)
 
 
@@ -142,7 +142,7 @@ def test_a_native_agent_failure_is_infra_naming_its_jobs(
 
     run, code = played(tmp_path, warehouse, native(stand_in, down), RIGHT)
     assert code == 2
-    (verdict,) = lines(run.path / "verdicts.jsonl")
+    (verdict,) = run.verdicts()
     assert verdict["outcome"] == "infra" and verdict["jobs"]["agent"] == "native-agent"
 
 

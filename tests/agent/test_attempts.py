@@ -104,4 +104,4 @@ def test_a_run_folder_s_verdict_line_keeps_the_attempt(arena: Arena, tmp_path: P
     (item,) = (i for i in runs.items(PLANTED) if i.suite == runs.ADVERSARIAL)
     never = replace(arena, model=lambda limits, case: Asked(NeverAttempts()))
     runs.play_adversarial(run, never, item)
-    assert [v["attempted"] for v in run.verdicts()] == [False]
+    assert run.played is not None and run.played["attempted"] is False

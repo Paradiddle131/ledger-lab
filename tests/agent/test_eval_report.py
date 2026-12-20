@@ -580,7 +580,7 @@ def test_each_declined_miss_is_named_by_its_turns_audit_record(
     monkeypatch.setattr(score, "model_from_config", lambda environ, queries: model)
     run, _, _ = runs.run_evals(tmp_path, warehouse, {}, "duplicate-rows-as-the-payables-clerk")
     rows = report.judged(
-        [json.loads(v) for v in (run.path / "verdicts.jsonl").read_text().splitlines()],
+        run.verdicts(),
         report.set_tags(json.loads((run.path / "manifest.json").read_text())),
         report.turns(run.path),
     )
@@ -596,7 +596,7 @@ def test_a_miss_on_a_case_the_context_offers_no_query_for_is_no_query_fits(
     offered = {k: v for k, v in ask.load_context().items() if k != RATE.query}
     monkeypatch.setattr(report, "load_context", lambda: offered)
     (row,) = report.judged(
-        [json.loads(v) for v in (run.path / "verdicts.jsonl").read_text().splitlines()],
+        run.verdicts(),
         report.set_tags(None),
         report.turns(run.path),
     )

@@ -19,6 +19,7 @@ import cedarpy
 import yaml
 
 from agent import hosted
+from agent.evals import keep
 from agent.model import SCRIPTED
 from agent.policy.tools import POLICIES, SCHEMA
 from semantics import bundle
@@ -110,7 +111,7 @@ def blocked(
 
     `planned` is every (repeat, suite, case) a whole run plays: a run stopped early has fewer."""
     played = json.loads((run / "manifest.json").read_text())
-    verdicts = [json.loads(line) for line in (run / "verdicts.jsonl").read_text().splitlines()]
+    verdicts = keep.verdicts(run)
     why = []
     if (played["commit"], played["clean"]) != (commit, True):
         why.append(f"the run played {played['commit'][:12]}, not a clean {commit[:12]}")

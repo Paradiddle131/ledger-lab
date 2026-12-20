@@ -882,7 +882,7 @@ def _manifest(folder: Path) -> dict[str, Any]:
 
 def build(folder: Path, base: Path | None = None) -> str:
     found = _manifest(folder)
-    rows = judged(_lines(folder / "verdicts.jsonl"), set_tags(found), turns(folder))
+    rows = judged(keep.verdicts(folder), set_tags(found), turns(folder))
     against = None if base is None else (_manifest(base), base_rows(base))
     return render(found, rows, _lines(folder / "calls.jsonl"), against)
 
@@ -890,7 +890,7 @@ def build(folder: Path, base: Path | None = None) -> str:
 def base_rows(base: Path) -> list[Judged]:
     """A base run's rows on the cases the checkout's sets still hold."""
     tags = set_tags(None)
-    lines = [v for v in _lines(base / "verdicts.jsonl") if (v["suite"], v["case"]) in tags]
+    lines = [v for v in keep.verdicts(base) if (v["suite"], v["case"]) in tags]
     return judged(lines, tags, turns(base))
 
 

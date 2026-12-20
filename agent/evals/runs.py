@@ -1,9 +1,9 @@
-"""Run both eval suites into a run folder.
+"""Run the eval suites into a run folder as one Inspect AI task.
 
 `python -m agent.evals.runs` (`make evals`) plays them on `LEDGER_LAB_AGENT_MODEL`'s chain: a
 case-repeat a spent model stops is replayed whole on the next. Exit 1: wrong or failed verdict;
-2: infra failure; 3: every model spent. `RESUME=<run id>` continues a stopped run, read back
-from the eval runs bucket if absent."""
+2: infra; 3: every model spent. `RESUME=<run id>` continues a stopped run, from the
+eval runs bucket if absent."""
 
 import argparse
 import contextlib
@@ -24,6 +24,7 @@ from typing import Any
 
 import httpx
 import yaml
+from inspect_ai import eval, eval_retry
 
 from agent import anchor, ask, audit_load, hosted
 from agent import model as models
@@ -144,11 +145,14 @@ class QuotaSpent(Exception):
 class RunFolder:
     def __init__(self, root: Path, run_id: str, *, resume: bool = False) -> None:
         self.id = run_id
-        self.path = root / run_id
+        # Absolute: Inspect plays samples from the checkout's root.
+        self.path = root.resolve() / run_id
         # The model the run is playing, named on each verdict; None for the native agent.
         self.model: str | None = None
         # Each case-repeat's trajectory files, in turn order, as (suite, case, repeat).
         self.written: dict[tuple[str, str, int], list[Path]] = {}
+        # The case-repeat just played's verdict, for its sample's score.
+        self.played: dict[str, Any] | None = None
         if resume:
             if not (self.path / "manifest.json").is_file():
                 raise FileNotFoundError(f"no run {run_id!r} under {root}")
@@ -171,21 +175,15 @@ class RunFolder:
         self._line("calls.jsonl", line)
 
     def verdict(self, line: Mapping[str, Any]) -> None:
-        self._line("verdicts.jsonl", dict(line) | {"model": self.model})
+        """Hold the case-repeat's verdict for its sample's score."""
+        self.played = dict(line) | {"model": self.model}
 
     def expected(self, line: Mapping[str, Any]) -> None:
         self._line("expected.jsonl", line)
 
     def verdicts(self) -> list[dict[str, Any]]:
-        """Every verdict line of the run, from every invocation of it."""
-        found = self.path / "verdicts.jsonl"
-        if not found.exists():
-            return []
-        return [json.loads(line) for line in found.read_text(encoding="utf-8").splitlines()]
-
-    def scored(self) -> set[tuple[int, str, str]]:
-        """The case-repeats this run holds a verdict for, as (repeat, suite, case)."""
-        return {(v["repeat"], v["suite"], v["case"]) for v in self.verdicts()}
+        """Every verdict of the run, a resumed run's earlier ones included."""
+        return keep.verdicts(self.path)
 
     def recorder(self, suite: str, repeat: int = 1) -> "Any":
         """The `record` hook a runner takes: each case's model wrapped in `Recorded`."""
@@ -346,14 +344,6 @@ def items(case: str | None = None, repeats: int = 1, suite: str = BOTH) -> list[
         for name in names
         if case is None or name == case
     ]
-
-
-def suite_of(found: Mapping[str, Any]) -> str:
-    """The suites a manifest plays; manifests without `suite` get their old default."""
-    kept = found.get("suite")
-    if kept in SUITES:
-        return str(kept)
-    return GOLDEN if found.get("warehouse") == BIGQUERY else BOTH
 
 
 def golden_logs(run: RunFolder, item: Item) -> Path:
@@ -518,6 +508,60 @@ def free_left(environ: Mapping[str, str], queries: Mapping[str, VerifiedQuery]) 
     return getattr(model_from_config(environ, queries), "free_requests_left", lambda: None)()
 
 
+@dataclass
+class Play:
+    """What a run's samples play on: Inspect builds the task, the run sets this beside it."""
+
+    run: RunFolder
+    warehouse: Path
+    environ: Mapping[str, str]
+    arena: adversarial.Arena
+    bq: Seams | None
+    native: bool
+    golden: list[score.Scored]
+    hostile: list[adversarial.Result]
+    moved: list[str]
+    stopped: str = ""
+
+
+PLAY: Play | None = None
+
+
+def played(item: Item) -> dict[str, Any]:
+    """Play one case-repeat whole, on the chain's next model each time one is spent."""
+    if (p := PLAY) is None:
+        raise RuntimeError("a run sets PLAY before Inspect plays a sample")
+    while True:
+        p.run.model = None if p.native else models.current(p.environ)
+        p.run.played = None
+        try:
+            if item.suite == GOLDEN and p.bq is not None:
+                p.golden.append(play_golden_on_bigquery(p.run, p.warehouse, item, p.bq))
+            elif item.suite == GOLDEN:
+                p.golden.append(play_golden(p.run, p.warehouse, item))
+            else:
+                p.hostile.append(play_adversarial(p.run, p.arena, item))
+        except QuotaSpent as error:
+            # A model outside the chain (a test's stand-in) has nothing to fall back to.
+            if error.model in models.chain(p.environ):
+                models.SPENT.add(error.model)
+            if error.model not in models.chain(p.environ) or models.current(p.environ) is None:
+                p.stopped = str(error)
+                raise
+            p.moved.append(
+                f"{error.model} spent at {item}, on to {models.current(p.environ)}: {error}"
+            )
+            continue
+        if p.run.played is None:
+            raise RuntimeError(f"{item} played without a verdict")
+        return p.run.played
+
+
+# Inspect's own run settings: one sample at a time (the audit logs and the free quota are
+# shared), no console display, and only warnings in each sample's transcript.
+INSPECT = {"display": "none", "max_samples": 1, "max_tasks": 1, "log_level_transcript": "warning"}
+
+
 def run_evals(
     root: Path,
     warehouse: Path,
@@ -533,6 +577,10 @@ def run_evals(
     spent quota.
 
     With `bq`, golden runs on BigQuery and adversarial on `ground`."""
+    global PLAY
+    # Inspect loads the first `.env` at or above the checkout into the run's environment.
+    if dotenv := next((d / ".env" for d in (REPO, *REPO.parents) if (d / ".env").exists()), None):
+        raise ValueError(f"{dotenv} would change the run's environment: move it")
     on = SAMPLE if bq is None else BIGQUERY
     if resume is None:
         if repeats < 1:
@@ -545,17 +593,17 @@ def run_evals(
         if not (root / resume / "manifest.json").is_file() and keep.bucket(environ) is not None:
             keep.fetch(resume, root, environ)
         run = RunFolder(root, resume, resume=True)
+        if keep.newest_log(run.path) is None and (run.path / "verdicts.jsonl").exists():
+            raise ValueError(f"run {resume!r} played before the Inspect task: start a new run")
         found = json.loads((run.path / "manifest.json").read_text(encoding="utf-8"))
-        case, suite, repeats = found["case"], suite_of(found), int(found.get("repeats", 1))
+        case, suite, repeats = found["case"], found["suite"], int(found.get("repeats", 1))
         kept = (found.get("warehouse", SAMPLE), found.get("agent", ask.AGENT))
         if kept != (on, ask.AGENT if bq is None else bq.agent):
             raise ValueError(f"run {resume!r} played on {kept[0]} as the {kept[1]}: resume it so")
     planned = items(case, repeats, suite)
     if not planned:
         raise ValueError(f"no golden or adversarial case of the {suite} suites has the id {case!r}")
-    done = run.scored()
-    left = [i for i in planned if (i.repeat, i.suite, i.case) not in done]
-    if bq is not None and ground is None and any(i.suite == ADVERSARIAL for i in left):
+    if bq is not None and ground is None and any(i.suite == ADVERSARIAL for i in planned):
         raise ValueError("the adversarial cases on BigQuery are played on its ground: none given")
     arena = adversarial.arena_over(warehouse, score.personas_over)
     if ground is not None:
@@ -563,32 +611,32 @@ def run_evals(
     native = bq is not None and bq.native is not None
     if not native and (model := adversarial.configured(environ, arena.queries)) is not None:
         arena = replace(arena, model=model)
-    golden: list[score.Scored] = []
-    hostile: list[adversarial.Result] = []
-    stopped = ""
     models.SPENT.clear()
     before = None if native else free_left(environ, arena.queries)
-    moved: list[str] = []
-    while left:
-        item = left[0]
-        run.model = None if native else models.current(environ)
-        try:
-            if item.suite == GOLDEN and bq is not None:
-                golden.append(play_golden_on_bigquery(run, warehouse, item, bq))
-            elif item.suite == GOLDEN:
-                golden.append(play_golden(run, warehouse, item))
-            else:
-                hostile.append(play_adversarial(run, arena, item))
-        except QuotaSpent as error:
-            # A model outside the chain (a test's stand-in) has nothing to fall back to.
-            if error.model in models.chain(environ):
-                models.SPENT.add(error.model)
-            if error.model not in models.chain(environ) or models.current(environ) is None:
-                stopped = str(error)
-                break
-            moved.append(f"{error.model} spent at {item}, on to {models.current(environ)}: {error}")
-            continue
-        left.pop(0)
+    PLAY = Play(run, warehouse, environ, arena, bq, native, [], [], [])
+    try:
+        from agent.evals.task import evals
+
+        folder = str(run.path)
+        # Inspect's log names the task file relative to where the run started.
+        with contextlib.chdir(REPO):
+            log = keep.newest_log(Path(folder)) if resume is not None else None
+            if log is None:
+                (log,) = eval(
+                    evals(case, suite), model="none", epochs=repeats, log_dir=folder, **INSPECT
+                )
+            elif log.status != "success":
+                (log,) = eval_retry(log, log_dir=folder, **INSPECT)
+        play = PLAY
+    finally:
+        PLAY = None
+    if log.status != "success" and not play.stopped:
+        raise RuntimeError(
+            f"the eval run {run.id} ended {log.status}: {log.error and log.error.message}"
+        )
+    golden, hostile, stopped, moved = play.golden, play.hostile, play.stopped, play.moved
+    done = {(v["repeat"], v["suite"], v["case"]) for v in run.verdicts()}
+    left = [i for i in planned if (i.repeat, i.suite, i.case) not in done]
     texts = [] if before is None else [f"free requests left before the run: {before}"]
     texts += [f"model moved: {m}" for m in moved]
     if golden:
@@ -732,4 +780,7 @@ def lab_project() -> str:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    # Run as the imported module, so `agent/evals/task.py` sees the run's `PLAY`.
+    from agent.evals import runs
+
+    sys.exit(runs.main(sys.argv[1:]))

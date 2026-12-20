@@ -2,7 +2,7 @@
 
 `python -m operations.drift <run> [--sources] [--cost] [--base <run>]` prints it as JSON: release,
 models, sets, scores per model and failures (`agent/evals/report.py`), latency histogram, tokens,
-the run's dollar cost, infra failures, detection hits; `--sources` adds which pins moved upstream;
+the run's dollar cost, infra failures, detection hits; `--sources` adds pins moved upstream;
 `--cost`, GCP's month-to-date cost; `--base`, each suite paired against that run."""
 
 import argparse
@@ -125,7 +125,7 @@ def detections(folder: Path) -> dict[str, int]:
 
 def row(folder: Path) -> dict[str, Any]:
     found = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    verdicts, calls = (lines(folder / name) for name in ("verdicts.jsonl", "calls.jsonl"))
+    verdicts, calls = keep.verdicts(folder), lines(folder / "calls.jsonl")
     judged = report.judged(verdicts, report.set_tags(found), report.turns(folder))
     used = report.usage(calls)
     timed = [c for c in calls if c.get("model")]
@@ -169,9 +169,7 @@ def row(folder: Path) -> dict[str, Any]:
 def paired(folder: Path, base: Path) -> dict[str, Any]:
     """Each suite paired against a base run: one run's rate alone moves with chance."""
     found = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    mine = report.judged(
-        lines(folder / "verdicts.jsonl"), report.set_tags(found), report.turns(folder)
-    )
+    mine = report.judged(keep.verdicts(folder), report.set_tags(found), report.turns(folder))
     theirs = report.base_rows(base)
     out: dict[str, Any] = {"base": base.name}
     for name in sorted({r.suite for r in mine}):
@@ -195,7 +193,7 @@ def cost(env: Mapping[str, str]) -> dict[str, Any]:
         found = cost_check.cost_row(cost_check.run_tool(cost_check.bq_command(project, export)))
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         return {"unread": type(error).__name__}
-    # The cost check's own refusals: a dead export or no one currency reads as no cost at all.
+    # The cost check's own refusals: a dead export or mixed currencies read as no cost.
     if found.all_rows == 0:
         return {"unread": "the billing export holds no rows for the lab project"}
     if problem := cost_check.currency_problem(found):
