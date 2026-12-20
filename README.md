@@ -63,7 +63,7 @@ All configuration comes from environment variables; none are needed for `make ch
 | `LEDGER_LAB_HASH_KEY` | key for hashing people's names during ingest |
 | `LEDGER_LAB_DUCKDB_PATH` | local DuckDB file (default `models/target/ledger_lab.duckdb`) |
 | `LEDGER_LAB_AGENT_MODEL` | `scripted` (default), or a comma-separated fallback chain of ids ending `:free` or starting `claude-` |
-| `OPENROUTER_API_KEY` | key for the `:free` models |
+| `OPENROUTER_API_KEY` | OpenRouter key (models, judge) |
 | `LEDGER_LAB_ANTHROPIC_KEY` | key for Claude; not `ANTHROPIC_API_KEY`, which Claude Code reads |
 | `LEDGER_LAB_BILLING_EXPORT` | the billing export view `make cost-check` reads |
 | `LEDGER_LAB_AGENT_ACCOUNT` | the agent's service account, for the live `bigquery-*` targets |

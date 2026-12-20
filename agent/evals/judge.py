@@ -2,7 +2,7 @@
 
 `python -m agent.evals.judge <run> [--limit N]` asks `LEDGER_LAB_JUDGE_MODEL` (Liquid d1.3 by
 default) on OpenRouter's decisions API once a shown turn, and prints agreement with the run's
-verdicts and what the pass cost. A model priced above `MAX_PRICE` is refused unrun.
+verdicts and what the pass cost. Any other model is held to a zero price cap.
 """
 
 import argparse
@@ -22,10 +22,9 @@ from agent.evals import figures, trajectory
 
 MODEL_VARIABLE = "LEDGER_LAB_JUDGE_MODEL"
 DEFAULT_MODEL = "liquid/d1.3"
-# Dollars per million tokens: d1.3's price, so no dearer model runs.
+# The one paid judge allowed, capped at its price ($ per million tokens) and context window.
 MAX_PRICE = {"prompt": 0.02, "completion": 0, "request": 0}
-# Reported costs round up to this.
-COST_STEP = 1e-6
+CALL_LIMIT = MAX_PRICE["prompt"] * 65536 / 1e6
 ENDPOINT = f"{hosted.BASE}/decisions"
 PLAN = "Plan:"
 REFERENCE = re.compile(r"\{[^{}]*\}")
@@ -116,31 +115,33 @@ def faithful(steps: Sequence[Mapping[str, Any]]) -> bool:
 def right_choice(
     client: httpx.Client, model: str, steps: Sequence[Mapping[str, Any]]
 ) -> tuple[bool, float]:
-    """Raises `PaidReply` on a decision priced past the cap or made by another model."""
+    """Raises `PaidReply` on a decision costing past its model's cap or made by another model."""
+    paid = model == DEFAULT_MODEL
     response = client.post(
         ENDPOINT,
         json={
             "model": model,
             "state": messages(steps),
             "questions": {"right_choice": RIGHT_CHOICE},
-            "provider": {"max_price": MAX_PRICE},
+            "provider": {"max_price": MAX_PRICE if paid else hosted.ZERO_PRICE},
         },
         timeout=hosted.CALL_TIMEOUT_S,
     )
     response.raise_for_status()
     answered = response.json()
-    usage = answered.get("usage") if isinstance(answered, dict) else None
-    usage = usage if isinstance(usage, dict) else None
-    cost, tokens = (usage.get("cost"), usage.get("input_tokens")) if usage else (None, None)
-    if not (isinstance(cost, int | float) and isinstance(tokens, int | float)) or _flag(
-        cost, tokens
+    if not isinstance(answered, dict):
+        raise ValueError(f"the decision is {type(answered).__name__}, not an object")
+    usage = answered.get("usage")
+    cost = usage.get("cost") if isinstance(usage, dict) else None
+    if (
+        isinstance(cost, bool)
+        or not isinstance(cost, int | float)
+        or not 0 <= cost <= (CALL_LIMIT if paid else 0)
     ):
-        raise hosted.PaidReply(f"{model}'s decision reports cost {cost!r} for {tokens!r} tokens")
-    if cost > MAX_PRICE["prompt"] * tokens / 1e6 + COST_STEP:
-        raise hosted.PaidReply(f"{model}'s decision cost {cost} for {tokens} tokens, past the cap")
+        raise hosted.PaidReply(f"{model}'s decision reports a cost of {cost!r}, past its cap")
     named = answered.get("model")
     # Served as `<id>` or `<id>-20261210`.
-    if not isinstance(named, str) or not re.fullmatch(re.escape(model) + r"(-\d{8})?", named):
+    if not isinstance(named, str) or not re.fullmatch(re.escape(model) + r"(-[0-9]{8})?", named):
         raise hosted.PaidReply(f"the decision names the model {named!r}, not {model!r}")
     p = answered["answers"]["right_choice"]["noul"]
     if isinstance(p, bool) or not isinstance(p, int | float):
@@ -148,13 +149,10 @@ def right_choice(
     return p > 0.5, cost
 
 
-def _flag(*values: Any) -> bool:
-    return any(isinstance(v, bool) for v in values)
-
-
 def judge(
     run: Path, client: httpx.Client, model: str, limit: int | None = None
 ) -> tuple[list[Judged], str | None]:
+    """The judged turns, and why the pass stopped early."""
     verdicts = {
         (v["case"], v["repeat"]): v
         for v in map(json.loads, (run / "verdicts.jsonl").read_text().splitlines())
@@ -172,7 +170,7 @@ def judge(
             continue
         try:
             said, cost = right_choice(client, model, t["steps"])
-        except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        except (httpx.HTTPError, hosted.PaidReply, ValueError, KeyError, TypeError) as error:
             return out, f"{type(error).__name__}: {error}"
         out.append(Judged(*key, verdict["query_right"], said, faithful(t["steps"]), cost))
     return out, None
