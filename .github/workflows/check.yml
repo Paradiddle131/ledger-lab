@@ -1,4 +1,5 @@
-# `make check` on every pull request and on main.
+# `make check` on every pull request and on main: its tests split over four runners, its other gates on a fifth,
+# so a cheap gate fails in a minute instead of after the tests. `check` passes only when every test ran once.
 # No GCP credential and no lab project here, so the GCP gates and tests skip as they do elsewhere.
 name: check
 on:
@@ -10,10 +11,13 @@ permissions:
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
+defaults:
+  run:
+    shell: bash # with pipefail, so a failed collection is not piped away
 jobs:
-  check:
+  gates:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,4 +26,84 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # The rules collection's guards (`ids`, `portable`, `words`), at ../loadout where the Makefile looks.
       - run: git clone --depth 1 "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
-      - run: make check
+      - run: make lint typecheck ids portable words scan contract metric-versions
+      # Reported on the PR, never failing the run: the advisories it ignores are listed in the Makefile.
+      - run: make audit > audit.txt 2>&1 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audit
+          path: audit.txt
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: git clone --depth 1 "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
+      # Every fourth test pytest collects; the `check` job proves the four lists cover the collection once.
+      - run: |
+          make sync
+          uv run --no-sync pytest --collect-only --disable-warnings | grep '::' | awk '!seen[$0]++' > all.txt
+          awk -v k=${{ matrix.shard }} 'NR % 4 == k' all.txt > shard.txt
+      # `make test` outside the lab's own project, with the list as arguments: in PYTEST_ADDOPTS it would also
+      # reach the pytest runs the tests start.
+      - run: |
+          test "$(uv run --no-sync python -E platform/gcp_project.py)" = elsewhere
+          uv run --no-sync pytest -n auto @shard.txt --junitxml=junit.xml
+        env:
+          LOADOUT: ../loadout
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-${{ matrix.shard }}
+          path: |
+            all.txt
+            shard.txt
+            junit.xml
+  check:
+    needs: [gates, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tests-*
+      - run: |
+          test "${{ needs.gates.result }}" = success && test "${{ needs.test.result }}" = success
+          for k in 0 1 2 3; do
+            cmp tests-0/all.txt "tests-$k/all.txt"
+            ran=$(grep -o '<testcase ' "tests-$k/junit.xml" | wc -l)
+            test "$ran" -eq "$(wc -l < "tests-$k/shard.txt")" || { echo "shard $k ran $ran tests of its list" >&2; exit 1; }
+          done
+          cat tests-*/shard.txt | sort | cmp - <(sort tests-0/all.txt)
+          echo "check: $(wc -l < tests-0/all.txt) tests ran once each, and every other gate passed"
+  # Posts the run's report on the PR. It holds the PR write grant, so it runs no code from the checkout.
+  report:
+    needs: [gates, test, check]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: git clone --depth 1 "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ../ci
+      - run: python3 ../loadout/skills/review/scripts/ci_report.py --pr ${{ github.event.pull_request.number }} --base ${{ github.event.pull_request.base.sha }} --junit ../ci --audit ../ci/audit/audit.txt
