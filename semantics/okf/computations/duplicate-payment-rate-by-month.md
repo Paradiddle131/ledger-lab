@@ -4,11 +4,14 @@ title: By month of payment date, what share of the City of Chicago's served paym
 runtime: duckdb
 attester:
   resource: /references/attester.md
-x-ledger-lab-metric: duplicate_payment_rate
-x-ledger-lab-version: 1
-x-ledger-lab-owner: payables-clerk
 x-ledger-lab-group-by:
 - metric_time__month
+extra:
+  resource:
+    labels:
+      metric: duplicate_payment_rate
+      version: "1"
+      owner: payables-clerk
 ---
 
 Answers [`duplicate_payment_rate`](/metrics/duplicate-payment-rate.md) as MetricFlow does, over the local build.

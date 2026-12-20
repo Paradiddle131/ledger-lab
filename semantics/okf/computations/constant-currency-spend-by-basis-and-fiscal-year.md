@@ -4,12 +4,15 @@ title: What was spent on each basis in each fiscal year, in euros at constant ra
 runtime: duckdb
 attester:
   resource: /references/attester.md
-x-ledger-lab-metric: constant_currency_spend
-x-ledger-lab-version: 2
-x-ledger-lab-owner: group-controller
 x-ledger-lab-group-by:
 - group_total__basis
 - group_total__fiscal_year
+extra:
+  resource:
+    labels:
+      metric: constant_currency_spend
+      version: "2"
+      owner: group-controller
 ---
 
 Answers [`constant_currency_spend`](/metrics/constant-currency-spend.md) as MetricFlow does, over the local build.

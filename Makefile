@@ -137,7 +137,7 @@ fences-live: sync ; $(call live,-m fences -rA --runxfail tests/platform/test_cos
 # Proves live that an audit head, once anchored, cannot be replaced.
 heads-live: sync ; $(call live,-m heads -rA tests/agent/test_anchor.py)
 
-# Publishes the metric context to the catalog glossary and reads every term back.
+# Pushes the OKF bundle to the catalog context set with kcmd and reads every concept back.
 catalog-publish: sync ; $(call live,-m catalog -rA tests/semantics/test_catalog.py)
 
 # Every landed test over a full landing: LEDGER_LAB_LANDING when set, else, in the lab's own

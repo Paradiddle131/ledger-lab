@@ -50,7 +50,6 @@ GRANTS_NOTHING = {
     "google_billing_budget",
     "google_data_catalog_policy_tag",
     "google_data_catalog_taxonomy",
-    "google_dataplex_glossary",
     "google_eventarc_trigger",
     "google_project_iam_custom_role",
     "google_project_service",
@@ -68,7 +67,7 @@ TARGETS = {
     "google_storage_bucket": ("bucket", "bucket"),
     "google_service_account": ("account", "service_account_id"),
     "google_pubsub_topic": ("Pub/Sub topic", "topic"),
-    "google_dataplex_glossary": ("metric glossary", None),
+    "google_dataplex_entry_group": ("catalog context set", None),
 }
 # A predefined role on an account is taken to act as it; only custom roles are read.
 ACTS_AS = frozenset(

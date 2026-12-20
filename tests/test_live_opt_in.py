@@ -30,7 +30,7 @@ PERSONA = (
 )
 FENCES = "tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions[live]"
 HEADS = "tests/agent/test_anchor.py::test_an_anchor_in_the_labs_bucket_cannot_be_replaced"
-CATALOG = "tests/semantics/test_catalog.py::test_the_published_glossary_reads_back_as_the_context"
+CATALOG = "tests/semantics/test_catalog.py::test_the_pushed_context_set_reads_back_as_the_bundle"
 LIVE = {
     "bucket": BUCKET,
     "warehouse": WAREHOUSE,

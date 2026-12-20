@@ -77,7 +77,9 @@ def test_a_changed_metric_or_measure_is_another_release_and_its_prose_is_not(
 
 def test_a_changed_glossary_definition_is_another_release(manifest: dict, tree: Path) -> None:
     edit(
-        tree / "semantics" / "okf" / "terms" / "accrual.md", "\n\nAn entry", "\n\nRoughly, an entry"
+        tree / "semantics" / "okf" / "terms" / "accrual.md",
+        "description: An entry",
+        "description: Roughly, an entry",
     )
     assert release.mismatches(manifest, tree) == ["prompts"]
 

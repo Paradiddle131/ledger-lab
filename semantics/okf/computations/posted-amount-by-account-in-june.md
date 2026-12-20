@@ -4,12 +4,15 @@ title: By account, what did the ERP post to the ledger in June 2026, debits less
 runtime: duckdb
 attester:
   resource: /references/attester.md
-x-ledger-lab-metric: posted_amount
-x-ledger-lab-version: 1
-x-ledger-lab-owner: group-controller
 x-ledger-lab-group-by:
 - ledger_line__account
 x-ledger-lab-where: '{{ TimeDimension(''ledger_line__posting_date'', ''day'') }} >= ''2026-06-01'' and {{ TimeDimension(''ledger_line__posting_date'', ''day'') }} < ''2026-07-01'''
+extra:
+  resource:
+    labels:
+      metric: posted_amount
+      version: "1"
+      owner: group-controller
 ---
 
 Answers [`posted_amount`](/metrics/posted-amount.md) as MetricFlow does, over the local build.

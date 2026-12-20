@@ -4,11 +4,14 @@ title: How much of the fixed awards of Chicago's contracts still running on 31 O
 runtime: duckdb
 attester:
   resource: /references/attester.md
-x-ledger-lab-metric: remaining_commitment
-x-ledger-lab-version: 1
-x-ledger-lab-owner: payables-clerk
 x-ledger-lab-group-by: []
 x-ledger-lab-where: '{{ TimeDimension(''contract__last_ends_on'', ''day'') }} >= ''2026-10-31'''
+extra:
+  resource:
+    labels:
+      metric: remaining_commitment
+      version: "1"
+      owner: payables-clerk
 ---
 
 Answers [`remaining_commitment`](/metrics/remaining-commitment.md) as MetricFlow does, over the local build.

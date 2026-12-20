@@ -4,10 +4,13 @@ title: How much of the City of Chicago's fixed contract awards is not yet paid?
 runtime: duckdb
 attester:
   resource: /references/attester.md
-x-ledger-lab-metric: remaining_commitment
-x-ledger-lab-version: 1
-x-ledger-lab-owner: payables-clerk
 x-ledger-lab-group-by: []
+extra:
+  resource:
+    labels:
+      metric: remaining_commitment
+      version: "1"
+      owner: payables-clerk
 ---
 
 Answers [`remaining_commitment`](/metrics/remaining-commitment.md) as MetricFlow does, over the local build.
