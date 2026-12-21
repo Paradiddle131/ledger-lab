@@ -647,7 +647,13 @@ def _suite_section(title: str, rows: Sequence[Judged], base: Sequence[Judged] | 
     for kind, name, members in groups(rows):
         m = rate(members)
         interval = "–" if m.low is None else f"{_pct(m.low)} – {_pct(m.high)}"
-        moves = "–" if m.detectable is None else f"{100 * m.detectable:.0f} points"
+        moves = (
+            "–"
+            if m.detectable is None
+            else "too few questions"
+            if m.detectable > 1
+            else f"{100 * m.detectable:.0f} points"
+        )
         label = name if kind == "all" else f"{kind}: {name}"
         body.append(
             f"<tr><td>{e(label)}</td><td>{m.questions}</td><td>{m.judged}</td>"

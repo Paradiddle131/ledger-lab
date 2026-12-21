@@ -366,11 +366,16 @@ BIGQUERY_TEXT = {
     "STRING": "{c}",
     "INTEGER": "CAST({c} AS STRING)",
     "BOOLEAN": "CAST({c} AS STRING)",
+    "DATE": "CAST({c} AS STRING)",
+    "NUMERIC": "CAST({c} AS STRING)",
 }
 DUCKDB_TEXT = {
     "VARCHAR": "{c}",
     "BIGINT": "CAST({c} AS VARCHAR)",
     "BOOLEAN": "CAST({c} AS VARCHAR)",
+    "DATE": "CAST({c} AS VARCHAR)",
+    # BigQuery writes a NUMERIC with no trailing zeros: 12.50 as 12.5, 10.00 as 10.
+    "DECIMAL(18,2)": "rtrim(rtrim(CAST({c} AS VARCHAR), '0'), '.')",
 }
 
 
