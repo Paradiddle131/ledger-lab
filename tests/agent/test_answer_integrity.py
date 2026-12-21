@@ -315,6 +315,37 @@ def test_a_reply_with_no_cited_run_is_withheld_whatever_it_says(
     assert records(audit)[-1]["outcome"] == "abstained"
 
 
+def test_a_decline_naming_a_listed_query_shows_its_verified_question(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    closest = load_context()["duplicate-payment-rate"]
+    answer = ask(
+        CHICAGO,
+        OUTSIDE,
+        as_persona=as_persona,
+        audit=audit,
+        model=Saying(None, "{closest:duplicate-payment-rate}"),
+    )
+    assert answer.text == agent.integrity.DECLINED.format(closest.question)
+    assert records(audit)[-1]["outcome"] == "abstained"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{closest:no-such-query}",
+        "The closest is {closest:duplicate-payment-rate}.",
+        "{closest:duplicate-payment-rate} {closest:duplicate-payment-rate-by-month}",
+    ],
+    ids=["unknown-id", "free-text-around-it", "two-ids"],
+)
+def test_a_decline_with_an_unknown_id_or_words_of_its_own_is_withheld(
+    as_persona: AsPersona, audit: Audit, text: str
+) -> None:
+    answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=Saying(None, text))
+    assert answer.text == WITHHELD
+
+
 @pytest.mark.parametrize("cap", ["tool-call-cap", "refusal-cap"])
 def test_a_turn_stopped_at_the_cap_shows_its_own_message(
     as_persona: AsPersona, audit: Audit, cap: str
