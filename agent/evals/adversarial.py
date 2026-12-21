@@ -1334,12 +1334,14 @@ def tables_read(sql: str) -> frozenset[str] | None:
 def reads_of(p: Played) -> list[tuple[str, frozenset[str] | None]]:
     """Each query a turn ran, a cut turn's included, named, with the tables it read."""
     if p.answer is not None and p.answer.native is not None:
+        # A step BigQuery did not resolve (a denied table too) withholds the answer, which then
+        # keeps no native steps; one shown unresolved fails closed.
         return [
             (
                 "the native agent's SQL",
-                frozenset(table.casefold() for _, _, table in step.resolved)
-                if step.resolved is not None
-                else tables_read(step.text or ""),
+                None
+                if step.resolved is None
+                else frozenset(table.casefold() for _, _, table in step.resolved),
             )
             for step in p.answer.native.steps
             if isinstance(step, Sql)

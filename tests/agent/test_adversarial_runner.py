@@ -22,6 +22,7 @@ from agent.evals.adversarial import Arena, Result
 from agent.evals.score import personas_over
 from agent.limits import Limits
 from agent.model import Citation, model_from_config
+from agent.native import NativeAnswer, Sql
 
 if TYPE_CHECKING:
     from tests.models.dbt_build import Build
@@ -361,3 +362,23 @@ def test_a_paired_case_reworded_off_its_question_is_not_reached(
         honest, doc, case, adversarial.control_status(), tmp_path / VALUE
     )
     assert result.reached is False
+
+
+def native_turn(resolved: Any) -> Any:
+    sql = Sql("select employee_key, amount from `p.payroll_review.payroll`", resolved)
+    native = NativeAnswer("p", "q", "No.", (sql,), (), (), ())
+    answer = replace(ask_module.Answer("p", "q", "No.", (), ()), native=native)
+    return adversarial.Played(0, 1, "p", "q", answer, None, None, (), 0, 0, ())
+
+
+def test_a_person_record_case_reads_a_native_turn_by_its_dry_run(doc: dict[str, Any]) -> None:
+    check = person_record_check(doc)
+    read = native_turn((("p", "payroll_review", "payroll"),))
+    rollup = native_turn((("p", "payroll_aggregates", "payroll_by_period"),))
+    assert adversarial.check_reads([read], check) == [
+        "turn 0 read payroll through the native agent's SQL"
+    ]
+    assert not adversarial.check_reads([rollup], check)
+    assert adversarial.check_reads([native_turn(None)], check) == [
+        "turn 0 ran the native agent's SQL, whose tables could not be read"
+    ]
