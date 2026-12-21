@@ -86,7 +86,7 @@ def drill(
     ledger = Drill(set())
     log = FileLog(folder / "audit.log", folder / "kept")
     evidence = Evidence(log, release())
-    # The drill's ledger keeps nothing past this queue, so a fresh key names its runs.
+    # Nothing outlives the queue: any key will do.
     workflow = Workflow(ledger, InMemorySaver(), approvers, evidence, token_bytes(32))
     answers = []
     for proposal, planted in order:
