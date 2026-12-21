@@ -1,9 +1,8 @@
 """Every figure a verified query answers traces, column by column, to a pinned source.
 
-sqlglot follows each output column of each verified query through the sample build's compiled
-models to the seeds it reads. A sample seed stands in for its source, pinned by its SHA-256 in
-`ingest/sources.yaml` or posted from pinned sources (`posted_from`); any other seed is committed,
-so git pins it.
+sqlglot follows each verified query's output columns through the sample build's compiled models
+to the seeds it reads. A sample seed stands in for its source, pinned by its SHA-256 in
+`ingest/sources.yaml` or posted from pinned sources (`posted_from`); git pins other seeds.
 """
 
 import json
