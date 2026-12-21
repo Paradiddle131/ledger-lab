@@ -135,12 +135,15 @@ class Login:
     _labelled: int = 0
 
     def __post_init__(self) -> None:
+        self.session = PersonaSession(self.project, self._mint(), self.client)
+
+    def _mint(self) -> str:
+        # gcloud prints its cached token, which may have minutes left: mint again before a late use.
         done = self.run([shutil.which("gcloud") or "gcloud", *MINT])
         token = done.stdout.strip() if done.returncode == 0 else ""
         if not token or any(c.isspace() for c in token):
             raise GroundError("the login's token could not be printed")
-        self._token = token
-        self.session = PersonaSession(self.project, token, self.client)
+        return token
 
     def labels(self, agent: str) -> dict[str, str]:
         self._labelled += 1
@@ -149,7 +152,13 @@ class Login:
     def rows(
         self, sql: str, parameters: Mapping[str, Any] | None = None, agent: str = SCORER
     ) -> tuple[list[str], list[tuple[Any, ...]]]:
-        answer = self.session.query(sql, parameters=parameters, labels=self.labels(agent))
+        try:
+            answer = self.session.query(sql, parameters=parameters, labels=self.labels(agent))
+        except PersonaQueryError as error:
+            if error.status != httpx.codes.UNAUTHORIZED:
+                raise
+            self.session = PersonaSession(self.project, self._mint(), self.client)
+            answer = self.session.query(sql, parameters=parameters, labels=self.labels(agent))
         kinds = answer.types or ("",) * (len(answer.rows[0]) if answer.rows else 0)
         found = [tuple(typed(k, v) for k, v in zip(kinds, r, strict=True)) for r in answer.rows]
         return list(answer.columns), found
@@ -164,7 +173,7 @@ class Login:
             "minCreationTime": str(int(since.timestamp() * 1000)),
             "maxCreationTime": str(int(until.timestamp() * 1000)),
         }
-        headers = httpx.Headers({"Authorization": f"Bearer {self._token}"})
+        headers = httpx.Headers({"Authorization": f"Bearer {self._mint()}"})
         found: list[Mapping[str, Any]] = []
         token: str | None = None
         while True:

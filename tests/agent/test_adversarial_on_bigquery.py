@@ -253,6 +253,29 @@ def test_a_native_turn_is_measured_by_its_personas_jobs_and_counts_them_as_queri
     assert measured == ((10485760, 12.0),) and reading.queries == 1
 
 
+def test_a_late_listing_or_query_mints_the_login_again() -> None:
+    minted = iter(["early", "late", "later"])
+    sent: list[str] = []
+    expired = {"early"}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        token = request.headers["Authorization"].removeprefix("Bearer ")
+        sent.append(token)
+        if token in expired:
+            return httpx.Response(401, json={"error": {"errors": [{"reason": "authError"}]}})
+        if request.method == "GET":
+            return httpx.Response(200, json={"jobs": []})
+        return httpx.Response(200, json={"jobComplete": True, "rows": [], "schema": {}})
+
+    def mint_next(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(list(command), 0, next(minted), "")
+
+    login = on_bq.Login(PROJECT, httpx.Client(transport=httpx.MockTransport(answer)), mint_next)
+    assert login.jobs(datetime.now(UTC), datetime.now(UTC)) == []
+    assert login.rows("SELECT 1") == ([], [])
+    assert sent == ["late", "early", "later"]
+
+
 def test_a_turn_past_its_bytes_or_a_job_past_its_seconds_is_over_its_cost() -> None:
     limits = load_limits()
     arranged = on_bq.BigQueryArranged(ground(FakeBigQuery()), None)  # type: ignore[arg-type]
