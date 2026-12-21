@@ -77,7 +77,8 @@ jobs:
         with:
           pattern: tests-*
       - run: |
-          test "${{ needs.gates.result }}" = success && test "${{ needs.test.result }}" = success
+          test "${{ needs.gates.result }}" = success
+          test "${{ needs.test.result }}" = success
           for k in 0 1 2 3; do
             cmp tests-0/all.txt "tests-$k/all.txt"
             ran=$(grep -o '<testcase ' "tests-$k/junit.xml" | wc -l)
