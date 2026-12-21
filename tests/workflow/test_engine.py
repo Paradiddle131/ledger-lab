@@ -12,10 +12,12 @@ from typing import Any
 
 import psycopg
 import pytest
+import rfc8785
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog
+from ingest.individuals import KEY_VARIABLE, person_hasher
 from tests.stack import stack_database
 from workflow.approval import Decision, Refused, seen, sign
 from workflow.engine import Workflow
@@ -76,7 +78,7 @@ def test_a_proposal_drafts_once_and_waits(workflow: Workflow, ledger: Ledger) ->
 
 
 def test_a_runs_names_hold_no_bare_hash_of_its_proposal(ledger: Ledger, tmp_path: Path) -> None:
-    """A guessed proposal's hash matches no ERP ref (drafted as `run`), lock or checkpoint id."""
+    """The ledger drafts the ERP ref from `run`."""
     saver = InMemorySaver()
     workflow = Workflow(ledger, saver, APPROVERS, evidence(tmp_path), RUN_KEY)
     run = workflow.propose(ACCRUAL)
@@ -90,6 +92,14 @@ def test_a_runs_names_hold_no_bare_hash_of_its_proposal(ledger: Ledger, tmp_path
     assert bare not in run and hashlib.sha256(f"run {bare}".encode()).hexdigest() not in locks
     other = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path), b"o" * 32)
     assert other.propose(ACCRUAL) != run
+
+
+def test_no_hashed_name_gives_a_runs_id(workflow: Workflow) -> None:
+    """One key hashes both, but no UTF-8 name holds the label's 0xff."""
+    run = workflow.propose(ACCRUAL)
+    hashed = person_hasher({KEY_VARIABLE: RUN_KEY.decode()})
+    named = (prefix + rfc8785.dumps(ACCRUAL).decode() for prefix in ("run\0", "run", ""))
+    assert all(hashed(name) != f"person:{run}" for name in named)
 
 
 @pytest.mark.parametrize(("approved", "status"), [(True, "posted"), (False, "rejected")])

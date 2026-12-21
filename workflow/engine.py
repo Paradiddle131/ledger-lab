@@ -106,7 +106,7 @@ class Workflow:
         """Starts the run for these inputs, or continues theirs if it stopped before its approval.
 
         A run that stopped after its approval is left for a person: its post may have landed."""
-        run = hmac.new(self.key, b"run\0" + rfc8785.dumps(dict(proposal)), "sha256").hexdigest()
+        run = hmac.new(self.key, b"\xffrun" + rfc8785.dumps(dict(proposal)), "sha256").hexdigest()
         snapshot = self.graph.get_state(self._config(run))
         if not snapshot.values:
             start = cast(Run, {"run": run, "proposal": dict(proposal)})
