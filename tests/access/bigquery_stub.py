@@ -265,7 +265,7 @@ class Warehouse:
             if named & TAGGED and who not in clear:
                 raise Refused(403, "accessDenied")
         if "MOD(FARM_FINGERPRINT(" in sql:
-            SERVED["distinct in parts"] += 1
+            SERVED["grouped in parts" if "GROUP BY" in sql else "distinct in parts"] += 1
         try:
             cursor = self.db.execute(resolved(sql, who, False), parameters or None)
         except duckdb.CatalogException:

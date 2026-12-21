@@ -212,25 +212,27 @@ class BigQueryReader:
         return len(held & {digest(v) for v in values if isinstance(v, str)})
 
     def _distinct(self, table: str, values: str, sizing: str, kind: str) -> set[Any]:
+        answer = f"SELECT DISTINCT v FROM ({values})"  # noqa: S608
+        parted = self._parted(table, answer, "FARM_FINGERPRINT(t.v)", sizing, kind)
+        return {row[0] for row in parted}
+
+    def _parted(self, table: str, answer: str, key: str, sizing: str, kind: str) -> list[Row]:
         ((n, longest),) = self._run(
             table,
-            f"SELECT COUNT(DISTINCT v), MAX(BYTE_LENGTH(v)) FROM ({values})",  # noqa: S608
+            f"SELECT COUNT(*), MAX(BYTE_LENGTH(TO_JSON_STRING(t))) FROM ({answer}) AS t",  # noqa: S608
             sizing,
         )
         parts = max(1, math.ceil(int(n or 0) * (int(longest or 0) + ROW_FRAMING) / ANSWER_BYTES))
-        found: set[Any] = set()
+        rows: list[Row] = []
         for part in range(parts):
             bucket = (
                 ""
                 if parts == 1
-                else f" WHERE ABS(MOD(FARM_FINGERPRINT(v), {parts})) = {part}"
-                + (" OR v IS NULL" if part == 0 else "")
+                else f" WHERE ABS(MOD({key}, {parts})) = {part}"
+                + (f" OR {key} IS NULL" if part == 0 else "")
             )
-            found |= {
-                row[0]
-                for row in self._run(table, f"SELECT DISTINCT v FROM ({values}){bucket}", kind)  # noqa: S608
-            }
-        return found
+            rows += self._run(table, f"SELECT * FROM ({answer}) AS t{bucket}", kind)  # noqa: S608
+        return rows
 
     def grouped(
         self,
@@ -250,9 +252,10 @@ class BigQueryReader:
             f"SELECT {listed}, {totals} FROM {self._path(table)}{where(entities)}"  # noqa: S608
             f" GROUP BY {listed}"
         )
+        key = f"FARM_FINGERPRINT(TO_JSON_STRING(STRUCT({', '.join(f't.{k}' for k in keys)})))"
         return [
             (tuple(row[: len(keys)]), list(row[len(keys) : -1]), row[-1])
-            for row in self._run(table, sql, "grouped totals")
+            for row in self._parted(table, sql, key, "grouped-totals size", "grouped totals")
         ]
 
     def rows(self, sql: str) -> list[Row]:
