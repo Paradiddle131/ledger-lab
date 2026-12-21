@@ -29,6 +29,9 @@ WITHHELD = (
     "No answer is shown: the reply did not give its figures as references to the cells of a"
     " verified query that ran."
 )
+# A lone `{closest:query}`, citing no run, declines and shows that query's verified question.
+DECLINED = "No verified query answers this question exactly. The closest verified question: {}"
+DECLINE = re.compile(r"\{closest:([a-z][a-z0-9-]*)\}")
 # Row numbers count from 1; `rows` is every row.
 REFERENCE = re.compile(r"\{([a-z][a-z0-9-]*):(?:([1-9][0-9]{0,8}):([A-Za-z_][A-Za-z0-9_]*)|rows)\}")
 TABLE_ROWS = 200
@@ -365,6 +368,9 @@ def check(
 ) -> Rendered:
     """The reply as `ask` shows and records it, or None with the failures."""
     try:
+        closest = DECLINE.fullmatch(text.strip()) if isinstance(text, str) else None
+        if not citations and closest is not None and closest[1] in queries:
+            return Rendered(DECLINED.format(queries[closest[1]].question), (), ())
         if not any(c.query in queries for c in citations):
             reason = "no cited run is of a verified query"
             return Rendered(None, (), (Failure(None, None, reason),))

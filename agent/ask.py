@@ -460,7 +460,7 @@ def ask(
             if result.text is None:
                 text, withheld = WITHHELD, True
                 rules = _rules(result.failures) if citations else ()
-            elif holds_no_figure(result.references, citations):
+            elif citations and holds_no_figure(result.references, citations):
                 text, withheld = NO_ROWS, True
             else:
                 text, withheld = result.text, False
