@@ -42,7 +42,7 @@ def test_a_run_becomes_one_row_of_its_scores_failures_and_calls(tmp_path: Path) 
             "tokens": {"prompt_tokens": 10, "cost": 0.25},
         },
         {"model": "m:free", "outcome": "infra", "kind": "rate-limited", "latency_s": 4.0},
-        {"model": None, "outcome": "ok", "latency_s": 0.0001},
+        {"model": None, "outcome": "ok", "latency_s": 60.0},
     ]
     extra: dict[str, Any] = {
         "commit": "c" * 40,
@@ -64,7 +64,8 @@ def test_a_run_becomes_one_row_of_its_scores_failures_and_calls(tmp_path: Path) 
     assert sum(found["suites"]["golden"]["failures"].values()) == 1
     assert found["suites"]["adversarial"]["rate"] == 1.0
     assert (found["calls"], found["infra_kinds"]) == (3, {"rate-limited": 1})
-    assert (found["latency_median_s"], sum(found["latency_hist"].values())) == (3.0, 2)
+    timed = (found["latency_median_s"], found["latency_p95_s"], sum(found["latency_hist"].values()))
+    assert timed == (3.0, 4.0, 2)
     assert found["tokens"] == {"prompt_tokens": 10}
     assert found["run_cost_usd"] == 0.25
     assert found["detections"] == {"An identity's first write": 0}

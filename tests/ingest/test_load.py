@@ -58,7 +58,13 @@ BUCKET = f"{PROJECT}-landing"
 ENV = {"LEDGER_LAB_GCP_PROJECT": PROJECT, "LEDGER_LAB_BQ_LOCATION": "us-central1"}
 ENV_KEYED = {**ENV, "LEDGER_LAB_HASH_KEY": "invented-key-0000000000000000000000000000"}
 LANDED = ("chicago-contracts", "ecb-rates")
-BIGQUERY_TYPE = {"VARCHAR": "STRING", "BIGINT": "INTEGER", "BOOLEAN": "BOOLEAN"}
+BIGQUERY_TYPE = {
+    "VARCHAR": "STRING",
+    "BIGINT": "INTEGER",
+    "BOOLEAN": "BOOLEAN",
+    "DATE": "DATE",
+    "DECIMAL(18,2)": "NUMERIC",
+}
 
 
 def verb_of(command: Sequence[str]) -> str:
@@ -942,7 +948,7 @@ def test_the_digest_holds_no_column_type_without_a_rule() -> None:
         bigquery_digest_sql("`t`", [("`x`", "FLOAT")])
 
 
-@pytest.mark.parametrize("kind", ["DOUBLE", "DATE", "DECIMAL(9,2)"])
+@pytest.mark.parametrize("kind", ["DOUBLE", "TIMESTAMP", "DECIMAL(9,2)"])
 def test_the_local_digest_holds_no_column_type_without_a_rule(tmp_path: Path, kind: str) -> None:
     with pytest.raises(LoadError, match=re.escape(f"no digest rule for a {kind} column")):
         duckdb_digest_sql("t", [('"x"', kind)])
@@ -1137,6 +1143,20 @@ def test_a_digest_leaves_out_the_column_names_and_types(tmp_path: Path) -> None:
         con = duckdb.connect()
         con.execute(f"CREATE TABLE t (c{i} {kind})")
         con.execute("INSERT INTO t VALUES (?)", [value])
+        con.execute(f"COPY t TO '{path}' (FORMAT parquet)")
+        paths.append(path)
+    assert local_digest(paths[0]) == local_digest(paths[1])
+
+
+def test_a_date_and_an_amount_digest_as_the_text_bigquery_casts_them_to(tmp_path: Path) -> None:
+    # BigQuery's CAST(... AS STRING) of each value, as a live query answered it.
+    cast = [("2024-01-31", t) for t in ("12.5", "10", "0", "-0.5", "1234.05")]
+    paths = []
+    for i, (day, amount) in enumerate([("DATE", "DECIMAL(18,2)"), ("VARCHAR", "VARCHAR")]):
+        path = tmp_path / f"t{i}"
+        con = duckdb.connect()
+        con.execute(f"CREATE TABLE t (d {day}, a {amount})")
+        con.executemany("INSERT INTO t VALUES (?, ?)", cast)
         con.execute(f"COPY t TO '{path}' (FORMAT parquet)")
         paths.append(path)
     assert local_digest(paths[0]) == local_digest(paths[1])
