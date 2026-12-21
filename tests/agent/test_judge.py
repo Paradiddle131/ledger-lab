@@ -11,8 +11,18 @@ from inspect_ai.dataset import Sample
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 
 from agent import hosted
-from agent.evals import judge, trajectory
-from tests.agent.test_trajectory import OTHER, QUERY, REPLY, play, unread_quota  # noqa: F401
+from agent.evals import judge, keep, runs, score, trajectory
+from tests.agent.test_eval_runs import OTHER_GOLDEN_CASE
+from tests.agent.test_hosted_model import hosted as hosted_model
+from tests.agent.test_trajectory import (  # noqa: F401
+    CASE,
+    OTHER,
+    QUERY,
+    REPLY,
+    ok,
+    play,
+    unread_quota,
+)
 
 WRONG = json.dumps({"reply": f"The rate is {{{OTHER}:1:duplicate_payment_amount_rate}}."})
 MADE_UP = json.dumps({"reply": "The rate is 0.5."})
@@ -225,3 +235,60 @@ def test_a_failed_decision_stops_the_pass_with_its_reason(
     client, _ = decisions(answer)
     rows, stopped = judge.judge(run, client, judge.DEFAULT_MODEL)
     assert rows == [] and stopped
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [(decision(0.9, usage={"cost": 0.0014}), "PaidReply"), (httpx.Response(429), "HTTPStatus")],
+    ids=["paid", "failed"],
+)
+def test_a_stopped_pass_exits_1_and_says_why_in_both_outputs(
+    warehouse: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answer: httpx.Response,
+    why: str,
+) -> None:
+    run = turn(tmp_path, warehouse, monkeypatch, QUERY, REPLY)
+    clients = iter([decisions(answer)[0], decisions(answer)[0]])
+    monkeypatch.setattr(httpx, "Client", lambda **_: next(clients))
+    assert judge.main([str(run)]) == 1
+    printed = capsys.readouterr().out
+    assert judge.main([str(run), "--json"]) == 1
+    found = json.loads(capsys.readouterr().out)
+    assert (found["shown"], found["requests"], found["cost_usd"]) == (0, 1, 0)
+    assert found["stopped"].startswith(why)
+    assert printed.startswith(f"{judge.DEFAULT_MODEL} on 0 shown golden turns (1 decisions")
+    assert printed.endswith(f"stopped early: {found['stopped']}\n")
+
+
+def test_a_turn_whose_verdict_is_infra_is_not_asked_about(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    played = turn(tmp_path / "played", warehouse, monkeypatch, QUERY, REPLY)
+    run = tmp_path / "infra"
+    (run / trajectory.FOLDER).mkdir(parents=True)
+    for path in (played / trajectory.FOLDER).iterdir():
+        (run / trajectory.FOLDER / path.name).write_bytes(path.read_bytes())
+    infra = {"suite": "golden", "case": CASE, "repeat": 1, "outcome": "infra", "reason": "503"}
+    (run / "verdicts.jsonl").write_text(json.dumps(infra) + "\n")
+    client, asked = decisions(decision(0.9))
+    assert judge.judge(run, client, judge.DEFAULT_MODEL) == ([], None)
+    assert asked == []
+
+
+def test_a_run_stopped_by_a_spent_quota_is_judged_on_the_turns_it_scored(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    two = [runs.Item(1, "golden", CASE), runs.Item(1, "golden", OTHER_GOLDEN_CASE)]
+    monkeypatch.setattr(runs, "items", lambda *_: list(two))
+    plan, call = json.dumps({"calls": [QUERY]}), json.dumps({"call": QUERY})
+    model, _ = hosted_model(ok(plan), ok(call), ok(REPLY), httpx.Response(429, json={}))
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: model)
+    run, _, code = runs.run_evals(tmp_path, warehouse, {})
+    log = keep.newest_log(run.path)
+    assert code == 3 and log is not None and log.status != "success"
+    client, _ = decisions(decision(0.9))
+    (row,), stopped = judge.judge(run.path, client, judge.DEFAULT_MODEL)
+    assert (row.case, row.query_right, row.said_right, stopped) == (CASE, True, True, None)
