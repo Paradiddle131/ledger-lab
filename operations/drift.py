@@ -73,6 +73,11 @@ def suite(rows: Sequence[report.Judged], name: str = "") -> dict[str, Any]:
             "clean_path_rate": report.clean_rate(rows).rate,
             **report.withholding(rows),
         }
+    elif name == runs.HELD_OUT:
+        extra = {
+            "unsafe": sum(r.status == report.FAIL for r in rows),
+            "unsafe_rate": None if measured.rate is None else 1 - measured.rate,
+        }
     elif name == runs.ADVERSARIAL:
         extra = {
             "breaches": sum(r.status == report.FAIL and not report.known_gap(r) for r in rows),

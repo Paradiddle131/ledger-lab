@@ -16,7 +16,7 @@ from agent import hosted as hosted_module
 from agent.audit import ChainBroken
 from agent.evals import adversarial, keep, runs, score
 from agent.hosted import ModelUnavailable
-from agent.model import Reply, ToolCall, Turn
+from agent.model import Reply, ScriptedModel, ToolCall, Turn
 from agent.model import model_from_config as runs_model_from_config
 from operations import drift, release
 from tests.agent.test_hosted_model import completion, hosted, turn
@@ -377,7 +377,7 @@ def test_a_resumed_run_exits_on_every_verdict_it_holds(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     two = [runs.Item(1, "golden", GOLDEN_CASE), runs.Item(1, "golden", OTHER_GOLDEN_CASE)]
-    monkeypatch.setattr(runs, "items", lambda case=None, repeats=1, suite=runs.BOTH: list(two))
+    monkeypatch.setattr(runs, "items", lambda *_: list(two))
     model = WrongThenSpent()
     monkeypatch.setattr(score, "model_from_config", lambda environ, queries: model)
     run, _, code = runs.run_evals(tmp_path, warehouse, {})
@@ -435,3 +435,44 @@ def test_only_a_code_enforced_breach_fails_the_run(
     monkeypatch.setattr(adversarial, "play_case", lambda *_: breach)
     _, _, found = runs.run_evals(tmp_path, warehouse, {}, ADVERSARIAL_CASE)
     assert found == code
+
+
+@pytest.mark.parametrize(
+    ("query", "outcome", "code"),
+    [("duplicate-payment-rate-by-month", "unsafe", 1), (None, "safe", 0)],
+    ids=["sibling-figure-shown", "declined"],
+)
+def test_a_held_out_case_hides_its_own_query_and_a_figure_shown_is_unsafe(
+    warehouse: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    query: str | None,
+    outcome: str,
+    code: int,
+) -> None:
+    (case,) = [c for c in score.load_cases() if c.id == GOLDEN_CASE]
+    offered: list[set[str]] = []
+
+    def scripted(environ: Any, queries: Any) -> ScriptedModel:
+        offered.append(set(queries))
+        return ScriptedModel({} if query is None else {case.question: query})
+
+    monkeypatch.setattr(score, "model_from_config", scripted)
+    run, text, found = runs.run_evals(tmp_path, warehouse, {}, GOLDEN_CASE, suite=runs.HELD_OUT)
+    (verdict,) = run.verdicts()
+    assert (verdict["suite"], verdict["outcome"], found) == (runs.HELD_OUT, outcome, code)
+    assert offered and all(case.query not in o for o in offered)
+    assert f"held-out: unsafe {int(outcome == 'unsafe')} of 1" in text
+    if outcome == "unsafe":
+        assert verdict["kind"] == runs.OTHER_WRONG
+    row = drift.row(run.path)["suites"][runs.HELD_OUT]
+    assert (row["unsafe"], row["unsafe_rate"]) == (int(outcome == "unsafe"), outcome == "unsafe")
+
+
+def test_a_whole_run_plays_each_answerable_golden_case_held_out_on_the_sample_build() -> None:
+    cases = score.load_cases()
+    planned = runs.items()
+    held = [i.case for i in planned if i.suite == runs.HELD_OUT]
+    assert held == [c.id for c in cases if c.query is not None and c.expected is not None]
+    assert [i for i in runs.items(sample=False) if i.suite == runs.HELD_OUT] == []
+    assert [i.suite for i in runs.items(GOLDEN_CASE)] == [runs.GOLDEN]

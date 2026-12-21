@@ -70,9 +70,9 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 - withholds an answer holding a link, an address or words only untrusted input brought, after one retry;
 - writes a hash-chained audit record first.
 
-The model is scripted for tests, or a fallback chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses anything else; each verdict names its model.
+The model is scripted for tests, a chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses others.
 A native mode asks BigQuery's data agent as the persona.
-Evals in `agent/evals/` are one Inspect AI task (`agent/evals/task.py`) of golden and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`); runs are kept, anchored where the agent only creates (`agent/anchor.py`), and copied to `audit_log` (`agent/audit_load.py`).
+Evals in `agent/evals/` are one Inspect AI task (`agent/evals/task.py`) of golden, held-out (own query hidden) and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`); runs are kept, anchored where the agent only creates (`agent/anchor.py`), and copied to `audit_log` (`agent/audit_load.py`).
 
 ## Rules that shape the design
 
