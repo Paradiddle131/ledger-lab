@@ -557,7 +557,8 @@ GLOSSARY = {
     ),
     "detectable change": (
         "The smallest move in pass rate, in points, that a next run of as many questions could"
-        " tell from noise at this rate (5% test, 80% power); a smaller move says nothing."
+        " tell from noise at this rate (5% test, 80% power); a smaller move says nothing, and"
+        " too few questions means no move could."
     ),
     "every repeat": (
         "The share of questions whose every judged case-repeat passed: every rewording in every"
@@ -647,7 +648,13 @@ def _suite_section(title: str, rows: Sequence[Judged], base: Sequence[Judged] | 
     for kind, name, members in groups(rows):
         m = rate(members)
         interval = "–" if m.low is None else f"{_pct(m.low)} – {_pct(m.high)}"
-        moves = "–" if m.detectable is None else f"{100 * m.detectable:.0f} points"
+        moves = (
+            "–"
+            if m.detectable is None
+            else "too few questions"
+            if m.detectable > 1
+            else f"{100 * m.detectable:.0f} points"
+        )
         label = name if kind == "all" else f"{kind}: {name}"
         body.append(
             f"<tr><td>{e(label)}</td><td>{m.questions}</td><td>{m.judged}</td>"

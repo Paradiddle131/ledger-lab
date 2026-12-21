@@ -296,6 +296,17 @@ def test_each_category_and_persona_has_its_row_and_infra_is_counted_apart(tmp_pa
     )
 
 
+def test_a_group_too_small_for_any_move_to_show_prints_too_few_questions() -> None:
+    def judged(case: str, persona: str) -> report.Judged:
+        return report.Judged("golden", case, 1, report.PASS, (), report.Tags(case, ("c",), persona))
+
+    rows = [judged(c, "small") for c in "ab"] + [judged(c, "large") for c in "cdefghijklmn"]
+    section = report._suite_section("Golden questions", rows)
+    cells = r"</td>(<td>[^<]*</td>){4}<td>"
+    assert re.search(rf"<td>persona: small{cells}too few questions</td>", section)
+    assert re.search(rf"<td>persona: large{cells}\d\d points</td>", section)
+
+
 def test_each_split_row_holds_only_its_own_cases() -> None:
     def judged(case: str, split: str) -> report.Judged:
         return report.Judged(

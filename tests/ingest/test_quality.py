@@ -922,6 +922,7 @@ def test_each_landed_file_passes_its_suite_at_the_values_its_profile_counts(sour
     lines = quality.check(source, path)
     print("\n".join(lines))
     assert failed(lines) == []
+    assert len(lines) == len(quality.suite(source).expectations)
     pinned = quality.suite(source).pinned
     counted = COUNTED[source](path)
     assert {k: pinned[k] for k in counted} == counted
