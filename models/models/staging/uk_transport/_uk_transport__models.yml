@@ -38,20 +38,17 @@ models:
           - not_null
       - name: transaction_number
         description: >
-          As landed: the Department's number; `#` or `DIRECT DEBIT` where it gives none; and `id:`
-          and a keyed hash of the paying body and number on every row of that body carrying a
-          number a hashed or redacted row of the body carries.
+          The Department's number as landed (`#` or `DIRECT DEBIT` where it gives none), or `id:`
+          and a keyed hash where a hashed or redacted row carries the same number.
         data_tests:
           - not_null
 
 seeds:
   - name: uk_transport_spend_files
     description: >
-      When GOV.UK published each landed UK spend file, in UTC: its publication page's first
-      publication for every pinned file, none of which has been replaced. A revised month is a
-      second file for that month published later, so this time is what orders a month's files; a
-      landed file with no row here fails the build. Read from the pages, which a pages test
-      compares with this seed.
+      When GOV.UK first published each landed UK spend file, in UTC. A revised month is a
+      second file published later, so this time orders a month's files; a landed file with no
+      row here fails the build.
     config:
       column_types:
         source_file: string
@@ -69,11 +66,9 @@ seeds:
 
   - name: uk_transport_own_bodies
     description: >
-      The supplier names, upper-cased as landed, under which the files pay one of the Department's
-      own paying bodies. Such a payment is mostly grant in aid, which the body spends again in rows
-      the lab also lands, so the group totals leave it out. A spelling the landing hashes cannot be
-      matched and stays counted. Names that only look alike stay out: Northern Ireland's Driver and Vehicle Agency and
-      the British Transport Police Federation.
+      The supplier names, upper-cased as landed, that are the Department's own paying bodies.
+      The group totals leave payments to them out, because the body spends the money again in
+      rows also landed. A spelling the landing hashes cannot be matched and stays counted.
     columns:
       - name: supplier
         description: The supplier as served, upper-cased.
@@ -87,13 +82,10 @@ seeds:
 
   - name: uk_transport_spend_sample
     description: >
-      Real rows of the Department's spend for the builds inside `make check`, read when the
-      `source_rows` var is `sample`: the rows in `tests/models/uk_transport_sample.yaml` (companies
-      only; expense type, area, description and postal code left out, since no model reads them)
-      as the landing's step lands them with a test hash key, so its hashed suppliers (companies the
-      test register does not vouch for) carry that key's hashes, never the real one's; a test
-      lands the rows again and holds this file to it. Contains public sector information licensed
-      under the Open Government Licence v3.0.
+      Real rows of the Department's spend, companies only, read when the `source_rows` var is
+      `sample`. The cut is `tests/models/uk_transport_sample.yaml`, landed with a test hash
+      key, so its hashed suppliers never carry a real hash. Contains public sector information
+      licensed under the Open Government Licence v3.0.
     config:
       column_types:
         source_file: string

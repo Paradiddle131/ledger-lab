@@ -328,7 +328,7 @@
       "version": 1
     },
     "constant_currency_spend": {
-      "description": "What the entities spent, in the reporting currency (EUR) at the ECB rates of one fixed day (the group totals' `constant_rates_on`), so a change between spans shows spending moving and not the rates: the group totals' figures, with what they leave out (`group_totals_left_out`) left out here too. It is a figure only where every row it sums has one basis, so group by `group_total__basis` (or by an entity with a single basis); a query that would add unlike bases, such as the Dutch cash outturn and Chicago's payments, returns no figure. A whole fiscal year's figure (the Dutch outturn, Chicago's yearly roll-ups) has no month: by `metric_time` the metric groups by year or coarser (a basis of whole years also shows a row with no time and no figure), and a query by month or day is refused; by `group_total__period_start` a whole year's row has no month and stands apart. For months, group by `group_total__fiscal_year` and `group_total__fiscal_period` (no period on a whole year's row); `group_total__span` tells the two kinds of row apart.",
+      "description": "What the entities spent, as `group_totals` counts it, in the reporting currency at one fixed day's ECB rates, so a change shows spending moving and not the rates. Group by `group_total__basis`: a query that would add unlike bases returns no figure. Yearly figures have no month; for months, group by `group_total__fiscal_year` and `group_total__fiscal_period`.",
       "label": "Constant-currency spend",
       "owner": "group-controller",
       "role": "headline",
@@ -379,7 +379,7 @@
           "sql": "select\n  entity_id as group_total__entity_id,\n  case\n    when count(distinct case when fiscal_period is not null then basis end)\n      + count(distinct case when fiscal_period is null then basis end) = 1\n    then coalesce(sum(amount_at_constant_rates), 0)\n  end as constant_currency_spend\nfrom group_totals\ngroup by entity_id\n"
         }
       ],
-      "version": 2
+      "version": 3
     },
     "duplicate_payment_amount_rate": {
       "description": "The share of the dollars the City of Chicago's served payment rows add up to that sits on rows repeating another served row: the publisher serving one payment twice, not the City paying twice. Chicago only, the one entity with a rule for repeats.",
@@ -472,7 +472,7 @@
       "version": 1
     },
     "paid_over_award": {
-      "description": "What the City of Chicago paid beyond the award on contracts with a fixed award (an award held to above 0): per contract, the reconciliation's difference where it is above 0, summed, the rounding allowance not taken off; the part `remaining_commitment` never nets away. By `metric_time` it groups contracts by approval cohort (the day of their first revision), not by when the excess was paid. Group by `contract__break_class` for the cause the reconciliation finds.",
+      "description": "What the City of Chicago paid beyond the award on contracts with a fixed award (above 0); `remaining_commitment` never nets it. `metric_time` groups contracts by the day of their first revision, not by when the excess was paid. Group by `contract__break_class` for the cause.",
       "label": "Paid over award",
       "owner": "payables-clerk",
       "role": "headline",
@@ -495,7 +495,7 @@
           "sql": "select\n  break_class as contract__break_class,\n  sum(\n    case when award_held_to > 0 then\n      case when difference > 0 then difference else 0 end\n    end\n  ) as paid_over_award\nfrom chicago_contract_reconciliation\ngroup by break_class\n"
         }
       ],
-      "version": 1
+      "version": 2
     },
     "pay_against_appropriation": {
       "description": "What the ordinance appropriated to a payroll account and what the payroll paid from it, in dollars. Group by `pay_line__measure`, or filter it to one measure: over both it adds the appropriated to the paid. Group by `pay_line__appropriation_code` for an account (`0005` is salaries on payroll) and by `pay_line__fiscal_year` for a year.",
@@ -553,7 +553,7 @@
       "version": 1
     },
     "remaining_commitment": {
-      "description": "The part of the City of Chicago's fixed contract awards not yet paid: per contract with a fixed award (an award held to above 0), the award held to less what was paid against it, never below 0, summed; what contracts were paid beyond their award is `paid_over_award`, never netted here. It is what the awards still allow, not money owed or due, and it holds expired contracts: on the pinned files $71.38bn, of which $31.80bn sits on 63,490 contracts whose latest end date is before the files' cut-off (31 October 2026), $10.98bn on 19,116 that serve no end date and $28.60bn on 3,612 still running; filter on `contract__last_ends_on` for those. By `metric_time` it groups contracts by approval cohort (the day of their first revision): \"by year\" is what each year's newly awarded contracts still allow, not a balance at the end of that year.",
+      "description": "What the City of Chicago's fixed contract awards still allow: award less paid, per contract, never below 0. Not money owed, and ended contracts are included; filter on `contract__last_ends_on` for running ones. `metric_time` groups contracts by the day of their first revision, so a year is that year's new contracts, not a balance.",
       "label": "Remaining commitment",
       "owner": "payables-clerk",
       "role": "headline",
@@ -579,10 +579,10 @@
           "where": "{{ TimeDimension('contract__last_ends_on', 'day') }} >= '2026-10-31'"
         }
       ],
-      "version": 1
+      "version": 2
     },
     "spend_against_award": {
-      "description": "The share of the City of Chicago's fixed contract awards that has been paid: what was paid against contracts with a fixed award (an award held to above 0, as the contract reconciliation holds it: the award after revisions, or the highest award ever in force where revisions net to 0 without all being 0), every repeat left out, over those awards. Left out: a blanket whose every revision awards 0, a negative award, a contract number the contracts table lacks, and the contracts whose revisions net to 0 and whose award never rose above 0 (24 classed `unexplained`, 197 `unpaid` on the pinned files). A contract paid over its award counts its whole payment, so a group of contracts can pass 1. By `metric_time` it groups contracts by approval cohort (the day of their first revision), not by when they were paid. Group by `contract__break_class` to see where it comes from.",
+      "description": "The share of the City of Chicago's fixed contract awards (an award held to above 0) that has been paid, repeats left out. A contract paid over its award counts in full, so a group can pass 1. `metric_time` groups contracts by the day of their first revision, not of payment. Group by `contract__break_class` for the cause.",
       "label": "Spend against award",
       "owner": "payables-clerk",
       "role": "headline",
@@ -612,7 +612,7 @@
           "sql": "select\n  date_trunc('year', first_approved_on) as metric_time__year,\n  cast(sum(case when award_held_to > 0 then paid end) as double)\n    / cast(nullif(sum(case when award_held_to > 0 then award_held_to end), 0) as double)\n    as spend_against_award\nfrom chicago_contract_reconciliation\ngroup by date_trunc('year', first_approved_on)\n"
         }
       ],
-      "version": 1
+      "version": 2
     },
     "spend_bases_in_periods": {
       "description": "Not for direct use: an input of `constant_currency_spend`. How many different bases the summed fiscal periods' rows hold.",
@@ -679,5 +679,5 @@
       "version": 2
     }
   },
-  "semantic_model_version": "sha256:967dc8c371dcb154097d9e2f8320e5248d48e87a0c2d50dc0e578fd4075a2540"
+  "semantic_model_version": "sha256:622fb15b53b64e2627607656beda1b0314a4db6caf047c358cf327c219ec36c2"
 }

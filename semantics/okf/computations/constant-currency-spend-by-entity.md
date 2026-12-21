@@ -10,7 +10,7 @@ extra:
   resource:
     labels:
       metric: constant_currency_spend
-      version: "2"
+      version: "3"
       owner: group-controller
 ---
 

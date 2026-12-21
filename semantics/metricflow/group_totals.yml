@@ -71,18 +71,11 @@ metrics:
   - name: constant_currency_spend
     label: Constant-currency spend
     description: >
-      What the entities spent, in the reporting currency (EUR) at the ECB rates of one fixed day
-      (the group totals' `constant_rates_on`), so a change between spans shows spending moving and
-      not the rates: the group totals' figures, with what they leave out (`group_totals_left_out`)
-      left out here too. It is a figure only where every row it sums has one basis, so group by
-      `group_total__basis` (or by an entity with a single basis); a query that would add unlike
-      bases, such as the Dutch cash outturn and Chicago's payments, returns no figure. A whole
-      fiscal year's figure (the Dutch outturn, Chicago's yearly roll-ups) has no month: by
-      `metric_time` the metric groups by year or coarser (a basis of whole years also shows a
-      row with no time and no figure), and a query by month or day is refused;
-      by `group_total__period_start` a whole year's row has no month and stands apart. For months,
-      group by `group_total__fiscal_year` and `group_total__fiscal_period` (no period on a whole
-      year's row); `group_total__span` tells the two kinds of row apart.
+      What the entities spent, as `group_totals` counts it, in the reporting currency at one fixed
+      day's ECB rates, so a change shows spending moving and not the rates. Group by
+      `group_total__basis`: a query that would add unlike bases returns no figure. Yearly figures
+      have no month; for months, group by `group_total__fiscal_year` and
+      `group_total__fiscal_period`.
     type: derived
     type_params:
       expr: >
@@ -94,7 +87,7 @@ metrics:
         - name: spend_bases_in_periods
         - name: spend_bases_in_years
     config:
-      meta: {owner: group-controller, term: constant-currency, role: headline, version: 2}
+      meta: {owner: group-controller, term: constant-currency, role: headline, version: 3}
 
   - name: spend_in_periods
     label: Spend at constant rates in fiscal periods, any basis

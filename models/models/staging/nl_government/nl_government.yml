@@ -1,12 +1,10 @@
 sources:
   - name: nl_government
     description: >
-      The Dutch central government's budget statements (Rijksbegrotingsstaten) as the fetch kit
-      lands them (`python -m ingest.fetch nl-government-budget`): one row per served row and
-      budget moment, every field the publisher's text but the served row's position. Read unless
-      the `source_rows` var is `sample`; on DuckDB from the landing path the kit uses, so
-      a build with nothing landed fails on the missing file; on BigQuery from the `landed` table
-      its load job wrote. Source: Ministerie van Financiën, CC0 1.0.
+      The Dutch central government's budget statements (Rijksbegrotingsstaten) as `python -m
+      ingest.fetch nl-government-budget` lands them: one row per served row and budget moment,
+      every field the publisher's text but the served row's position. Not read when the
+      `source_rows` var is `sample`. Source: Ministerie van Financiën, CC0 1.0.
     schema: landed
     tables:
       - name: budget
@@ -61,10 +59,9 @@ models:
           - not_null
       - name: moment
         description: >
-          The budget moment, by the publisher's column name, in the order a year passes them:
-          `StandOWB` the draft budget, `StandO1` after the first supplementary budget, `StandSBS`
-          after the September supplementary budget (from 2023), `StandO2` after the second
-          supplementary budget, `Realisatie` the outturn.
+          The budget moment, in the year's order: `StandOWB` draft, `StandO1`, `StandSBS` and
+          `StandO2` after the first, September and second supplementary budgets, `Realisatie`
+          outturn.
         data_tests:
           - not_null
           - accepted_values:
@@ -72,10 +69,8 @@ models:
                 values: [StandOWB, StandO1, StandSBS, StandO2, Realisatie]
       - name: amount_eur
         description: >
-          The amount in euros, a decimal (`numeric(28,6)` on DuckDB): the publisher's whole
-          thousands of euros times 1,000, so no figure is rounded; as served, wrong or missing figures
-          included. A zero here may be a moment the file does not serve for the year, or a figure
-          the file leaves out; the mart nulls the first and flags the second.
+          The amount in euros as served, errors included. A zero may be a moment not served or a
+          missing figure; the mart nulls the first and flags the second.
         data_tests:
           - not_null
       - name: served_unit
@@ -89,16 +84,9 @@ models:
 seeds:
   - name: nl_government_budget_sample
     description: >
-      Real rows of the landed budget statements, unchanged, for the builds inside `make check`,
-      where no landed file exists; read when the `source_rows` var is `sample`. They hold a year
-      with every moment (2023 to 2025), years with moments the file does not serve (2026 and
-      2027), an article served on two rows (2024 taxes), one whose two rows name it differently
-      (2024 apparatus), a reserve served as zero at its second supplementary budget on two rows
-      that repeat nothing, two funds sharing chapter code `L` and an article number (2023 and
-      2025), two articles that share a code and a name (2022, outside the calendar), the 2025
-      first supplementary figure served three times too high, doubly encoded names, a name
-      ending in a space, and a negative figure.
-      Source: Ministerie van Financiën, CC0 1.0, copied unchanged.
+      Real rows of the landed budget statements, picked for the publisher's irregularities the
+      models must handle and read when the `source_rows` var is `sample`. Source: Ministerie
+      van Financiën, CC0 1.0, copied unchanged.
     config:
       column_types:
         # BigQuery's load job takes INT64, not DuckDB's BIGINT.

@@ -3,18 +3,10 @@ models:
     config:
       contract: {enforced: true}
     description: >
-      Chicago's payments tied to their contracts' awards: one row per contract number, each
-      contract of the contracts table and each number payments carry that the contracts table
-      lacks, with the award the payments are held to, what was paid against it leaving out the
-      rows the repeat rule flags, the difference and one class saying why they differ, the first
-      in a fixed order that holds (the model's SQL gives the order). An award is a ceiling the
-      City may pay up to, so a contract paid less than its award (`unspent`) or nothing yet
-      (`unpaid`) is not a break, nor is a blanket whose every revision awards 0
-      (`no_fixed_award`); a contract paid over its award, a negative award and a number the
-      contracts table lacks are breaks, each classed by the first cause that accounts for the
-      excess, and `unexplained` where none does. Two tags describe a break without explaining
-      it (`is_term_agreement`, `excess_in_2002_row`). Direct vouchers, which are on no contract,
-      stay out.
+      Chicago's payments tied to their contracts' awards: one row per contract number, with the
+      award held to, what was paid, the difference and the first class that explains it. An award is
+      a ceiling, so paying less is no break; `is_break` marks the real ones. Direct vouchers, which
+      are on no contract, stay out.
     data_tests:
       - unique:
           arguments:
@@ -45,10 +37,8 @@ models:
       - name: award_held_to
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
-          The award the paid total is compared with: the award after revisions, except where
-          revisions that are not all 0 net to 0 (an award taken back in full, 1,476 contracts on
-          the pinned files), where it is the highest award ever in force, since a net 0 there is
-          no blanket and a payment over what was ever awarded is a break.
+          The award the paid total is compared with: the award after revisions, or the highest award
+          ever in force where revisions took the whole award back.
       - name: revision_count
         data_type: int64
         description: The revisions the award sums, its original award included; 0 where the number is not found.
@@ -66,11 +56,8 @@ models:
       - name: is_term_agreement
         data_type: bool
         description: >
-          A tag, true on a term agreement: a contract typed `Term Agreement` on any of its rows,
-          or numbered `T` and five digits, as most contracts typed so are. Its payments seldom
-          keep to its award (under 1% of paid term agreements with an award are paid it, against
-          over 40% of other contracts), but being one explains no
-          particular excess, so it classes nothing.
+          True on a term agreement: typed so on any of its rows, or numbered `T` and five digits. A
+          tag only: it explains no excess.
         data_tests:
           - not_null
       - name: payment_rows
@@ -81,11 +68,9 @@ models:
       - name: paid
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
-          The US dollars paid on the number over every row the repeat rule does not flag
-          (`is_repeat`), so a payment the rule finds served again counts once; 0 when nothing was
-          paid. Rows the same but for the vendor name with no department on either, which the
-          rule leaves unflagged, are both counted here, and `paid_again_under_another_name` says
-          how much the second names add.
+          The US dollars paid on the number, rows flagged `is_repeat` left out; 0 when nothing was
+          paid. Possible repeats under a second vendor name still count: see
+          `paid_again_under_another_name`.
         data_tests:
           - not_null
       - name: repeat_rows
@@ -108,26 +93,20 @@ models:
       - name: rounding_allowance
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(22,2)' }}"
         description: >
-          5 cents for each revision: the City serves each revision's award to the dime (no award
-          amount on the pinned files has a second decimal), so a paid total within this of the
-          award ties (3,189 contracts on the pinned files tie this way and not to the cent).
+          5 cents for each revision, since the City serves awards to the dime: a paid total within
+          this of the award ties.
         data_tests:
           - not_null
       - name: paid_again_under_another_name
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
-          What `paid` holds in rows that repeat another counted row on the number in every column
-          but the vendor name (same voucher, amount, day or rolled-up year), neither with a
-          department, the first name in sort order kept: 1,194 such pairs sit on contracts on the
-          pinned files, and on 401 of the 432 contracts holding one every payment is served twice
-          so, which is why a contract they take over its award is classed `paid_under_two_names`.
-          Null where nothing was paid.
+          What `paid` holds in rows that repeat another in everything but the vendor name, neither
+          with a department. Null where nothing was paid.
       - name: award_at_last_payment
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
-          The award in force at the end of the period of the last payment (31 December of a
-          rolled-up row's year, 2002 for the 2002 row); null where nothing was paid or no
-          revision was approved by then.
+          The award in force when the last payment's period ended (31 December for a rolled-up
+          year); null where nothing was paid or no revision was approved by then.
       - name: paid_before_fixed_award
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
@@ -141,16 +120,8 @@ models:
       - name: break_class
         data_type: string
         description: >
-          Why the paid total and the award differ, the first that holds in this order:
-          `contract_not_found` (payments carry a number the contracts table lacks),
-          `negative_award` (the revisions take off more than the award), `no_fixed_award` (every
-          revision awards 0, a blanket that depends upon requirements), `unpaid`,
-          `paid_in_full` (within the rounding allowance), `unspent` (paid less), and for a
-          contract paid over its award, the allowance included: `paid_under_two_names` (within
-          its award without the second-name rows), `reduced_after_payment` (within the award in
-          force at the end of the last payment's period: a later revision cut the award below
-          what had been paid), `paid_before_fixed_award` (an award that rose above 0 at some
-          point, within it without what was paid before it first did), and `unexplained` where none of these holds.
+          Why paid and award differ, the first match. Not breaks: `no_fixed_award`, `unpaid`,
+          `paid_in_full`, `unspent`. The others name the cause; `unexplained` where none fits.
         data_tests:
           - not_null
           - accepted_values:
@@ -175,24 +146,17 @@ models:
       - name: excess_in_2002_row
         data_type: bool
         description: >
-          A tag, true on a contract paid over its award whose excess all sits in the 2002 row:
-          without that row it is within its award. It says where the excess is, not why: most
-          contracts with a 2002 row and an award are paid in full, so the row is no cause by itself.
+          True where a contract is over its award only through its 2002 row, which holds 1996 to
+          2002 in one amount. A tag: where the excess sits, not why.
         data_tests:
           - not_null
 
   - name: listed_company_revenue_tieout
     description: >
       The listed companies' annual revenue tied out against the securities regulator's own figure:
-      one row per company (`cik`), revenue concept, unit and annual period the filings set reports,
-      with the figure first filed (`original_value`), the latest the set holds (`platform_value`),
-      the regulator's figure for that period from the latest filing that reports it
-      (`regulator_value`) and the difference. A pair ties when the two are equal; otherwise
-      `break_class` says why: `filed_outside_the_set` when the regulator's figure comes from a
-      filing the set does not hold (the set keeps first-quarter filings only) or `unit_mismatch`; a
-      period with no regulator figure fails the tie-out. `is_restated` marks a period a later report
-      filed again with another figure. Source: U.S. Securities and Exchange Commission.
-
+      one row per company, revenue concept, unit and annual period. It ties when `platform_value`
+      equals `regulator_value`; otherwise `break_class` says why. `is_restated` marks a period filed
+      again with another figure. Source: U.S. Securities and Exchange Commission.
 unit_tests:
   - name: each_contract_takes_the_first_class_that_holds
     description: >

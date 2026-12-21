@@ -1,29 +1,10 @@
 models:
   - name: group_totals
     description: >
-      The group-totals data product: what each entity spent, by span, in its own currency and in
-      the reporting currency (the `group_totals` var's, EUR) at actual and at constant rates. One
-      row per entity, span and basis; a span is one of the entity's fiscal periods, or its whole
-      fiscal year for figures the source gives only by year (`fiscal_period` null), and a yearly
-      figure is never spread over months. The entities bring different things, so every row says
-      what its figure is (`basis`): the City of Chicago all its payments, split into direct
-      vouchers, dated contract payments and yearly roll-ups, since its dated rows are almost all
-      direct vouchers before 2025 and mostly contract payments from then on; the UK Department for
-      Transport only its payments over £25,000 and only for fiscal 2024 and 2025; the Dutch central
-      government no payments at all but its gross cash-expenditure outturn for a year, the whole
-      State's budget, so the scales differ by orders of magnitude. A group total for a span is the
-      sum of the rows of that span across entities, and is only as comparable as their bases: a
-      month's total is Chicago's direct vouchers and dated contract payments, with the UK's large
-      payments from April 2025 to March 2026; a calendar year's whole-year rows are Chicago's
-      yearly roll-ups (2023 and 2024) and the Dutch outturn (2023 to 2025), which no month holds,
-      and are about 99% Dutch. Left out, and counted beside the totals by entity, year, basis and
-      rule in `group_totals_left_out`: payments the source serves again, years the fiscal
-      calendars do not cover, Dutch years with no outturn served (2026: a budget never stands in
-      for spend), and any entity's span the ECB rates do not cover; commitments and receipts are
-      never spend and never figures. The figures themselves, one row per payment, are in the
-      intermediate layer (`int_group_totals__figures`), not in the product. Translated figures are derived from the ECB's reference rates (Source:
-      European Central Bank). Aggregation thresholds for the personas granted `aggregate` access
-      are not applied here.
+      What each entity spent: one row per entity, span (a fiscal period, or a whole fiscal year) and
+      basis, in its own currency and the reporting currency. Bases differ in kind and scale, so
+      compare spans within one basis. Yearly figures are never spread over months.
+      `group_totals_left_out` sizes what is missing. Source: European Central Bank (rates).
     columns:
       - name: group_total_key
         data_type: string
@@ -75,9 +56,8 @@ models:
       - name: payees
         data_type: int64
         description: >
-          How many distinct payees the row's figures were paid to, each payee as the payments mart
-          publishes it (an organisation's name or a person's keyed hash); a figure with no payee, a
-          Dutch budget line, counts as its own. The access rules hold a row's minimum group on it.
+          Distinct payees the row's figures were paid to; a Dutch budget line counts as one. Never
+          add it across rows: one payee can be in several.
         data_tests:
           - not_null
       - name: currency
@@ -106,17 +86,13 @@ models:
       - name: amount_at_constant_rates
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(38,6)' }}"
         description: >
-          The figures' sum in the reporting currency, each figure translated at the ECB rates of
-          `constant_rates_on` and rounded to the cent, so a change between spans shows spending
-          moving and not the rates.
+          The sum in the reporting currency at the ECB rates of `constant_rates_on`, so a change
+          between spans shows spending moving and not the rates.
         data_tests:
           - not_null
       - name: constant_rates_on
         data_type: date
-        description: >
-          The one day whose ECB rates translate every figure at constant rates (the `group_totals`
-          var's: 29 December 2023, the ECB's last rates of calendar 2023, the first calendar year
-          the calendars cover).
+        description: The one day whose ECB rates translate every figure at constant rates.
         data_tests:
           - not_null
 
@@ -128,6 +104,7 @@ models:
     columns:
       - name: entity_id
         data_type: string
+        description: The entity, as in the fiscal calendars and access/personas.yaml.
         data_tests:
           - not_null
       - name: fiscal_year

@@ -1,14 +1,9 @@
 models:
   - name: int_uk_transport__payment_versions
     description: >
-      Every landed row of every landed UK spend file, with the month its file publishes and when
-      GOV.UK published the file, and whether the file is that month's latest. The Department marks
-      no figure as provisional: it revises a month by replacing its file with a later one and a
-      change note on the publication page, so a month's first file is provisional only once a later
-      one exists. The month a file publishes is the key a later file supersedes, and the later
-      publication wins; every version stays here, superseded rows with `is_current` false, and
-      `int_uk_transport__payments` takes the current ones. No landed month has been revised, so
-      every landed row is current; a unit test proves the superseding.
+      Every landed row of every landed UK spend file, with the month it publishes and when GOV.UK
+      published it. A later file for a month replaces the earlier one: every version stays here, and
+      `is_current` marks the rows `int_uk_transport__payments` takes.
     columns:
       - name: source_file
         description: The monthly file the row was served in, as landed.
@@ -16,8 +11,8 @@ models:
         description: The row's position in that file, from 1.
       - name: file_month
         description: >
-          The first day of the calendar month the file publishes: its rows' payment month, one per
-          file (the landing refuses a file spanning two months, and a test holds it here).
+          The first day of the calendar month the file publishes, one per file: the landing refuses
+          a file spanning two months.
       - name: published_at
         description: >
           When GOV.UK published the file, in UTC, from `uk_transport_spend_files`; a landed file
@@ -49,11 +44,8 @@ models:
     columns:
       - name: payment_key
         description: >
-          `uk-transport:`, the file name and the row's position in it: unique across entities by
-          its prefix and stable across landings, since a pinned file is the same bytes every time.
-          The transaction number cannot be the key: it repeats within and across files, is `#` on
-          every High Speed Two row, and is hashed where a hashed row carries it. A revised month's
-          file brings new keys.
+          `uk-transport:`, the file's name and the row's position in it. The transaction number
+          repeats, so it cannot be the key. A revised month's file brings new keys.
         data_tests:
           - unique
           - not_null
@@ -63,10 +55,8 @@ models:
         description: "`GBP`: the Department pays in pounds."
       - name: payment_date
         description: >
-          The served date, which fixes the period. Every landed row's date falls in the month its
-          file publishes (the landing refuses a file spanning two months), so the payment date and
-          the publishing file give the same period; the payment date is the fact the period
-          describes, and a revised month is keyed by its file's month instead.
+          The served date, which fixes the fiscal period; it always falls in the month its file
+          publishes.
         data_tests:
           - not_null
           - dates_in_fiscal_calendar
@@ -102,10 +92,8 @@ models:
         description: True when the name is a keyed hash (`person:`); false on a clear or redacted name.
       - name: document_number
         description: >
-          The Department's transaction number as landed: `#` or `DIRECT DEBIT` where it gives
-          none, and `id:` and a keyed hash of the paying body and number on every row of that body
-          carrying a number a hashed or redacted row of the body carries, so it repeats and is no
-          key.
+          The Department's transaction number as landed (`#` or `DIRECT DEBIT` where it gives none),
+          or `id:` and a keyed hash. It repeats, so it is no key.
         data_tests:
           - not_null
       - name: contract_number
@@ -117,11 +105,7 @@ models:
       - name: is_repeat
         description: >
           False on every row: nothing in the Department's files tells a payment served twice from
-          two equal lines of one document. Rows identical as landed within their file are
-          consecutive rows under one transaction number; some differ in the description the
-          landing drops, so they are certainly separate lines, and the files carry no award or
-          total to tie the rest against. Each row stays a payment of its own.
-
+          two equal lines of one document.
 unit_tests:
   - name: a_revised_month_supersedes_its_first_file_and_both_are_kept
     description: >

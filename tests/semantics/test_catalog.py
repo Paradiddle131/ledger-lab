@@ -192,12 +192,12 @@ def test_a_changed_definition_reaches_the_catalog_and_the_agent_in_one_release(
     tree = tmp_path / "tree"
     subprocess.run(["git", "clone", "-q", "--shared", str(catalog.REPO), str(tree)], check=True)  # noqa: S603, S607
     metrics = tree / "semantics" / "metricflow" / "contracts.yml"
-    old = "term: spend-against-award, role: headline, version: 1}"
+    old = "term: spend-against-award, role: headline, version: 2}"
     assert old in metrics.read_text()
-    metrics.write_text(metrics.read_text().replace(old, old.replace("1}", "2}")))
+    metrics.write_text(metrics.read_text().replace(old, old.replace("2}", "3}")))
     # Its verified queries carry its version (`semantics/export.py` holds them equal).
     for query in (tree / "semantics" / "okf" / "computations").glob("spend-against-award*.md"):
-        query.write_text(query.read_text().replace('version: "1"\n', 'version: "2"\n'))
+        query.write_text(query.read_text().replace('version: "2"\n', 'version: "3"\n'))
     assert export.main([], tree) == 0
     try:
         catalog.publish(project, tree)

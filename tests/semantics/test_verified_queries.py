@@ -29,6 +29,8 @@ def load() -> list[Query]:
 
 QUERIES = load()
 BY_ID = {q["id"]: q for q in QUERIES}
+STATED = BY_ID["spend-against-award"]["version"]
+ROLE = "term: spend-against-award, role: headline"
 
 
 def catalogue_problems(queries: list[Query], metrics: list[dict[str, Any]]) -> list[str]:
@@ -169,8 +171,11 @@ def changed(**edits: Any) -> Callable[[list[Query]], list[Query]]:
     ("edit", "expected"),
     [
         (
-            changed(version=2),
-            ["spend-against-award: version 2, but spend_against_award is at version 1"],
+            changed(version=STATED + 1),
+            [
+                f"spend-against-award: version {STATED + 1}, but spend_against_award is at version"
+                f" {STATED}"
+            ],
         ),
         (
             changed(owner="group-controller"),
@@ -180,7 +185,7 @@ def changed(**edits: Any) -> Callable[[list[Query]], list[Query]]:
             ],
         ),
         (
-            changed(metric="fixed_award"),
+            changed(metric="fixed_award", version=1),
             ["spend-against-award: metric fixed_award is of role input, not headline"],
         ),
         (
@@ -200,11 +205,11 @@ def test_a_query_that_disagrees_with_the_manifest_is_refused(
     ("meta", "expected"),
     [
         (
-            "{owner: payables-clerk, term: spend-against-award, role: headline, version: 2}",
-            "version 1, but spend_against_award is at version 2",
+            f"{{owner: payables-clerk, {ROLE}, version: {STATED + 1}}}",
+            f"version {STATED}, but spend_against_award is at version {STATED + 1}",
         ),
         (
-            "{owner: group-controller, term: spend-against-award, role: headline, version: 1}",
+            f"{{owner: group-controller, {ROLE}, version: {STATED}}}",
             "owner payables-clerk, but spend_against_award is owned by group-controller",
         ),
     ],
@@ -213,7 +218,7 @@ def test_a_query_that_disagrees_with_the_manifest_is_refused(
 def test_a_metric_changed_in_its_yaml_refuses_the_queries_that_still_state_the_old(
     tmp_path: Path, meta: str, expected: str
 ) -> None:
-    assert "version: 1}" in PLANTED, "spend_against_award's meta moved: update the cases"
+    assert f"version: {STATED}}}" in PLANTED, "spend_against_award's meta moved: update the cases"
     metrics = parsed_with(tmp_path, meta)["metrics"]
     on_it = [q["id"] for q in QUERIES if q["metric"] == "spend_against_award"]
     assert catalogue_problems(QUERIES, metrics) == [f"{i}: {expected}" for i in on_it]

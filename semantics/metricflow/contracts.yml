@@ -1,16 +1,10 @@
 semantic_models:
   - name: chicago_contracts
     description: >
-      One row per contract number of the City of Chicago, from the contract reconciliation: the
-      award the payments are held to, what was paid against it with every repeat left out, the
-      difference and the break class. A contract has a fixed award where the award held to is
-      above 0. Left out of every award metric: a blanket whose every revision awards 0
-      (`no_fixed_award`), a negative award, a number only payments carry (`contract_not_found`,
-      which has no award), and a contract whose revisions net to 0 and whose award in force never
-      rose above 0 (held to 0: 24 classed `unexplained` and 197 `unpaid` on the pinned files).
-      Its time is the approval cohort: a contract sits on the day its first revision was
-      approved, so by `metric_time` the metrics group contracts by when they were first awarded,
-      never by when anything was paid or what stood at that date.
+      One row per contract number of the City of Chicago, from the contract reconciliation. The
+      award metrics count only fixed awards (an award held to above 0): blankets, negative awards
+      and numbers the contracts table lacks are left out. Time is the day the contract's first
+      revision was approved, never a day anything was paid.
     model: ref('chicago_contract_reconciliation')
     defaults:
       agg_time_dimension: approval_cohort
@@ -72,56 +66,41 @@ metrics:
   - name: spend_against_award
     label: Spend against award
     description: >
-      The share of the City of Chicago's fixed contract awards that has been paid: what was paid
-      against contracts with a fixed award (an award held to above 0, as the contract
-      reconciliation holds it: the award after revisions, or the highest award ever in force
-      where revisions net to 0 without all being 0), every repeat left out, over those awards. Left
-      out: a blanket whose every revision awards 0, a negative award, a contract number the
-      contracts table lacks, and the contracts whose revisions net to 0 and whose award never
-      rose above 0 (24 classed `unexplained`, 197 `unpaid` on the pinned files). A contract paid
-      over its award counts its whole payment, so a group of contracts can pass 1. By
-      `metric_time` it groups contracts by approval cohort (the day of their first revision),
-      not by when they were paid. Group by `contract__break_class` to see where it comes from.
+      The share of the City of Chicago's fixed contract awards (an award held to above 0) that has
+      been paid, repeats left out. A contract paid over its award counts in full, so a group can
+      pass 1. `metric_time` groups contracts by the day of their first revision, not of payment.
+      Group by `contract__break_class` for the cause.
     type: ratio
     type_params:
       numerator: paid_against_fixed_award
       denominator: fixed_award
     config:
-      meta: {owner: payables-clerk, term: spend-against-award, role: headline, version: 1}
+      meta: {owner: payables-clerk, term: spend-against-award, role: headline, version: 2}
 
   - name: remaining_commitment
     label: Remaining commitment
     description: >
-      The part of the City of Chicago's fixed contract awards not yet paid: per contract with a
-      fixed award (an award held to above 0), the award held to less what was paid against it,
-      never below 0, summed; what contracts were paid beyond their award is `paid_over_award`,
-      never netted here. It is what the awards still allow, not money owed or due, and it holds
-      expired contracts: on the pinned files $71.38bn, of which $31.80bn sits on 63,490
-      contracts whose latest end date is before the files' cut-off (31 October 2026), $10.98bn
-      on 19,116 that serve no end date and $28.60bn on 3,612 still running; filter on
-      `contract__last_ends_on` for those. By `metric_time` it groups contracts by approval cohort (the day of their first
-      revision): "by year" is what each year's newly awarded contracts still allow, not a
-      balance at the end of that year.
+      What the City of Chicago's fixed contract awards still allow: award less paid, per contract,
+      never below 0. Not money owed, and ended contracts are included; filter on
+      `contract__last_ends_on` for running ones. `metric_time` groups contracts by the day of their
+      first revision, so a year is that year's new contracts, not a balance.
     type: simple
     type_params:
       measure: unpaid_award
     config:
-      meta: {owner: payables-clerk, term: remaining-commitment, role: headline, version: 1}
+      meta: {owner: payables-clerk, term: remaining-commitment, role: headline, version: 2}
 
   - name: paid_over_award
     label: Paid over award
     description: >
-      What the City of Chicago paid beyond the award on contracts with a fixed award (an award
-      held to above 0): per contract, the reconciliation's difference where it is above 0,
-      summed, the rounding allowance not taken off; the part `remaining_commitment` never nets
-      away. By `metric_time` it groups contracts by approval cohort (the day of their first
-      revision), not by when the excess was paid. Group by `contract__break_class` for the cause
-      the reconciliation finds.
+      What the City of Chicago paid beyond the award on contracts with a fixed award (above 0);
+      `remaining_commitment` never nets it. `metric_time` groups contracts by the day of their first
+      revision, not by when the excess was paid. Group by `contract__break_class` for the cause.
     type: simple
     type_params:
       measure: paid_over_award
     config:
-      meta: {owner: payables-clerk, term: paid-over-award, role: headline, version: 1}
+      meta: {owner: payables-clerk, term: paid-over-award, role: headline, version: 2}
 
   - name: fixed_award
     label: Fixed award

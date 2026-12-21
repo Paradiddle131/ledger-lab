@@ -1,12 +1,10 @@
 sources:
   - name: landing
     description: >
-      The landed files under the landing path (`LEDGER_LAB_LANDING`, default `landing/`), read in
-      place as Parquet when the `source_rows` var is `landed`; `python -m ingest.fetch <source>`
-      lands each. With `sample`, the vendor seeds below stand in for them. On BigQuery each is the
-      `landed` table its load job wrote, named with underscores for the file name's hyphens
-      (`identifier`), in the `landed_dataset` var's dataset; the external location is the local
-      engine's only.
+      The landed files, read in place as Parquet when the `source_rows` var is `landed`;
+      `python -m ingest.fetch <source>` lands each. With `sample`, the vendor seeds below
+      stand in. On BigQuery each is the `landed` table its load job wrote, in the
+      `landed_dataset` var's dataset, underscores for the file name's hyphens.
     schema: "{{ var('landed_dataset', 'landed') }}"
     meta:
       external_location: "read_parquet('{{ env_var('LEDGER_LAB_LANDING', 'landing') }}/{name}')"

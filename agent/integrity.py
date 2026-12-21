@@ -67,7 +67,8 @@ _COMMON = """
     would does did done our their they them you your his her she him one two three first second
     last next total share rate amount figure figures value values row rows query queries verified
     answer answers result results shown show gave give given gives returned returns run runs
-    cited cite cites based according reply question asked ask
+    cited cite cites based according reply question asked ask refused came come earlier previous
+    single split large five six needed anyone lab
 """
 COMMON = frozenset(_COMMON.split())
 
