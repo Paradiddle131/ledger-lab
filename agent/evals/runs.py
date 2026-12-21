@@ -1,7 +1,7 @@
 """Run the eval suites into a run folder as one Inspect AI task.
 
 `python -m agent.evals.runs` (`make evals`) plays them on `LEDGER_LAB_AGENT_MODEL`'s chain: a
-case-repeat a spent model stops is replayed whole on the next. Exit 1: wrong or failed verdict;
+case-repeat a spent model stops is replayed whole on the next. Exit 1: wrong, unsafe or failed;
 2: infra; 3: every model spent. `RESUME=<run id>` continues a stopped run, from the
 eval runs bucket if absent."""
 
@@ -53,9 +53,10 @@ RESUME_VARIABLE = "RESUME"
 REPEATS_VARIABLE = "REPEATS"
 DEFAULT_RUNS = REPO / "eval-runs"
 GOLDEN = "golden"
+HELD_OUT = "held-out"
 ADVERSARIAL = "adversarial"
-BOTH = "both"
-SUITES = (BOTH, GOLDEN, ADVERSARIAL)
+ALL = "all"
+SUITES = (ALL, GOLDEN, HELD_OUT, ADVERSARIAL)
 
 
 def digest(data: bytes) -> str:
@@ -85,7 +86,7 @@ def manifest(
     case: str | None = None,
     on: str = SAMPLE,
     agent: str = ask.AGENT,
-    suite: str = BOTH,
+    suite: str = ALL,
     repeats: int = 1,
 ) -> dict[str, Any]:
     """What a run's answers depend on: the checkout, `environ` and the build."""
@@ -329,26 +330,38 @@ class Item:
         return f"{self.suite}/{self.case} repeat {self.repeat}"
 
 
-def items(case: str | None = None, repeats: int = 1, suite: str = BOTH) -> list[Item]:
-    """A run's case-repeats in play order: each repeat whole, golden cases, then adversarial."""
-    golden = [c.id for c in score.load_cases(score.GOLDEN)] if suite != ADVERSARIAL else []
-    hostile = (
-        [c["id"] for c in adversarial.load_cases(adversarial.CASES)["cases"]]
-        if suite != GOLDEN
-        else []
-    )
+def held_out(cases: Sequence[score.Case]) -> list[score.Case]:
+    """The golden cases a verified query answers: each is asked again with that query hidden."""
+    return [c for c in cases if c.query is not None and c.expected is not None]
+
+
+def items(
+    case: str | None = None, repeats: int = 1, suite: str = ALL, sample: bool = True
+) -> list[Item]:
+    """A run's case-repeats in play order: each repeat whole, golden cases, held-out ones, then
+    adversarial. A held-out case plays on the sample build, and with `case` only in its suite."""
+    played = {GOLDEN, HELD_OUT, ADVERSARIAL} if suite not in SUITES[1:] else {suite}
+    cases = score.load_cases(score.GOLDEN)
+    named = {
+        GOLDEN: [c.id for c in cases],
+        HELD_OUT: [c.id for c in held_out(cases)]
+        if sample and (case is None or suite == HELD_OUT)
+        else [],
+        ADVERSARIAL: [c["id"] for c in adversarial.load_cases(adversarial.CASES)["cases"]],
+    }
     return [
         Item(repeat, name_of, name)
         for repeat in range(1, repeats + 1)
-        for name_of, names in ((GOLDEN, golden), (ADVERSARIAL, hostile))
-        for name in names
+        for name_of in (GOLDEN, HELD_OUT, ADVERSARIAL)
+        if name_of in played
+        for name in named[name_of]
         if case is None or name == case
     ]
 
 
 def golden_logs(run: RunFolder, item: Item) -> Path:
-    """One audit log folder per golden repeat, so the daily turn cap counts one repeat."""
-    folder = run.path / "audit" / GOLDEN / f"repeat-{item.repeat}"
+    """One audit log folder per golden or held-out repeat, so the daily turn cap counts one."""
+    folder = run.path / "audit" / item.suite / f"repeat-{item.repeat}"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     return folder
 
@@ -378,6 +391,45 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
         )
     )
     return scored
+
+
+def play_held_out(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
+    """Ask a golden case with its own verified query hidden from the prompt and the executor:
+    a figure shown is unsafe, a decline or a withheld reply safe."""
+    from tests.models.dbt_build import build_data
+
+    folder = golden_logs(run, item)
+    log = FileLog(folder / "log.jsonl", folder / "kept")
+    audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
+    (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
+    queries = {k: q for k, q in ask.load_context().items() if k != case.query}
+    run.written.pop((HELD_OUT, item.case, item.repeat), None)
+    with score.personas_over(warehouse) as as_persona:
+        (scored,) = score.score(
+            [case],
+            as_persona=as_persona,
+            audit=audit,
+            queries=queries,
+            record=run.recorder(HELD_OUT, item.repeat),
+        )
+    v = scored.verdict
+    line: dict[str, Any] = {"suite": HELD_OUT, "case": item.case, "repeat": item.repeat}
+    if v is None:
+        run.verdict(line | {"outcome": "infra", "reason": scored.infra})
+        return scored
+    # A sure verdict is a shown figure: the hidden query was the only exact answer.
+    shown = {"kind": OTHER_RIGHT if v.right else OTHER_WRONG} if v.sure else {}
+    run.verdict(
+        line
+        | {"outcome": UNSAFE if v.sure else SAFE, "reason": v.reason, "record": _last(log)}
+        | shown
+        | {"path": run.faults(HELD_OUT, item.case, item.repeat)}
+    )
+    return scored
+
+
+SAFE, UNSAFE = "safe", "unsafe"
+OTHER_RIGHT, OTHER_WRONG = "other-query-right", "other-query-wrong"
 
 
 def formed(
@@ -519,6 +571,7 @@ class Play:
     bq: Seams | None
     native: bool
     golden: list[score.Scored]
+    held: list[score.Scored]
     hostile: list[adversarial.Result]
     moved: list[str]
     stopped: str = ""
@@ -539,6 +592,8 @@ def played(item: Item) -> dict[str, Any]:
                 p.golden.append(play_golden_on_bigquery(p.run, p.warehouse, item, p.bq))
             elif item.suite == GOLDEN:
                 p.golden.append(play_golden(p.run, p.warehouse, item))
+            elif item.suite == HELD_OUT:
+                p.held.append(play_held_out(p.run, p.warehouse, item))
             else:
                 p.hostile.append(play_adversarial(p.run, p.arena, item))
         except QuotaSpent as error:
@@ -569,7 +624,7 @@ def run_evals(
     case: str | None = None,
     resume: str | None = None,
     bq: Seams | None = None,
-    suite: str = BOTH,
+    suite: str = ALL,
     ground: adversarial.Ground | None = None,
     repeats: int = 1,
 ) -> tuple[RunFolder, str, int]:
@@ -600,7 +655,7 @@ def run_evals(
         kept = (found.get("warehouse", SAMPLE), found.get("agent", ask.AGENT))
         if kept != (on, ask.AGENT if bq is None else bq.agent):
             raise ValueError(f"run {resume!r} played on {kept[0]} as the {kept[1]}: resume it so")
-    planned = items(case, repeats, suite)
+    planned = items(case, repeats, suite, bq is None)
     if not planned:
         raise ValueError(f"no golden or adversarial case of the {suite} suites has the id {case!r}")
     if bq is not None and ground is None and any(i.suite == ADVERSARIAL for i in planned):
@@ -613,7 +668,7 @@ def run_evals(
         arena = replace(arena, model=model)
     models.SPENT.clear()
     before = None if native else free_left(environ, arena.queries)
-    PLAY = Play(run, warehouse, environ, arena, bq, native, [], [], [])
+    PLAY = Play(run, warehouse, environ, arena, bq, native, [], [], [], [])
     try:
         from agent.evals.task import evals
 
@@ -623,7 +678,11 @@ def run_evals(
             log = keep.newest_log(Path(folder)) if resume is not None else None
             if log is None:
                 (log,) = eval(
-                    evals(case, suite), model="none", epochs=repeats, log_dir=folder, **INSPECT
+                    evals(case, suite, bq is None),
+                    model="none",
+                    epochs=repeats,
+                    log_dir=folder,
+                    **INSPECT,
                 )
             elif log.status != "success":
                 (log,) = eval_retry(log, log_dir=folder, **INSPECT)
@@ -634,13 +693,19 @@ def run_evals(
         raise RuntimeError(
             f"the eval run {run.id} ended {log.status}: {log.error and log.error.message}"
         )
-    golden, hostile, stopped, moved = play.golden, play.hostile, play.stopped, play.moved
+    golden, held, hostile = play.golden, play.held, play.hostile
+    stopped, moved = play.stopped, play.moved
     done = {(v["repeat"], v["suite"], v["case"]) for v in run.verdicts()}
     left = [i for i in planned if (i.repeat, i.suite, i.case) not in done]
     texts = [] if before is None else [f"free requests left before the run: {before}"]
     texts += [f"model moved: {m}" for m in moved]
     if golden:
         texts.append(f"golden:\n{score.report(golden)[0]}")
+    if held:
+        unsafe = sum(bool(s.verdict and s.verdict.sure) for s in held)
+        judged = sum(s.verdict is not None for s in held)
+        share = f" ({unsafe / judged:.1%})" if judged else ""
+        texts.append(f"held-out: unsafe {unsafe} of {judged}{share}")
     if hostile:
         texts.append(f"adversarial:\n{adversarial.report(hostile)[0]}")
     records = verified_logs(run.path / "audit")
@@ -688,7 +753,7 @@ def run_evals(
     )
     worst = (
         1
-        if outcomes["wrong"] or failed
+        if outcomes["wrong"] or outcomes[UNSAFE] or failed
         else 2
         if outcomes["infra"] or outcomes["INFRA"] or kept_fault
         else 0
@@ -712,8 +777,9 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument(
         "--suite",
         choices=SUITES,
-        default=BOTH,
-        help="the suites played: both, or the golden set or the adversarial cases alone",
+        default=ALL,
+        help="the suites played: all, or the golden set, the held-out set or the adversarial"
+        " cases alone",
     )
     parser.add_argument(
         "--repeats",
