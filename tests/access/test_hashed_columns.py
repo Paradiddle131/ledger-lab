@@ -1,8 +1,5 @@
-"""Every column a persona reads that holds a person's keyed hash carries a policy tag.
-
-A classifier finds no name in a hash, so the check keys on the hashes' own prefixes
-(`ingest/individuals.py`): a column holding one is a person's, whatever its name.
-"""
+"""Every column a persona reads that holds a person's keyed hash, found by its
+prefix (`ingest/individuals.py`), carries a policy tag."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -19,8 +16,6 @@ HASHED = "(person|id):[0-9a-f]{64}"
 
 
 def untagged(db: duckdb.DuckDBPyConnection, tagged: set[str]) -> list[str]:
-    """Each `<table>.<column>` `db` exposes that holds a hashed value, anywhere in it, and is not
-    in `tagged`."""
     found = db.execute(
         "select database_name, schema_name, table_name, column_name from duckdb_columns()"
         " where not internal"
