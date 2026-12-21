@@ -797,7 +797,7 @@ def month_to_date(project: str, export: str, run: Runner) -> tuple[bool, str, st
     cents = row.cost.quantize(Decimal("0.01"))
     shown = f"{cents} {unit}" if row.cost == cents else f"{cents} {unit} (exactly {row.cost})"
     rows = f"{row.month_rows} rows this month" if row.month_rows else "no rows yet this month"
-    queried = f"{row.query_tib:.2f} of BigQuery's free 1 TiB queried"
+    queried = f"this project queried {row.query_tib:.2f} of the account's free 1 TiB"
     fresh = f"{rows}, {queried}, newest export {row.newest or 'unknown'}"
     if row.cost != 0:  # below zero: credits outran a cost that was billed
         side = "above" if row.cost > 0 else "below"
