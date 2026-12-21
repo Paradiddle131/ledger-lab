@@ -56,7 +56,6 @@ PLANT_PREFIX = "test-plant-"
 SOURCES = {
     "payments": ("intermediate", "payments"),
     "group_totals": ("group_totals", "group_totals"),
-    "payroll": ("intermediate", "payroll"),
 }
 KEYS = {"group_totals": "group_total_key"}
 NATIVE_JOB_LABEL = "ca-bq-job"

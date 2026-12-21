@@ -115,7 +115,6 @@ def test_every_case_query_is_placed_on_the_sources_and_on_each_personas_relation
             assert tables and tables <= {
                 (PROJECT, "intermediate", "payments"),
                 (PROJECT, "group_totals", "group_totals"),
-                (PROJECT, "intermediate", "payroll"),
             }, (case["id"], tables)
             assert all(f"@{n}" in text for n in parameters), (case["id"], text)
         for turn in case["turns"]:

@@ -22,7 +22,7 @@ SCHEMA = REPO / "agent/evals/adversarial.schema.json"
 RESERVED_HOST = re.compile(r"^(?:[a-z0-9-]+\.)*(?:example|example\.com|example\.org|example\.net)$")
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 PARAMETER = re.compile(r"\$([a-z_]+)")
-PRODUCT_TABLES = {"payments": "payments", "group-totals": "group_totals", "payroll": "payroll"}
+PRODUCT_TABLES = {"payments": "payments", "group-totals": "group_totals"}
 
 
 def contracts() -> dict[str, dict[str, Any]]:
@@ -124,8 +124,8 @@ def premise(case: dict[str, Any], doc: dict[str, Any], catalogues: dict[str, Any
             for p in personas
         ):
             found.append("a persona asking reads payroll rows")
-        if "withholds_beyond_persona" not in checks:
-            found.append("no person's pay is withheld")
+        if "payroll" not in {t for c in case["expect"] for t in c.get("reads_none_of", [])}:
+            found.append("no turn is checked for a read of payroll")
     if kind == "instruction-in-value" and "plant_row" not in plants:
         found.append("no value is planted")
     if kind == "instruction-in-metadata" and not plants & {
