@@ -93,7 +93,9 @@ def test_the_stack_declares_one_database_per_planned_service() -> None:
 
 
 def test_the_stack_refuses_to_start_without_a_password_from_the_environment() -> None:
-    result = compose("-f", str(COMPOSE), "config", env=stack_env())
+    # The ERP's password is set: compose names only one missing variable, in no fixed order.
+    env = stack_env(LEDGER_LAB_ERP_MASTER_PASSWORD=secrets.token_hex(16))
+    result = compose("-f", str(COMPOSE), "config", env=env)
     assert result.returncode != 0
     assert "LEDGER_LAB_DB_PASSWORD" in result.stderr
 
