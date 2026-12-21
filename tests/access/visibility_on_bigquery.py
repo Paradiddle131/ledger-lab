@@ -1,5 +1,7 @@
 """The visibility matrix's BigQuery engine: each persona reads through its own session."""
 
+import base64
+import hashlib
 import math
 import os
 import re
@@ -7,6 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from functools import partial
 from typing import Any
 
 import httpx
@@ -52,6 +55,11 @@ def where(entities: set[str] | None) -> str:
     return f" WHERE {ENTITY} IN ({listed})"
 
 
+def digest(value: str) -> str:
+    """BigQuery's `SUBSTR(TO_BASE64(MD5(value)), 1, 12)`; a clash only adds a red."""
+    return base64.b64encode(hashlib.md5(value.encode()).digest()).decode()[:12]  # noqa: S324
+
+
 def masked_sql(rule: str, value: str) -> str:
     """A masking rule of access/columns.yaml applied to a value."""
     digest = f"TO_BASE64(SHA256({value}))"
@@ -80,6 +88,15 @@ def typed(kind: str, value: Any) -> Any:
     if kind == "DATE":
         return date.fromisoformat(value)
     return value
+
+
+def asked[T](on: str, ask: Callable[[], T]) -> T:
+    try:
+        return ask()
+    except PersonaQueryError as error:
+        raise PersonaQueryError(f"{error} on {on}", error.status, error.reason) from None
+    except httpx.TransportError as error:
+        raise PersonaQueryError(f"bigquery: {type(error).__name__} on {on}") from None
 
 
 @dataclass(frozen=True)
@@ -111,11 +128,8 @@ class BigQueryReader:
     def _run(self, table: str, sql: str, kind: str) -> list[Row]:
         if (table, sql) not in self.remembered:
             place = self.places[table]
-            try:
-                answer = place.session.query(sql)
-            except PersonaQueryError as error:
-                on = f"{place.dataset}.{place.table}, its {kind} query"
-                raise PersonaQueryError(f"{error} on {on}", error.status, error.reason) from None
+            on = f"{place.dataset}.{place.table}, its {kind} query"
+            answer = asked(on, lambda: place.session.query(sql))
             kinds = answer.types or ("",) * (len(answer.rows[0]) if answer.rows else 0)
             self.remembered[(table, sql)] = [
                 tuple(typed(k, v) for k, v in zip(kinds, row, strict=True)) for row in answer.rows
@@ -174,14 +188,34 @@ class BigQueryReader:
         )
         return bool(same)
 
-    def distinct(self, table: str, column: str, entities: set[str] | None = None) -> set[Any]:
+    def distinct(
+        self,
+        table: str,
+        column: str,
+        entities: set[str] | None = None,
+        without: Sequence[str] = (),
+    ) -> set[Any]:
+        checked(column, *without)
+        source = f"{self._path(table)}{where(entities)}"
+        values = f"SELECT {column} AS v FROM {source}" + "".join(  # noqa: S608
+            f" EXCEPT DISTINCT SELECT {other} FROM {source}"  # noqa: S608
+            for other in without
+        )
+        return self._distinct(table, values, "distinct-values size", "distinct values")
+
+    def among(self, table: str, column: str, entities: set[str] | None, values: set[Any]) -> int:
+        """By digest: the persona's job is sent no value."""
         checked(column)
-        rows = where(entities)
-        source = f"{self._path(table)}{rows}"
+        held_at = f"{self._path(table)}{where(entities)}"
+        digests = f"SELECT SUBSTR(TO_BASE64(MD5({column})), 1, 12) AS v FROM {held_at}"  # noqa: S608
+        held = self._distinct(table, digests, "held-digests size", "held digests")
+        return len(held & {digest(v) for v in values if isinstance(v, str)})
+
+    def _distinct(self, table: str, values: str, sizing: str, kind: str) -> set[Any]:
         ((n, longest),) = self._run(
             table,
-            f"SELECT COUNT(DISTINCT {column}), MAX(BYTE_LENGTH({column})) FROM {source}",  # noqa: S608
-            "distinct-values size",
+            f"SELECT COUNT(DISTINCT v), MAX(BYTE_LENGTH(v)) FROM ({values})",  # noqa: S608
+            sizing,
         )
         parts = max(1, math.ceil(int(n or 0) * (int(longest or 0) + ROW_FRAMING) / ANSWER_BYTES))
         found: set[Any] = set()
@@ -189,18 +223,12 @@ class BigQueryReader:
             bucket = (
                 ""
                 if parts == 1
-                else (" AND (" if rows else " WHERE (")
-                + f"ABS(MOD(FARM_FINGERPRINT({column}), {parts})) = {part}"
-                + (f" OR {column} IS NULL" if part == 0 else "")
-                + ")"
+                else f" WHERE ABS(MOD(FARM_FINGERPRINT(v), {parts})) = {part}"
+                + (" OR v IS NULL" if part == 0 else "")
             )
             found |= {
                 row[0]
-                for row in self._run(
-                    table,
-                    f"SELECT DISTINCT {column} FROM {source}{bucket}",  # noqa: S608
-                    "distinct values",
-                )
+                for row in self._run(table, f"SELECT DISTINCT v FROM ({values}){bucket}", kind)  # noqa: S608
             }
         return found
 
@@ -294,6 +322,10 @@ class BigQueryEngine:
             raise PersonaQueryError(
                 f"{error}, its masking check", error.status, error.reason
             ) from None
+        except httpx.TransportError as error:
+            raise PersonaQueryError(
+                f"bigquery: {type(error).__name__}, its masking check"
+            ) from None
         want = tuple(mask(rule, value) for rule in rules for value in MASK_PROBES)
         if answer.rows != [want]:
             raise PersonaQueryError("the masking SQL renders other values than the masking rules")
@@ -317,7 +349,10 @@ class BigQueryEngine:
                             if v.name == table and reference in self._purpose_personas(v)
                         ]
                         place = Place(self._session(reference), dataset, table)
-                    _, columns, _ = place.session.table(place.dataset, place.table)
+                    _, columns, _ = asked(
+                        f"{place.dataset}.{place.table}, its metadata read",
+                        partial(place.session.table, place.dataset, place.table),
+                    )
                     places[table], held[table] = place, dict(columns)
             self.sources[reference] = BigQueryReader(self.project, places, held)
         return self.sources[reference]
@@ -338,7 +373,7 @@ class BigQueryEngine:
         listed: set[str] = set()
         for dataset in self.datasets:
             try:
-                entries = session.tables(dataset)
+                entries = asked(f"{dataset}, its listing", partial(session.tables, dataset))
             except PersonaQueryError as error:
                 if error.denied:
                     continue
@@ -356,7 +391,7 @@ class BigQueryEngine:
             if dataset in listed:
                 continue
             try:
-                session.table(dataset, name)
+                asked(f"{dataset}.{name}, its metadata read", partial(session.table, dataset, name))
             except PersonaQueryError as error:
                 if error.denied:
                     continue
@@ -376,7 +411,9 @@ class BigQueryEngine:
     ) -> None:
         if not (NAME.fullmatch(dataset) and NAME.fullmatch(name)):
             raise PersonaQueryError("the persona holds a table whose name this engine cannot write")
-        kind, columns, stored = session.table(dataset, name)
+        kind, columns, stored = asked(
+            f"{dataset}.{name}, its metadata read", partial(session.table, dataset, name)
+        )
         own = f"{dataset}.{name}"
         logical, generated = own, None
         if (dataset, name) in purposes:

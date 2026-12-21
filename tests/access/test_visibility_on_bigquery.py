@@ -124,6 +124,7 @@ def test_the_bigquery_engine_proves_the_local_engines_cells_and_leaves_its_inven
 FAULTS = {
     "leak": ("accountant-chicago", {"payments uk-transport"}),
     "unmasked": ("accountant-chicago", {"tag individual-id"}),
+    "copied": ("accountant-chicago", {"payments chicago", "tag individual-id"}),
     "stray-view": ("group-controller", {"tables"}),
     "changed": ("payables-clerk", {"payments chicago"}),
     "no-minimum": (
@@ -249,6 +250,29 @@ def test_a_refusal_names_its_table_and_query_but_not_the_project() -> None:
         assert (refused.value.status, refused.value.reason) == (400, "invalidQuery")
 
 
+def test_a_dropped_call_names_its_table_and_query() -> None:
+    import httpx
+
+    from access.bigquery import PersonaQueryError
+    from tests.access.visibility_on_bigquery import BigQueryReader, Place
+
+    class Dropping:
+        def query(self, sql: str) -> None:
+            raise httpx.ReadTimeout("timed out")
+
+    place = Place(Dropping(), "payments_aggregates", "payments_by_period")  # type: ignore[arg-type]
+    reader = BigQueryReader(PROJECT, {"payments": place}, {})
+    for kind, asked in {
+        "count": lambda: reader.count("payments", None),
+        "held-digests size": lambda: reader.among("payments", "vendor", None, {"a"}),
+    }.items():
+        with pytest.raises(PersonaQueryError) as dropped:
+            asked()
+        assert str(dropped.value) == (
+            f"bigquery: ReadTimeout on payments_aggregates.payments_by_period, its {kind} query"
+        )
+
+
 def test_a_refused_masking_check_says_so(
     access: Doc, columns: Doc, aggregates: Doc, purposes: Doc
 ) -> None:
@@ -263,6 +287,60 @@ def test_a_refused_masking_check_says_so(
     engine = BigQueryEngine(Catalogues(access, columns, aggregates, purposes), PROJECT, Refusing)  # type: ignore[arg-type]
     engine.opened[PUBLISHER] = Refusing()  # type: ignore[assignment]
     with pytest.raises(PersonaQueryError, match="^BigQuery refused the query, its masking check$"):
+        engine.check_masks()
+
+
+def test_a_persona_is_sent_no_value_and_returns_digests_of_its_entities_rows() -> None:
+    from access.bigquery import Answer
+    from tests.access.visibility_on_bigquery import BigQueryReader, Place, digest
+
+    asked: list[str] = []
+
+    class Holding:
+        def query(self, sql: str) -> Answer:
+            asked.append(sql)
+            if sql.startswith("SELECT COUNT"):
+                return Answer([("2", "24")], 0, ("INT64", "INT64"))
+            return Answer([(digest("hidden"),), (digest("public"),)], 0, ("STRING",))
+
+    place = Place(Holding(), "payment_review", "payments_masked")  # type: ignore[arg-type]
+    reader = BigQueryReader(PROJECT, {"payments": place}, {})
+    assert reader.among("payments", "vendor", {"chicago"}, {"hidden", "elsewhere", 7}) == 1
+    assert asked and all("WHERE entity_id IN ('chicago')" in sql for sql in asked)
+    assert not any("hidden" in sql or "elsewhere" in sql for sql in asked)
+
+
+def test_a_dropped_listing_metadata_read_or_masking_check_says_which(
+    access: Doc, columns: Doc, aggregates: Doc, purposes: Doc
+) -> None:
+    import httpx
+
+    from access.bigquery import PersonaQueryError
+    from access.row_policies import PUBLISHER
+    from tests.access.visibility_on_bigquery import BigQueryEngine
+
+    class Dropping:
+        def __init__(self, at: str) -> None:
+            self.at = at
+
+        def tables(self, dataset: str) -> list[tuple[str, str]]:
+            if self.at == "tables":
+                raise httpx.ReadTimeout("timed out")
+            return [("t", "TABLE")]
+
+        def table(self, dataset: str, table: str) -> None:
+            raise httpx.ReadTimeout("timed out")
+
+        def query(self, sql: str) -> None:
+            raise httpx.ReadTimeout("timed out")
+
+    catalogues = Catalogues(access, columns, aggregates, purposes)
+    for at, said in [("tables", r"\w+, its listing$"), ("table", r"\w+\.t, its metadata read$")]:
+        engine = BigQueryEngine(catalogues, PROJECT, lambda p, n, at=at: Dropping(at))  # type: ignore[arg-type,misc]
+        with pytest.raises(PersonaQueryError, match="^bigquery: ReadTimeout on " + said):
+            engine.persona("accountant-chicago")
+    engine.opened[PUBLISHER] = Dropping("query")  # type: ignore[assignment]
+    with pytest.raises(PersonaQueryError, match="^bigquery: ReadTimeout, its masking check$"):
         engine.check_masks()
 
 

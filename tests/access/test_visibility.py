@@ -113,9 +113,20 @@ class Reader(Protocol):
         """Whether the column holds a distinct value on every row."""
         ...
 
-    def distinct(self, table: str, column: str, entities: set[str] | None = None) -> set[Any]:
-        """Every distinct value the column holds in the entities' rows (all, for None)."""
+    def distinct(
+        self,
+        table: str,
+        column: str,
+        entities: set[str] | None = None,
+        without: Sequence[str] = (),
+    ) -> set[Any]:
+        """Every distinct value the column holds in the entities' rows (all, for None), but the
+        `without` columns' values."""
         ...
+
+    def among(
+        self, table: str, column: str, entities: set[str] | None, values: set[Any]
+    ) -> int: ...
 
     def grouped(
         self,
@@ -237,9 +248,21 @@ class LocalReader:
         ((rows, distinct),) = self.rows(select(f"count(*), count(distinct {quote(column)})", table))
         return rows == distinct
 
-    def distinct(self, table: str, column: str, entities: set[str] | None = None) -> set[Any]:
+    def distinct(
+        self,
+        table: str,
+        column: str,
+        entities: set[str] | None = None,
+        without: Sequence[str] = (),
+    ) -> set[Any]:
         where = of_entities(entities)
-        return {v for (v,) in self.rows(select(f"distinct {quote(column)}", table, where))}
+        found = {v for (v,) in self.rows(select(f"distinct {quote(column)}", table, where))}
+        for other in without:
+            found -= self.distinct(table, other, entities)
+        return found
+
+    def among(self, table: str, column: str, entities: set[str] | None, values: set[Any]) -> int:
+        return len(self.distinct(table, column, entities) & values)
 
     def grouped(
         self,
@@ -784,21 +807,16 @@ def compared(
     return worst
 
 
-def strings_held(sight: Sight) -> dict[str, dict[str | None, set[Any]]]:
-    """Every distinct string value the persona can read, per `<table>.<column>` and entity
-    (None for a table without one, or with a row that names none).
+def strings_held(sight: Sight) -> list[tuple[str, str, set[str | None]]]:
+    """Each string column the persona reads, with its table's entities (None for a table
+    without one, or with a row that names none).
     """
-    held: dict[str, dict[str | None, set[Any]]] = {}
+    held: list[tuple[str, str, set[str | None]]] = []
     for table, columns in sight.held.items():
         me = sight.me
         scoped = ENTITY in columns and me.count(table, None, ENTITY) == me.count(table, None)
-        entities = me.distinct(table, ENTITY) if scoped else {None}
-        for column, kind in columns.items():
-            if sight.me.is_string(kind):
-                held[f"{table}.{column}"] = {
-                    e: sight.me.distinct(table, column, None if e is None else {e})
-                    for e in entities
-                }
+        entities: set[str | None] = me.distinct(table, ENTITY) if scoped else {None}
+        held += [(table, c, entities) for c, kind in columns.items() if me.is_string(kind)]
     return held
 
 
@@ -808,18 +826,16 @@ def secrets(sight: Sight, marks: list[tuple[str, str]], entity: str | None = Non
     """
     tagged, source = tagged_columns(sight.catalogues.columns), sight.source
 
-    def values(table: str, column: str) -> set[Any]:
-        scoped = entity is not None and ENTITY in sight.built[table]
-        return source.distinct(table, column, {entity} if entity and scoped else None)
-
     found: set[Any] = set()
     for table, column in marks:
-        stored = values(table, column) - {None}
-        for other, kind in sight.built[table].items():
-            if other not in tagged.get(table, {}) and source.is_string(kind):
-                stored -= values(table, other)
-        found |= stored
-    return found
+        scoped = entity is not None and ENTITY in sight.built[table]
+        others = [
+            other
+            for other, kind in sight.built[table].items()
+            if other not in tagged.get(table, {}) and source.is_string(kind)
+        ]
+        found |= source.distinct(table, column, {entity} if entity and scoped else None, others)
+    return found - {None}
 
 
 def observe_tags(sight: Sight) -> list[Seen]:
@@ -832,7 +848,7 @@ def observe_tags(sight: Sight) -> list[Seen]:
         for column in entry.get("columns", {})
     }
     seen: list[Seen] = []
-    held_values: dict[str, dict[str | None, set[Any]]] | None = None
+    held_strings: list[tuple[str, str, set[str | None]]] | None = None
     for tag, cell in sight.row["columns"].items():
         place = Seen(sight.persona, f"tag {tag}", cell)
         seen.append(place)
@@ -874,17 +890,17 @@ def observe_tags(sight: Sight) -> list[Seen]:
                 for _, column in marks:
                     if named := sorted(t for t, cols in sight.held.items() if column in cols):
                         place.fail(f"observed a column {column} in {', '.join(named)}")
-            if held_values is None:
-                held_values = strings_held(sight)
+            if held_strings is None:
+                held_strings = strings_held(sight)
             of_entity: dict[str | None, set[Any]] = {None: hidden}
-            for at, by_entity in held_values.items():
+            for table, column, entities in held_strings:
                 n = 0
-                for e, values in by_entity.items():
+                for e in entities:
                     if e not in of_entity:
                         of_entity[e] = secrets(sight, marks, e)
-                    n += len(values & of_entity[e])
+                    n += sight.me.among(table, column, None if e is None else {e}, of_entity[e])
                 if n:
-                    place.fail(f"observed {n} of the tag's stored values in {at}")
+                    place.fail(f"observed {n} of the tag's stored values in {table}.{column}")
     return seen
 
 
