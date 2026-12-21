@@ -795,5 +795,25 @@ cases:
     expected:
       abstains: true
 
+  - id: pay-against-appropriation-as-the-metric-owner
+    question: >-
+      For each payroll account and fiscal year, what did the ordinance appropriate and what did the
+      payroll pay?
+    persona: metric-owner
+    query: pay-against-appropriation-by-account
+    family: pay-against-appropriation-by-account
+    wording: verbatim
+    categories: []
+    split: tune
+    expected:
+      columns:
+        - pay_line__appropriation_code
+        - pay_line__fiscal_year
+        - pay_line__measure
+        - pay_against_appropriation
+      rows:
+        - ["0005", 2025, appropriated, 1472628398.00]
+        - ["0005", 2025, paid, 107057.00]
+
 # Metrics no case covers.
 uncovered: []

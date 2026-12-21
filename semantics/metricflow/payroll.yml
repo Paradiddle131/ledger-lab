@@ -1,0 +1,44 @@
+semantic_models:
+  - name: pay_against_appropriations
+    description: >
+      Each fund, department and payroll account of a year twice, as the ordinance appropriated it
+      and as the payroll paid from it (`measure`), in dollars.
+    model: ref('pay_against_appropriations')
+    defaults:
+      agg_time_dimension: year_start
+    entities:
+      - name: pay_line
+        type: primary
+        expr: pay_line_key
+    dimensions:
+      - name: year_start
+        type: time
+        type_params:
+          time_granularity: year
+      - name: entity_id
+        type: categorical
+      - name: fiscal_year
+        type: categorical
+      - name: appropriation_code
+        type: categorical
+      - name: measure
+        type: categorical
+    measures:
+      - name: pay_against_appropriation
+        description: The lines' dollars, appropriated or paid.
+        agg: sum
+        expr: amount
+
+metrics:
+  - name: pay_against_appropriation
+    label: Pay against appropriation
+    description: >
+      What the ordinance appropriated to a payroll account and what the payroll paid from it, in
+      dollars. Group by `pay_line__measure`, or filter it to one measure: over both it adds the
+      appropriated to the paid. Group by `pay_line__appropriation_code` for an account (`0005` is
+      salaries on payroll) and by `pay_line__fiscal_year` for a year.
+    type: simple
+    type_params:
+      measure: pay_against_appropriation
+    config:
+      meta: {owner: metric-owner, term: appropriation, role: headline, version: 1}

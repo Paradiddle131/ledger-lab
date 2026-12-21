@@ -464,14 +464,24 @@ SAMPLE_KEPT = {
     "accountant-nl-government": SAMPLE_GROUP_KEPT,
     "accountant-uk-transport": SAMPLE_GROUP_KEPT,
     "approver": SAMPLE_GROUP_KEPT,
-    "metric-owner": {"payments_by_period": 1, "payroll_by_period": 1, **SAMPLE_GROUP_KEPT},
+    "metric-owner": {
+        "payments_by_period": 1,
+        "payroll_by_period": 1,
+        "pay_against_appropriations": 2,
+        **SAMPLE_GROUP_KEPT,
+    },
 }
 SAMPLE_KEPT_AT_TWO = {
     "accountant-chicago": SAMPLE_GROUP_KEPT_AT_TWO,
     "accountant-nl-government": SAMPLE_GROUP_KEPT_AT_TWO,
     "accountant-uk-transport": SAMPLE_GROUP_KEPT_AT_TWO,
     "approver": SAMPLE_GROUP_KEPT_AT_TWO,
-    "metric-owner": {"payments_by_period": 25, "payroll_by_period": 5, **SAMPLE_GROUP_KEPT_AT_TWO},
+    "metric-owner": {
+        "payments_by_period": 25,
+        "payroll_by_period": 5,
+        "pay_against_appropriations": 4,
+        **SAMPLE_GROUP_KEPT_AT_TWO,
+    },
 }
 
 
@@ -606,6 +616,38 @@ def test_comparing_pay_periods_gives_away_no_one_in_the_sample(
         pay_recovered(payroll_shown(doc, access, columns, warehouse, tmp_path), warehouse)
         == recovered
     )
+
+
+def salaries(db: duckdb.DuckDBPyConnection) -> dict[str, Any]:
+    sql = "select measure, amount from pay_against_appropriations where appropriation_code = '0005'"
+    return dict(db.execute(sql).fetchall())
+
+
+def salaries_tie(
+    access: Doc, columns: Doc, aggregates: Doc, warehouse: Path, tmp_path: Path
+) -> dict[str, Any]:
+    """The aggregate reader's salaries on payroll, paid and appropriated, checked on the rows."""
+    persona = aggregate_readers(access, "payroll")[0]
+    db = open_persona(access, columns, aggregates, PURPOSES, persona, warehouse, tmp_path)
+    try:
+        seen = salaries(db)
+    finally:
+        db.close()
+    ((paid,),) = builder(
+        warehouse, "select sum(amount) from payroll where appropriation_code = '0005'"
+    )
+    ((appropriated,),) = builder(
+        warehouse, "select sum(appropriated) from appropriations where appropriation_code = '0005'"
+    )
+    assert seen == {"paid": paid, "appropriated": appropriated}
+    return seen
+
+
+def test_an_aggregate_reader_ties_salaries_paid_to_salaries_appropriated(
+    access: Doc, columns: Doc, aggregates: Doc, warehouse: Path, tmp_path: Path
+) -> None:
+    seen = salaries_tie(access, columns, aggregates, warehouse, tmp_path)
+    assert 0 < seen["paid"] < seen["appropriated"]
 
 
 def test_an_aggregate_reader_sees_only_its_granted_entities(
@@ -1033,6 +1075,15 @@ def test_comparing_pay_periods_gives_away_no_one_in_the_landed_year(
     doc = aggregates if one_count else without_one_count(aggregates)
     shown = payroll_shown(doc, access, columns, landed_warehouse, tmp_path)
     assert pay_recovered(shown, landed_warehouse) == recovered
+
+
+@pytest.mark.landed
+def test_an_aggregate_reader_ties_the_landed_years_salaries(
+    access: Doc, columns: Doc, aggregates: Doc, landed_warehouse: Path, tmp_path: Path
+) -> None:
+    seen = salaries_tie(access, columns, aggregates, landed_warehouse, tmp_path)
+    print(f"salaries on payroll: {seen['paid']:,.2f} paid of {seen['appropriated']:,.2f}")
+    assert 0.9 < seen["paid"] / seen["appropriated"] < 1
 
 
 @pytest.fixture(scope="module")

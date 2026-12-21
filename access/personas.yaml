@@ -34,7 +34,7 @@ data_products:
     holds: >-
       One entity's payroll for a closed year, a row per employee, pay period and pay element, and
       the appropriations it is charged against (Chicago).
-    tables: [payroll, appropriations]
+    tables: [payroll, appropriations, pay_against_appropriations]
   - id: audit-log
     scope: group
     holds: One record per agent answer, proposal, approval and posting.

@@ -127,7 +127,7 @@ records:
     "2.4.2.7": Measured by `make evals` on a golden set and adversarial cases; each run is kept.
     "2.4.2.8": None; the model is not trained here.
     "2.4.3.1": The lab's data products, built from the sources in ingest/sources.yaml.
-    "2.4.4.1": payments, group-totals, ledger
+    "2.4.4.1": payments, group-totals, ledger, payroll
     "2.4.4.3": None beyond the data products' own build.
     "2.4.4.4": Sessions are kept for 30 days; every answer is in a hash-chained audit log.
     "2.5.2": >-
