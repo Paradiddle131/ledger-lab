@@ -124,6 +124,7 @@ def test_the_bigquery_engine_proves_the_local_engines_cells_and_leaves_its_inven
 FAULTS = {
     "leak": ("accountant-chicago", {"payments uk-transport"}),
     "unmasked": ("accountant-chicago", {"tag individual-id"}),
+    "copied": ("accountant-chicago", {"payments chicago", "tag individual-id"}),
     "stray-view": ("group-controller", {"tables"}),
     "changed": ("payables-clerk", {"payments chicago"}),
     "no-minimum": (
@@ -247,6 +248,29 @@ def test_a_refusal_names_its_table_and_query_but_not_the_project() -> None:
             f" its {kind} query"
         )
         assert (refused.value.status, refused.value.reason) == (400, "invalidQuery")
+
+
+def test_a_dropped_call_names_its_table_and_query() -> None:
+    import httpx
+
+    from access.bigquery import PersonaQueryError
+    from tests.access.visibility_on_bigquery import BigQueryReader, Place
+
+    class Dropping:
+        def query(self, sql: str, parameters: object = None) -> None:
+            raise httpx.ReadTimeout("timed out")
+
+    place = Place(Dropping(), "payments_aggregates", "payments_by_period")  # type: ignore[arg-type]
+    reader = BigQueryReader(PROJECT, {"payments": place}, {})
+    for kind, asked in {
+        "count": lambda: reader.count("payments", None),
+        "values-held": lambda: reader.among("payments", "vendor", None, {"a"}),
+    }.items():
+        with pytest.raises(PersonaQueryError) as dropped:
+            asked()
+        assert str(dropped.value) == (
+            f"bigquery: ReadTimeout on payments_aggregates.payments_by_period, its {kind} query"
+        )
 
 
 def test_a_refused_masking_check_says_so(

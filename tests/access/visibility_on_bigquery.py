@@ -7,12 +7,20 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from functools import partial
 from typing import Any
 
 import httpx
 
 from access import purpose_views, thresholds
-from access.bigquery import PersonaQueryError, PersonaSession, chain, mint, service_account
+from access.bigquery import (
+    Answer,
+    PersonaQueryError,
+    PersonaSession,
+    chain,
+    mint,
+    service_account,
+)
 from access.purpose_views import same_query
 from access.row_policies import ENTITY, MAX_BYTES_BILLED, PUBLISHER, clear_readers, path
 from tests.access.test_visibility import Catalogues, Row, mask
@@ -23,6 +31,8 @@ MARTS = "intermediate"
 # An answer over a page's 10 MB is refused, never cut short.
 ANSWER_BYTES = 6_000_000
 ROW_FRAMING = 32
+# Values sent per count, well under a query's 1 MB.
+AMONG_PART = 2_000
 STAND_IN = {"auditor": "group-controller"}
 REFERENCE = "auditor"
 FIXED = (
@@ -82,6 +92,17 @@ def typed(kind: str, value: Any) -> Any:
     return value
 
 
+def asked(place: "Place", kind: str, ask: Callable[[], Answer]) -> Answer:
+    """A refusal or a dropped call names the table and the query's kind."""
+    on = f"{place.dataset}.{place.table}, its {kind} query"
+    try:
+        return ask()
+    except PersonaQueryError as error:
+        raise PersonaQueryError(f"{error} on {on}", error.status, error.reason) from None
+    except httpx.TransportError as error:
+        raise PersonaQueryError(f"bigquery: {type(error).__name__} on {on}") from None
+
+
 @dataclass(frozen=True)
 class Place:
     """Where a table sits on BigQuery, and the session reading it."""
@@ -111,11 +132,7 @@ class BigQueryReader:
     def _run(self, table: str, sql: str, kind: str) -> list[Row]:
         if (table, sql) not in self.remembered:
             place = self.places[table]
-            try:
-                answer = place.session.query(sql)
-            except PersonaQueryError as error:
-                on = f"{place.dataset}.{place.table}, its {kind} query"
-                raise PersonaQueryError(f"{error} on {on}", error.status, error.reason) from None
+            answer = asked(place, kind, lambda: place.session.query(sql))
             kinds = answer.types or ("",) * (len(answer.rows[0]) if answer.rows else 0)
             self.remembered[(table, sql)] = [
                 tuple(typed(k, v) for k, v in zip(kinds, row, strict=True)) for row in answer.rows
@@ -174,13 +191,22 @@ class BigQueryReader:
         )
         return bool(same)
 
-    def distinct(self, table: str, column: str, entities: set[str] | None = None) -> set[Any]:
-        checked(column)
-        rows = where(entities)
-        source = f"{self._path(table)}{rows}"
+    def distinct(
+        self,
+        table: str,
+        column: str,
+        entities: set[str] | None = None,
+        without: Sequence[str] = (),
+    ) -> set[Any]:
+        checked(column, *without)
+        source = f"{self._path(table)}{where(entities)}"
+        values = f"SELECT {column} AS v FROM {source}" + "".join(  # noqa: S608
+            f" EXCEPT DISTINCT SELECT {other} FROM {source}"  # noqa: S608
+            for other in without
+        )
         ((n, longest),) = self._run(
             table,
-            f"SELECT COUNT(DISTINCT {column}), MAX(BYTE_LENGTH({column})) FROM {source}",  # noqa: S608
+            f"SELECT COUNT(DISTINCT v), MAX(BYTE_LENGTH(v)) FROM ({values})",  # noqa: S608
             "distinct-values size",
         )
         parts = max(1, math.ceil(int(n or 0) * (int(longest or 0) + ROW_FRAMING) / ANSWER_BYTES))
@@ -189,19 +215,35 @@ class BigQueryReader:
             bucket = (
                 ""
                 if parts == 1
-                else (" AND (" if rows else " WHERE (")
-                + f"ABS(MOD(FARM_FINGERPRINT({column}), {parts})) = {part}"
-                + (f" OR {column} IS NULL" if part == 0 else "")
-                + ")"
+                else f" WHERE ABS(MOD(FARM_FINGERPRINT(v), {parts})) = {part}"
+                + (" OR v IS NULL" if part == 0 else "")
             )
             found |= {
                 row[0]
                 for row in self._run(
                     table,
-                    f"SELECT DISTINCT {column} FROM {source}{bucket}",  # noqa: S608
+                    f"SELECT DISTINCT v FROM ({values}){bucket}",  # noqa: S608
                     "distinct values",
                 )
             }
+        return found
+
+    def among(self, table: str, column: str, entities: set[str] | None, values: set[Any]) -> int:
+        checked(column)
+        rows = where(entities)
+        listed = sorted(v for v in values if isinstance(v, str))
+        place = self.places[table]
+        found = 0
+        for start in range(0, len(listed), AMONG_PART):
+            sql = (
+                f"SELECT COUNT(DISTINCT {column}) FROM {self._path(table)}{rows}"  # noqa: S608
+                + (" AND " if rows else " WHERE ")
+                + f"{column} IN UNNEST(@values)"
+            )
+            part = listed[start : start + AMONG_PART]
+            ask = partial(place.session.query, sql, parameters={"values": part})
+            ((n,),) = asked(place, "values-held", ask).rows
+            found += int(n)
         return found
 
     def grouped(
