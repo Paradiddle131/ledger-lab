@@ -557,8 +557,7 @@ GLOSSARY = {
     ),
     "detectable change": (
         "The smallest move in pass rate, in points, that a next run of as many questions could"
-        " tell from noise at this rate (5% test, 80% power); a smaller move says nothing, and"
-        " too few questions means no move could."
+        " tell from noise at this rate (5% test, 80% power); a smaller move says nothing."
     ),
     "every repeat": (
         "The share of questions whose every judged case-repeat passed: every rewording in every"
