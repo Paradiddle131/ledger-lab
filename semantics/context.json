@@ -328,7 +328,7 @@
       "version": 1
     },
     "constant_currency_spend": {
-      "description": "What the entities spent, as `group_totals` counts it, in the reporting currency at one fixed day's ECB rates, so a change shows spending moving and not the rates. Group by `group_total__basis`: a query that would add unlike bases returns no figure. Yearly figures have no month; for months, group by `group_total__fiscal_year` and `group_total__fiscal_period`.",
+      "description": "What the entities spent, as `group_totals` counts it, in the reporting currency at one fixed day's ECB rates. Group by `group_total__basis`: a query that would add unlike bases returns no figure. Before 2025 Chicago's contract payments are nearly all in `payments-year-rollup`. Yearly figures have no month; for months, group by `group_total__fiscal_year` and `group_total__fiscal_period`.",
       "label": "Constant-currency spend",
       "owner": "group-controller",
       "role": "headline",
@@ -679,5 +679,5 @@
       "version": 2
     }
   },
-  "semantic_model_version": "sha256:622fb15b53b64e2627607656beda1b0314a4db6caf047c358cf327c219ec36c2"
+  "semantic_model_version": "sha256:96c8860f38be493dc58ff7662db97385c818c7e487900d5a19852054f023196d"
 }

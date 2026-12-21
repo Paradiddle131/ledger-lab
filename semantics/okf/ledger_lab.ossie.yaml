@@ -434,10 +434,10 @@ metrics:
       end), 0) + coalesce(SUM(case when group_totals.fiscal_period is null then group_totals.amount_at_constant_rates
       end), 0) end
   description: 'What the entities spent, as `group_totals` counts it, in the reporting
-    currency at one fixed day''s ECB rates, so a change shows spending moving and
-    not the rates. Group by `group_total__basis`: a query that would add unlike bases
-    returns no figure. Yearly figures have no month; for months, group by `group_total__fiscal_year`
-    and `group_total__fiscal_period`.
+    currency at one fixed day''s ECB rates. Group by `group_total__basis`: a query
+    that would add unlike bases returns no figure. Before 2025 Chicago''s contract
+    payments are nearly all in `payments-year-rollup`. Yearly figures have no month;
+    for months, group by `group_total__fiscal_year` and `group_total__fiscal_period`.
 
     '
   nonportable_extensions:

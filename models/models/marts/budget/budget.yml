@@ -74,8 +74,9 @@ models:
       - name: first_supplementary_eur
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >
-          The budget after the first supplementary budget (`StandO1`), as served; null when none is
-          served. In 2025 most cash and receipts figures are three times the publisher's own.
+          The budget after the first supplementary budget (`StandO1`), null when unserved. Wrong as
+          served for 2024 chapter XV commitments, and three times too high for most 2025 cash and
+          receipts.
       - name: september_supplementary_eur
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >

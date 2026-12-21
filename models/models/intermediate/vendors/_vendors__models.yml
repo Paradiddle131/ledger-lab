@@ -2,8 +2,9 @@ models:
   - name: vendor_entity
     description: >
       One row per entity and vendor name as landed: the GLEIF legal entity the name matches, the
-      rule that matched it and its score. A name that fits several legal entities is `ambiguous`,
-      never guessed. It matches names already in clear and decides nothing about hashing.
+      rule that matched it and its score. Of several fits, one in the entity's own country is
+      preferred, then an active one; `ambiguous` when several remain. It matches names already in
+      clear and decides nothing about hashing.
     data_tests:
       - unique:
           arguments:

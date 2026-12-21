@@ -1,5 +1,5 @@
 {% docs group_totals_basis %}
-What the figure is; never add unlike ones. Chicago's `direct-vouchers`, `contract-payments` and `payments-year-rollup`, the UK department's `payments-over-25k`, or the Dutch State's gross `cash-outturn`, which is not payments.
+What the figure is; never add unlike ones. Chicago's `direct-vouchers`, `contract-payments` and `payments-year-rollup`, the UK department's `payments-over-25k`, or the Dutch State's gross `cash-outturn`: budget-fund transfers counted twice, debt repayments included.
 {% enddocs %}
 
 {% docs group_totals_actual_rates %}

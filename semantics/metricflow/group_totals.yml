@@ -72,9 +72,9 @@ metrics:
     label: Constant-currency spend
     description: >
       What the entities spent, as `group_totals` counts it, in the reporting currency at one fixed
-      day's ECB rates, so a change shows spending moving and not the rates. Group by
-      `group_total__basis`: a query that would add unlike bases returns no figure. Yearly figures
-      have no month; for months, group by `group_total__fiscal_year` and
+      day's ECB rates. Group by `group_total__basis`: a query that would add unlike bases returns no
+      figure. Before 2025 Chicago's contract payments are nearly all in `payments-year-rollup`.
+      Yearly figures have no month; for months, group by `group_total__fiscal_year` and
       `group_total__fiscal_period`.
     type: derived
     type_params:

@@ -2,9 +2,10 @@ models:
   - name: group_totals
     description: >
       What each entity spent: one row per entity, span (a fiscal period, or a whole fiscal year) and
-      basis, in its own currency and the reporting currency. Bases differ in kind and scale, so
-      compare spans within one basis. Yearly figures are never spread over months.
-      `group_totals_left_out` sizes what is missing. Source: European Central Bank (rates).
+      basis, in its own currency and the reporting currency. Never add or compare unlike bases, but
+      read Chicago's `contract-payments` with `payments-year-rollup`, which holds nearly all of them
+      before 2025. `group_totals_left_out` sizes what is missing. Source: European Central Bank
+      (rates).
     columns:
       - name: group_total_key
         data_type: string
