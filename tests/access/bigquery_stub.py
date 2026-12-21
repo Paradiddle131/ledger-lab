@@ -169,14 +169,17 @@ class Warehouse:
                 governed = dataset in ("payments", "ledger", "payroll")
                 rows = rows_of(who, dataset, table) if governed else "true"
                 select = f"select * from w.{table} where {rows}"  # noqa: S608
-                if (FAULT, who, dataset, table) == (
-                    "unmasked",
+                swapped = {"unmasked": "vendor_person_key", "copied": "document_reference"}
+                if (FAULT in swapped, who, dataset, table) == (
+                    True,
                     "accountant-chicago",
                     "payments",
                     "payments_masked",
                 ):
                     shown = ", ".join(
-                        "c.vendor_person_key" if column == "vendor_person_key" else f"m.{column}"
+                        f"c.vendor_person_key as {column}"
+                        if column == swapped[FAULT]
+                        else f"m.{column}"
                         for (column, *_) in self.db.execute(f"describe w.{table}").fetchall()
                     )
                     select = (
