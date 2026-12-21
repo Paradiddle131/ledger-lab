@@ -576,11 +576,24 @@ def expected_groups(
     known: set[str],
 ) -> list[Row]:
     """The rows an aggregate table must hold: its kept groups with their sums and units."""
-    return [
+    rows = [
         (*key, *group.total(), group.count())
         for key, group in groups_of(source, spec, entry, scope).items()
         if kept(group, entry, aggregates, known)
     ]
+    if (over := spec.get("one_count_over")) is None:
+        return rows
+    grain = spec_columns(spec, entry)[0]
+    at = grain.index(over)
+
+    def series(row: Row) -> Row:
+        return row[:at] + row[at + 1 : len(grain)]
+
+    counts: dict[Row, Counter[Any]] = {}
+    for row in rows:
+        counts.setdefault(series(row), Counter())[row[-1]] += 1
+    usual = {k: min(c, key=lambda n: (-c[n], n)) for k, c in counts.items()}
+    return [row for row in rows if row[-1] == usual[series(row)]]
 
 
 @dataclass
@@ -950,11 +963,11 @@ def kinds(tally: Mapping[str, Counter[str]]) -> dict[str, int]:
 
 # Cells proven over the samples, by kind; a change to the samples or catalogues moves them.
 SAMPLE_PROVEN = {
-    "aggregate": 6,
+    "aggregate": 7,
     "aggregate invented": 2,
     "clear": 12,
     "clear invented": 5,
-    "denied": 34,
+    "denied": 33,
     "denied invented": 60,
     "draft": 1,
     "post": 1,
@@ -1669,9 +1682,9 @@ LANDED_PROVEN = {
         "tag masked": 1,
     },
     "metric-owner": {
-        "aggregate": 3,
+        "aggregate": 4,
         "aggregate invented": 1,
-        "denied": 2,
+        "denied": 1,
         "denied invented": 5,
         "tag denied": 2,
         "tag denied invented": 2,

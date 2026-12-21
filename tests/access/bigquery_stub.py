@@ -148,9 +148,9 @@ class Warehouse:
             generated = engine.generated_query(aggregate, PROJECT)
             self.views[(aggregate.dataset, aggregate.name)] = generated
             if FAULT == "no-minimum" and aggregate.count == "count_distinct":
-                kept = f" >= {aggregate.minimum}"
-                assert generated.endswith(kept), generated
-                self.served[(aggregate.dataset, aggregate.name)] = generated[: -len(kept)] + " >= 0"
+                kept = f") >= {aggregate.minimum}"
+                assert generated.count(kept) == 1, generated
+                self.served[(aggregate.dataset, aggregate.name)] = generated.replace(kept, ") >= 0")
         if FAULT == "stray-view":
             self.views[("group_close", "notes")] = (
                 f"select entity_id from `{PROJECT}.group_totals.group_totals`"  # noqa: S608

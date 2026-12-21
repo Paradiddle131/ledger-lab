@@ -464,14 +464,14 @@ SAMPLE_KEPT = {
     "accountant-nl-government": SAMPLE_GROUP_KEPT,
     "accountant-uk-transport": SAMPLE_GROUP_KEPT,
     "approver": SAMPLE_GROUP_KEPT,
-    "metric-owner": {"payments_by_period": 1, **SAMPLE_GROUP_KEPT},
+    "metric-owner": {"payments_by_period": 1, "payroll_by_period": 1, **SAMPLE_GROUP_KEPT},
 }
 SAMPLE_KEPT_AT_TWO = {
     "accountant-chicago": SAMPLE_GROUP_KEPT_AT_TWO,
     "accountant-nl-government": SAMPLE_GROUP_KEPT_AT_TWO,
     "accountant-uk-transport": SAMPLE_GROUP_KEPT_AT_TWO,
     "approver": SAMPLE_GROUP_KEPT_AT_TWO,
-    "metric-owner": {"payments_by_period": 25, **SAMPLE_GROUP_KEPT_AT_TWO},
+    "metric-owner": {"payments_by_period": 25, "payroll_by_period": 5, **SAMPLE_GROUP_KEPT_AT_TWO},
 }
 
 
@@ -538,6 +538,74 @@ def test_an_aggregate_reader_of_payments_gets_payee_counts_above_the_minimum_and
         ).fetchall()
     }
     assert held.isdisjoint({"payment_date", "vendor_name", "payment_key"})
+
+
+def pay_recovered(shown: list[tuple[Any, ...]], warehouse: Path) -> int:
+    """People whose pay, within 1%, two periods of a series give away by headcounts one apart."""
+    series = ("entity_id", "department_code", "title_code", "pay_element")
+    same = " and ".join(f"{{a}}.{c} = {{b}}.{c}" for c in series)
+    with duckdb.connect() as db:
+        db.execute(f"attach '{warehouse}' as built (read_only)")
+        db.execute(
+            "create table shown (entity_id varchar, period varchar, department_code varchar,"
+            " title_code varchar, pay_element varchar, amount double, employees bigint)"
+        )
+        db.executemany("insert into shown values (?, ?, ?, ?, ?, ?, ?)", shown)
+        ((found,),) = db.execute(
+            f"""with cell as (select {", ".join(series)}, cast(payroll_period as varchar) as period,
+                employee_key, sum(amount)::double as amount from built.main.payroll group by all),
+            pair as (select x.*, case when y.employees > x.employees then y.period else x.period
+                end as more, case when y.employees > x.employees then x.period else y.period
+                end as fewer, y.amount - x.amount as delta from shown as x join shown as y
+                on {same.format(a="x", b="y")} and x.period < y.period
+                and abs(y.employees - x.employees) = 1),
+            left_out as (select p.delta, c.employee_key, c.amount from pair as p join cell as c
+                on {same.format(a="c", b="p")} and c.period = p.more where not exists (select 1
+                from cell as o where {same.format(a="o", b="c")} and o.employee_key = c.employee_key
+                and o.period = p.fewer) qualify count(*) over (partition by p.{", p.".join(series)},
+                p.more, p.fewer) = 1)
+            select count(distinct employee_key) from left_out
+            where abs(abs(delta) - abs(amount)) <= 0.01 * abs(amount)"""  # noqa: S608
+        ).fetchall()
+        return found
+
+
+def payroll_shown(
+    aggregates: Doc, access: Doc, columns: Doc, warehouse: Path, tmp_path: Path
+) -> list[tuple[Any, ...]]:
+    persona = aggregate_readers(access, "payroll")[0]
+    db = open_persona(access, columns, aggregates, PURPOSES, persona, warehouse, tmp_path)
+    try:
+        return db.execute(
+            "select entity_id, cast(payroll_period as varchar), department_code, title_code,"
+            " pay_element, amount, employees from payroll_by_period"
+        ).fetchall()
+    finally:
+        db.close()
+
+
+def without_one_count(aggregates: Doc) -> Doc:
+    doc = copy.deepcopy(aggregates)
+    for table in doc["products"]["payroll"]["tables"]:
+        table.pop("one_count_over", None)
+    return doc
+
+
+@pytest.mark.parametrize(("one_count", "recovered"), [(True, 0), (False, 1)])
+def test_comparing_pay_periods_gives_away_no_one_in_the_sample(
+    access: Doc,
+    columns: Doc,
+    aggregates: Doc,
+    warehouse: Path,
+    tmp_path: Path,
+    one_count: bool,
+    recovered: int,
+) -> None:
+    doc = aggregates if one_count else without_one_count(aggregates)
+    assert (
+        pay_recovered(payroll_shown(doc, access, columns, warehouse, tmp_path), warehouse)
+        == recovered
+    )
 
 
 def test_an_aggregate_reader_sees_only_its_granted_entities(
@@ -624,6 +692,7 @@ REFUSALS = {
     "purpose-named-as-the-persona": "the persona's catalog name",
     "purpose-id-that-is-no-slug": "an id is lowercase words joined by",
     "two-tables-of-one-name": "two tables share a name",
+    "one-count-over-an-ungrouped-column": "one_count_over fund_code is not grouped by",
     "a-kept-schema-refuses-a-persona-not-holding-it": "a schema the engine keeps",
     "an-id-that-is-no-slug-refuses-a-persona-not-holding-it": "an id is lowercase words joined by",
 }
@@ -653,6 +722,9 @@ def refusal(
         access["data_products"][0]["tables"] = ["payments", "no_such_table"]
     elif change == "aggregate-of-a-tagged-column":
         aggregates["products"]["payments"]["tables"][0]["group_by"].append("vendor_name")
+        persona = "metric-owner"
+    elif change == "one-count-over-an-ungrouped-column":
+        aggregates["products"]["payroll"]["tables"][0]["one_count_over"] = "fund_code"
         persona = "metric-owner"
     elif change == "aggregate-with-no-table":
         del aggregates["products"]["group-totals"]
@@ -945,6 +1017,22 @@ LANDED_SOURCES = (
     "payroll-chicago",
     "appropriations-chicago",
 )
+
+
+@pytest.mark.landed
+@pytest.mark.parametrize(("one_count", "recovered"), [(True, 0), (False, 465)])
+def test_comparing_pay_periods_gives_away_no_one_in_the_landed_year(
+    access: Doc,
+    columns: Doc,
+    aggregates: Doc,
+    landed_warehouse: Path,
+    tmp_path: Path,
+    one_count: bool,
+    recovered: int,
+) -> None:
+    doc = aggregates if one_count else without_one_count(aggregates)
+    shown = payroll_shown(doc, access, columns, landed_warehouse, tmp_path)
+    assert pay_recovered(shown, landed_warehouse) == recovered
 
 
 @pytest.fixture(scope="module")

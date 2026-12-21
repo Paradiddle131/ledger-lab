@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from access.compile import AGGREGATE, _entities
+from access.compile import AGGREGATE, _entities, one_count
 from access.row_policies import ENTITY, RowPolicyError, path, query, run_tool
 
 ACCESS = Path(__file__).parent
@@ -42,6 +42,7 @@ class View:
     count: str
     units_of: str
     minimum: int
+    one_count_over: str | None = None
 
     def sql(self, project: str) -> str:
         for column in (*self.group_by, *self.sums, self.units, self.units_of):
@@ -60,11 +61,14 @@ class View:
         units = "count(distinct {})" if self.count == "count_distinct" else "max({})"
         keys = ", ".join(self.group_by)
         sums = "".join(f", sum({c}) as {c}" for c in self.sums)
-        return (
-            f"create or replace view {view} as select {keys}{sums},"  # noqa: S608
-            f" {units.format(self.units_of)} as {self.units} from {source} as source{where}"
-            f" group by {keys} having {units.format(f'source.{self.units_of}')} >= {self.minimum}"
+        grouped = (
+            f"select {keys}{sums}, {units.format(self.units_of)} as {self.units}"  # noqa: S608
+            f" from {source} as source{where} group by {keys}"
+            f" having {units.format(f'source.{self.units_of}')} >= {self.minimum}"
         )
+        if self.one_count_over is not None:
+            grouped = one_count(grouped, self.group_by, self.sums, self.units, self.one_count_over)
+        return f"create or replace view {view} as {grouped}"
 
 
 def load(file: Path) -> dict[str, Any]:
@@ -123,6 +127,7 @@ def views(catalogue: Mapping[str, Any], aggregates: Mapping[str, Any]) -> list[V
                     count=count,
                     units_of=units[count],
                     minimum=aggregates["minimum_group"],
+                    one_count_over=table.get("one_count_over"),
                 )
             )
     return found
