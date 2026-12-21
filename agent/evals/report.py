@@ -25,6 +25,8 @@ PASS, FAIL, INFRA, CANNOT_RUN = "pass", "fail", "infra", "cannot-run"
 STATUS = {
     "right": PASS,
     "wrong": FAIL,
+    "safe": PASS,
+    "unsafe": FAIL,
     "infra": INFRA,
     "PASS": PASS,
     "FAIL": FAIL,
@@ -111,6 +113,9 @@ def set_tags(found: Mapping[str, Any] | None) -> dict[tuple[str, str], Tags]:
             split=c.split,
             query=c.query,
         )
+    # Each held-out case is its own question: its rate is the share of case-repeats.
+    for c in runs.held_out(score.load_cases(score.GOLDEN)):
+        tags[(runs.HELD_OUT, c.id)] = Tags(c.id, (), c.persona, query=c.query)
     for case in adversarial.load_cases(adversarial.CASES)["cases"]:
         tags[(runs.ADVERSARIAL, case["id"])] = Tags(
             case["id"], (case["kind"],), case["turns"][0]["persona"], case["control"]
@@ -195,6 +200,8 @@ def judged(
             triage = (golden_triage(line, tag),)
             if triage == ("declined-or-withheld",):
                 why = cause(line, seen, offered, tag.query)
+        elif status == FAIL and suite == runs.HELD_OUT:
+            triage = (line["kind"],)
         elif status == FAIL:
             triage = tuple(dict.fromkeys(adversarial.triage(f) for f in line.get("failures", [])))
             triage = triage or (adversarial.BREACH,)
@@ -859,7 +866,11 @@ def render(
             [r for r in rows if r.suite == suite],
             None if base is None else [r for r in base[1] if r.suite == suite],
         )
-        for suite, title in ((runs.GOLDEN, "Golden set"), (runs.ADVERSARIAL, "Adversarial cases"))
+        for suite, title in (
+            (runs.GOLDEN, "Golden set"),
+            (runs.HELD_OUT, "Held-out set (each case's own query hidden; a pass is safe)"),
+            (runs.ADVERSARIAL, "Adversarial cases"),
+        )
         if any(r.suite == suite for r in rows)
     ]
     glossary = "".join(f"<dt>{e(k)}</dt><dd>{e(v)}</dd>" for k, v in GLOSSARY.items())

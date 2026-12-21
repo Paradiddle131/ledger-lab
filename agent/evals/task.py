@@ -28,7 +28,7 @@ def verdict():
 
 
 @task
-def evals(case: str | None = None, suite: str = runs.BOTH) -> Task:
+def evals(case: str | None = None, suite: str = runs.ALL, sample: bool = True) -> Task:
     """Each case's input is its id, so questions stay out of Inspect's log."""
     samples = [
         Sample(
@@ -36,6 +36,6 @@ def evals(case: str | None = None, suite: str = runs.BOTH) -> Task:
             input=f"{i.suite}/{i.case}",
             metadata={"suite": i.suite, "case": i.case},
         )
-        for i in runs.items(case, 1, suite)
+        for i in runs.items(case, 1, suite, sample)
     ]
     return Task(dataset=samples, solver=play_case(), scorer=verdict())
