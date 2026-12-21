@@ -8,7 +8,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent import audit
 from agent.audit import FileLog
 from operations.detect import detect, rules
-from tests.workflow.test_engine import ACCRUAL, KEY, Ledger, evidence
+from tests.workflow.test_engine import ACCRUAL, KEY, RUN_KEY, Ledger, evidence
 from workflow.approval import PAYLOAD_TYPE, Decision, _signed, seen, sign
 from workflow.dsse import seal
 from workflow.engine import Workflow
@@ -44,7 +44,7 @@ def last(log: Path) -> int:
 
 
 def test_a_first_write_fires_and_a_known_writer_stays_silent(tmp_path: Path) -> None:
-    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     log = tmp_path / "audit.log"
     decide(workflow, 1)
     read = last(log)

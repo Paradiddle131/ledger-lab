@@ -8,7 +8,7 @@ import duckdb
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, evidence
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, evidence
 from tests.workflow.test_erp import erp  # noqa: F401 - the ERP fixture
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
@@ -77,7 +77,7 @@ def test_only_an_approved_merge_leaves_one_vendor_with_both_histories(
     merges = Merges(
         proposer, approver, identities.action(erp, "merge_vendors_action"), lambda: found
     )
-    workflow = Workflow(merges, InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(merges, InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
 
     rejected = proposal(match, ACCRUAL["requester"])
     workflow.decide(workflow.propose(rejected), Decision("approver", False))
@@ -104,7 +104,7 @@ def test_a_merge_whose_match_or_vendors_moved_since_approval_is_refused(
     action = identities.action(erp, "merge_vendors_action")
     approver = identities.as_persona("approver")
     merges = Merges(identities.as_persona("proposer"), approver, action, lambda: found)
-    workflow = Workflow(merges, InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(merges, InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     asked = proposal(match, ACCRUAL["requester"])
     run = workflow.propose(asked)
     if moved == "restated match":

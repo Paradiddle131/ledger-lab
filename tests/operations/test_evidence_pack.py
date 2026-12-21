@@ -11,7 +11,7 @@ from agent.ask import AsPersona, Audit, ask
 from agent.audit import ChainBroken, FileLog
 from operations import evidence
 from tests.models.dbt_build import git_out
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RELEASE, Ledger
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RELEASE, RUN_KEY, Ledger
 from workflow.approval import sign
 from workflow.engine import Workflow
 from workflow.evidence import Evidence, rebuild
@@ -25,7 +25,7 @@ def test_the_pack_holds_every_record_and_rebuilds_an_approval(
     assert isinstance(audit.log, FileLog)
     for question in QUESTIONS:
         ask("accountant-chicago", question, as_persona=as_persona, audit=audit)
-    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, Evidence(audit.log, RELEASE))
+    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, Evidence(audit.log, RELEASE), RUN_KEY)
     run = workflow.propose(ACCRUAL)
     approval = sign(KEY, "approver", *workflow.asked(run))
     assert workflow.decide(run, approval) == "posted"
@@ -62,7 +62,7 @@ def test_a_log_whose_chain_does_not_verify_makes_no_pack(audit: Audit, tmp_path:
 
 def test_an_approval_without_its_approvers_key_makes_no_pack(audit: Audit, tmp_path: Path) -> None:
     assert isinstance(audit.log, FileLog)
-    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, Evidence(audit.log, RELEASE))
+    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, Evidence(audit.log, RELEASE), RUN_KEY)
     run = workflow.propose(ACCRUAL)
     workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     with pytest.raises(ValueError, match="no public key for approvers"):

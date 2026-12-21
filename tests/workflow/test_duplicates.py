@@ -6,7 +6,7 @@ from pathlib import Path
 import duckdb
 from langgraph.checkpoint.memory import InMemorySaver
 
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, Ledger, evidence
 from workflow.approval import Decision, sign
 from workflow.engine import Workflow
 from workflow.proposals.duplicates import flags, proposal
@@ -150,7 +150,7 @@ def test_only_an_approved_hold_reaches_the_erp(tmp_path: Path) -> None:
         ("d", "W", 40.0, "2026-01-03", "E2"),
     )
     ledger = Ledger()
-    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     held, kept = (proposal(f, ACCRUAL["requester"]) for f in flags(warehouse))
     runs = [workflow.propose(held), workflow.propose(kept)]
     assert ledger.posted == []

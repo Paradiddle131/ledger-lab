@@ -18,6 +18,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
+from secrets import token_bytes
 from typing import Any
 
 import duckdb
@@ -84,7 +85,9 @@ def drill(
     random.Random(seed).shuffle(order)  # noqa: S311
     ledger = Drill(set())
     log = FileLog(folder / "audit.log", folder / "kept")
-    workflow = Workflow(ledger, InMemorySaver(), approvers, Evidence(log, release()))
+    evidence = Evidence(log, release())
+    # Nothing outlives the queue: any key will do.
+    workflow = Workflow(ledger, InMemorySaver(), approvers, evidence, token_bytes(32))
     answers = []
     for proposal, planted in order:
         run = workflow.propose(proposal)
