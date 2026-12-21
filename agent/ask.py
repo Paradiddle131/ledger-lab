@@ -457,7 +457,8 @@ def ask(
         rules: tuple[str, ...] = ()
         if stopped is None and not capped:
             result = checked or integrity.check(question, text, citations, queries, untrusted)
-            if result.text is None:
+            # A decline says no query answers: false when the policy refused one that might.
+            if result.text is None or (denied and not citations):
                 text, withheld = WITHHELD, True
                 rules = _rules(result.failures) if citations else ()
             elif citations and holds_no_figure(result.references, citations):

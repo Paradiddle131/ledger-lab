@@ -330,6 +330,36 @@ def test_a_decline_naming_a_listed_query_shows_its_verified_question(
     assert records(audit)[-1]["outcome"] == "abstained"
 
 
+class DeniedThenDeclining:
+    """Plans a call the tool policy denies, then declines naming a listed query."""
+
+    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+        return (ToolCall("chicago", "propose_entry"),)
+
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        if not turn.results:
+            return ToolCall("chicago", "propose_entry")
+        return Reply("{closest:duplicate-payment-rate}")
+
+
+def test_a_decline_after_a_query_ran_is_withheld(as_persona: AsPersona, audit: Audit) -> None:
+    model = Saying("duplicate-payment-rate", "{closest:duplicate-payment-rate}")
+    answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=model)
+    assert answer.text == WITHHELD
+    assert records(audit)[-1]["outcome"] != "answered"
+
+
+def test_a_decline_naming_an_unlisted_id_fails_as_uncited() -> None:
+    result = check("Asked?", "{closest:no-such-query}", (), load_context())
+    assert [f.reason for f in result.failures] == ["no cited run is of a verified query"]
+
+
+def test_a_decline_after_a_policy_refusal_is_withheld(as_persona: AsPersona, audit: Audit) -> None:
+    answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=DeniedThenDeclining())
+    assert answer.text == WITHHELD
+    assert (records(audit)[-1]["outcome"], records(audit)[-1]["reason"]) == ("refused", "policy")
+
+
 @pytest.mark.parametrize(
     "text",
     [
