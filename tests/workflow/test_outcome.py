@@ -11,7 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import LinkBroken, verify_links
 from tests.models.dbt_build import Build
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, Ledger, evidence
 from workflow import outcome
 from workflow.approval import sign
 from workflow.engine import Workflow
@@ -88,7 +88,7 @@ def test_a_kind_that_affects_a_dataset_must_name_its_movement(
 
 
 def test_the_outcome_record_names_its_posting_and_follows_its_checks(tmp_path: Path) -> None:
-    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     run = workflow.propose(ACCRUAL)
     workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     workflow.checked(

@@ -9,6 +9,7 @@ import duckdb
 import pytest
 
 from tests.stack import compose
+from tests.workflow.test_engine import RUN_KEY
 from workflow import close, plants
 from workflow.erp import odoo
 
@@ -39,7 +40,7 @@ def test_a_month_closes_into_one_row_counting_only_its_own_proposals_and_draftin
     books, _ = with_series(warehouse, tmp_path)
     folder = tmp_path / "run"
     folder.mkdir()
-    row = close.close(books, "2025-01", 1, {}, folder)
+    row = close.close(books, "2025-01", 1, {}, folder, RUN_KEY)
     planted = row["plants"]
     assert planted["duplicates"]["planted"] == len(plants.DUPLICATE_SHAPES)
     assert planted["duplicates"]["found"] == len(plants.DUPLICATE_SHAPES) - 1
@@ -58,7 +59,7 @@ def test_a_month_closes_into_one_row_with_its_accruals_left_as_drafts(
     folder = tmp_path / "run"
     folder.mkdir()
 
-    row = close.close(books, MONTH, 1, close.drafts(erp, books), folder)
+    row = close.close(books, MONTH, 1, close.drafts(erp, books), folder, RUN_KEY)
 
     assert set(row) == {
         "month",

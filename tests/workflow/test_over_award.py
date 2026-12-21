@@ -10,7 +10,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from ingest.fetch import landing_path
 from tests.models.dbt_build import built, query
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, Ledger, evidence
 from workflow.approval import Decision, sign
 from workflow.engine import Workflow
 from workflow.proposals.over_award import flags, proposal
@@ -74,7 +74,7 @@ def test_real_over_award_payments_are_proposed_and_only_an_approval_holds_one(
     allowance = {f.contract: Decimal("0.05") * f.revisions for f in found}
     assert all(first[f.contract] <= f.award + allowance[f.contract] for f in found)
     ledger = Ledger()
-    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     held, kept = (proposal(f, ACCRUAL["requester"]) for f in found[:2])
     runs = [workflow.propose(held), workflow.propose(kept)]
     assert workflow.decide(runs[0], sign(KEY, "approver", *workflow.asked(runs[0]))) == "posted"

@@ -12,7 +12,7 @@ import yaml
 from langgraph.checkpoint.memory import InMemorySaver
 
 from tests.stack import compose
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, evidence
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, evidence
 from tests.workflow.test_erp import erp  # noqa: F401 - the ERP fixture
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
@@ -71,7 +71,7 @@ def test_an_accrual_whose_draft_or_month_moved_since_approval_is_refused(
     tmp_path: Path,
     moved: str,
 ) -> None:
-    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
     asked = proposal(requester, "2023-03", Decimal("1250.00"), "audit fieldwork")
     run = workflow.propose(asked)
@@ -114,7 +114,7 @@ def test_only_an_approved_accrual_posts_with_its_reversal_next_month(
     tmp_path: Path,
 ) -> None:
     ledger = accruals(erp)
-    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
     booked = {"600000 Expenses": 1250.0, "211100 Bills to receive": -1250.0}
     reversal = {"600000 Expenses": -1250.0, "211100 Bills to receive": 1250.0}
@@ -142,7 +142,7 @@ def test_a_proposer_revoked_mid_run_writes_nothing_more_and_its_entries_are_sett
     erp: odoo.Odoo,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
     since = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
     asked = [
@@ -225,7 +225,7 @@ def test_a_rule_accrual_posts_to_the_named_accounts_and_vendor_unless_either_mov
         for name in ("Monthly", "Other")
     )
     [name] = erp.execute("res.partner", "read", [vendor], ["name"])
-    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
     asked = missing_bill.proposal(Due(name["name"], "40", "2024-09", ("a", "b", "c")), requester)
     run = workflow.propose(asked)
@@ -255,7 +255,7 @@ def test_a_model_drafted_accrual_never_posts_without_a_valid_signature(
 ) -> None:
     [vendor] = erp.execute("res.partner", "create", [{"name": f"Drafted {uuid.uuid4().hex}"}])
     [name] = erp.execute("res.partner", "read", [vendor], ["name"])
-    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
     draft = Draft(name["name"], "2024-10", True, "40", ("a", "b"))
     asked = drafted.proposal(draft, ("a1", "b1"), requester)

@@ -60,7 +60,7 @@ All configuration comes from environment variables; none are needed for `make ch
 | `LEDGER_LAB_GCP_PROJECT` | the lab's GCP project; unset means no GCP calls |
 | `LEDGER_LAB_BQ_LOCATION` | BigQuery location, one of the free-tier US regions |
 | `LEDGER_LAB_LANDING` | where fetched files land: a folder (default `landing/`) or `gs://…` |
-| `LEDGER_LAB_HASH_KEY` | key for hashing people's names during ingest |
+| `LEDGER_LAB_HASH_KEY` | key for hashing people's names during ingest, and for naming approval runs |
 | `LEDGER_LAB_DUCKDB_PATH` | local DuckDB file (default `models/target/ledger_lab.duckdb`) |
 | `LEDGER_LAB_AGENT_MODEL` | `scripted` (default), or a comma-separated fallback chain of ids ending `:free` or starting `claude-` |
 | `OPENROUTER_API_KEY` | OpenRouter key (models, judge) |
