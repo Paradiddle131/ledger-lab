@@ -56,8 +56,8 @@ def where(entities: set[str] | None) -> str:
 
 
 def digest(value: str) -> str:
-    """BigQuery's `TO_BASE64(MD5(value))`."""
-    return base64.b64encode(hashlib.md5(value.encode()).digest()).decode()  # noqa: S324
+    """BigQuery's `SUBSTR(TO_BASE64(MD5(value)), 1, 12)`; a clash only adds a red."""
+    return base64.b64encode(hashlib.md5(value.encode()).digest()).decode()[:12]  # noqa: S324
 
 
 def masked_sql(rule: str, value: str) -> str:
@@ -206,7 +206,8 @@ class BigQueryReader:
     def among(self, table: str, column: str, entities: set[str] | None, values: set[Any]) -> int:
         """By digest: the persona's job is sent no value."""
         checked(column)
-        digests = f"SELECT TO_BASE64(MD5({column})) AS v FROM {self._path(table)}{where(entities)}"  # noqa: S608
+        held_at = f"{self._path(table)}{where(entities)}"
+        digests = f"SELECT SUBSTR(TO_BASE64(MD5({column})), 1, 12) AS v FROM {held_at}"  # noqa: S608
         held = self._distinct(table, digests, "held-digests size", "held digests")
         return len(held & {digest(v) for v in values if isinstance(v, str)})
 
