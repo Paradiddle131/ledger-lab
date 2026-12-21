@@ -13,7 +13,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from ingest.erp import extract
 from tests.models.dbt_build import PROJECT, Build, dbt, query
 from tests.workflow.test_accrual import accruals
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, evidence
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, evidence
 from tests.workflow.test_erp_post import (
     YEAR,
     erp,  # noqa: F401 - the ERP fixture
@@ -146,7 +146,7 @@ def test_a_posted_accrual_and_its_reversal_are_landed_and_a_rejected_one_is_not(
 ) -> None:
     records = tmp_path / "evidence"
     records.mkdir()
-    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(records))
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(records), RUN_KEY)
     requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
     month = f"{YEAR}-06"
     approved = proposal(requester, month, Decimal("1250.00"), "audit fieldwork")

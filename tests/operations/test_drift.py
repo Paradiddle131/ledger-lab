@@ -19,7 +19,7 @@ from tests.agent.test_eval_report import (
     with_figure,
     write_run,
 )
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, Ledger, evidence
 from workflow.approval import sign
 from workflow.engine import Workflow
 
@@ -134,7 +134,7 @@ def test_a_run_row_counts_detections_in_every_repeats_audit_log(tmp_path: Path) 
     for repeat in (1, 2):
         logs = folder / "audit" / "golden" / f"repeat-{repeat}"
         logs.mkdir(parents=True)
-        workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(logs))
+        workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(logs), RUN_KEY)
         run = workflow.propose(ACCRUAL)
         workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
         (logs / "audit.log").rename(logs / "log.jsonl")

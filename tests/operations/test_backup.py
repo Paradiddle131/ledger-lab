@@ -17,7 +17,7 @@ from agent.model import Exchange
 from agent.sessions import Sessions
 from operations import backup
 from tests.stack import compose, stack_database
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, Ledger, evidence
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, RUN_KEY, Ledger, evidence
 from workflow.engine import Workflow
 from workflow.erp import odoo
 
@@ -35,7 +35,7 @@ def libpq(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 def test_a_wiped_audit_log_sessions_database_and_erp_come_back_from_their_backup(
     libpq: str, tmp_path: Path
 ) -> None:
-    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     workflow.propose(ACCRUAL)
     log = workflow.evidence.log
     store = Sessions.connect()

@@ -2,14 +2,16 @@
 
 `propose` drafts and waits; `decide` verifies and records the decision, then posts only if the
 ledger rebuilds the signed proposal from today's books and draft. A run is a LangGraph thread
-keyed by its inputs' hash, kept in PostgreSQL by `Workflow.connect`."""
+kept in PostgreSQL by `Workflow.connect`, named by its inputs' HMAC: no guess is confirmable."""
 
+import hmac
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast
 
 import psycopg
+import rfc8785
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -52,7 +54,9 @@ class Workflow:
         checkpointer: BaseCheckpointSaver,
         approvers: Mapping[str, Ed25519PublicKey],
         evidence: Evidence,
+        key: bytes,
     ) -> None:
+        self.key = key
         self.approvers = approvers
         self.evidence = evidence
 
@@ -86,19 +90,23 @@ class Workflow:
     @classmethod
     @contextmanager
     def connect(
-        cls, ledger: Ledger, approvers: Mapping[str, Ed25519PublicKey], evidence: Evidence
+        cls,
+        ledger: Ledger,
+        approvers: Mapping[str, Ed25519PublicKey],
+        evidence: Evidence,
+        key: bytes,
     ) -> Iterator["Workflow"]:
         """Runs kept in the PostgreSQL database libpq's environment variables name."""
         with psycopg.Connection[DictRow].connect(autocommit=True, row_factory=dict_row) as db:
             saver = PostgresSaver(db)
             saver.setup()
-            yield cls(ledger, saver, approvers, evidence)
+            yield cls(ledger, saver, approvers, evidence, key)
 
     def propose(self, proposal: Mapping[str, Any]) -> str:
         """Starts the run for these inputs, or continues theirs if it stopped before its approval.
 
         A run that stopped after its approval is left for a person: its post may have landed."""
-        run = seen(proposal)
+        run = hmac.new(self.key, b"\xffrun" + rfc8785.dumps(dict(proposal)), "sha256").hexdigest()
         snapshot = self.graph.get_state(self._config(run))
         if not snapshot.values:
             start = cast(Run, {"run": run, "proposal": dict(proposal)})

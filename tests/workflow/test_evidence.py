@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import verify_links
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, Ledger, evidence
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.evidence import rebuild
@@ -27,7 +27,7 @@ def ledger() -> Ledger:
 @pytest.fixture
 def workflow(ledger: Ledger, tmp_path: Path) -> Workflow:
     approvers = APPROVERS | {"auditor": AUDITOR.public_key()}
-    return Workflow(ledger, InMemorySaver(), approvers, evidence(tmp_path))
+    return Workflow(ledger, InMemorySaver(), approvers, evidence(tmp_path), RUN_KEY)
 
 
 def test_an_approval_rebuilds_from_its_record_alone(workflow: Workflow, ledger: Ledger) -> None:

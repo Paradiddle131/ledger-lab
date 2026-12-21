@@ -21,6 +21,7 @@ import duckdb
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog
+from ingest.individuals import hash_key
 from operations.detect import detect
 from semantics import actions
 from workflow import plants
@@ -73,7 +74,12 @@ def drafts(erp: odoo.Odoo, warehouse: Path) -> dict[str, Ledger]:
 
 
 def close(
-    warehouse: Path, month: str, per_shape: int, ledgers: Mapping[str, Ledger], folder: Path
+    warehouse: Path,
+    month: str,
+    per_shape: int,
+    ledgers: Mapping[str, Ledger],
+    folder: Path,
+    key: bytes,
 ) -> dict[str, Any]:
     started = time.monotonic()
     copy = folder / "planted.duckdb"
@@ -92,7 +98,7 @@ def close(
         post.vendors(odoo.admin(), {d.vendor for d in due})
     log = folder / "audit.log"
     evidence = Evidence(FileLog(log, folder / "kept"), release())
-    workflows = {k: Workflow(v, InMemorySaver(), {}, evidence) for k, v in ledgers.items()}
+    workflows = {k: Workflow(v, InMemorySaver(), {}, evidence, key) for k, v in ledgers.items()}
     refused: Counter[str] = Counter()
     for proposal in proposals:
         try:
@@ -141,7 +147,8 @@ def main(argv: Sequence[str]) -> int:
     erp = odoo.admin()
     with tempfile.TemporaryDirectory() as folder:
         ledgers = drafts(erp, args.warehouse)
-        print(json.dumps(close(args.warehouse, args.month, args.per_shape, ledgers, Path(folder))))
+        row = close(args.warehouse, args.month, args.per_shape, ledgers, Path(folder), hash_key())
+        print(json.dumps(row))
     return 0
 
 

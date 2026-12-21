@@ -1,6 +1,7 @@
 """The approval workflow (`workflow/engine.py`): nothing posts before an approval, and a run
 is keyed by its inputs. The kill tests run on the stack (`make stack-test`)."""
 
+import hashlib
 import os
 import signal
 import subprocess
@@ -11,18 +12,21 @@ from typing import Any
 
 import psycopg
 import pytest
+import rfc8785
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog
+from ingest.individuals import KEY_VARIABLE, person_hasher
 from tests.stack import stack_database
-from workflow.approval import Decision, Refused, sign
+from workflow.approval import Decision, Refused, seen, sign
 from workflow.engine import Workflow
 from workflow.evidence import Evidence
 
 REPO = Path(__file__).resolve().parents[2]
 KEY = Ed25519PrivateKey.generate()
 APPROVERS = {"approver": KEY.public_key()}
+RUN_KEY = b"an-invented-run-key-of-32-bytes!"
 RELEASE = "c" * 40
 ACCRUAL = {
     "kind": "accrual",
@@ -63,7 +67,7 @@ def ledger() -> Ledger:
 
 @pytest.fixture
 def workflow(ledger: Ledger, tmp_path: Path) -> Workflow:
-    return Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
+    return Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
 
 
 def test_a_proposal_drafts_once_and_waits(workflow: Workflow, ledger: Ledger) -> None:
@@ -71,6 +75,31 @@ def test_a_proposal_drafts_once_and_waits(workflow: Workflow, ledger: Ledger) ->
     assert workflow.propose(dict(reversed(ACCRUAL.items()))) == run
     assert workflow.status(run) == "waiting"
     assert (ledger.drafted, ledger.posted) == ([run], [])
+
+
+def test_a_runs_names_hold_no_bare_hash_of_its_proposal(ledger: Ledger, tmp_path: Path) -> None:
+    """The ledger drafts the ERP ref from `run`."""
+    saver = InMemorySaver()
+    workflow = Workflow(ledger, saver, APPROVERS, evidence(tmp_path), RUN_KEY)
+    run = workflow.propose(ACCRUAL)
+    again = Workflow(ledger, saver, APPROVERS, evidence(tmp_path), RUN_KEY)
+    assert again.propose(ACCRUAL) == run
+    assert again.decide(run, sign(KEY, "approver", *again.asked(run))) == "posted"
+    bare = seen(ACCRUAL)
+    locks = os.listdir(tmp_path / "audit.log.turns")
+    threads = {c.config.get("configurable", {}).get("thread_id") for c in saver.list(None)}
+    assert (ledger.drafted, threads, len(locks)) == ([run], {run}, 1)
+    assert bare not in run and hashlib.sha256(f"run {bare}".encode()).hexdigest() not in locks
+    other = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path), b"o" * 32)
+    assert other.propose(ACCRUAL) != run
+
+
+def test_no_hashed_name_gives_a_runs_id(workflow: Workflow) -> None:
+    """One key hashes both, but no UTF-8 name holds the label's 0xff."""
+    run = workflow.propose(ACCRUAL)
+    hashed = person_hasher({KEY_VARIABLE: RUN_KEY.decode()})
+    named = (prefix + rfc8785.dumps(ACCRUAL).decode() for prefix in ("run\0", "run", ""))
+    assert all(hashed(name) != f"person:{run}" for name in named)
 
 
 @pytest.mark.parametrize(("approved", "status"), [(True, "posted"), (False, "rejected")])
@@ -96,7 +125,7 @@ def test_a_decided_run_takes_no_second_decision_or_proposal(
 
 def test_a_post_that_failed_is_not_retried_by_proposing_again(tmp_path: Path) -> None:
     ledger = Ledger(fail_posts=1)
-    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     run = workflow.propose(ACCRUAL)
     with pytest.raises(TimeoutError):
         workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
@@ -122,7 +151,7 @@ def test_an_unknown_run_has_no_status(workflow: Workflow) -> None:
 KILLED = """
 import sys, time
 from pathlib import Path
-from tests.workflow.test_engine import ACCRUAL, StackLedger, evidence
+from tests.workflow.test_engine import ACCRUAL, RUN_KEY, StackLedger, evidence
 from workflow.engine import Workflow
 
 class Stalling(StackLedger):
@@ -133,7 +162,7 @@ class Stalling(StackLedger):
             time.sleep(600)
         return ref
 
-with Workflow.connect(Stalling(), {}, evidence(Path(sys.argv[2]))) as workflow:
+with Workflow.connect(Stalling(), {}, evidence(Path(sys.argv[2])), RUN_KEY) as workflow:
     print(workflow.propose(ACCRUAL), flush=True)
     time.sleep(600)
 """
@@ -191,7 +220,7 @@ def test_a_killed_run_resumes_at_the_approval_with_one_draft(
     os.kill(killed.pid, signal.SIGKILL)
     killed.wait()
 
-    with Workflow.connect(stack_ledger, APPROVERS, evidence(tmp_path)) as workflow:
+    with Workflow.connect(stack_ledger, APPROVERS, evidence(tmp_path), RUN_KEY) as workflow:
         run = workflow.propose(ACCRUAL)
         assert (run, workflow.status(run), stack_ledger.drafted) == (drafted, "waiting", redrafts)
         assert workflow.decide(run, sign(KEY, "approver", *workflow.asked(run))) == "posted"

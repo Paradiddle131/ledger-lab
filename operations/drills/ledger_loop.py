@@ -33,6 +33,7 @@ from agent.model import MODEL_VARIABLE
 from ingest import load
 from ingest.erp import extract
 from ingest.fetch import land_files
+from ingest.individuals import hash_key
 from tests.models.dbt_build import DBT, PROJECT, build_data, built, git_out, run_dbt
 from workflow import outcome, plants
 from workflow.approval import sign
@@ -129,7 +130,8 @@ def steps(
     key = Ed25519PrivateKey.generate()
     ledger = drafts(odoo.admin(), warehouse)["accrual"]
     evidence = Evidence(log, release())
-    workflow = Workflow(ledger, InMemorySaver(), {"approver": key.public_key()}, evidence)
+    approvers = {"approver": key.public_key()}
+    workflow = Workflow(ledger, InMemorySaver(), approvers, evidence, hash_key())
     asked = missing_bill.proposal(due, {**REQUESTER, "session": f"ledger-loop-{name.lower()}"})
     run = workflow.propose(asked)
     refs = [f"accrual {run}", f"accrual {run} reversal"]

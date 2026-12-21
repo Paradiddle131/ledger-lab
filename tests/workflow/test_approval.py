@@ -14,7 +14,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from access import signoff
 from agent.audit import FileLog, RecordRefused, new_salt
-from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, Ledger, evidence
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, Ledger, evidence
 from workflow.approval import PAYLOAD_TYPE, Decision, Refused, _signed, seen, sign, verify
 from workflow.dsse import seal
 from workflow.engine import Workflow
@@ -34,7 +34,7 @@ def workflow(ledger: Ledger, tmp_path: Path) -> Workflow:
     approvers = APPROVERS | {
         ACCRUAL["requester"]["persona"]: REQUESTER.public_key(),
     }
-    return Workflow(ledger, InMemorySaver(), approvers, evidence(tmp_path))
+    return Workflow(ledger, InMemorySaver(), approvers, evidence(tmp_path), RUN_KEY)
 
 
 Signer = Callable[[str], Decision]
@@ -128,7 +128,7 @@ def test_approvals_signed_over_the_bare_hash_verify_only_from_a_log() -> None:
 
 
 def test_a_log_holding_an_approval_signed_over_the_bare_hash_rebuilds(tmp_path: Path) -> None:
-    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     run = workflow.propose(ACCRUAL)
     state = workflow.graph.get_state(workflow._config(run)).values
     at = "2026-12-01T00:00:00.000000Z"
@@ -139,7 +139,7 @@ def test_a_log_holding_an_approval_signed_over_the_bare_hash_rebuilds(tmp_path: 
 
 
 def test_a_log_reader_with_the_public_key_cannot_test_a_guessed_proposal(tmp_path: Path) -> None:
-    workflow = Workflow(Drill(set()), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(Drill(set()), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     run = workflow.propose(ACCRUAL)
     workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     log = (tmp_path / "audit.log").read_text()
@@ -156,7 +156,7 @@ def test_a_log_reader_with_the_public_key_cannot_test_a_guessed_proposal(tmp_pat
 
 
 def test_the_log_refuses_an_approval_whose_envelope_is_another_kind(tmp_path: Path) -> None:
-    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path))
+    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
     run = workflow.propose(ACCRUAL)
     workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
     log = FileLog(tmp_path / "audit.log", tmp_path / "kept")
