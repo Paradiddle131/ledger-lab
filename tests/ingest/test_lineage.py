@@ -174,3 +174,16 @@ def test_a_payments_figure_traces_to_its_source_file_and_checksum(
     payments = sources["chicago-payments"]
     assert (httpx.URL(payments["query"]["url"]).path, payments["sha256"]) in reached
     print("payments.amount reaches:", sorted(reached))
+
+
+def test_an_extract_sends_its_posting_sources_in_and_its_checksum_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    to_file(monkeypatch, tmp_path / "events.jsonl")
+    lineage.posted("erp-journal-lines", ["chicago-payments"], "file:///landing", "ab" * 32)
+    (sent,) = events(tmp_path / "events.jsonl")
+    assert [(i["namespace"], i["name"]) for i in sent["inputs"]] == [
+        ("ledger-lab", "landed.chicago_payments")
+    ]
+    (out,) = sent["outputs"]
+    assert (out["name"], out["facets"]["checksum"]["sha256"]) == ("erp-journal-lines", "ab" * 32)

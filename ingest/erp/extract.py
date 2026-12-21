@@ -5,6 +5,7 @@
 lands their lines as Parquet in `LEDGER_LAB_LANDING`, replacing the year landed before."""
 
 import argparse
+import hashlib
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -12,11 +13,14 @@ from typing import Any
 
 import duckdb
 
-from ingest.fetch import land_files, landing
+from ingest import lineage
+from ingest.fetch import land_files, landing, location
 from workflow.erp import identities, odoo
 from workflow.erp.post import BILL_TYPES, chunks
 
 NAME = "erp-journal-lines"
+# The sources whose rows `workflow/erp/post.py` posts, as the models declare (`posted_from`).
+POSTED_FROM = ("chicago-payments",)
 ACCRUAL_REFS = "accrual %"
 # Reads through a persona that holds ledger read only, never the admin.
 READER = "auditor"
@@ -95,7 +99,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     found = lines(erp, moves(erp, year))
     if not found:
         raise SystemExit(f"extract: no posted bills from source rows in {year}")
-    [landed] = land_files(NAME, landing(), {NAME: parquet(found)})
+    data, place = parquet(found), landing()
+    [landed] = land_files(NAME, place, {NAME: data})
+    lineage.posted(NAME, POSTED_FROM, location(place), hashlib.sha256(data).hexdigest())
     print(f"extract: {len(found)} journal lines of {year} landed at {landed}")
 
 

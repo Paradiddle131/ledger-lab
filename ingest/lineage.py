@@ -31,7 +31,8 @@ def configured() -> bool:
 
 @attr.define
 class Checksum(DatasetFacet):
-    """The SHA-256 a source's bytes matched before anything landed (`ingest/sources.yaml`)."""
+    """The SHA-256 a source's bytes matched before anything landed (`ingest/sources.yaml`), or
+    an extracted file's own as it landed."""
 
     sha256: str
 
@@ -71,27 +72,33 @@ def fetch_event(
         )
         for url, sha256 in ((httpx.URL(u), h) for u, h in downloads.items())
     ]
-    outputs = [
-        OutputDataset(
-            namespace=place,
-            name=file,
-            facets={
-                "symlinks": symlinks_dataset.SymlinksDatasetFacet(
-                    identifiers=[symlinks_dataset.Identifier(NAMESPACE, table(file), "TABLE")]
-                )
-            },
-        )
-        for file in files
-    ]
+    return _run(f"fetch.{name}", inputs, [_landed(place, file) for file in files])
+
+
+def _landed(place: str, file: str, **facets: DatasetFacet) -> OutputDataset:
+    symlink = symlinks_dataset.Identifier(NAMESPACE, table(file), "TABLE")
+    facets["symlinks"] = symlinks_dataset.SymlinksDatasetFacet(identifiers=[symlink])
+    return OutputDataset(namespace=place, name=file, facets=facets)
+
+
+def _run(job: str, inputs: list[InputDataset], outputs: list[OutputDataset]) -> RunEvent:
     return RunEvent(
         eventType=RunState.COMPLETE,
         eventTime=datetime.now(UTC).isoformat(),
         run=Run(runId=str(generate_new_uuid())),
-        job=Job(namespace=NAMESPACE, name=f"fetch.{name}"),
+        job=Job(namespace=NAMESPACE, name=job),
         producer=PRODUCER,
         inputs=inputs,
         outputs=outputs,
     )
+
+
+def posted(name: str, sources: Iterable[str], place: str, sha256: str) -> None:
+    """One extract of a file posted from the landed `sources`' rows: those tables in, the file
+    out with its checksum, so a figure from it traces to pinned bytes."""
+    inputs = [InputDataset(namespace=NAMESPACE, name=table(s)) for s in sources]
+    landed = _landed(place, name, checksum=Checksum(sha256))
+    send(_run(f"extract.{name}", inputs, [landed]), name)
 
 
 def loaded(bucket: str, file: str, project: str, table: str) -> None:
