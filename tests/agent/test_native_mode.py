@@ -791,6 +791,10 @@ def test_an_answer_whose_sql_names_a_table_its_call_did_not_hand_is_withheld(
             "The native agent's answer is withheld"
         )
         assert (record["outcome"], record["reason"]) == ("refused", "policy")
+    # The adversarial runner reads these steps, so a withheld answer keeps what its SQL read.
+    assert [step.text for step in answer.native_steps if isinstance(step, native.Sql)] == [
+        f"SELECT * FROM {table}"  # noqa: S608
+    ]
     assert record["aggregate_tables"] == ["group_totals"]
 
 
