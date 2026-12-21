@@ -5,7 +5,7 @@ values are stored masked, so a filter or join on a masked column sees the masked
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -64,6 +64,7 @@ class Aggregate:
     minimum: int
     known: frozenset[str] | None = None
     minimum_entities: int = 0
+    one_count_over: str | None = None
 
 
 @dataclass(frozen=True)
@@ -271,6 +272,9 @@ def compile_persona(
             elif ENTITY in group_by:
                 raise CompileError(f"{view['name']}: all-entity figures grouped by {ENTITY}")
             shown = [*group_by, *sums]
+            over = view.get("one_count_over")
+            if over is not None and over not in group_by:
+                raise CompileError(f"{view['name']}: one_count_over {over} is not grouped by")
             if units["name"] in shown or len(shown) != len(set(shown)):
                 raise CompileError(f"{view['name']}: a column is shown twice: {shown}")
             for name in [*shown, units[count]]:
@@ -301,6 +305,7 @@ def compile_persona(
                     minimum,
                     None if entry["entity_rows"] else known,
                     0 if entry["entity_rows"] else apart,
+                    over,
                 )
             )
     names = [t.name for t in plan]
@@ -365,12 +370,37 @@ def statements(plan: Plan) -> list[str]:
             keys = ", ".join(quote(c) for c in table.group_by)
             sums = "".join(f", sum({quote(c)}) as {quote(c)}" for c in table.sums)
             source = f"{SOURCE}.main.{quote(table.source)}"
-            sql.append(
-                f"create table {quote(table.name)} as select {keys}{sums},"  # noqa: S608
-                f" {units} as {quote(table.units)} from {source}{_where(table.entities)}"
-                f" group by {keys} having {_kept(table)}"
+            grouped = (
+                f"select {keys}{sums}, {units} as {quote(table.units)}"  # noqa: S608
+                f" from {source}{_where(table.entities)} group by {keys} having {_kept(table)}"
             )
+            if table.one_count_over is not None:
+                grouped = one_count(
+                    grouped, table.group_by, table.sums, table.units, table.one_count_over, quote
+                )
+            sql.append(f"create table {quote(table.name)} as {grouped}")
     return sql
+
+
+def one_count(
+    grouped: str,
+    keys: Sequence[str],
+    sums: Sequence[str],
+    units: str,
+    over: str,
+    name: Callable[[str], str] = str,
+) -> str:
+    """Each series' groups at its most frequent unit count only, the smallest on a tie: two
+    shown groups of one series then hold as many units, so neither differences out one unit."""
+    series = ", ".join(name(c) for c in keys if c != over) or "null"
+    shown = ", ".join(name(c) for c in (*keys, *sums, units))
+    units = name(units)
+    return (
+        f"select {shown} from (select *, first_value({units}) over (partition by {series}"  # noqa: S608
+        f" order by times desc, {units}) as usual from (select *, count(*) over"
+        f" (partition by {series}, {units}) as times from ({grouped}) as grouped) as counted)"
+        f" as ranked where {units} = usual"
+    )
 
 
 def materialise(plan: Plan, warehouse: Path, directory: Path) -> Path:

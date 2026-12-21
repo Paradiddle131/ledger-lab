@@ -112,5 +112,6 @@ grants:
   - {persona: metric-owner, entity: uk-transport, product: payments, access: aggregate}
   - {persona: metric-owner, entity: nl-government, product: payments, access: aggregate}
   - {persona: metric-owner, product: group-totals, access: aggregate}
+  - {persona: metric-owner, entity: chicago, product: payroll, access: aggregate}
   - {persona: agent-operator, product: audit-log, access: read}
   - {persona: proposer, entity: chicago, product: ledger, access: draft}

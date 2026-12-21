@@ -46,6 +46,7 @@
                 "sum": {"$ref": "#/$defs/names"},
                 "entity_group_by": {"$ref": "#/$defs/names"},
                 "entity_sum": {"$ref": "#/$defs/names"},
+                "one_count_over": {"$ref": "#/$defs/name"},
                 "units": {
                   "type": "object",
                   "additionalProperties": false,

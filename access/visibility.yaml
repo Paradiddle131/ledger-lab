@@ -79,7 +79,7 @@ personas:
     products:
       payments: {chicago: aggregate, uk-transport: aggregate, nl-government: aggregate}
       ledger: {chicago: denied, uk-transport: denied, nl-government: denied}
-      payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
+      payroll: {chicago: aggregate, uk-transport: denied, nl-government: denied}
       group-totals: aggregate
       audit-log: denied
     columns: {bank-account-number: denied, bank-account-holder: denied, individual-id: denied, employee-id: denied}

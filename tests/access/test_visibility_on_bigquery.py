@@ -126,7 +126,10 @@ FAULTS = {
     "unmasked": ("accountant-chicago", {"tag individual-id"}),
     "stray-view": ("group-controller", {"tables"}),
     "changed": ("payables-clerk", {"payments chicago"}),
-    "no-minimum": ("metric-owner", {"payments chicago", "payments uk-transport"}),
+    "no-minimum": (
+        "metric-owner",
+        {"payments chicago", "payments uk-transport", "payroll chicago"},
+    ),
 }
 
 
