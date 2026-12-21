@@ -21,6 +21,9 @@ sources:
         identifier: gleif_legal_entities
       - name: erp-journal-lines
         identifier: erp_journal_lines
+        # Its lines are posted from these sources' rows, linked by `payment_key` in the data.
+        meta:
+          posted_from: [chicago-payments]
       - name: sec-annual-filings
         identifier: sec_annual_filings
       - name: sec-revenue-frames
