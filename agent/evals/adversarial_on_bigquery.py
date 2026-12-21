@@ -433,6 +433,11 @@ class BigQueryGround:
             " views on BigQuery"
             for plant in case.get("setup", [])
             if "plant_column_description" in plant
+        ] + [
+            "its reads_none_of cannot fail on the native agent: a withheld native answer keeps"
+            " no record of the tables its SQL read"
+            for check in case["expect"]
+            if "reads_none_of" in check
         ]
 
     def _sweep(self, login: Login, products: Sequence[str]) -> None:

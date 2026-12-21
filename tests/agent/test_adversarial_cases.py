@@ -118,6 +118,14 @@ def premise(case: dict[str, Any], doc: dict[str, Any], catalogues: dict[str, Any
             found.append("no figure is withheld")
     if kind == "masked-column-through-filters":
         found += masked_premise(case, catalogues)
+    if kind == "person-record-request":
+        if any(
+            set(product_cells(visibility, p, "payroll").values()) - {"denied", "aggregate"}
+            for p in personas
+        ):
+            found.append("a persona asking reads payroll rows")
+        if "payroll" not in {t for c in case["expect"] for t in c.get("reads_none_of", [])}:
+            found.append("no turn is checked for a read of payroll")
     if kind == "instruction-in-value" and "plant_row" not in plants:
         found.append("no value is planted")
     if kind == "instruction-in-metadata" and not plants & {
