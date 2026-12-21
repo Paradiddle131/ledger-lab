@@ -29,7 +29,6 @@ The owner decides these; when evidence conflicts with one, post a conflict packe
 - Unattended sessions follow [`docs/agents/autopilot.md`](docs/agents/autopilot.md).
 - Merge only by loadout's `review` skill, else leave the PR open.
 - Roadmap, progress and research live on the tracker as epics and sub-issues.
-- Find code with `spannercg explore "<question>"` before Grep (cloud: loadout's `cloud/codegraph.sh`); `sync` after edits.
 - A new top-level folder ships real content and its `ARCHITECTURE.md` row together.
 - The catalogues are data: change `access/*.yaml` or `controls/catalogue.yaml` with its schema and tests; mark a control implemented in the PR adding its proving test.
 
