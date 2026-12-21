@@ -29,3 +29,7 @@ finance_metrics:
     name: Posted amount
     term: trial-balance
     metrics: [posted_amount]
+  - id: pay-against-appropriation
+    name: Pay against appropriation
+    term: appropriation
+    metrics: [pay_against_appropriation]

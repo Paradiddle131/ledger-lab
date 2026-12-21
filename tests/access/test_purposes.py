@@ -843,9 +843,11 @@ ABSENT_COLUMNS = {
     },
     "payroll-officer": {
         "pay_against_appropriations": [
+            "pay_line_key",
             "entity_id",
             "currency",
             "fiscal_year",
+            "year_start",
             "fund_code",
             "department_code",
             "appropriation_code",

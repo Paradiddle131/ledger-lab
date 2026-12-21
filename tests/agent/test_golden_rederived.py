@@ -149,6 +149,17 @@ def posted_in_june(connection: duckdb.DuckDBPyConnection) -> Result:
     return Result(("ledger_line__account", "posted_amount"), tuple(posted.items()))
 
 
+def pay_by_account(connection: duckdb.DuckDBPyConnection) -> Result:
+    lines: dict[tuple[str, int, str], Decimal] = {}
+    for code, year, measure, amount in fetch(
+        connection,
+        "select appropriation_code, fiscal_year, measure, amount from pay_against_appropriations",
+    ):
+        lines[(code, year, measure)] = lines.get((code, year, measure), Decimal(0)) + amount
+    columns = ("pay_line__appropriation_code", "pay_line__fiscal_year", "pay_line__measure")
+    return Result((*columns, "pay_against_appropriation"), tuple((*k, v) for k, v in lines.items()))
+
+
 DERIVED: dict[str, Callable[[duckdb.DuckDBPyConnection], Result]] = {
     "duplicate-payment-rate": duplicate_rate,
     "duplicate-payment-amount-rate": duplicate_amount_rate,
@@ -160,6 +171,7 @@ DERIVED: dict[str, Callable[[duckdb.DuckDBPyConnection], Result]] = {
     "constant-currency-spend-by-entity": by_entity,
     "constant-currency-spend-by-basis-and-fiscal-year": by_basis_and_year,
     "posted-amount-by-account-in-june": posted_in_june,
+    "pay-against-appropriation-by-account": pay_by_account,
 }
 
 WITH_FIGURES = [c for c in load_cases() if c.expected is not None]

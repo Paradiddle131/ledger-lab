@@ -9,6 +9,15 @@
       ],
       "term": "Accrual"
     },
+    "appropriation": {
+      "definition": "The amount a budget ordinance allows an entity to spend from one fund, department and account in a fiscal year.",
+      "owner": "metric-owner",
+      "see_also": [
+        "outturn",
+        "commitment"
+      ],
+      "term": "Appropriation"
+    },
     "award": {
       "definition": "The amount a contract allows to be spent with a vendor; it can be raised, lowered or cancelled after signing.",
       "owner": "payables-clerk",
@@ -488,6 +497,34 @@
       ],
       "version": 1
     },
+    "pay_against_appropriation": {
+      "description": "What the ordinance appropriated to a payroll account and what the payroll paid from it, in dollars. Group by `pay_line__measure`, or filter it to one measure: over both it adds the appropriated to the paid. Group by `pay_line__appropriation_code` for an account (`0005` is salaries on payroll) and by `pay_line__fiscal_year` for a year.",
+      "label": "Pay against appropriation",
+      "owner": "metric-owner",
+      "role": "headline",
+      "term": "appropriation",
+      "type": "simple",
+      "type_params": {
+        "join_to_timespine": false,
+        "measure": {
+          "join_to_timespine": false,
+          "name": "pay_against_appropriation"
+        }
+      },
+      "verified_queries": [
+        {
+          "group_by": [
+            "pay_line__appropriation_code",
+            "pay_line__fiscal_year",
+            "pay_line__measure"
+          ],
+          "id": "pay-against-appropriation-by-account",
+          "question": "For each payroll account and fiscal year, what did the ordinance appropriate and what did the payroll pay?",
+          "sql": "select\n  appropriation_code as pay_line__appropriation_code,\n  fiscal_year as pay_line__fiscal_year,\n  measure as pay_line__measure,\n  sum(amount) as pay_against_appropriation\nfrom pay_against_appropriations\ngroup by appropriation_code, fiscal_year, measure\n"
+        }
+      ],
+      "version": 1
+    },
     "posted_amount": {
       "description": "What the ERP posted to an account: its lines' debits less their credits, in the company currency, accruals and their reversals included. Every entry balances, so over all accounts it is 0; group by `ledger_line__account` and by month of `metric_time` for an account's movement in a month, the trial balance's change.",
       "label": "Posted amount",
@@ -642,5 +679,5 @@
       "version": 2
     }
   },
-  "semantic_model_version": "sha256:6207481ce6485459dfb475dc7a88084feae8af9fd2cf8211b54943c4151480d2"
+  "semantic_model_version": "sha256:967dc8c371dcb154097d9e2f8320e5248d48e87a0c2d50dc0e578fd4075a2540"
 }

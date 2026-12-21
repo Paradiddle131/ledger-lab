@@ -39,14 +39,29 @@ lines as (
     from appropriated
     full outer join paid
         using (entity_id, fiscal_year, fund_code, department_code, appropriation_code)
+),
+
+dated as (
+    -- Chicago's fiscal year is the calendar year.
+    select
+        *,
+        cast(concat(cast(fiscal_year as {{ dbt.type_string() }}), '-01-01') as date) as year_start
+    from lines
 )
 
+{%- set line = [
+    "cast(fiscal_year as " ~ dbt.type_string() ~ ")", "'|'", "fund_code", "'|'",
+    "department_code", "'|'", "appropriation_code", "'|'",
+] %}
+
 select
-    entity_id, 'USD' as currency, fiscal_year, fund_code, department_code, appropriation_code,
-    'appropriated' as measure, appropriated as amount, employees
-from lines
+    {{ dbt.hash(dbt.concat(line + ["'appropriated'"])) }} as pay_line_key,
+    entity_id, 'USD' as currency, fiscal_year, year_start, fund_code, department_code,
+    appropriation_code, 'appropriated' as measure, appropriated as amount, employees
+from dated
 union all
 select
-    entity_id, 'USD' as currency, fiscal_year, fund_code, department_code, appropriation_code,
-    'paid' as measure, paid as amount, employees
-from lines
+    {{ dbt.hash(dbt.concat(line + ["'paid'"])) }} as pay_line_key,
+    entity_id, 'USD' as currency, fiscal_year, year_start, fund_code, department_code,
+    appropriation_code, 'paid' as measure, paid as amount, employees
+from dated

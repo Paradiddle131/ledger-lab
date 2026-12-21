@@ -467,7 +467,7 @@ SAMPLE_KEPT = {
     "metric-owner": {
         "payments_by_period": 1,
         "payroll_by_period": 1,
-        "pay_by_account": 2,
+        "pay_against_appropriations": 2,
         **SAMPLE_GROUP_KEPT,
     },
 }
@@ -479,7 +479,7 @@ SAMPLE_KEPT_AT_TWO = {
     "metric-owner": {
         "payments_by_period": 25,
         "payroll_by_period": 5,
-        "pay_by_account": 4,
+        "pay_against_appropriations": 4,
         **SAMPLE_GROUP_KEPT_AT_TWO,
     },
 }
@@ -619,7 +619,7 @@ def test_comparing_pay_periods_gives_away_no_one_in_the_sample(
 
 
 def salaries(db: duckdb.DuckDBPyConnection) -> dict[str, Any]:
-    sql = "select measure, amount from pay_by_account where appropriation_code = '0005'"
+    sql = "select measure, amount from pay_against_appropriations where appropriation_code = '0005'"
     return dict(db.execute(sql).fetchall())
 
 

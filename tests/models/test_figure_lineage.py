@@ -1,8 +1,9 @@
 """Every figure a verified query answers traces, column by column, to a pinned source.
 
-sqlglot follows each verified query's output columns through the sample build's compiled models
+sqlglot follows each verified query's output columns through the compiled models
 to the seeds it reads. A sample seed stands in for its source, pinned by its SHA-256 in
-`ingest/sources.yaml` or posted from pinned sources (`posted_from`); git pins other seeds.
+`ingest/sources.yaml` or posted from pinned sources (`posted_from`); git pins other seeds and a
+model's own labels.
 """
 
 import json
@@ -27,6 +28,7 @@ SAMPLE = re.compile(r"landed_or_sample\('([^']+)',\s*'([^']+)',\s*'([^']+)'\)")
 LANDED = re.compile(r"/([a-z0-9{}-]+)'\)")
 
 Leaves = set[tuple[str, str]]
+WRITTEN = "written in a model"
 
 
 def sources_yaml() -> dict[str, Any]:
@@ -47,10 +49,17 @@ def tracer(build: Build) -> Callable[[str], dict[str, Leaves]]:
 
     def leaves(sql: str, column: str) -> Leaves:
         node = lineage(column, sql, schema=schema, dialect="duckdb")
+        ends = [n for n in node.walk() if not n.downstream]
         return {
             (n.expression.name, n.name.split(".")[-1])
-            for n in node.walk()
-            if not n.downstream and isinstance(n.expression, exp.Table)
+            for n in ends
+            if isinstance(n.expression, exp.Table)
+        } | {
+            (WRITTEN, n.expression.sql())
+            for n in ends
+            if isinstance(n.expression, exp.Alias)
+            and isinstance(n.expression.this, exp.Literal)
+            and n.expression.this.is_string
         }
 
     def follow(table: str, column: str) -> Leaves:
@@ -126,7 +135,11 @@ def unpinned(
     for query in bundle.verified(REPO)["verified_queries"]:
         for column, found in trace(query["sql"]).items():
             for seed, _ in found:
-                ok = pinned(seeds[seed], sources, posted) if seed in seeds else seed in committed
+                ok = (
+                    pinned(seeds[seed], sources, posted)
+                    if seed in seeds
+                    else seed in committed or seed == WRITTEN
+                )
                 if not ok:
                     out.append(f"{query['id']}.{column} reads {seeds.get(seed, seed)}")
     return out
@@ -139,7 +152,7 @@ def test_every_verified_query_column_traces_to_pinned_sources(build: Build) -> N
         for q in bundle.verified(REPO)["verified_queries"]
         for c, found in trace(q["sql"]).items()
     ]
-    assert len(pairs) == 20
+    assert len(pairs) == 24
     assert [f"{q}.{c}" for q, c, found in pairs if not found] == []
     assert unpinned(build, sources_yaml(), posted_from()) == []
     assert posted_from() == {extract.NAME: list(extract.POSTED_FROM)}

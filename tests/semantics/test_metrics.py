@@ -53,6 +53,7 @@ PROMISED = {
     "duplicate-payment-rate",
     "constant-currency-spend",
     "posted-amount",
+    "pay-against-appropriation",
 }
 
 
