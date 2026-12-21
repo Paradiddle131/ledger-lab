@@ -3,7 +3,7 @@
 `python -m operations.drift <run> [--sources] [--cost] [--base <run>]` prints it as JSON: release,
 models, sets, scores per model and failures (`agent/evals/report.py`), latency histogram, tokens,
 the run's dollar cost, infra failures, detection hits; `--sources` adds pins moved upstream;
-`--cost`, GCP's month-to-date cost; `--base`, each suite paired against that run."""
+`--cost`, GCP's month-to-date cost and query TiB; `--base`, each suite paired against that run."""
 
 import argparse
 import io
@@ -186,7 +186,7 @@ def paired(folder: Path, base: Path) -> dict[str, Any]:
 
 
 def cost(env: Mapping[str, str]) -> dict[str, Any]:
-    """The lab project's month-to-date cost, or why it was not read."""
+    """The lab project's month-to-date cost and query TiB, or why they were not read."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "platform"))
     import cost_check  # noqa: PLC0415 - platform/ is no package
 
@@ -203,7 +203,11 @@ def cost(env: Mapping[str, str]) -> dict[str, Any]:
         return {"unread": "the billing export holds no rows for the lab project"}
     if problem := cost_check.currency_problem(found):
         return {"unread": problem}
-    return {"month_to_date": str(found.cost), "currency": found.currency}
+    return {
+        "month_to_date": str(found.cost),
+        "currency": found.currency,
+        "query_tib": str(found.query_tib),
+    }
 
 
 def main(argv: Sequence[str]) -> int:

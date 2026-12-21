@@ -61,6 +61,7 @@ SERVICE_DISABLED = {
 }
 HEALTHY_ROW = {
     "cost": "0",
+    "query_tib": "0.2139",
     "month_rows": "12",
     "all_rows": "40",
     "newest_export": "2026-11-13T10:00Z",
@@ -846,7 +847,7 @@ def test_the_cost_line_shows_how_fresh_the_export_is() -> None:
     _, out = check(ENV, FakeGCP())
     line = out.splitlines()[0]
     assert line.startswith("cost-check: ok month-to-date cost is 0.00 EUR")
-    assert "12 rows this month" in line
+    assert "12 rows this month, 0.21 of BigQuery's free 1 TiB queried" in line
     assert "newest export 2026-11-13T10:00Z" in line
 
 
@@ -854,6 +855,7 @@ def test_an_export_with_no_rows_for_the_project_cannot_show_zero() -> None:
     rows = [
         {
             "cost": "0",
+            "query_tib": "0",
             "month_rows": "0",
             "all_rows": "0",
             "newest_export": None,
@@ -995,6 +997,7 @@ def test_the_passed_line_states_it_covers_the_lab_project_only() -> None:
         "null",
         "not json",
         [{"cost": None, "month_rows": "1", "all_rows": "1", "newest_export": "x"}],
+        [HEALTHY_ROW | {"query_tib": None}],
         [{"month_rows": "1", "all_rows": "1", "newest_export": "x"}],
         [{"cost": "zero", "month_rows": "1", "all_rows": "1", "newest_export": "x"}],
         [{"cost": "0", "month_rows": None, "all_rows": "1", "newest_export": "x"}],

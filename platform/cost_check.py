@@ -85,7 +85,7 @@ LOGIN_TOKEN_COMMAND = ("gcloud", "auth", "print-access-token")
 
 
 def month_to_date_sql(project: str, export: str) -> str:
-    """The month's cost net of credits, and the project's row and currency counts."""
+    """The month's cost net of credits, its BigQuery query TiB, and row and currency counts."""
     if not EXPORT_NAME.match(export):
         raise ValueError(f"{EXPORT_VARIABLE} must be dataset.table, got {export!r}")
     if not PROJECT_ID.match(project):
@@ -95,6 +95,9 @@ def month_to_date_sql(project: str, export: str) -> str:
     return (
         f"SELECT IFNULL(SUM(IF({this_month}, IFNULL(cost, 0)"  # noqa: S608
         " + IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) AS c), 0), 0)), 0) AS cost,"
+        f" IFNULL(SUM(IF({this_month} AND service.description = 'BigQuery'"
+        " AND STARTS_WITH(sku.description, 'Analysis'),"
+        " usage.amount_in_pricing_units, 0)), 0) AS query_tib,"
         f" COUNTIF({this_month}) AS month_rows,"
         " COUNT(*) AS all_rows,"
         " FORMAT_TIMESTAMP('%FT%H:%MZ', MAX(export_time)) AS newest_export,"
@@ -701,6 +704,7 @@ class Fences:
 @dataclass(frozen=True)
 class CostRow:
     cost: Decimal
+    query_tib: Decimal
     month_rows: int
     all_rows: int
     newest: str | None
@@ -723,21 +727,22 @@ def cost_row(answer: str) -> CostRow:
     if row.get("cost") is None:
         raise Shape("no cost in the row")
     try:
-        cost = Decimal(str(row["cost"]))
+        cost, query_tib = (Decimal(str(row[name])) for name in ("cost", "query_tib"))
         counts = [
             int(row[name])
             for name in ("month_rows", "all_rows", "currencies", "rows_without_currency")
         ]
     except (KeyError, TypeError, ValueError, InvalidOperation) as failed:
         raise Shape("a row field is not a number") from failed
-    if not cost.is_finite():
-        raise Shape("the cost is not a number")
+    if not (cost.is_finite() and query_tib.is_finite()):
+        raise Shape("the cost or the query use is not a number")
     if any(count < 0 for count in counts):
         raise Shape("a row count is negative")
     month_rows, all_rows, currencies, rows_without_currency = counts
     newest, currency = row.get("newest_export"), row.get("currency")
     return CostRow(
         cost,
+        query_tib,
         month_rows,
         all_rows,
         newest if isinstance(newest, str) else None,
@@ -791,9 +796,9 @@ def month_to_date(project: str, export: str, run: Runner) -> tuple[bool, str, st
     unit = row.currency
     cents = row.cost.quantize(Decimal("0.01"))
     shown = f"{cents} {unit}" if row.cost == cents else f"{cents} {unit} (exactly {row.cost})"
-    fresh = (
-        f"{row.month_rows} rows this month" if row.month_rows else "no rows yet this month"
-    ) + f", newest export {row.newest or 'unknown'}"
+    rows = f"{row.month_rows} rows this month" if row.month_rows else "no rows yet this month"
+    queried = f"{row.query_tib:.2f} of BigQuery's free 1 TiB queried"
+    fresh = f"{rows}, {queried}, newest export {row.newest or 'unknown'}"
     if row.cost != 0:  # below zero: credits outran a cost that was billed
         side = "above" if row.cost > 0 else "below"
         line = f"FAIL month-to-date cost is {shown}, {side} 0.00 {unit}: stop GCP work ({fresh})"
