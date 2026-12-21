@@ -94,6 +94,11 @@ def test_no_answer_or_difference_isolates_a_small_group(
 ) -> None:
     minimum = aggregates["minimum_group"]
     readers = sorted({g["persona"] for g in access["grants"] if g["access"] == "aggregate"})
+    units = {
+        t["name"].casefold(): t["units"]["name"]
+        for product in aggregates["products"].values()
+        for t in (product or {}).get("tables", [])
+    }
     checked = held = 0
     for persona in readers:
         mine = minimum_group.aggregate_tables(access, aggregates, persona)
@@ -103,9 +108,11 @@ def test_no_answer_or_difference_isolates_a_small_group(
             name for (name,) in db.execute("select table_name from duckdb_tables()").fetchall()
         }
         for table in sorted(mine & present):
-            units = db.execute(f"select min(payees), count(*) from {quote(table)}").fetchone()  # noqa: S608
-            assert units is not None
-            fewest, rows = units
+            counted = db.execute(
+                f"select min({quote(units[table])}), count(*) from {quote(table)}"  # noqa: S608
+            ).fetchone()
+            assert counted is not None
+            fewest, rows = counted
             assert rows == 0 or fewest >= minimum, (persona, table, fewest)
             checked += 1
             held += rows > 0

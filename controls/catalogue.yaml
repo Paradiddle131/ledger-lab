@@ -50,7 +50,7 @@ controls:
   - id: aggregates-hold-a-minimum-group-across-the-session
     layer: Data access
     owner: group-controller
-    asserts: "An aggregate-grant persona is answered from one aggregate table across its sessions (per the audit log), so no answer or difference of two isolates a group below the minimum. The own agent refuses a second table; a native answer naming an unhanded table or unreadable SQL is withheld. Limits: a fresh log counts nothing earlier; the native service's unreported queries go unseen."
+    asserts: "An aggregate-grant persona is answered from one aggregate table across its sessions (per the audit log), so no answer or difference of two isolates a group below the minimum. The own agent refuses a second table; a native answer naming an unhanded table or unreadable SQL is withheld. Limits: a fresh log counts nothing earlier; native service's unreported queries go unseen."
     proven_by:
       - tests/agent/test_aggregates.py::test_no_answer_or_difference_isolates_a_small_group
       - tests/access/test_compile.py::test_comparing_pay_periods_gives_away_no_one_in_the_sample

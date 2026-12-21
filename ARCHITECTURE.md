@@ -55,7 +55,7 @@ The same dbt project targets BigQuery in the lab's own environment (`models/prof
 ## Access
 
 Personas (`access/personas.yaml`) are the people and agents who use the data, from entity accountants to an auditor.
-Grants give each persona products, entities and purposes; policy tags guard personal columns, which masked readers read from a masked copy; aggregate grants allow only groups above a minimum size, one headcount per pay-period series.
+Grants give each persona products, entities and purposes; policy tags guard personal columns, which masked readers read from a masked copy; aggregate grants allow groups above a minimum size, one headcount per pay-period series.
 On DuckDB, `access/compile.py` builds a database file per persona holding only what it may read; tests act as each persona against it.
 On BigQuery the same catalogues generate service accounts, row access policies, policy tags and views, declared in `platform/gcp/`.
 `access/visibility.yaml` states what each persona must and must not see; tests check both engines against it.

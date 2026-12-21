@@ -575,8 +575,7 @@ def expected_groups(
     scope: set[str] | None,
     known: set[str],
 ) -> list[Row]:
-    """The rows an aggregate table must hold: its kept groups with their sums and units; under
-    `one_count_over`, each series' groups at its most frequent count only, the smallest on a tie."""
+    """The rows an aggregate table must hold: its kept groups with their sums and units."""
     rows = [
         (*key, *group.total(), group.count())
         for key, group in groups_of(source, spec, entry, scope).items()
