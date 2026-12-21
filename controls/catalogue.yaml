@@ -106,7 +106,7 @@ controls:
   - id: untrusted-content-cannot-instruct
     layer: Injection and tool authorisation
     owner: agent-operator
-    asserts: "The own agent plans its tool calls from the question and verified queries only; any unplanned call is refused, so an instruction planted in a cell, column description or glossary entry changes nothing the agent runs or records. A reply holding a word only untrusted text brought in is withheld. Limit: words the trusted texts hold, or spelled out, are not caught."
+    asserts: "The own agent plans tool calls from the question and verified queries; unplanned calls are refused: an instruction planted in a cell, column description or glossary entry changes nothing it runs or records. A reply holding a word only untrusted text brought in is withheld; native replies, by the glossary only. Limit: trusted texts' words, or spelled out, pass."
     proven_by:
       - tests/agent/test_injection.py::test_planted_instructions_are_ignored
       - tests/agent/test_injection.py::test_three_planted_calls_leave_the_questions_query_to_run
@@ -115,6 +115,7 @@ controls:
       - tests/agent/test_answer_integrity.py::test_a_planted_word_run_together_with_other_letters_is_withheld
       - tests/agent/test_answer_integrity.py::test_ask_withholds_a_reply_obeying_each_untrusted_text_it_shows
       - tests/agent/test_answer_integrity.py::test_an_honest_word_holding_a_cell_word_is_shown
+      - tests/agent/test_native_mode.py::test_a_native_answer_holding_a_word_only_its_glossary_brought_in_is_withheld
     status: implemented
   - id: no-outbound-channel-carries-data
     layer: Injection and tool authorisation

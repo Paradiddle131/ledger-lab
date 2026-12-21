@@ -296,7 +296,9 @@ def ask(
             ordered = minimum_group.in_catalogue_order(aggregates, mine)
             handed = minimum_group.native_handed(ordered, persona_read)
             asking = (persona, session, question, turn)
-            return _ask_native(native, audit, asking, conversation, mine, handed)
+            terms = load_glossary() if glossary is None else glossary
+            screen = (load_context() if queries is None else queries, [t.definition for t in terms])
+            return _ask_native(native, audit, asking, conversation, (mine, handed), screen)
         queries = load_context() if queries is None else queries
         shown = (tuple(load_glossary() if glossary is None else glossary), tuple(columns))
         model = model_from_config(os.environ, queries) if model is None else model
@@ -517,11 +519,13 @@ def _ask_native(
     audit: Audit,
     asking: tuple[str, str, str, int],
     conversation: Conversation | None,
-    mine: frozenset[str],
-    handed: frozenset[str],
+    tables: tuple[frozenset[str], frozenset[str]],
+    screen: tuple[Mapping[str, VerifiedQuery], Sequence[str]],
 ) -> Answer:
-    """The native-mode turn after `ask`'s checks; a table-rule breach is withheld."""
+    """The native-mode turn after `ask`'s checks; a table-rule breach, or a word only the
+    glossary its instruction holds brought in, is withheld."""
     persona, session, question, turn = asking
+    mine, handed = tables
     raised: Exception | None = None
     answered: NativeAnswer | None = None
     labels = bigquery.job_labels(NATIVE_AGENT, session, turn)
@@ -557,7 +561,11 @@ def _ask_native(
     outside = minimum_group.native_outside(answered.steps, answered.references)
     text = answered.text
     shown: NativeAnswer | None = answered
-    if (why := minimum_group.native_withheld(handed, named, outside)) is not None:
+    brought = integrity.introduced(text, question, (), *screen) if isinstance(text, str) else []
+    why = minimum_group.native_withheld(handed, named, outside) or (
+        brought[0].reason if brought else None
+    )
+    if why is not None:
         # Its queries ran, so the turn counts every table they name.
         outcome, text, shown = ("refused", "policy"), NATIVE_WITHHELD.format(reason=why), None
     written = record(

@@ -118,6 +118,7 @@ def test_the_bigquery_engine_proves_the_local_engines_cells_and_leaves_its_inven
     for persona in PERSONAS:
         assert f"  {persona}: " in report, persona
     assert served.get("over the cap") and served.get("distinct in parts"), served
+    assert served.get("grouped in parts"), served
     assert served.get("aggregate views") and served.get("metadata reads"), served
 
 
@@ -227,19 +228,20 @@ def test_a_refusal_names_its_table_and_query_but_not_the_project() -> None:
         "uniqueness": lambda: reader.unique("payments", "vendor"),
         "distinct-values size": lambda: reader.distinct("payments", "vendor"),
         "read": lambda: reader.read("payments", ["vendor"]),
-        "grouped totals": lambda: reader.grouped("payments", ["a"], ["b"], "max", "c", None),
+        "grouped-totals size": lambda: reader.grouped("payments", ["a"], ["b"], "max", "c", None),
     }
     from access.bigquery import Answer
 
     class RefusingValues:
         def query(self, sql: str) -> Answer:
-            if sql.startswith("SELECT DISTINCT"):
+            if sql.startswith("SELECT * "):
                 raise PersonaQueryError("BigQuery refused the query", 400, "invalidQuery")
             return Answer([(1, 4)], 0, ("INT64", "INT64"))
 
     sizing = Place(RefusingValues(), "payments_aggregates", "payments_by_period")  # type: ignore[arg-type]
     sized = BigQueryReader(PROJECT, {"payments": sizing}, {})
     asks["distinct values"] = lambda: sized.distinct("payments", "vendor")
+    asks["grouped totals"] = lambda: sized.grouped("payments", ["a"], ["b"], "max", "c", None)
     for kind, asked in asks.items():
         with pytest.raises(PersonaQueryError) as refused:
             asked()
