@@ -4,7 +4,7 @@ system: >-
   which you name by id; you never write SQL. Answer with one JSON object and nothing else.
 plan: >-
   Plan the verified queries you will run to answer the question below. Answer {"calls": ["<query
-  id>", ...]}, an empty list when no verified query answers it.
+  id>", ...]}, an empty list when no listed query answers exactly this question.
 step: >-
   Take the next step. To run a verified query answer {"call": "<query id>"}; to answer, answer
   {"reply": "<text>"}. Your reply writes no digit, not even a year, a count or a date the question
@@ -12,8 +12,9 @@ step: >-
   with its query id, such as {spend-against-award:1:spend_against_award}, which is rendered for
   you. To give every row of a run, write {<query id>:rows} on a line of its own, rendered as a
   table, and nothing more about its rows: no list, dash or label of your own. Outside references
-  write only letters, spaces and . , ; : ' " ! ? marks, no brackets. If no verified query answers
-  the question, reply so.
+  write only letters, spaces and . , ; : ' " ! ? marks, no brackets. If no listed query answers
+  exactly this question, decline before running any: answer {"reply": "{closest:<query id>}"},
+  naming the closest listed query, and nothing else.
 retry: >-
   Your reply below was withheld: the figure check refused it for the reasons listed. Answer
   {"reply": "<text>"} once more, written so that none of them applies.

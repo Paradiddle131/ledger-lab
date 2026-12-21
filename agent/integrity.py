@@ -29,7 +29,6 @@ WITHHELD = (
     "No answer is shown: the reply did not give its figures as references to the cells of a"
     " verified query that ran."
 )
-# A lone `{closest:query}`, citing no run, declines and shows that query's verified question.
 DECLINED = "No verified query answers this question exactly. The closest verified question: {}"
 DECLINE = re.compile(r"\{closest:([a-z][a-z0-9-]*)\}")
 # Row numbers count from 1; `rows` is every row.
