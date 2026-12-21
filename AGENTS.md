@@ -2,7 +2,7 @@
 
 A finance data platform on real public books. Read [`README.md`](README.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md) before any change.
 
-Ways of working: [ways](https://github.com/<owner>/<collection>/tree/main/ways) (on cloud, the `ways/` folder of the clone `~/.claude/CLAUDE.md` names); this file wins where more specific.
+Ways of working: [ways](https://github.com/<owner>/<collection>/tree/main/ways) (on cloud, the loadout clone's `ways/`); this file wins where more specific.
 
 ## Guardrails
 The owner decides these; when evidence conflicts with one, post a conflict packet and work on the rest ([ways/guardrails.md](https://github.com/<owner>/<collection>/blob/main/ways/guardrails.md)).
@@ -20,17 +20,18 @@ The owner decides these; when evidence conflicts with one, post a conflict packe
 - Any other choice is yours, reversible or not: put the options and your recommendation on its issue, take it, and state the outcome in the PR body.
 
 ## Docs
-- `ARCHITECTURE.md` is the map: change it only when a component, a data flow or a design rule changes.
-- No history or decision records in files: reasons, dates and measurements go on the issue and in the PR body.
+- `ARCHITECTURE.md` is the map: change it only when a component, data flow or design rule changes.
+- No history or decision records in files: reasons, dates and measurements go on the issue and PR.
 - Point to the file that does or proves something; never restate it.
-- A module docstring says what the module is for and how to use it. A docstring or comment adds only what the code cannot show: a contract, a trap, a reason. `tests/test_code_prose.py` holds their length.
+- A module docstring says what it is for and how to use it; docstrings and comments add only what code cannot show (contract, trap, reason), within `tests/test_code_prose.py`.
 
 ## Work
 - Unattended sessions follow [`docs/agents/autopilot.md`](docs/agents/autopilot.md).
 - Merge only by loadout's `review` skill, else leave the PR open.
 - Roadmap, progress and research live on the tracker as epics and sub-issues.
+- Find code with `spannercg explore "<question>"` before Grep (cloud: loadout's `cloud/codegraph.sh`); `sync` after edits.
 - A new top-level folder ships real content and its `ARCHITECTURE.md` row together.
-- The catalogues are data: change `access/*.yaml` or `controls/catalogue.yaml` with its schema and tests; mark a control implemented in the PR that adds its proving test.
+- The catalogues are data: change `access/*.yaml` or `controls/catalogue.yaml` with its schema and tests; mark a control implemented in the PR adding its proving test.
 
 ## Commands
 - `uv sync`, then `make check`: every fast gate, each also its own target.
