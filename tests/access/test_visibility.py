@@ -124,9 +124,9 @@ class Reader(Protocol):
         `without` columns' values."""
         ...
 
-    def among(self, table: str, column: str, entities: set[str] | None, values: set[Any]) -> int:
-        """How many of `values` the column holds in those rows."""
-        ...
+    def among(
+        self, table: str, column: str, entities: set[str] | None, values: set[Any]
+    ) -> int: ...
 
     def grouped(
         self,
@@ -829,13 +829,10 @@ def secrets(sight: Sight, marks: list[tuple[str, str]], entity: str | None = Non
     found: set[Any] = set()
     for table, column in marks:
         scoped = entity is not None and ENTITY in sight.built[table]
-        kinds = sight.built[table]
         others = [
             other
-            for other, kind in kinds.items()
-            if other not in tagged.get(table, {})
-            and source.is_string(kind)
-            and kind == kinds[column]
+            for other, kind in sight.built[table].items()
+            if other not in tagged.get(table, {}) and source.is_string(kind)
         ]
         found |= source.distinct(table, column, {entity} if entity and scoped else None, others)
     return found - {None}

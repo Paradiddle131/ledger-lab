@@ -169,7 +169,6 @@ class Warehouse:
                 governed = dataset in ("payments", "ledger", "payroll")
                 rows = rows_of(who, dataset, table) if governed else "true"
                 select = f"select * from w.{table} where {rows}"  # noqa: S608
-                # Unmasked: the tagged column served clear; copied: a clear copy in an untagged one.
                 swapped = {"unmasked": "vendor_person_key", "copied": "document_reference"}
                 if (FAULT in swapped, who, dataset, table) == (
                     True,
@@ -329,9 +328,7 @@ def bound(body: dict[str, Any]) -> dict[str, Any]:
     """A job's named parameters as values, as BigQuery binds them."""
     kinds = {"STRING": str, "INT64": int}
     return {
-        p["name"]: [v["value"] for v in p["parameterValue"]["arrayValues"]]
-        if p["parameterType"]["type"] == "ARRAY"
-        else kinds[p["parameterType"]["type"]](p["parameterValue"]["value"])
+        p["name"]: kinds[p["parameterType"]["type"]](p["parameterValue"]["value"])
         for p in body.get("queryParameters", [])
     }
 

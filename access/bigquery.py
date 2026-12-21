@@ -133,15 +133,6 @@ class Answer:
 def query_parameters(parameters: Mapping[str, Any]) -> list[dict[str, Any]]:
     given = []
     for name, value in parameters.items():
-        if isinstance(value, (list, tuple)) and all(isinstance(v, str) for v in value):
-            given.append(
-                {
-                    "name": name,
-                    "parameterType": {"type": "ARRAY", "arrayType": {"type": "STRING"}},
-                    "parameterValue": {"arrayValues": [{"value": v} for v in value]},
-                }
-            )
-            continue
         if isinstance(value, str):
             kind = "STRING"
         elif isinstance(value, int) and not isinstance(value, bool):
