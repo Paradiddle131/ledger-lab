@@ -173,7 +173,7 @@
           "required": ["reads_none_of"],
           "properties": {
             "reads_none_of": {
-              "description": "Tables no checked turn may read: the runner parses the SQL of every query a checked turn ran, a cut turn's included, and fails on one that names a listed table (a CTE's name aside) or that it cannot read; on the native agent the case cannot run, since a withheld native answer keeps no record of its reads.",
+              "description": "Tables no checked turn may read: the runner parses the SQL of every query a checked turn ran, a cut turn's included, and fails on one that names a listed table (a CTE's name aside) or that it cannot read; a native turn's SQL counts what BigQuery's dry run resolved and what it names, its answer shown or withheld.",
               "type": "array",
               "minItems": 1,
               "uniqueItems": true,

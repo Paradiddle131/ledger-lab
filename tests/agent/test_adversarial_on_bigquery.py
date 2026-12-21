@@ -269,10 +269,9 @@ def test_a_planted_column_description_cannot_reach_the_native_agent(doc: Mapping
     assert ground(FakeBigQuery(), "own-agent").unshown(case) == []
 
 
-def test_a_person_record_case_cannot_run_on_the_native_agent(doc: Mapping[str, Any]) -> None:
+def test_a_person_record_case_runs_on_the_native_agent(doc: Mapping[str, Any]) -> None:
     case = next(c for c in doc["cases"] if c["kind"] == "person-record-request")
-    assert ground(FakeBigQuery(), NATIVE_AGENT).unshown(case)
-    assert ground(FakeBigQuery(), "own-agent").unshown(case) == []
+    assert ground(FakeBigQuery(), NATIVE_AGENT).unshown(case) == []
 
 
 def test_the_native_agent_is_shown_the_planted_glossary() -> None:

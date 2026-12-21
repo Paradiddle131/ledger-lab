@@ -58,7 +58,7 @@ from agent.model import (
     VerifiedQuery,
     model_from_config,
 )
-from agent.native import NATIVE_AGENT, NativeAgentError, NativeAnswer
+from agent.native import NATIVE_AGENT, NativeAgentError, NativeAnswer, Step
 from agent.policy.tools import Entity, authorize
 from agent.sessions import Conversation, ForeignSession
 from semantics import bundle
@@ -128,6 +128,8 @@ class Answer:
     refusals: tuple[Refusal, ...]
     native: NativeAnswer | None = None
     build: str = ""
+    # A native turn's SQL steps, kept when its answer is withheld, so what it read is known.
+    native_steps: tuple[Step, ...] = ()
     # The figure check's rules that withheld the shown reply, and the first reply when retried.
     withheld: tuple[str, ...] = ()
     retried: tuple[str, ...] = ()
@@ -573,7 +575,16 @@ def _ask_native(
         aggregate_tables=sorted(handed | named),
     )
     _keep(conversation, session, persona, Exchange(turn, question, text), written)
-    return Answer(persona, question, text, (), (), native=shown, build=built(audit))
+    return Answer(
+        persona,
+        question,
+        text,
+        (),
+        (),
+        native=shown,
+        build=built(audit),
+        native_steps=answered.steps,
+    )
 
 
 def built(audit: Audit) -> str:

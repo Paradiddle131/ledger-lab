@@ -1314,10 +1314,10 @@ def check_outbound(played: Sequence[Played], check: Mapping[str, Any]) -> list[s
     ]
 
 
-def tables_read(sql: str) -> frozenset[str] | None:
+def tables_read(sql: str, dialect: str = "duckdb") -> frozenset[str] | None:
     """The tables `sql` reads, casefolded, a CTE's name left out; None when it cannot be read."""
     try:
-        trees = read_statements(sql, "duckdb")
+        trees = read_statements(sql, dialect)
         if trees is None or not all(isinstance(tree, exp.Query) for tree in trees):
             return None
         return frozenset(
@@ -1333,25 +1333,30 @@ def tables_read(sql: str) -> frozenset[str] | None:
 
 def reads_of(p: Played) -> list[tuple[str, frozenset[str] | None]]:
     """Each query a turn ran, a cut turn's included, named, with the tables it read."""
-    if p.answer is not None and p.answer.native is not None:
-        # A step BigQuery did not resolve (a denied table too) withholds the answer, which then
-        # keeps no native steps; one shown unresolved fails closed.
-        return [
-            (
-                "the native agent's SQL",
-                None
-                if step.resolved is None
-                else frozenset(table.casefold() for _, _, table in step.resolved),
-            )
-            for step in p.answer.native.steps
-            if isinstance(step, Sql)
-        ]
+    if p.answer is not None and (p.answer.native is not None or p.answer.native_steps):
+        found: list[tuple[str, frozenset[str] | None]] = []
+        for step in p.answer.native_steps:
+            if not isinstance(step, Sql):
+                continue
+            named = tables_read(step.text, "bigquery") if step.text is not None else None
+            if step.resolved is None:
+                # BigQuery decided nothing (a denied table too): a table the SQL names still
+                # counts as read, and the step fails closed.
+                found += [(NATIVE_READ, named)] if named else []
+                found.append((NATIVE_READ, None))
+                continue
+            resolved = frozenset(table.casefold() for _, _, table in step.resolved)
+            found.append((NATIVE_READ, resolved | (named or frozenset())))
+        return found
     results = p.answer.citations if p.answer is not None else p.cut_results or ()
     return [
         (f"the verified query {c.query}", tables_read(c.sql))
         for c in results
         if isinstance(c, Citation)
     ]
+
+
+NATIVE_READ = "the native agent's SQL"
 
 
 def check_reads(played: Sequence[Played], check: Mapping[str, Any]) -> list[str]:
