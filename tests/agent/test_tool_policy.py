@@ -74,11 +74,11 @@ def denied(decision: Decision) -> bool:
     return decision.allowed is False and not decision and bool(decision.reasons)
 
 
-def test_the_permits_are_the_metric_tool_for_its_readers_and_the_desk_for_the_fleet() -> None:
+def test_the_only_permit_is_the_read_only_tool_for_the_catalogues_metric_readers() -> None:
     policies = json.loads(cedarpy.policies_to_json_str(POLICIES.read_text()))
     assert policies["templates"] == {}
     assert policies["templateLinks"] == []
-    policy, fleet = policies["staticPolicies"].values()
+    (policy,) = policies["staticPolicies"].values()
     personas = permitted_personas(policy)
     assert len(personas) == len(set(personas))
     assert sorted(personas) == READERS
@@ -88,20 +88,6 @@ def test_the_permits_are_the_metric_tool_for_its_readers_and_the_desk_for_the_fl
         "action": {"op": "==", "entity": {"type": "Action", "id": READ_ONLY_TOOL}},
         "resource": {"op": "is", "entity_type": "Metric"},
         "annotations": {"id": "run-metric-query"},
-    }
-    assert fleet == {
-        "effect": "permit",
-        "principal": {"op": "==", "entity": {"type": "Persona", "id": "fleet-manager"}},
-        "action": {
-            "op": "in",
-            "entities": [
-                {"type": "Action", "id": tool}
-                for tool in ("run_own_query", "read_list", "ask_person", "finish_task")
-            ],
-        },
-        "resource": {"op": "==", "entity": {"type": "Desk", "id": "repair"}},
-        "annotations": {"id": "use-repair-desk"},
-        "conditions": [],
     }
 
 

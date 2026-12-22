@@ -11,9 +11,6 @@ entity Metric;
 // One entity's ledger, by the entity's id in access/personas.yaml.
 entity Ledger;
 
-// The repair desk, whose tools read, ask and draft.
-entity Desk;
-
 // Read-only: run a governed metric's query.
 action run_metric_query appliesTo {
   principal: [Persona],
@@ -26,14 +23,5 @@ action run_metric_query appliesTo {
 action propose_entry appliesTo {
   principal: [Persona],
   resource: [Ledger],
-  context: { session: String },
-};
-
-// Read-only: run one SELECT the desk's agent wrote, as the asking persona.
-// Read-only: read the fleet's cars or parts, as the asking persona.
-// Put one question back to the person. Hand in one plan for a named human to sign.
-action run_own_query, read_list, ask_person, finish_task appliesTo {
-  principal: [Persona],
-  resource: [Desk],
   context: { session: String },
 };

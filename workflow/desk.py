@@ -1,8 +1,8 @@
 """The repair desk's agent: a request about the fleet in, one question back or one plan out.
 
-It runs on ADK in this process, reads as the asking persona, writes its own SELECTs and changes
-nothing. `Desk.ask` starts a session or answers its open question; the session database keeps a
-stopped request, so any process can take it up. `python -m workflow.desk purge` ends old ones."""
+It runs on ADK, reads as the asking persona, writes its own SELECTs and changes nothing.
+`Desk.ask` starts a session or answers its open question, from any process.
+`python -m workflow.desk purge` ends old sessions."""
 
 import argparse
 import asyncio
@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any, Literal
 
 import anthropic
@@ -44,13 +45,17 @@ from agent.hosted import ModelUnavailable
 from agent.integrity import addresses
 from agent.limits import TURN_CAP, Limits, load_limits, turns_today
 from agent.model import MODEL_VARIABLE, Citation, ModelNotConfigured, VerifiedQuery, current
-from agent.policy.tools import Entity, authorize
+from agent.policy.tools import Entity, ToolPolicy
 from agent.sessions import RETENTION, ForeignSession
 from workflow.repair_plan import DealerRecall, Plan, Recall, proposal
 
 NAME = "repair_desk"
 AGENT = "repair-desk"
 DESK = Entity("Desk", "repair")
+HERE = Path(__file__)
+authorize = ToolPolicy.from_files(
+    HERE.with_suffix(".cedar"), HERE.with_suffix(".cedarschema")
+).authorize
 # libpq's environment variables name the database, as they do for the agent's sessions.
 DATABASE = "postgresql+psycopg://"
 ROWS, CHARACTERS = 60, 16_000
