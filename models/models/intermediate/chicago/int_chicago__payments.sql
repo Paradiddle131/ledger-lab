@@ -31,7 +31,8 @@ series as (
         *,
         coalesce(contract_number, 'DV') <> 'DV'
         and count(*) over (partition by contract_number, vendor_name) > 1
-        and bool_and(twinned) over (partition by contract_number, vendor_name) as all_twinned
+        and not {{ dbt.bool_or('not twinned') }} over (partition by contract_number, vendor_name)
+            as all_twinned
     from twins
 ),
 
