@@ -78,6 +78,14 @@ def test_neither_persona_changes_or_messages_anything_directly(erp: odoo.Odoo, l
 
 
 @pytest.mark.stack
+def test_the_approver_reaches_no_order_it_made(erp: odoo.Odoo, approver: odoo.Odoo) -> None:
+    step = {"key": uuid.uuid4().hex, "part": identities.action(erp, "part_starter_motor")}
+    order = fleet.run(approver, erp, "order_part", step | {"quantity": 1})
+    with pytest.raises(RuntimeError, match="not allowed to access"):
+        approver.execute("purchase.order", "read", [order], ["access_token"])
+
+
+@pytest.mark.stack
 @pytest.mark.parametrize("login", ["fleet-manager", "fleet-approver"])
 def test_neither_persona_writes_to_a_driver_even_on_a_record_it_follows(
     erp: odoo.Odoo, approver: odoo.Odoo, login: str
@@ -88,10 +96,10 @@ def test_neither_persona_writes_to_a_driver_even_on_a_record_it_follows(
     key, driver = uuid.uuid4().hex, identities.action(erp, "driver_mark")
     words = {"body": "x", "subject": key, "partner_ids": [driver], "email_from": "x@example.com"}
     for model, record in ((fleet.VEHICLES, car(erp)), (fleet.SERVICES, booked)):
-        user.execute(model, "message_subscribe", [record], [me["partner_id"][0]])
+        erp.execute(model, "message_subscribe", [record], [me["partner_id"][0]])
         for method in ("message_post", "message_notify"):
-            with pytest.raises(RuntimeError):
-                user.execute(model, method, [record], **words, email_layout_xmlid="x.y")
+            with pytest.raises(RuntimeError, match="not allowed to"):
+                user.execute(model, method, [record], **words, record_alias_domain_id=False)
     bare = {"subject": key, "body": "x", "author_id": me["partner_id"][0]}
     with pytest.raises(RuntimeError):
         user.execute("mail.message", "create", bare | {"message_type": "notification"})

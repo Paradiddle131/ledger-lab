@@ -1,8 +1,8 @@
 """The repair desk's side of the ERP: an invented fleet, who reads it, and what a signed plan may
 do there (book a repair, order a part, tell the driver, undo).
 
-The reader's group may follow a car and change nothing; the approver's also runs the actions,
-each once per `key`. The desk reads `cars` and `parts`."""
+The reader's group changes no record of the fleet; the approver's also runs the actions, each
+once per `key`. The desk reads `cars` and `parts`."""
 
 import re
 from collections.abc import Mapping
@@ -107,18 +107,18 @@ def model(erp: Odoo, name: str) -> int:
 
 def rights(erp: Odoo) -> dict[str, int]:
     """The ERP group each access to the fleet maps to."""
-    # Odoo's internal users change stock and message anyone.
-    portal = [(6, 0, [ref(erp, "base.group_portal")])]
-    read = {"name": "Ledger lab: read the fleet", "implied_ids": portal}
+    # Odoo's internal users change stock. Its portal users change and message what they follow,
+    # so here that group reads currencies only.
+    portal = ref(erp, "base.group_portal")
+    granted = [("group_id", "=", portal), ("model_id.model", "!=", "res.currency")]
+    rows = erp.execute("ir.model.access", "search", granted)
+    erp.execute("ir.model.access", "write", rows, {"active": False})
+    read = {"name": "Ledger lab: read the fleet", "implied_ids": [(6, 0, [portal])]}
     mapped = {"read": ensure(erp, f"{MODULE}.read_fleet", "res.groups", read)}
     for name in READABLE:
         xmlid = f"{MODULE}.read_{name.replace('.', '_')}"
         values = {"name": xmlid, "model_id": model(erp, name), "group_id": mapped["read"]}
         ensure(erp, xmlid, "ir.model.access", values | {"perm_read": True})
-    # Portal users may post on a record they follow; here only `tell_driver` posts.
-    silent = {"name": "Ledger lab: write no message", "model_id": model(erp, "mail.message")}
-    silent |= {"groups": [(6, 0, [mapped["read"]])], "domain_force": "[(0, '=', 1)]"}
-    ensure(erp, f"{MODULE}.write_no_message", "ir.rule", silent | {"perm_read": False})
     post = {"name": "Ledger lab: carry out repairs", "implied_ids": [(4, mapped["read"])]}
     mapped["post"] = ensure(erp, f"{MODULE}.carry_out_repairs", "res.groups", post)
     vehicle = model(erp, VEHICLES)
