@@ -1,8 +1,4 @@
-"""A repair plan: what the desk agent hands in, and the proposal a person signs.
-
-`Plan` is the agent's output. `proposal` adds what code knows: who asked, their words, the day and
-the recalls the plan rests on. A plan names a car by its fleet reference and never names a driver,
-a price or a cost limit: code looks those up."""
+"""A repair plan: `Plan` is what the desk agent hands in, `proposal` what a person signs."""
 
 from collections.abc import Mapping, Sequence
 from datetime import date
@@ -19,15 +15,11 @@ class Step(BaseModel):
 
 
 class DealerRecall(Step):
-    """A free recall repair at the dealer, who sets the day."""
-
     action: Literal["dealer_recall"]
     recall_id: str = Field(pattern=r"^[0-9]{2}[A-Z][0-9]{6}$")
 
 
 class Workshop(Step):
-    """A repair in our own workshop, with the part it fits, if any."""
-
     action: Literal["workshop"]
     date: date
     work: str = Field(min_length=1, max_length=200)
@@ -41,8 +33,6 @@ class OrderPart(Step):
 
 
 class Message(Step):
-    """Words for the car's own driver."""
-
     action: Literal["message"]
     text: str = Field(min_length=1, max_length=1000)
 
@@ -57,7 +47,7 @@ class Plan(BaseModel):
 
 
 class Recall(BaseModel):
-    """A recall the plan books, as `vehicle_recalls` words it, read by code as the asker."""
+    """Its words come from `vehicle_recalls`, read by code."""
 
     model_config = ConfigDict(extra="forbid")
     recall_id: str
@@ -73,7 +63,7 @@ def proposal(
     planned_on: date,
     recalls: Sequence[Recall],
 ) -> dict[str, Any]:
-    """The plan as the workflow takes it; `asked` holds each question put back and its reply."""
+    """`asked` holds each question put back and its reply."""
     return {
         "kind": "repair_plan",
         "requester": dict(requester),
