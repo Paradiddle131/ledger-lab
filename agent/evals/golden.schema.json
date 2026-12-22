@@ -32,6 +32,10 @@
         "may_decline": {
           "description": "A decline is right too: the asking persona's database holds none of the rows the question is about, so the expected result is an empty one.",
           "const": true
+        },
+        "may_skip_null_groups": {
+          "description": "From the native agent, leaving out every group whose figure is null is right too: the question asks only about rows that no such group holds.",
+          "const": true
         }
       }
     },

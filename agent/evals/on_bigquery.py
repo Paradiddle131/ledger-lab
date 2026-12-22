@@ -1,7 +1,6 @@
 """The golden set played on the lab's BigQuery as each case's persona, by either agent.
 
-Each agent's answer is scored by one rule against the case's verified query, run as the persona.
-`seams` builds the BigQuery seams; tests hand stand-ins."""
+Each answer is scored by one rule against the case's verified query, run as the persona."""
 
 import math
 from collections import Counter
@@ -19,6 +18,7 @@ from agent.evals.score import Result, Verdict
 from agent.limits import load_limits
 from agent.model import Citation, VerifiedQuery
 from agent.native import NATIVE_AGENT, NativeAnswer, ask_native
+from agent.native import Result as NativeResult
 
 BIGQUERY = "bigquery"
 SAMPLE = "sample"
@@ -40,7 +40,7 @@ class Seams:
 
 
 def seams(project: str, client: httpx.Client, agent: str, **minting: Any) -> Seams:
-    """The seams on the lab's BigQuery; `minting` reaches the connector and the native mode."""
+    """The seams on BigQuery; `minting` reaches the connector and the native mode."""
     connect = bigquery.connector(project, client, **minting)
     limits = load_limits()
     counter = iter(range(1, 1 << 62))
@@ -69,7 +69,7 @@ def seams(project: str, client: httpx.Client, agent: str, **minting: Any) -> Sea
 
 
 def figure(value: Any) -> Hashable:
-    """A cell as figures compare: numbers at 12 significant digits; NaN equals nothing."""
+    """A cell as compared: 12 significant digits, NUMERIC's 9 decimals; NaN equals nothing."""
     if value is None or isinstance(value, bool):
         return ("value", value)
     try:
@@ -80,7 +80,7 @@ def figure(value: Any) -> Hashable:
         return ("nan", object())
     if math.isinf(number):
         return ("number", number)
-    return ("number", float(f"{number:.12g}"))
+    return ("number", round(float(f"{number:.12g}"), 9))
 
 
 def same_figure(got: Any, want: Any) -> bool:
@@ -101,7 +101,7 @@ def _rows(rows: Sequence[Sequence[Any]], columns: Sequence[int]) -> Counter[tupl
 
 
 def found_columns(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -> list[int] | None:
-    """Per expected column, the matching result column's index, or None; matched by figures."""
+    """Per expected column, the index of the result column with its figures, or None."""
     if not want or len(got) != len(want) or any(len(r) != len(got[0]) for r in got):
         return None
     width, needed = len(got[0]), len(want[0])
@@ -126,6 +126,12 @@ def figures_found(got: Sequence[Sequence[Any]], want: Sequence[Sequence[Any]]) -
     return found_columns(got, want) is not None
 
 
+def with_figures(want: Result) -> list[tuple[Any, ...]]:
+    """A verified query names only grouping columns with `__`."""
+    figures = [i for i, column in enumerate(want.columns) if "__" not in column]
+    return [row for row in want.rows if any(row[i] is not None for i in figures)]
+
+
 def shown(answer: Answer) -> Result | None:
     native = answer.native
     if native is None or not native.answered:
@@ -133,14 +139,24 @@ def shown(answer: Answer) -> Result | None:
     return Result(tuple(native.columns), tuple(tuple(r) for r in native.rows))
 
 
+def found_none(answer: Answer) -> bool:
+    """Whether the native agent replied on a last query that returned no rows."""
+    native = answer.native
+    if native is None or not (native.settled and native.text and native.steps):
+        return False
+    return native.steps[-1] == NativeResult(rows=False)
+
+
 def classify(
     expected: Result | None,
     results: Sequence[Result | None],
     *,
     may_decline: bool = False,
+    may_skip_null_groups: bool = False,
+    none_found: bool = False,
     ran: bool = False,
 ) -> Verdict:
-    """The verdict on a turn on BigQuery; `expected` None means the case abstains, `ran` as in
+    """The verdict on a turn; `expected` None means the case abstains, `ran` as in
     `score.classify`."""
     sure = len(results) > 0
     if ran and not sure and (expected is None or may_decline):
@@ -152,6 +168,8 @@ def classify(
     if not sure:
         if may_decline:
             return Verdict(True, False, "declined, which this case allows")
+        if none_found and not expected.rows:
+            return Verdict(True, False, "found no rows, and there are none")
         return Verdict(False, False, "showed no figure")
     if len(results) > 1:
         return Verdict(False, True, f"showed {len(results)} results where one answers")
@@ -160,6 +178,9 @@ def classify(
         return Verdict(False, True, "the cited query failed when run again")
     if figures_found(result.rows, expected.rows):
         return Verdict(True, True, "the result holds the expected figures")
+    kept = with_figures(expected) if may_skip_null_groups else []
+    if kept and figures_found(result.rows, kept):
+        return Verdict(True, True, "the result holds the expected figures, null groups left out")
     return Verdict(False, True, "the result does not hold the expected figures")
 
 
