@@ -1,18 +1,14 @@
-# Runs on every budget notification (an Eventarc Pub/Sub event). Below the kill threshold it only
-# returns; above it, it unlinks billing from the project it runs in.
+# Runs on every budget notification (an Eventarc Pub/Sub event), about 60 a day. Below the kill
+# threshold it ends in one step: Workflows' 5,000 free internal steps a month are the billing
+# account's, shared by its projects. Above it, it unlinks billing from the project it runs in.
 main:
   params: [event]
   steps:
-    - read:
-        assign:
-          - notification: ${json.decode(base64.decode(event.data.message.data))}
-          - cost: ${double(notification.costAmount)}
-          - threshold: ${double(sys.get_env("KILL_THRESHOLD"))}
     - decide:
         switch:
-          - condition: ${cost > threshold}
+          - condition: ${double(json.decode(base64.decode(event.data.message.data)).costAmount) > double(sys.get_env("KILL_THRESHOLD"))}
             next: unlink
-        next: keep
+        next: end
     # Workflows has no Cloud Billing connector: call the API directly as the workflow's identity.
     - unlink:
         call: http.put
@@ -22,8 +18,5 @@ main:
             type: OAuth2
           body:
             billingAccountName: ""
-        next: unlinked
-    - keep:
-        return: ${"billing kept; month-to-date cost " + string(cost)}
     - unlinked:
         return: "billing unlinked: the month-to-date cost passed the kill threshold"
