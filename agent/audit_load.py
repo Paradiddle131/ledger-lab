@@ -227,7 +227,7 @@ class BigQuery:
 
 def load(folders: Sequence[Path], warehouse: Any, new: bool = False) -> dict[str, int]:
     """Append the folders' rows the tables lack; the count added per table.
-    A `new` run skips the query a spent cap refuses."""
+    `new` skips the lookup a spent cap refuses."""
     runs = sorted({f.name for f in folders})
     built = {
         RECORDS: [r for f in folders for r in record_rows(f)],
