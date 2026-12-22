@@ -132,6 +132,42 @@ purposes:
         - appropriation_code
         - appropriation_name
         - appropriated
+  - id: safety-review
+    for: Reading complaints about a vehicle and its parts against the recalls that followed.
+    personas: [safety-analyst]
+    tables:
+      vehicle_complaints:
+        - complaint_id
+        - received_on
+        - incident_on
+        - make
+        - model
+        - model_year
+        - crash
+        - fire
+        - injuries
+        - deaths
+        - narrative
+      complaint_parts:
+        - complaint_part_key
+        - complaint_id
+        - part_group
+      vehicle_recalls:
+        - recall_id
+        - received_on
+        - manufacturer
+        - units_affected
+        - do_not_drive
+        - defect
+        - consequence
+        - remedy
+        - complaints_before
+      recalled_vehicles:
+        - recall_id
+        - make
+        - model
+        - model_year
+        - part_group
   - id: audit
     for: Reading every record as it is, changing nothing.
     personas: [auditor]

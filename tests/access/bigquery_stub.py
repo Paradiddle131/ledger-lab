@@ -68,6 +68,12 @@ BASE = {
     "ledger": ["ledger"],
     "payroll": ["payroll", "payroll_masked", "appropriations", "pay_against_appropriations"],
     "group_totals": ["group_totals", "group_totals_left_out"],
+    "vehicle_safety": [
+        "vehicle_complaints",
+        "complaint_parts",
+        "vehicle_recalls",
+        "recalled_vehicles",
+    ],
 }
 
 

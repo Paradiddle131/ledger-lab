@@ -1058,6 +1058,8 @@ LANDED_SOURCES = (
     "nl-government-budget",
     "payroll-chicago",
     "appropriations-chicago",
+    "nhtsa-complaints",
+    "nhtsa-recalls",
 )
 
 

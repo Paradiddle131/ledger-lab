@@ -430,6 +430,7 @@ def test_a_purposes_views_read_its_tables_products_and_never_the_marts() -> None
         ("audit", "group_totals"),
         ("audit", "ledger"),
         ("payroll_review", "payroll"),
+        ("safety_review", "vehicle_safety"),
     }
 
 
@@ -460,7 +461,13 @@ def test_no_persona_reads_a_product_with_tables_but_through_its_purposes() -> No
     assert not {d for _, d, _ in expected_dataset_grants()} & {
         dataset_id(p) for p in purpose_products()
     }
-    assert purpose_products() == {"payments", "ledger", "payroll", "group-totals"}
+    assert purpose_products() == {
+        "payments",
+        "ledger",
+        "payroll",
+        "group-totals",
+        "vehicle-safety",
+    }
 
 
 def test_grants_land_on_the_resource_their_map_names() -> None:
@@ -801,6 +808,7 @@ def test_tofu_generates_the_aggregate_reads_their_sources_and_the_built_datasets
     assert len(grants) == len(expected_aggregate_grants())
     assert tofu_eval("local.aggregate_sources") == {
         "payments_aggregates": "intermediate",
+        "payroll_aggregates": "intermediate",
         "group_totals_aggregates": "group_totals",
     }
     assert set(tofu_eval("keys(local.datasets)")) == expected_datasets()

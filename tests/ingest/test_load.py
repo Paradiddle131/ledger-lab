@@ -288,6 +288,8 @@ def test_the_landed_names_are_the_files_the_landing_steps_and_the_erp_extract_wr
         "erp-journal-lines",
         "gleif-legal-entities",
         "nl-government-budget",
+        "nhtsa-complaints",
+        "nhtsa-recalls",
         "payroll-chicago",
         "sec-annual-filings",
         "sec-revenue-frames",

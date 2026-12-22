@@ -226,7 +226,7 @@ def run_over_stubs(tmp_path: Path, modes: dict[str, str]) -> tuple[int, str]:
 
 def test_a_failing_persona_query_names_the_persona_alone(tmp_path: Path) -> None:
     _, report = run_over_stubs(tmp_path, {p: mode for p, (mode, _) in FAILURES.items()})
-    assert "8 failed, 2 passed" in report, report[-2000:]
+    assert "8 failed, 3 passed" in report, report[-2000:]
     for persona, (_, words) in FAILURES.items():
         assert f"{persona}: {words}" in report, persona
 
@@ -245,7 +245,7 @@ def test_a_passing_persona_query_through_httpcore_logs_nothing_of_the_exchange(
 ) -> None:
     code, report = run_over_stubs(tmp_path, {})
     assert code == pytest.ExitCode.OK, report[-2000:]
-    assert "10 passed" in report, report[-2000:]
+    assert "11 passed" in report, report[-2000:]
     assert "httpcore" not in report, report[-2000:]
 
 

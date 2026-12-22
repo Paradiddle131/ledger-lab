@@ -137,7 +137,7 @@ def test_a_persona_reading_no_tagged_product_by_rows_reads_no_tag(
     columns: dict[str, Any], access: dict[str, Any]
 ) -> None:
     others = {p["id"] for p in access["personas"]} - tagged_readers(access, columns)
-    assert others == {"metric-owner", "agent-operator", "proposer"}
+    assert others == {"metric-owner", "agent-operator", "proposer", "safety-analyst"}
     for tag in columns["tags"]:
         assert others.isdisjoint(tag["clear"] + tag["masked"]), tag["id"]
 

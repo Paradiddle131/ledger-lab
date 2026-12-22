@@ -234,7 +234,7 @@ def test_a_relation_on_one_side_only_differs(
 def test_a_relation_in_a_routed_dataset_is_compared_there(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert bigquery_parity.DATASETS == ("intermediate", "group_totals")
+    assert bigquery_parity.DATASETS == ("intermediate", "group_totals", "vehicle_safety")
     columns = [Column("k", "STRING"), Column("amt", "NUMERIC")]
     remote = {"group_totals.r": (columns, remote_digest(ROWS, "k, amt"))}
     status, stub = run(tmp_path, monkeypatch, LOCAL, remote)

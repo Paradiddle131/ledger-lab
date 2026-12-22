@@ -85,6 +85,12 @@ FIXTURES: dict[str, Callable[[Path], Path]] = {
     "sec-revenue-frames": lambda d: from_sample(
         SEEDS / "staging/sec/sec_revenue_frames_sample.csv", d / "sec-revenue-frames"
     ),
+    "nhtsa-complaints": lambda d: from_sample(
+        SEEDS / "staging/nhtsa/nhtsa_complaints_sample.csv", d / "nhtsa-complaints"
+    ),
+    "nhtsa-recalls": lambda d: from_sample(
+        SEEDS / "staging/nhtsa/nhtsa_recalls_sample.csv", d / "nhtsa-recalls"
+    ),
     "payroll-chicago": lambda d: from_sample(
         SEEDS / "staging/payroll/chicago_payroll_sample.csv", d / "payroll-chicago"
     ),
@@ -101,6 +107,18 @@ FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
         "cents": 10977763,
         "negative_amounts": 1,
         "periods": 2,
+    },
+    "nhtsa-complaints": {
+        "rows": 18,
+        "complaints": 14,
+        "vehicle_complaints": 13,
+        "without_incident_day": 1,
+    },
+    "nhtsa-recalls": {
+        "rows": 8,
+        "recalls": 6,
+        "vehicle_recalls": 5,
+        "without_model_year": 1,
     },
     "chicago-contracts": {
         "rows": 84,
@@ -268,6 +286,8 @@ RULES = {
     "ecb-rates": 20,
     "gleif-legal-entities": 70,
     "nl-government-budget": 37,
+    "nhtsa-complaints": 35,
+    "nhtsa-recalls": 33,
     "sec-annual-filings": 47,
     "sec-revenue-frames": 25,
     "uk-transport-spend": 44,
@@ -376,6 +396,44 @@ PLANTS: list[tuple[str, str, list[str], str]] = [
         "mess",
         [on_first("employee_dataset_id = 'INVENTED000001'")],
         "expect_column_values_to_match_regex on employee_dataset_id",
+    ),
+    ("nhtsa-complaints", "schema", EXTRA_COLUMN, "expect_table_columns_to_match_ordered_list"),
+    (
+        "nhtsa-complaints",
+        "null-key",
+        [on_first("odino = null")],
+        "expect_column_values_to_not_be_null on odino",
+    ),
+    (
+        "nhtsa-complaints",
+        "out-of-range",
+        [on_first("yeartxt = '2099'")],
+        "expect_column_values_to_be_between on model_year",
+    ),
+    (
+        "nhtsa-complaints",
+        "mess",
+        [on_first("cdescr = 'Invented: call (555) 010-0199 about it.'")],
+        "expect_column_values_to_be_in_set on is_contact_kept",
+    ),
+    ("nhtsa-recalls", "schema", EXTRA_COLUMN, "expect_table_columns_to_match_ordered_list"),
+    (
+        "nhtsa-recalls",
+        "null-key",
+        [on_first("campno = null")],
+        "expect_column_values_to_not_be_null on campno",
+    ),
+    (
+        "nhtsa-recalls",
+        "out-of-range",
+        [on_first("rcdate = '20090101'")],
+        "expect_column_values_to_be_between on received_on",
+    ),
+    (
+        "nhtsa-recalls",
+        "mess",
+        [on_first("yeartxt = '9999'")],
+        "expect_column_sum_to_be_between on is_model_year_missing",
     ),
     ("chicago-contracts", "schema", EXTRA_COLUMN, "expect_table_columns_to_match_ordered_list"),
     (
@@ -583,6 +641,16 @@ IMPOSSIBLE_DAYS: list[tuple[str, str, str]] = [
         "check_date = '02/30/2020'",
         "expect_column_sum_to_be_between on is_itemised_without_day",
     ),
+    (
+        "nhtsa-complaints",
+        "ldate = '20250230'",
+        "expect_column_values_to_not_be_null on received_on",
+    ),
+    (
+        "nhtsa-recalls",
+        "rcdate = '20250230'",
+        "expect_column_values_to_not_be_null on received_on",
+    ),
     ("ecb-rates", "date = '2024-02-30'", "expect_column_values_to_not_be_null on day_number"),
     (
         "gleif-legal-entities",
@@ -640,6 +708,31 @@ def test_each_suite_fails_on_its_fixture_with_one_planted_break(
     altered = plant(fixture(source, tmp_path), kind, statements)
     broken = failed(quality.check(source, altered, FIXTURE_COUNTS[source]))
     assert any(line.startswith(f"FAIL {rule}:") for line in broken), broken
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        "said555-010-0199 is it",
+        "(202)555-0123",
+        "jane@example.com",
+        "VIN1ABCD23E4FG567890",
+        "1ABCD23E4FG 567890",
+        "1abcd23e4fg567890",
+        "1ABCD23E4FG567890INC",
+        "VIN: 1ABCD23E4FG56789O",
+        "VIN #: ABCDE1FG2H3456789",
+    ],
+)
+def test_a_contact_or_vehicle_number_left_in_a_complaint_fails_its_suite(
+    kept: str, tmp_path: Path
+) -> None:
+    source = "nhtsa-complaints"
+    altered = plant(fixture(source, tmp_path), "mess", [on_first(f"cdescr = 'It is {kept}.'")])
+    broken = failed(quality.check(source, altered, FIXTURE_COUNTS[source]))
+    assert [line.partition(":")[0] for line in broken] == [
+        "FAIL expect_column_values_to_be_in_set on is_contact_kept"
+    ]
 
 
 def test_a_file_missing_a_column_the_suite_reads_fails_as_a_schema_break(tmp_path: Path) -> None:
@@ -901,6 +994,30 @@ def appropriations_counts(path: Path) -> dict[str, Any]:
     return dict(zip(("rows", "dollars", "negative_lines"), counted, strict=True))
 
 
+def complaints_counts(path: Path) -> dict[str, Any]:
+    with duckdb.connect() as con:
+        [counted] = con.execute(
+            "select count(*), count(distinct odino),"
+            " count(distinct odino) filter (where prod_type = 'V'),"
+            " count(*) filter (where faildate = '19691231') from read_parquet(?)",
+            [str(path)],
+        ).fetchall()
+    keys = ("rows", "complaints", "vehicle_complaints", "without_incident_day")
+    return dict(zip(keys, counted, strict=True))
+
+
+def recalls_counts(path: Path) -> dict[str, Any]:
+    with duckdb.connect() as con:
+        [counted] = con.execute(
+            "select count(*), count(distinct campno),"
+            " count(distinct campno) filter (where rcltypecd = 'V'),"
+            " count(*) filter (where yeartxt = '9999') from read_parquet(?)",
+            [str(path)],
+        ).fetchall()
+    keys = ("rows", "recalls", "vehicle_recalls", "without_model_year")
+    return dict(zip(keys, counted, strict=True))
+
+
 COUNTED: dict[str, Callable[[Path], dict[str, Any]]] = {
     "appropriations-chicago": appropriations_counts,
     "chicago-contracts": contracts_counts,
@@ -908,6 +1025,8 @@ COUNTED: dict[str, Callable[[Path], dict[str, Any]]] = {
     "ecb-rates": ecb_counts,
     "gleif-legal-entities": register_counts,
     "nl-government-budget": budget_counts,
+    "nhtsa-complaints": complaints_counts,
+    "nhtsa-recalls": recalls_counts,
     "payroll-chicago": payroll_counts,
     "sec-annual-filings": filings_counts,
     "sec-revenue-frames": frames_counts,

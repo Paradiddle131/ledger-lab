@@ -346,12 +346,14 @@ class BigQueryEngine:
                     if product["scope"] == "entity":
                         place = Place(self._session(PUBLISHER), MARTS, table)
                     else:
-                        (dataset,) = [
-                            v.dataset
+                        readers = {
+                            p: v.dataset
                             for v in self.purpose_views
-                            if v.name == table and reference in self._purpose_personas(v)
-                        ]
-                        place = Place(self._session(reference), dataset, table)
+                            if v.name == table
+                            for p in self._purpose_personas(v)
+                        }
+                        reader = reference if reference in readers else min(readers)
+                        place = Place(self._session(reader), readers[reader], table)
                     _, columns, _ = asked(
                         f"{place.dataset}.{place.table}, its metadata read",
                         partial(place.session.table, place.dataset, place.table),

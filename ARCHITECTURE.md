@@ -11,9 +11,9 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
                                                  access/ decides who sees which rows and columns
 ```
 
-1. **Ingest.** `ingest/fetch.py` downloads each `ingest/sources.yaml` source, checks its pinned SHA-256, runs its step (reshape, hash people's names) and lands a file.
+1. **Ingest.** `ingest/fetch.py` downloads each `ingest/sources.yaml` source, checks its pinned SHA-256, runs its step (reshape, hash people's names, remove personal data from free text) and lands a file.
 2. **Load.** `ingest/load.py` loads the landing bucket's files into BigQuery's `landed` dataset.
-3. **Model.** dbt in `models/` builds staging, intermediate, reference and mart layers. Marts are data products: `payments`, `payroll`, `ledger`, `group_totals`, `budget_against_outturn`.
+3. **Model.** dbt in `models/` builds staging, intermediate, reference and mart layers. Marts are data products: `payments`, `payroll`, `ledger`, `group_totals`, `budget_against_outturn`, `vehicle_safety`.
 4. **Govern.** `semantics/` defines finance metrics (MetricFlow), glossary and verified queries. `access/` compiles who may read what.
 5. **Answer.** `agent/` takes a persona's question, runs governed metric queries as that persona, and cites every figure it answers with.
 
@@ -30,6 +30,7 @@ Three public bodies, three currencies and fiscal calendars:
 | Dutch central government | budget against outturn | EUR |
 
 Reference data: ECB euro rates, the GLEIF register (organisations versus people), SEC financial statements.
+Vehicle safety, outside the entities: complaints and recalls from the US road safety agency (NHTSA).
 
 ## Components
 

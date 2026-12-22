@@ -111,7 +111,7 @@ def test_the_bigquery_engine_proves_the_local_engines_cells_and_leaves_its_inven
     assert code == pytest.ExitCode.OK, report[-3000:]
     assert "3 passed" in report, report[-3000:]
     assert "1 declined turns since " in report, report[-3000:]
-    assert "refused for 9 personas: " in report, report[-3000:]
+    assert "refused for 10 personas: " in report, report[-3000:]
     proven = sum(n for t in sample_tally.values() for k, n in t.items() if "invented" not in k)
     left = sum(n for t in sample_tally.values() for k, n in t.items() if "invented" in k)
     assert f"{proven} cells proven on BigQuery, {left} left to the local engine:" in report
@@ -177,8 +177,8 @@ def test_the_live_tally_is_the_landed_builds_with_the_invented_cells_left() -> N
     counted = Counter[str]()
     for kinds in proven.values():
         counted.update(kinds)
-    assert sum(n for k, n in counted.items() if k.endswith("left to the local engine")) == 89
-    assert sum(n for k, n in counted.items() if not k.endswith("left to the local engine")) == 76
+    assert sum(n for k, n in counted.items() if k.endswith("left to the local engine")) == 97
+    assert sum(n for k, n in counted.items() if not k.endswith("left to the local engine")) == 95
 
 
 def test_the_masking_sql_is_the_python_rules() -> None:

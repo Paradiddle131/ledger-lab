@@ -1,0 +1,48 @@
+models:
+  - name: stg_nhtsa__complaints
+    description: >
+      Complaints drivers sent the US road safety agency (NHTSA), typed: one row per complaint and
+      component, so counting rows counts a complaint once per component.
+  - name: stg_nhtsa__recalls
+    description: Vehicle recalls NHTSA received, typed, one row per recall, vehicle and component.
+
+seeds:
+  - name: nhtsa_part_groups
+    description: Component names the two files spell differently, each with the shared name.
+    columns:
+      - name: component
+        data_tests: [unique, not_null]
+  - name: nhtsa_complaints_sample
+    description: Invented complaints, as landed; all but the pickup's are about invented makes.
+    config:
+      column_types:
+        odino: string
+        maketxt: string
+        modeltxt: string
+        yeartxt: string
+        crash: string
+        faildate: string
+        fire: string
+        injured: string
+        deaths: string
+        compdesc: string
+        ldate: string
+        cdescr: string
+        prod_type: string
+  - name: nhtsa_recalls_sample
+    description: Invented recalls of the same invented makes, as landed.
+    config:
+      column_types:
+        campno: string
+        maketxt: string
+        modeltxt: string
+        yeartxt: string
+        compname: string
+        mfgname: string
+        rcltypecd: string
+        potaff: string
+        rcdate: string
+        desc_defect: string
+        conequence_defect: string
+        corrective_action: string
+        do_not_drive: string

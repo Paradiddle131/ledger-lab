@@ -21,7 +21,7 @@ from ingest.load import location
 
 DATASET = "intermediate"
 # The profile's dataset, then each `+schema` dataset of models/dbt_project.yml.
-DATASETS = (DATASET, "group_totals")
+DATASETS = (DATASET, "group_totals", "vehicle_safety")
 # TIMESTAMP matches TIMESTAMP because the UK files' local times are already UTC.
 SAME_FAMILY = {
     ("text", "text"),

@@ -45,6 +45,8 @@ models:
         enforced: true
       group_totals:
         +schema: group_totals
+      vehicle_safety:
+        +schema: vehicle_safety
     reconciliations:
       +materialized: table
       listed_company_revenue_tieout:
