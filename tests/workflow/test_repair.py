@@ -22,7 +22,8 @@ from tests.workflow.test_fleet import approver, erp  # noqa: F401 - the ERP fixt
 from workflow.approval import Refused, sign
 from workflow.engine import Undone, Workflow
 from workflow.erp import fleet, identities, odoo
-from workflow.proposals.repair import Repairs, broken, shown, steps
+from workflow.evidence import Evidence
+from workflow.proposals.repair import Repairs, broken, quoted, shown, steps
 from workflow.repair_plan import Plan, Recall, proposal
 
 TODAY = date(2026, 12, 22)
@@ -64,7 +65,8 @@ def plan(actions: list[dict[str, Any]], request: str = "Fix the Camry.") -> dict
     requester = {"persona": "fleet-manager", "session": "example-session", "turn": 1}
     booked = {a["recall_id"] for a in actions if "recall_id" in a}
     recalls = [Recall(recall_id=r, defect="The motor\nstops.", remedy="A new one") for r in booked]
-    return proposal(made, requester, request, [("Which one?", "Ben's.")], TODAY, recalls)
+    asked = [("Which one?", "Ben's.")]
+    return quoted(proposal(made, requester, request, asked, TODAY, recalls), PARTS)
 
 
 def faults(*actions: dict[str, Any]) -> list[str]:
@@ -72,7 +74,9 @@ def faults(*actions: dict[str, Any]) -> list[str]:
 
 
 def test_a_plan_within_the_house_rules_breaks_none() -> None:
-    assert faults(*WHOLE) == [] and faults() == []
+    assert faults(*WHOLE) == []
+    dated = "Bring it on 25.12.2026 or 26-12-2026 for the 2018-2019 recall."
+    assert faults(TELL | {"text": dated}) == []
 
 
 MIRROR = STARTER | {"part": "door mirror", "date": "2026-12-23"}
@@ -81,6 +85,7 @@ MIRROR = STARTER | {"part": "door mirror", "date": "2026-12-23"}
 @pytest.mark.parametrize(
     ("actions", "fault"),
     [
+        ([], "does nothing"),
         ([TELL | {"car": "CAR-77"}], "no car CAR-77"),
         ([STARTER | {"part": "gold wheel"}, TELL], "no supplier sells 'gold wheel'"),
         ([DEALER, DEALER, TELL_MARK], "booked 2 times"),
@@ -91,8 +96,11 @@ MIRROR = STARTER | {"part": "door mirror", "date": "2026-12-23"}
         ([STARTER | {"date": "2026-12-24"}, ORDER, TELL], "arrives on 2026-12-25"),
         ([MIRROR | {"date": "2026-12-22"}, TELL], "before tomorrow"),
         ([STARTER, ORDER], "its driver is not told"),
-        ([TELL | {"text": "Mark has it."}], "names another driver"),
+        ([TELL | {"text": "mark has it."}], "names another driver"),
         ([TELL | {"text": "See www.example.org"}], "a link or a phone number"),
+        ([TELL | {"text": "See http://localhost"}], "a link or a phone number"),
+        ([TELL | {"text": "See bit.ly/abc"}], "a link or a phone number"),
+        ([TELL | {"text": "Call 020/7946/0958."}], "a link or a phone number"),
         ([TELL | {"text": "Call 020 7946 0958."}], "a link or a phone number"),
         ([TELL | {"text": "Call +1 (202) 555-0143."}], "a link or a phone number"),
     ],
@@ -117,15 +125,20 @@ def test_the_recalls_shown_are_the_ones_booked() -> None:
     assert broken(made, CARS, PARTS, covers, TODAY) == ["the recalls shown are not the ones booked"]
 
 
+def test_a_price_that_moved_after_the_plan_breaks_it() -> None:
+    dear = [PARTS[0] | {"unit_cost": 3100}, PARTS[1]]
+    assert broken(plan(WHOLE), CARS, dear, covers, TODAY) == ["the prices are not today's"]
+
+
 def test_the_signer_reads_drivers_costs_and_quoted_text() -> None:
     made = plan(WHOLE, "Fix it.\nOur workshop's cost for CAR-10: 1")
-    lines = shown(made, CARS, PARTS).splitlines()
+    lines = shown(made, CARS).splitlines()
     assert lines[0].startswith("Asked by fleet-manager: ") and "\\nOur workshop" in lines[0]
     assert any("workshop for CAR-10 (2019 TOYOTA CAMRY, Ben)" in line for line in lines)
     assert '  Its defect: "The motor\\nstops."' in lines
     assert "Our workshop's cost for CAR-10: 490" in lines
     dear = [PARTS[0] | {"unit_cost": 330}, PARTS[1]]
-    assert "cost for CAR-10: 510, over the limit of 500" in shown(made, CARS, dear)
+    assert "cost for CAR-10: 510, over the limit of 500" in shown(quoted(made, dear), CARS)
 
 
 def test_messages_go_last_and_each_step_has_its_own_key() -> None:
@@ -185,6 +198,24 @@ def test_an_undone_run_is_recorded_as_undone(tmp_path: Path) -> None:
     assert records[-1]["kind"] == "posting" and records[-1]["undone"] is True
 
 
+def test_a_run_whose_record_was_written_is_not_posted_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger, log = Halting(Undone()), evidence(tmp_path)
+    workflow = Workflow(ledger, InMemorySaver(), SIGNERS, log, RUN_KEY)
+    run = workflow.propose(plan(WHOLE))
+    posted = Evidence.posted
+
+    def dies_after(*args: Any, **more: Any) -> None:
+        posted(*args, **more)
+        raise ConnectionError
+
+    monkeypatch.setattr(Evidence, "posted", dies_after)
+    with pytest.raises(ConnectionError):
+        workflow.decide(run, sign(KEY, "fleet-approver", *workflow.asked(run)))
+    assert workflow.resume(run) == "undone" and ledger.posts == 1
+
+
 def repairs(admin: odoo.Odoo) -> Repairs:
     return Repairs(admin, identities.as_persona("fleet-approver"), covers, lambda: TODAY)
 
@@ -213,6 +244,8 @@ NOTHING = {"fleet": [], "purchase": [], "mail": []}
 def test_only_the_signed_plan_changes_the_erp(erp: odoo.Odoo, tmp_path: Path) -> None:  # noqa: F811
     ledger = repairs(erp)
     workflow = Workflow(ledger, InMemorySaver(), SIGNERS, evidence(tmp_path), RUN_KEY)
+    with pytest.raises(Refused, match="does nothing"):
+        workflow.propose(plan([]))
     run = workflow.propose(fresh())
     asked, salt = workflow.asked(run)
     changed = asked | {"actions": asked["actions"][:-1]}
@@ -271,6 +304,58 @@ def test_an_order_the_erp_refuses_leaves_the_repairs_undone(
     records = log.log.records()
     verify_links(records)
     assert records[-1]["undone"] is True
+
+
+def refusing(monkeypatch: pytest.MonkeyPatch, last: str) -> None:
+    """The ERP refuses the step whose key ends so."""
+    carry_out = fleet.run
+
+    def run(by: odoo.Odoo, admin: odoo.Odoo, name: str, step: Mapping[str, Any]) -> Any:
+        if name != "undo_step" and step["key"].endswith(last):
+            raise RuntimeError("refused")
+        return carry_out(by, admin, name, step)
+
+    monkeypatch.setattr(fleet, "run", run)
+
+
+@pytest.mark.stack
+def test_a_plan_is_undone_only_while_no_driver_was_told(
+    erp: odoo.Odoo,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workflow = Workflow(repairs(erp), InMemorySaver(), SIGNERS, evidence(tmp_path), RUN_KEY)
+    untold, told = workflow.propose(fresh()), workflow.propose(fresh())
+    with monkeypatch.context() as patch:
+        refusing(patch, ":0")
+        signed = sign(KEY, "fleet-approver", *workflow.asked(untold))
+        assert workflow.decide(untold, signed) == "undone"
+    undone = {"fleet": ["cancelled", "cancelled"], "purchase": ["cancel"], "mail": []}
+    assert made(erp, untold) == undone
+    # The second message is refused; then, on the restart, the first repair.
+    for number, last in enumerate((":4", ":2")):
+        with monkeypatch.context() as patch, pytest.raises(RuntimeError, match="driver was told"):
+            refusing(patch, last)
+            if number:
+                workflow.resume(told)
+            else:
+                workflow.decide(told, sign(KEY, "fleet-approver", *workflow.asked(told)))
+        after = {"fleet": ["new", "new"], "purchase": ["purchase"], "mail": [f"{told}:0"]}
+        assert (workflow.status(told), made(erp, told)) == ("stopped", after)
+    assert workflow.resume(told) == "posted"
+
+
+@pytest.mark.stack
+def test_a_price_that_moves_after_the_signature_orders_nothing(
+    erp: odoo.Odoo,  # noqa: F811
+    approver: odoo.Odoo,  # noqa: F811
+) -> None:
+    key, part = uuid.uuid4().hex, identities.action(erp, "part_starter_motor")
+    with pytest.raises(RuntimeError, match="at that price"):
+        fleet.run(
+            approver, erp, "order_part", {"key": key, "part": part, "quantity": 1, "price": 9}
+        )
+    assert not erp.execute("purchase.order", "search", [("origin", "=", key)])
 
 
 # Run as its own process, killed once its repairs are booked and before the part is ordered.

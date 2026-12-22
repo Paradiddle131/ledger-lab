@@ -73,6 +73,8 @@ class Workflow:
             return {"decision": interrupt(state["proposal"])}
 
         def post(state: Run) -> dict[str, Any]:
+            if (undone := evidence.undone(state["evidence"])) is not None:
+                return {"undone" if undone else "posted": True}
             signed = state.get("decision", {}).get("seen")
             if seen(ledger.rebuild(state["proposal"], state["draft"])) != signed:
                 raise Refused("the books or the draft changed after the approval")
