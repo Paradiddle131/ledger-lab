@@ -1046,9 +1046,9 @@ LANDED_READ = {
     },
     "fleet-manager": {
         "fleet_repair.vehicle_complaints": (6, {"all": 151972}),
-        "fleet_repair.complaint_parts": (3, {"all": 220342}),
+        "fleet_repair.complaint_parts": (2, {"all": 220342}),
         "fleet_repair.vehicle_recalls": (6, {"all": 13854}),
-        "fleet_repair.recalled_vehicles": (6, {"all": 104879}),
+        "fleet_repair.recalled_vehicles": (5, {"all": 104879}),
     },
 }
 
