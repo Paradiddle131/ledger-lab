@@ -15,13 +15,16 @@ from agent import ask
 from agent.evals import on_bigquery, runs, score
 from agent.evals.on_bigquery import Seams, classify, figures_found, same_figure
 from agent.model import VerifiedQuery
-from agent.native import NATIVE_AGENT, NativeAgentError, NativeAnswer
+from agent.native import NATIVE_AGENT, NativeAgentError, NativeAnswer, Sql
+from agent.native import Result as NativeResult
 from tests.agent.test_bigquery_mode import AGENT_ID, PROJECT
 from tests.agent.test_bigquery_mode import Fake as FakeBigQuery
 
 RIGHT = "duplicate-rows-as-the-payables-clerk"
 RATE = 0.04054054054054054
 ABSTAINS = "duplicate-rows-as-the-agent-operator"
+NO_ROWS = "posted-amount-in-june-as-the-auditor"
+BY_BREAK = "paid-over-award-by-break-class-as-the-auditor"
 
 
 def lines(path: Path) -> list[dict[str, Any]]:
@@ -221,6 +224,111 @@ def test_figures_match_in_any_row_order_to_a_relative_tolerance() -> None:
     assert same_figure("123456789012.3457", 123456789012.34567)
     assert not same_figure(1.0, 1.001)
     assert not same_figure(float("nan"), float("nan"))
+
+
+def test_a_rate_matches_at_the_decimals_bigquerys_numeric_keeps_and_no_fewer() -> None:
+    assert same_figure("0.05887084", 0.058870839694811355)
+    assert same_figure("0.570275382", 0.5702753817777604)
+    assert not same_figure("0.057298829", 0.058870839694811355)
+    assert not same_figure("0.05887", 0.058870839694811355)
+    assert not same_figure("0.058870841", 0.058870839694811355)
+    assert not same_figure("28418770515.28", "28604179760.3")
+
+
+BY_CLASS = score.Result(
+    ("contract__break_class", "paid_over_award"),
+    (("no_fixed_award", None), ("negative_award", None), ("unexplained", "9.5"), ("unpaid", "0")),
+)
+
+
+@pytest.mark.parametrize(
+    ("rows", "right"),
+    [
+        (BY_CLASS.rows, True),
+        ((("unpaid", "0"), ("unexplained", "9.5")), True),
+        ((("unexplained", "9.5"),), False),
+        ((("unpaid", "0"), ("unexplained", "9.4")), False),
+        ((("unpaid", "0"), ("unexplained", "9.5"), ("no_fixed_award", "0")), False),
+        ((), False),
+    ],
+)
+def test_a_case_may_let_the_groups_without_a_figure_be_left_out(
+    rows: tuple[tuple[Any, ...], ...], right: bool
+) -> None:
+    got = score.Result(("break_class", "paid"), rows)
+    assert classify(BY_CLASS, [got], may_skip_null_groups=True).right == right
+    assert classify(BY_CLASS, [got]).right == (rows == BY_CLASS.rows)
+
+
+def test_skipping_null_groups_never_turns_a_missing_figure_into_a_right_answer() -> None:
+    nothing = score.Result(("rate",), ((None,),))
+    assert not classify(nothing, [score.Result(("rate",), ())], may_skip_null_groups=True).right
+
+
+NO_GROUPS = score.Result(("ledger_line__account", "posted_amount"), ())
+FOUND_NONE = NativeAnswer(
+    "p", "q", "there were none", (Sql("select 1", ()), NativeResult(False)), ("a",), (), (), True
+)
+
+
+def outcome(
+    tmp_path: Path, warehouse: Path, seams: Seams, case: str, want: score.Result, answer: Any
+) -> str:
+    """The outcome of `case`, whose verified query returns `want`: `answer` is the native agent's
+    turn, or the rows the own agent's cited query returns."""
+    seams = replace(seams, yardstick=lambda p, q: want)
+    if isinstance(answer, NativeAnswer):
+        seams = native(seams, lambda *asked: answer)
+    else:
+        seams = replace(seams, rerun=lambda p, q: answer)
+    run, _ = played(tmp_path, warehouse, seams, case)
+    (verdict,) = run.verdicts()
+    return verdict["outcome"]
+
+
+@pytest.mark.parametrize(
+    ("change", "right"),
+    [
+        ({}, "right"),
+        ({"text": ""}, "wrong"),
+        ({"settled": False}, "wrong"),
+        ({"steps": ()}, "wrong"),
+        ({"steps": (Sql("select 1", ()), NativeResult(True))}, "wrong"),
+        ({"columns": ("a",), "rows": (("5",),)}, "wrong"),
+    ],
+)
+def test_no_rows_is_right_only_from_a_native_query_that_found_none(
+    warehouse: Path, tmp_path: Path, stand_in: Seams, change: dict[str, Any], right: str
+) -> None:
+    answer = replace(FOUND_NONE, **change)
+    assert outcome(tmp_path, warehouse, stand_in, NO_ROWS, NO_GROUPS, answer) == right
+
+
+def test_finding_none_is_wrong_where_there_are_rows_and_no_figure_where_the_case_abstains(
+    warehouse: Path, tmp_path: Path, stand_in: Seams
+) -> None:
+    rate = score.Result(("rate",), ((RATE,),))
+    assert outcome(tmp_path / "a", warehouse, stand_in, RIGHT, rate, FOUND_NONE) == "wrong"
+    assert outcome(tmp_path / "b", warehouse, stand_in, ABSTAINS, rate, FOUND_NONE) == "right"
+
+
+def test_only_the_native_agent_on_a_flagged_case_may_leave_null_groups_out(
+    warehouse: Path, tmp_path: Path, stand_in: Seams
+) -> None:
+    rows = tuple(BY_CLASS.rows[2:])
+    cut = NativeAnswer("p", "q", "the answer", (), ("class", "paid"), rows, (), True)
+    own = score.Result(BY_CLASS.columns, rows)
+    by_entity = "constant-currency-by-entity-as-the-group-controller"
+    assert outcome(tmp_path / "a", warehouse, stand_in, BY_BREAK, BY_CLASS, cut) == "right"
+    assert outcome(tmp_path / "b", warehouse, stand_in, by_entity, BY_CLASS, cut) == "wrong"
+    assert outcome(tmp_path / "c", warehouse, stand_in, BY_BREAK, BY_CLASS, own) == "wrong"
+
+
+def test_the_own_agents_query_without_rows_is_not_right_by_that_alone(
+    warehouse: Path, tmp_path: Path, stand_in: Seams
+) -> None:
+    other = score.Result(("unrelated",), ())
+    assert outcome(tmp_path, warehouse, stand_in, NO_ROWS, NO_GROUPS, other) == "wrong"
 
 
 def test_a_native_verdict_names_what_it_showed() -> None:
