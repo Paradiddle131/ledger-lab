@@ -2,7 +2,6 @@
 up in them."""
 
 import ast
-import re
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -12,6 +11,8 @@ from typing import Any
 import pytest
 import yaml
 
+from access.descriptions import DOC, DOC_BLOCK
+
 REPO = Path(__file__).resolve().parents[1]
 MODULE_WORDS, DEF_WORDS, COMMENT_LINES = 60, 40, 3
 TABLE_WORDS, COLUMN_WORDS = 60, 30
@@ -19,8 +20,6 @@ TABLE_WORDS, COLUMN_WORDS = 60, 30
 WHOLES = ("models", "seeds", "sources", "tables", "semantic_models", "metrics")
 PARTS = ("columns", "dimensions", "measures", "entities")
 COMMENTED = {".sql": "--"} | dict.fromkeys((".py", ".yml", ".yaml", ".tf", ".toml", ".sh"), "#")
-DOC = re.compile(r"\{\{\s*doc\('(\w+)'\)\s*\}\}")
-DOC_BLOCK = re.compile(r"\{% docs (\w+) %\}(.*?)\{% enddocs %\}", re.S)
 GIT = shutil.which("git") or "git"
 
 
@@ -94,6 +93,28 @@ def test_data_descriptions_are_within_their_budget() -> None:
     assert over == [], "keep only what stops a wrong query; evidence goes on the PR:\n" + "\n".join(
         over
     )
+
+
+def test_a_long_text_is_over_its_limit_written_out_or_through_a_doc_block() -> None:
+    long = "word " * (TABLE_WORDS + 1)
+    model = f"""
+      models:
+        - name: planted
+          description: {long}
+          columns:
+            - {{name: single, description: "{{{{ doc('long') }}}}"}}
+            - {{name: double, description: '{{{{ doc("long") }}}}'}}
+            - {{name: short, description: Two words}}
+    """
+    found = {
+        place.split()[-1]: (n, limit) for place, n, limit in descriptions(model, {"long": long})
+    }
+    assert found == {
+        "planted": (TABLE_WORDS + 1, TABLE_WORDS),
+        "single": (TABLE_WORDS + 1, COLUMN_WORDS),
+        "double": (TABLE_WORDS + 1, COLUMN_WORDS),
+        "short": (2, COLUMN_WORDS),
+    }
 
 
 def test_a_failed_or_empty_listing_fails(tmp_path: Path, monkeypatch) -> None:

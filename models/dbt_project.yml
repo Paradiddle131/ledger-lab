@@ -25,6 +25,8 @@ vars:
 models:
   ledger_lab:
     +materialized: view
+    # BigQuery shows the descriptions of what dbt builds; access/descriptions.py carries them on.
+    +persist_docs: {relation: true, columns: true}
     calendars:
       +materialized: table
     intermediate:

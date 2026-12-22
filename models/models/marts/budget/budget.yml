@@ -74,8 +74,8 @@ models:
       - name: first_supplementary_eur
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >
-          The budget after the first supplementary budget (`StandO1`), null when unserved. Wrong as
-          served for 2024 chapter XV commitments, and three times too high for most 2025 cash and
+          The budget after the first supplementary budget (`StandO1`), null when unserved. Wrong for
+          some 2024 chapter XV commitments, and three times too high for most 2025 cash and
           receipts.
       - name: september_supplementary_eur
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
@@ -105,8 +105,8 @@ models:
       - name: has_doubtful_zero
         data_type: bool
         description: >
-          True when a budget moment is zero but its neighbours are not, so it may be a missing
-          figure. Some are real; leave these lines out or show them apart.
+          True when a zero sits between non-zero figures of the line, or a zero draft comes before
+          non-zero ones, so it may be a missing figure.
         data_tests:
           - not_null
 

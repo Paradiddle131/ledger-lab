@@ -38,8 +38,8 @@ models:
           - not_null
       - name: award_after_revisions
         description: >
-          The US dollars awarded once every revision is added to the original award: each row served
-          is a change, not a new total. 0 means no fixed award.
+          The dollars awarded once every revision is added to the original award: each row served is
+          a change, not a total. 0 means no fixed award, or one taken back.
         data_tests:
           - not_null
       - name: revision_count

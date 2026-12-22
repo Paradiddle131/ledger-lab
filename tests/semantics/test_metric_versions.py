@@ -551,7 +551,12 @@ RULE_FAILS: dict[str, tuple[Change, str]] = {
         "metric remaining_commitment has no owner",
     ),
     "an owner gone with a change and a new version": (
-        on_meta("remaining_commitment", owner=None, version=2, term="award"),
+        on_meta(
+            "remaining_commitment",
+            owner=None,
+            version=VERSIONS["remaining_commitment"] + 1,
+            term="award",
+        ),
         "metric remaining_commitment has no owner",
     ),
     "a metric removed": (

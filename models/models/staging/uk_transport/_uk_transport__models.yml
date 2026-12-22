@@ -39,7 +39,7 @@ models:
       - name: transaction_number
         description: >
           The Department's number as landed (`#` or `DIRECT DEBIT` where it gives none), or `id:`
-          and a keyed hash where a hashed or redacted row carries the same number.
+          and a keyed hash where the body's hashed or redacted rows carry it.
         data_tests:
           - not_null
 
