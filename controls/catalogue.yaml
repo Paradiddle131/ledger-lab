@@ -282,7 +282,7 @@ controls:
   - id: lab-spend-fenced
     layer: Cost and abuse
     owner: group-controller
-    asserts: "make cost-check fails unless the lab project's month-to-date cost is 0.00 or under its accepted amount, and the query-bytes cap, budget, kill switch and its account match platform/gcp live, and the agent's own account holds no listed permission that could move a fence. One the login cannot read is reported not checked."
+    asserts: "make cost-check fails unless the lab project's month-to-date cost is under the accepted amount, and the query-bytes cap, budget, kill switch and its account match platform/gcp live, and the agent's own account holds no listed permission that could move a fence. One the login cannot read is reported not checked."
     proven_by: [tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions]
     status: implemented
   - id: filed-revenue-ties-to-the-regulator
