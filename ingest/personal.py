@@ -29,8 +29,8 @@ SHAPES = {
     "PHONE_NUMBER": r"(?<!\d)(?:\(?\d{3}\)[-. ]{0,2}|\d{3}[-. ]{1,2})\d{3}[-. ]\d{4}(?!\d)",
     "ADDRESS": r"\b(?:address(?: in [\w, ]{1,30})?(?: is:?|:)|I live at) {0,2}\d+ "
     r"(?:(?:\S+ ){1,8}?\d{5}\b|\S+(?: \S+){0,6})",
-    "PLATE": r"\b(?:plate|tag)(?: number| no| is)?\W{1,4}(?=[A-Z]*\d)[A-Z\d]{5,8}\b"
-    r"|\b(?:plate|tag)(?: is|\W)\W{1,3}(?=[A-Z]*[ -]?[A-Z]*\d)[A-Z\d]{2,4}[ -][A-Z\d]{3,4}\b",
+    "PLATE": r"\b(?:plate|tag)(?: number| no\.?)?(?: is)?(?:[ :#(]{0,4}(?=[A-Z]*\d)[A-Z\d]{5,8}"
+    r"|(?:(?<= is)| ?[:#(])[ :#(]{1,3}(?=[A-Z]*[ -]?[A-Z]*\d)[A-Z\d]{2,4}[ -][A-Z\d]{3,4})\b",
 }
 
 # (start, end, entity) of each find, by text.
@@ -65,13 +65,13 @@ def cleaned(texts: Sequence[str], known: Collection[str] = ()) -> list[str]:
 
 
 def _without(text: str, finds: Sequence[tuple[int, int, str]], keep: Collection[str]) -> str:
-    """The finds replaced, and a person's name wherever else the text repeats it."""
+    """The finds replaced, a full name wherever it is repeated."""
     names = set()
     for start, end, entity in sorted(finds, reverse=True):
         found = text[start:end].strip()
         if entity != "PERSON" or found.casefold() not in keep:
             text = text[:start] + REMOVED + text[end:]
-            names |= {found} if entity == "PERSON" else set()
+            names |= {found} if entity == "PERSON" and " " in found else set()
     for name in sorted(names, key=len, reverse=True):
         text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", REMOVED, text)
     return text

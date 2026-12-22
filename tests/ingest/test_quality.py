@@ -721,6 +721,7 @@ def test_each_suite_fails_on_its_fixture_with_one_planted_break(
         "1abcd23e4fg567890",
         "1ABCD23E4FG567890INC",
         "VIN: 1ABCD23E4FG56789O",
+        "VIN #: ABCDE1FG2H3456789",
     ],
 )
 def test_a_contact_or_vehicle_number_left_in_a_complaint_fails_its_suite(

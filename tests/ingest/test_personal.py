@@ -2,6 +2,7 @@
 
 The texts are invented. The detector itself runs over the landed texts (marker `landed`)."""
 
+import re
 from pathlib import Path
 
 import duckdb
@@ -9,7 +10,7 @@ import pytest
 from conftest import landed_file
 
 from ingest import personal
-from ingest.personal import REMOVED, DetectorError, cleaned
+from ingest.personal import REMOVED, SHAPES, DetectorError, cleaned
 
 CALL = "Jane Example at Harbor said call 555-010-0199."
 
@@ -37,10 +38,12 @@ def test_each_find_is_replaced_and_a_known_name_is_kept(monkeypatch: pytest.Monk
     assert cleaned([CALL, "No one."])[0] == f"{REMOVED} at {REMOVED} said call {REMOVED}."
 
 
-def test_a_removed_name_goes_wherever_the_text_repeats_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    text = "Dana Example called. I told Dana Example, not Dana Examples."
-    answers(monkeypatch, {text: finds(text, ("Dana Example", "PERSON"))})
-    assert cleaned([text]) == [f"{REMOVED} called. I told {REMOVED}, not Dana Examples."]
+def test_a_removed_full_name_goes_wherever_it_is_repeated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    text = "Dana Example, then Will called. I told Dana Example. Will it stop?"
+    answers(monkeypatch, {text: finds(text, ("Dana Example", "PERSON"), ("Will", "PERSON"))})
+    assert cleaned([text]) == [f"{REMOVED}, then {REMOVED} called. I told {REMOVED}. Will it stop?"]
 
 
 def test_a_known_name_excuses_only_a_person_find(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -153,8 +156,33 @@ PLANTED = {
     "125 Sample Place": "I live at 125 Sample Place in Sampletown.",
     "7ABC123": "The car has license plate 7ABC123.",
     "8ABC123": "The car has an Iowa license plate (8ABC123) and failed.",
+    "9ABC123": "The license plate number is 9ABC123.",
     "ABC 1234": "The license plate is ABC 1234 and it is blue.",
+    "ABD 1234": "The license plate number: ABD 1234 was on it.",
 }
+# The others are for Presidio's own recognizers.
+SHAPED = [t for k, t in PLANTED.items() if k not in ("Jane Doe", "jane@example.com", "2025550123")]
+
+
+@pytest.mark.parametrize("text", SHAPED)
+def test_a_shape_finds_each_number_address_and_plate(text: str) -> None:
+    assert any(re.search(shape, text, re.IGNORECASE) for shape in SHAPES.values())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Rock hit the skid plate. The 2019 model leaks.",
+        "Price tag, $45000 for this.",
+        "The replacement 123456 failed at 45,000 miles.",
+        "Case 1234567890123456 12345678 123 is open.",
+        "Recall 25V-900 000, part 12-345-6789.",
+    ],
+)
+def test_no_shape_finds_an_ordinary_sentence(text: str) -> None:
+    assert not [kind for kind, shape in SHAPES.items() if re.search(shape, text, re.IGNORECASE)]
+
+
 SAMPLED = 1000
 
 

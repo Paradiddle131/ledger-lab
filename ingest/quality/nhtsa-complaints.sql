@@ -14,10 +14,10 @@ select
         or len(
             list_filter(
                 regexp_extract_all(
-                    upper(cdescr),
-                    '[A-Z0-9]{11}[ -]?[A-Z0-9]{2}[0-9]{4}|\bVIN\W{0,4}[A-Z0-9]{17,}'
-                ),
-                lambda number: regexp_matches(left(number, 11), '[0-9]')
+                    upper(cdescr), '([A-Z0-9]{11})[ -]?[A-Z0-9]{2}[0-9]{4}(?:[^0-9]|$)', 1
+                )
+                || regexp_extract_all(upper(cdescr), '\bVIN\W{0,4}([A-Z0-9]{17,})', 1),
+                lambda number: regexp_matches(number, '[0-9]')
             )
         ) > 0 as integer
     ) as is_contact_kept
