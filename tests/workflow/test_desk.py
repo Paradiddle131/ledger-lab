@@ -30,6 +30,7 @@ from agent.sessions import ForeignSession
 from tests.stack import stack_database
 from workflow import desk
 from workflow.desk import Desk, Handed, NotOneSelect, bounded
+from workflow.repair_plan import Plan
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 REPO = Path(__file__).resolve().parents[2]
@@ -266,6 +267,46 @@ def test_a_question_in_plain_text_stops_too_and_a_plan_can_be_changed(
     ]
 
 
+def test_the_checker_objects_beside_the_plan_and_never_changes_it(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    first = make(question()).ask(MANAGER, WORDS)
+    done = CAR | {"car": "CAR-02", "recalls_done": [RECALL]}
+    checks = Script(verdict("The recall is about brakes."))
+    made = make(
+        plan(), checks=checks, lists={"cars": lambda _: [*CARS, done], "parts": lambda _: []}
+    )
+    signed = made.ask(MANAGER, "The 2024 one.", first.session).proposal
+    drafted = plan()[1]
+    assert signed is not None and isinstance(drafted, dict)
+    assert signed["objections"] == ["CAR-01: The recall is about brakes."]
+    assert Plan.model_validate(drafted).model_dump(mode="json") == {
+        key: signed[key] for key in drafted
+    }
+    assert json.loads(kept(audit, 1)["answer"][1]) == signed
+    (asked,) = checks._shown
+    assert not (asked.config.tools or [])
+    shown = str(asked.contents[0].parts)
+    waits = f"- {RECALL}, {CAR['car']}, received"
+    for text in (WORDS, "Which E300?", "The 2024 one.", waits, "free of"):
+        assert text in shown
+
+
+@pytest.mark.parametrize("why", ["model", "words", "query"])
+def test_a_plan_that_could_not_be_checked_says_so(make: Callable[..., Desk], why: str) -> None:
+    checks = Script(*{"model": [], "words": ["It looks fine."], "query": [verdict()]}[why])
+    limits = replace(load_limits(), queries_per_turn=1 if why == "query" else 9)
+    signed = make(plan(), checks=checks, limits=limits).ask(MANAGER, WORDS).proposal
+    assert signed is not None and signed["objections"] is None and signed["actions"]
+
+
+def test_an_answer_alone_is_not_checked(make: Callable[..., Desk]) -> None:
+    checks = Script()
+    answer = ("finish_task", {"answer": "567 complaints.", "actions": []})
+    signed = make(answer, checks=checks).ask(MANAGER, "How many?").proposal
+    assert signed is not None and "objections" not in signed and checks._shown == []
+
+
 @pytest.mark.parametrize("args", [{"text": "Which?"}, {}])
 def test_a_question_without_its_text_does_not_hold_back_the_plan(
     make: Callable[..., Desk], audit: Audit, args: dict[str, Any]
@@ -352,7 +393,9 @@ def test_a_model_or_a_list_that_fails_is_recorded_and_raised(
 
     with pytest.raises(ConnectionError):
         make(("read_list", {"name": "cars"}), lists={"cars": broken}).ask(MANAGER, WORDS)
-    assert [r["reason"] for r in records(audit)] == ["model-error", "tool-error"]
+    with pytest.raises(ConnectionError):
+        make(plan(), lists={"cars": broken}).ask(MANAGER, WORDS)
+    assert [r["reason"] for r in records(audit)] == ["model-error", "tool-error", "tool-error"]
 
 
 def test_the_model_is_shown_its_own_columns_and_the_checked_queries_it_may_run(
