@@ -1,0 +1,236 @@
+"""The repair desk's side of the ERP: an invented fleet, who reads it, and the three things a
+signed plan may do there (book a repair, order a part, tell the driver) with their undoing.
+
+The reader's group changes nothing. The approver's group runs the actions only, each of which
+does its step once per `key`. `cars` and `parts` are the lists the desk reads."""
+
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from workflow.erp.identities import MODULE, action, ensure, ref
+from workflow.erp.odoo import Odoo
+
+SEED = Path(__file__).with_name("fleet.yaml")
+VEHICLES, SERVICES = "fleet.vehicle", "fleet.vehicle.log.services"
+READABLE = (
+    VEHICLES,
+    "fleet.vehicle.model",
+    "fleet.vehicle.model.brand",
+    SERVICES,
+    "fleet.service.type",
+)
+RECALL, WORKSHOP = "service_recall", "service_workshop"
+# A field of our own on the ERP's parts; Odoo wants the prefix.
+HOURS = "x_labour_hours"
+# A step's key names its record, so a repeated run returns the record it already made.
+BOOK_CODE = """\
+step = env.context.get('step') or {}
+if set(step) != {'key', 'vehicle', 'date', 'recall', 'work'}:
+    raise UserError('A booking holds a key, a vehicle, a date, a recall and the work only.')
+bookings = env['fleet.vehicle.log.services'].sudo()
+booking = bookings.search([('notes', '=', step['key'])], limit=1)
+if not booking:
+    vehicle = env['fleet.vehicle'].sudo().browse(step['vehicle']).exists()
+    if not vehicle:
+        raise UserError('A booking is for a car of the fleet.')
+    kind = 'ledger_lab.service_recall' if step['recall'] else 'ledger_lab.service_workshop'
+    booking = bookings.create({
+        'vehicle_id': vehicle.id, 'date': step['date'], 'description': step['work'],
+        'inv_ref': step['recall'], 'notes': step['key'], 'service_type_id': env.ref(kind).id,
+    })
+action = {'type': 'ir.actions.act_window_close', 'res_id': booking.id}
+"""
+ORDER_CODE = """\
+step = env.context.get('step') or {}
+if set(step) != {'key', 'part', 'quantity'}:
+    raise UserError('An order holds a key, a part and a quantity only.')
+orders = env['purchase.order'].sudo()
+order = orders.search([('origin', '=', step['key'])], limit=1)
+if not order:
+    part = env['product.product'].sudo().browse(step['part']).exists()
+    seller = part.seller_ids[:1]
+    if not seller or step['quantity'] not in range(1, 11):
+        raise UserError('An order is for one to ten of a part a supplier sells.')
+    line = {'product_id': part.id, 'product_qty': step['quantity'], 'price_unit': seller.price}
+    order = orders.create({
+        'partner_id': seller.partner_id.id, 'origin': step['key'], 'order_line': [(0, 0, line)],
+    })
+if order.state == 'draft':
+    order.button_confirm()
+action = {'type': 'ir.actions.act_window_close', 'res_id': order.id}
+"""
+TELL_CODE = """\
+step = env.context.get('step') or {}
+if set(step) != {'key', 'vehicle', 'text'}:
+    raise UserError('A message holds a key, a vehicle and its text only.')
+told = env['mail.message'].sudo().search([('subject', '=', step['key'])], limit=1)
+if not told:
+    vehicle = env['fleet.vehicle'].sudo().browse(step['vehicle']).exists()
+    if not vehicle.driver_id:
+        raise UserError('A message goes to the driver of a car of the fleet.')
+    told = vehicle.message_post(
+        body=step['text'], subject=step['key'], partner_ids=vehicle.driver_id.ids
+    )
+action = {'type': 'ir.actions.act_window_close', 'res_id': told.id}
+"""
+# A message cannot be taken back, so a plan sends it last.
+UNDO_CODE = """\
+key = (env.context.get('step') or {}).get('key')
+if not key:
+    raise UserError('An undoing names the key of its step.')
+env['fleet.vehicle.log.services'].sudo().search([('notes', '=', key)]).write(
+    {'state': 'cancelled'}
+)
+env['purchase.order'].sudo().search([('origin', '=', key)]).button_cancel()
+"""
+ACTIONS = {
+    "book_repair": BOOK_CODE,
+    "order_part": ORDER_CODE,
+    "tell_driver": TELL_CODE,
+    "undo_step": UNDO_CODE,
+}
+
+
+def model(erp: Odoo, name: str) -> int:
+    return erp.execute("ir.model", "search", [("model", "=", name)])[0]
+
+
+def rights(erp: Odoo) -> dict[str, int]:
+    """The ERP group each access to the fleet maps to."""
+    read = {"name": "Ledger lab: read the fleet", "implied_ids": [(4, ref(erp, "base.group_user"))]}
+    mapped = {"read": ensure(erp, f"{MODULE}.read_fleet", "res.groups", read)}
+    for name in READABLE:
+        xmlid = f"{MODULE}.read_{name.replace('.', '_')}"
+        values = {"name": xmlid, "model_id": model(erp, name), "group_id": mapped["read"]}
+        ensure(erp, xmlid, "ir.model.access", values | {"perm_read": True})
+    post = {"name": "Ledger lab: carry out repairs", "implied_ids": [(4, mapped["read"])]}
+    mapped["post"] = ensure(erp, f"{MODULE}.carry_out_repairs", "res.groups", post)
+    vehicle = model(erp, VEHICLES)
+    for name, code in ACTIONS.items():
+        values = {"name": name, "model_id": vehicle, "state": "code", "code": code}
+        values |= {"groups_id": [(6, 0, [mapped["post"]])]}
+        ensure(erp, f"{MODULE}.{name}", "ir.actions.server", values)
+    return mapped
+
+
+def seed(erp: Odoo) -> None:
+    """Loads the invented fleet and parts; a part's stock is counted only when it holds none."""
+    fleet = yaml.safe_load(SEED.read_text(encoding="utf-8"))
+
+    def put(name: str, kind: str, values: dict[str, Any]) -> int:
+        return ensure(erp, f"{MODULE}.{name}", kind, values)
+
+    recall = put(RECALL, "fleet.service.type", {"name": "Recall", "category": "service"})
+    put(WORKSHOP, "fleet.service.type", {"name": "Workshop", "category": "service"})
+    for car in fleet["cars"]:
+        make, name = car["make"], f"{car['make']} {car['model']}".lower().replace(" ", "_")
+        brand = put(f"make_{make.lower()}", "fleet.vehicle.model.brand", {"name": make})
+        kind = {"name": car["model"], "brand_id": brand, "vehicle_type": "car"}
+        driver = put(f"driver_{car['driver'].lower()}", "res.partner", {"name": car["driver"]})
+        values = {
+            "model_id": put(f"model_{name}", "fleet.vehicle.model", kind),
+            "driver_id": driver,
+            "model_year": str(car["year"]),
+            "color": car["colour"],
+            "fuel_type": car["fuel"],
+            "license_plate": car["id"],
+            "description": car["notes"],
+        }
+        xmlid = car["id"].lower().replace("-", "_")
+        vehicle = put(xmlid, VEHICLES, values)
+        for campaign in car.get("recalls_done", []):
+            done = {"vehicle_id": vehicle, "service_type_id": recall, "state": "done"}
+            done |= {"inv_ref": campaign, "description": f"Recall {campaign}"}
+            put(f"{xmlid}_{campaign.lower()}", SERVICES, done)
+    supplier = put("parts_supplier", "res.partner", {"name": fleet["supplier"]})
+    warehouse = erp.execute("stock.warehouse", "search_read", [], ["lot_stock_id"], limit=1)
+    shelf = warehouse[0]["lot_stock_id"][0]
+    if not erp.execute("ir.model.fields", "search", [("name", "=", HOURS)]):
+        [products] = erp.execute("ir.model", "search", [("model", "=", "product.template")])
+        field = {"name": HOURS, "field_description": "Labour hours", "ttype": "float"}
+        erp.execute("ir.model.fields", "create", field | {"model_id": products})
+    for part in fleet["parts"]:
+        values = {"name": part["name"], "is_storable": True, "standard_price": part["price"]}
+        values |= {HOURS: part["labour_hours"]}
+        product = put(part["id"], "product.product", values)
+        [held] = erp.execute("product.product", "read", [product], ["product_tmpl_id"])
+        price = {"partner_id": supplier, "product_tmpl_id": held["product_tmpl_id"][0]}
+        price |= {"price": part["price"], "delay": part["lead_days"]}
+        put(f"{part['id']}_price", "product.supplierinfo", price)
+        where = [("product_id", "=", product), ("location_id", "=", shelf)]
+        if part["in_stock"] and not erp.execute("stock.quant", "search", where):
+            count = {"product_id": product, "location_id": shelf}
+            quant = erp.execute(
+                "stock.quant", "create", count | {"inventory_quantity": part["in_stock"]}
+            )
+            erp.execute("stock.quant", "action_apply_inventory", [quant])
+
+
+def create(erp: Odoo) -> dict[str, int]:
+    seed(erp)
+    return rights(erp)
+
+
+def cars(reader: Odoo) -> list[dict[str, Any]]:
+    """The fleet, its makes and models spelled as the recalls spell them."""
+    done: dict[int, list[str]] = {}
+    recalls = [("state", "=", "done"), ("inv_ref", "!=", False)]
+    for service in reader.execute(SERVICES, "search_read", recalls, ["vehicle_id", "inv_ref"]):
+        done.setdefault(service["vehicle_id"][0], []).append(service["inv_ref"])
+    fields = ["license_plate", "brand_id", "model_id", "model_year", "driver_id", "color"]
+    fields += ["fuel_type", "description"]
+    models = reader.execute("fleet.vehicle.model", "search_read", [], ["name"])
+    names = {m["id"]: m["name"].upper() for m in models}
+    return [
+        {
+            "car": c["license_plate"],
+            "make": c["brand_id"][1].upper(),
+            "model": names[c["model_id"][0]],
+            "model_year": int(c["model_year"]),
+            "driver": c["driver_id"][1],
+            "colour": c["color"],
+            "notes": f"{c['fuel_type']}, {re.sub('<[^>]+>', '', c['description'])}",
+            "recalls_done": sorted(done.get(c["id"], [])),
+        }
+        for c in reader.execute(VEHICLES, "search_read", [], fields, order="license_plate")
+    ]
+
+
+def parts(reader: Odoo) -> list[dict[str, Any]]:
+    """The parts a supplier sells: price, stock on the shelf, days to arrive, hours to fit."""
+    offers = reader.execute(
+        "product.supplierinfo", "search_read", [], ["product_tmpl_id", "price", "delay"]
+    )
+    offer = {o["product_tmpl_id"][0]: o for o in offers}
+    sold = [("product_tmpl_id", "in", list(offer))]
+    fields = ["name", "product_tmpl_id", HOURS]
+    products = reader.execute("product.product", "search_read", sold, fields, order="name")
+    shelf = [
+        ("product_id", "in", [p["id"] for p in products]),
+        ("location_id.usage", "=", "internal"),
+    ]
+    stock: dict[int, int] = {}
+    for quant in reader.execute("stock.quant", "search_read", shelf, ["product_id", "quantity"]):
+        held = quant["product_id"][0]
+        stock[held] = stock.get(held, 0) + int(quant["quantity"])
+    return [
+        {
+            "part": p["name"],
+            "unit_cost": offer[p["product_tmpl_id"][0]]["price"],
+            "in_stock": stock.get(p["id"], 0),
+            "lead_days": offer[p["product_tmpl_id"][0]]["delay"],
+            "labour_hours": p[HOURS],
+        }
+        for p in products
+    ]
+
+
+def run(approver: Odoo, erp: Odoo, name: str, step: Mapping[str, Any]) -> Any:
+    """Runs one action as the approver and returns the id of the record it made."""
+    context = {"active_model": VEHICLES, "step": dict(step)}
+    done = approver.execute("ir.actions.server", "run", [action(erp, name)], context=context)
+    return done and done.get("res_id")

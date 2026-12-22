@@ -1,4 +1,4 @@
-"""The ERP users of the personas that hold a ledger grant, with the ERP rights their grants map to.
+"""The ERP users of the personas granted the ledger or the fleet, with the rights those map to.
 
 `create` makes them (`python -m workflow.erp.odoo` runs it), refusing a persona whose grants
 conflict; `held` reads the rights as grants for the conflict check. `draft` is the
@@ -122,11 +122,12 @@ def revoke(admin: Odoo, login: str, since: str) -> dict[int, str]:
     return {m["id"]: "removed" if m["id"] in drafts else m["state"] for m in moves}
 
 
-def ledger_grants() -> dict[str, tuple[Grant, ...]]:
+def erp_grants() -> dict[str, tuple[Grant, ...]]:
     found: dict[str, list[Grant]] = {}
     for g in load_catalogues()["access"]["grants"]:
-        if g["product"] == "ledger" and g.get("entity") == ENTITY:
-            found.setdefault(g["persona"], []).append(Grant("ledger", ENTITY, g["access"]))
+        grant = Grant(g["product"], g.get("entity"), g["access"])
+        if (grant.product, grant.entity) in {("ledger", ENTITY), ("fleet", None)}:
+            found.setdefault(g["persona"], []).append(grant)
     return {persona: tuple(held) for persona, held in found.items()}
 
 
@@ -160,15 +161,15 @@ def rights(erp: Odoo) -> dict[str, int]:
     return mapped
 
 
-def create(erp: Odoo) -> None:
-    mapped = rights(erp)
-    for persona, grants in ledger_grants().items():
+def create(erp: Odoo, fleet: Mapping[str, int]) -> None:
+    mapped = {"ledger": rights(erp), "fleet": fleet}
+    for persona, grants in erp_grants().items():
         if clash := conflicting(grants):
             raise PermissionError(f"{persona} would hold conflicting duties: {clash}")
         user = {
             "name": persona,
             "password": password(persona),
-            "groups_id": [(6, 0, [mapped[g.access] for g in grants])],
+            "groups_id": [(6, 0, [mapped[g.product][g.access] for g in grants])],
         }
         if found := erp.execute("res.users", "search", [("login", "=", persona)]):
             erp.execute("res.users", "write", found, user)

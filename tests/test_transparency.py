@@ -95,7 +95,8 @@ def test_the_human_review_named_is_the_only_human_who_posts(
 ) -> None:
     kinds = {p["id"]: p["kind"] for p in personas["personas"]}
     held = {g["access"] for g in personas["grants"] if g["persona"] == "proposer"}
-    posters = {g["persona"] for g in personas["grants"] if g.get("access") == "post"}
+    entries = [g for g in personas["grants"] if g["product"] == "ledger"]
+    posters = {g["persona"] for g in entries if g["access"] == "post"}
     assert held == {"draft"} and [kinds[p] for p in posters] == ["human"]
     review = records["records"]["proposer"]["2.3.2"]
     assert all(f"The {p}" in review for p in posters) and "can only draft" in review

@@ -153,7 +153,7 @@ def test_one_user_holding_both_rights_is_reported_and_cannot_post_its_own_entry(
 
 def test_a_persona_granted_both_rights_gets_no_erp_user(monkeypatch: pytest.MonkeyPatch) -> None:
     both = (Grant("ledger", "chicago", "draft"), Grant("ledger", "chicago", "post"))
-    monkeypatch.setattr(identities, "ledger_grants", lambda: {"both": both})
+    monkeypatch.setattr(identities, "erp_grants", lambda: {"both": both})
     monkeypatch.setattr(identities, "rights", lambda erp: {})
     with pytest.raises(PermissionError, match="enter-and-approve-entry"):
-        identities.create(cast(odoo.Odoo, None))
+        identities.create(cast(odoo.Odoo, None), {})

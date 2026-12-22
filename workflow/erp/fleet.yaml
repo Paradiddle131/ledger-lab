@@ -1,0 +1,20 @@
+# An invented car fleet, its drivers and its parts, loaded into the stack's ERP by fleet.py.
+# Makes, models and years are real, so public recalls match them; `recalls_done` are real recalls.
+cars:
+- {id: CAR-01, make: Ford, model: Explorer, year: 2021, driver: Mark, colour: black, fuel: gasoline, notes: 3.3L rear-wheel drive, recalls_done: [22V255000, 23V199000, 23V675000, 23V022000, 23V342000]}
+- {id: CAR-02, make: Ford, model: Explorer, year: 2022, driver: Mark, colour: blue, fuel: gasoline, notes: 2.3L}
+- {id: CAR-03, make: Jeep, model: Grand Cherokee, year: 2023, driver: Ines, colour: grey, fuel: gasoline, notes: 3.6L, recalls_done: [23V577000, 24V289000, 24V436000, 23V413000, 26V051000]}
+- {id: CAR-04, make: Ford, model: Bronco Sport, year: 2021, driver: Tom, colour: red, fuel: gasoline, notes: 1.5L, recalls_done: [24V267000, 25V158000]}
+- {id: CAR-05, make: Ford, model: Transit, year: 2023, driver: Lena, colour: white, fuel: diesel, notes: 'no accessory kit, no Trail package', recalls_done: [22V791000]}
+- {id: CAR-06, make: Ford, model: Transit, year: 2023, driver: Omar, colour: white, fuel: diesel, notes: 'no accessory kit, no Trail package'}
+- {id: CAR-07, make: Honda, model: Odyssey, year: 2019, driver: Priya, colour: silver, fuel: gasoline, notes: 3.5L, recalls_done: [23V158000]}
+- {id: CAR-08, make: Honda, model: Accord, year: 2018, driver: Jon, colour: white, fuel: gasoline, notes: 1.5L, recalls_done: [18V629000, 20V771000]}
+- {id: CAR-09, make: Toyota, model: Camry, year: 2019, driver: Aisha, colour: white, fuel: gasoline, notes: 2.5L, recalls_done: [19V244000, 19V503000, 19V567000, 20V012000, 20V682000, 21V890000]}
+- {id: CAR-10, make: Toyota, model: Camry, year: 2019, driver: Ben, colour: green, fuel: gasoline, notes: 2.5L, recalls_done: [19V244000, 19V503000, 19V567000, 20V012000, 20V682000, 21V890000]}
+supplier: Example Parts Supply
+parts:
+- {id: part_wiper_motor, name: wiper motor, price: 140, in_stock: 0, lead_days: 5, labour_hours: 1}
+- {id: part_door_mirror, name: front door mirror, price: 210, in_stock: 1, lead_days: 4, labour_hours: 1}
+- {id: part_ac_compressor, name: air-con compressor, price: 430, in_stock: 0, lead_days: 6, labour_hours: 3}
+- {id: part_blower_motor, name: cabin blower motor, price: 160, in_stock: 1, lead_days: 3, labour_hours: 2}
+- {id: part_starter_motor, name: starter motor, price: 310, in_stock: 0, lead_days: 2, labour_hours: 2}

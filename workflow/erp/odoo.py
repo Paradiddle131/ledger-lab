@@ -1,8 +1,7 @@
 """The stack's ERP (Odoo) over its JSON-RPC API, and its setup as the City of Chicago's books.
 
-`python -m workflow.erp.odoo` creates the `erp` database, installs accounting, configures the
-company and creates the personas' users (`identities.py`); it is idempotent. The URL and
-passwords come from `LEDGER_LAB_ERP_*`."""
+`python -m workflow.erp.odoo` creates it, its fleet (`fleet.py`) and the personas' users
+(`identities.py`), idempotently. The URL and passwords come from `LEDGER_LAB_ERP_*`."""
 
 import os
 from typing import Any
@@ -11,6 +10,7 @@ import httpx
 
 DATABASE = "erp"
 ADMIN = "admin"
+MODULES = ["account", "fleet", "purchase", "stock"]
 # Chicago's fiscal year is the calendar year; installing accounting in a US company brings
 # the generic chart of accounts and the purchase and bank journals.
 COMPANY = {"name": "City of Chicago", "fiscalyear_last_month": "12", "fiscalyear_last_day": 31}
@@ -23,7 +23,7 @@ def rpc(service: str, method: str, *args: Any) -> Any:
     reply = httpx.post(f"{url}/jsonrpc", json=payload, timeout=600).json()
     if "error" in reply:
         raise RuntimeError(reply["error"]["data"]["message"])
-    return reply["result"]
+    return reply.get("result")
 
 
 class Odoo:
@@ -48,8 +48,9 @@ def setup() -> Odoo:
         password = os.environ["LEDGER_LAB_ERP_ADMIN_PASSWORD"]
         rpc("db", "create_database", master, DATABASE, False, "en_US", password, ADMIN, "US")
     erp = admin()
-    accounting = [("name", "=", "account"), ("state", "!=", "installed")]
-    if modules := erp.execute("ir.module.module", "search", accounting):
+    # Installing makes every user an administrator; `identities.create` undoes it.
+    missing = [("name", "in", MODULES), ("state", "!=", "installed")]
+    if modules := erp.execute("ir.module.module", "search", missing):
         erp.execute("ir.module.module", "button_immediate_install", modules)
     erp.execute("res.company", "write", [1], COMPANY)
     # Odoo never lifts this lock. Purchase and bank stay unlocked: Odoo's vendor merge rewrites the
@@ -60,6 +61,7 @@ def setup() -> Odoo:
 
 
 if __name__ == "__main__":
-    from workflow.erp import identities
+    from workflow.erp import fleet, identities
 
-    identities.create(setup())
+    erp = setup()
+    identities.create(erp, fleet.create(erp))
