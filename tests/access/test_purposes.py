@@ -843,7 +843,7 @@ ABSENT_COLUMNS = {
     },
     "fleet-manager": {
         "vehicle_complaints": ["incident_on", "crash", "fire", "injuries", "deaths"],
-        "complaint_parts": ["complaint_part_key"],
+        "complaint_parts": ["complaint_part_key", "received_on"],
         "vehicle_recalls": ["manufacturer", "units_affected", "complaints_before"],
     },
     "payroll-officer": {

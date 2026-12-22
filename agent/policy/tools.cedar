@@ -24,5 +24,6 @@ when
      Persona::"approver",
      Persona::"auditor",
      Persona::"metric-owner",
-     Persona::"safety-analyst"]
+     Persona::"safety-analyst",
+     Persona::"fleet-manager"]
 };
