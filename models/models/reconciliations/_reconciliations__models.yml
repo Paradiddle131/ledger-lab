@@ -153,10 +153,11 @@ models:
 
   - name: listed_company_revenue_tieout
     description: >
-      The listed companies' annual revenue tied out against the securities regulator's own figure:
-      one row per company, revenue concept, unit and annual period. It ties when `platform_value`
-      equals `regulator_value`; otherwise `break_class` says why. `is_restated` marks a period filed
-      again with another figure. Source: U.S. Securities and Exchange Commission.
+      The listed companies' annual revenue against the securities regulator's figure: one row per
+      company, revenue concept, unit and annual period. `original_value` was filed first,
+      `platform_value` is the latest held; it ties when that equals `regulator_value`, else
+      `break_class` says why (`filed_outside_the_set`: from a filing not held). `is_restated` marks
+      a changed figure. Source: U.S. Securities and Exchange Commission.
 unit_tests:
   - name: each_contract_takes_the_first_class_that_holds
     description: >

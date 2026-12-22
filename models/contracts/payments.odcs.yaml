@@ -97,7 +97,7 @@ schema:
         physicalType: VARCHAR
         classification: personal
         description: |-
-          Chicago's voucher number or the UK department's transaction number, as served or as a keyed hash (`id:`). Not a key: numbers repeat, and Chicago's rolled-up rows have none.
+          Chicago's voucher or the UK department's transaction number, as served or hashed (`id:`). Not a key: numbers repeat, `#`, `DIRECT DEBIT` and `Multiple` are placeholders, and rolled-up rows have none.
       - name: contract_number
         logicalType: string
         physicalType: VARCHAR
@@ -107,7 +107,7 @@ schema:
         logicalType: number
         physicalType: DECIMAL(28,6)
         description: |-
-          The contract's award with every revision added, in the entity's currency. It repeats on each payment of the contract, so never sum it. 0 means no fixed award.
+          The contract's award with every revision added, in the entity's currency. It repeats on each payment, so never sum it. 0 means no fixed award, or one taken back.
       - name: source_table
         logicalType: string
         physicalType: VARCHAR
@@ -119,7 +119,7 @@ schema:
         physicalType: BOOLEAN
         required: true
         description: |-
-          True on a row that repeats a payment already counted; leave these out of any sum. Always false for the UK, whose files give no way to tell repeats.
+          True on a row that repeats a payment already counted; leave these out of any sum. Chicago pairs under two vendor names may stay unflagged; UK rows are never flagged.
       # Added later; nullable, as only some rows hold a value.
       - name: vendor_organisation_name
         logicalType: string
@@ -136,7 +136,7 @@ schema:
         logicalType: string
         physicalType: VARCHAR
         description: |-
-          Chicago's voucher number in clear, only where the payee is in clear and no hashed payee shares the number. Null on every other row, every UK row included.
+          Chicago's voucher number in clear; null on UK rows, hashed payees and `Multiple`. Null on another numbered row means a hashed payee shares the voucher.
     quality:
       - id: currency-is-the-entitys-own
         type: sql

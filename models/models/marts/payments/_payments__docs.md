@@ -35,7 +35,7 @@ True when the payee's name is a keyed hash.
 {% enddocs %}
 
 {% docs payment_document_number %}
-Chicago's voucher number or the UK department's transaction number, as served or as a keyed hash (`id:`). Not a key: numbers repeat, and Chicago's rolled-up rows have none.
+Chicago's voucher or the UK department's transaction number, as served or hashed (`id:`). Not a key: numbers repeat, `#`, `DIRECT DEBIT` and `Multiple` are placeholders, and rolled-up rows have none.
 {% enddocs %}
 
 {% docs payment_contract_number %}
@@ -43,11 +43,11 @@ The contract paid against, as served. Null for every UK row and for Chicago's di
 {% enddocs %}
 
 {% docs payment_award_after_revisions %}
-The contract's award with every revision added, in the entity's currency. It repeats on each payment of the contract, so never sum it. 0 means no fixed award.
+The contract's award with every revision added, in the entity's currency. It repeats on each payment, so never sum it. 0 means no fixed award, or one taken back.
 {% enddocs %}
 
 {% docs payment_is_repeat %}
-True on a row that repeats a payment already counted; leave these out of any sum. Always false for the UK, whose files give no way to tell repeats.
+True on a row that repeats a payment already counted; leave these out of any sum. Chicago pairs under two vendor names may stay unflagged; UK rows are never flagged.
 {% enddocs %}
 
 {% docs payment_source_table %}
@@ -63,5 +63,5 @@ The keyed hash (`person:`) that stands for a payee who is or may be a person. Nu
 {% enddocs %}
 
 {% docs payment_document_reference %}
-Chicago's voucher number in clear, only where the payee is in clear and no hashed payee shares the number. Null on every other row, every UK row included.
+Chicago's voucher number in clear; null on UK rows, hashed payees and `Multiple`. Null on another numbered row means a hashed payee shares the voucher.
 {% enddocs %}
