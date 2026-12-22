@@ -15,6 +15,7 @@ from agent.audit import FileLog
 from workflow.erp import odoo
 
 SESSIONS = "agent_sessions"
+ERP = (odoo.DATABASE, odoo.FLEET)
 DUMP = f'pg_dump --format=custom --create --username="$POSTGRES_USER" {SESSIONS}'
 LOAD = (
     f'dropdb --force --if-exists --username="$POSTGRES_USER" {SESSIONS} && '
@@ -36,18 +37,18 @@ def save(folder: Path, log: FileLog) -> None:
     shutil.copytree(log.kept, folder / "kept")
     (folder / f"{SESSIONS}.dump").write_bytes(in_db(DUMP))
     master = os.environ["LEDGER_LAB_ERP_MASTER_PASSWORD"]
-    zipped = odoo.rpc("db", "dump", master, odoo.DATABASE, "zip")
-    (folder / "erp.zip").write_bytes(base64.b64decode(zipped))
+    for name in ERP:
+        zipped = odoo.rpc("db", "dump", master, name, "zip")
+        (folder / f"{name}.zip").write_bytes(base64.b64decode(zipped))
 
 
 def check(folder: Path) -> None:
     """Refuses a backup that is not whole, before any store is wiped."""
-    missing = [
-        n for n in ("log.jsonl", "kept", f"{SESSIONS}.dump", "erp.zip") if not (folder / n).exists()
-    ]
-    if missing:
+    zips = [f"{name}.zip" for name in ERP]
+    whole = ("log.jsonl", "kept", f"{SESSIONS}.dump", *zips)
+    if missing := [n for n in whole if not (folder / n).exists()]:
         raise FileNotFoundError(f"the backup lacks {', '.join(missing)}")
-    if not zipfile.is_zipfile(folder / "erp.zip"):
+    if not all(zipfile.is_zipfile(folder / n) for n in zips):
         raise ValueError("the ERP backup is not a zip")
     in_db("pg_restore --list > /dev/null", (folder / f"{SESSIONS}.dump").read_bytes())
 
@@ -59,10 +60,11 @@ def restore(folder: Path, log: FileLog) -> None:
     shutil.copytree(folder / "kept", log.kept)
     in_db(LOAD, (folder / f"{SESSIONS}.dump").read_bytes())
     master = os.environ["LEDGER_LAB_ERP_MASTER_PASSWORD"]
-    if odoo.DATABASE in odoo.rpc("db", "list"):
-        odoo.rpc("db", "drop", master, odoo.DATABASE)
-    zipped = base64.b64encode((folder / "erp.zip").read_bytes()).decode()
-    odoo.rpc("db", "restore", master, odoo.DATABASE, zipped, False)
+    for name in ERP:
+        if name in odoo.rpc("db", "list"):
+            odoo.rpc("db", "drop", master, name)
+        zipped = base64.b64encode((folder / f"{name}.zip").read_bytes()).decode()
+        odoo.rpc("db", "restore", master, name, zipped, False)
 
 
 def main() -> None:
