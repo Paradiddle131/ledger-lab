@@ -113,6 +113,9 @@ def test_each_step_happens_once_per_key_and_a_repair_or_order_can_be_undone(
     assert states() == ("cancelled", "purchase")
     fleet.run(approver, erp, "undo_step", {"key": part["key"]})
     assert states() == ("cancelled", "cancel")
+    for name, step in (("book_repair", repair), ("order_part", part)):
+        with pytest.raises(RuntimeError, match="was undone"):
+            fleet.run(approver, erp, name, step)
 
 
 @pytest.mark.stack

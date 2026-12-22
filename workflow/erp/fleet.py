@@ -42,6 +42,8 @@ if not booking:
         'vehicle_id': vehicle.id, 'date': step['date'], 'description': step['work'],
         'inv_ref': step['recall'], 'notes': step['key'], 'service_type_id': env.ref(kind).id,
     })
+if booking.state == 'cancelled':
+    raise UserError('This step was undone.')
 action = {'type': 'ir.actions.act_window_close', 'res_id': booking.id}
 """
 ORDER_CODE = """\
@@ -59,6 +61,8 @@ if not order:
     order = orders.create({
         'partner_id': seller.partner_id.id, 'origin': step['key'], 'order_line': [(0, 0, line)],
     })
+if order.state == 'cancel':
+    raise UserError('This step was undone.')
 if order.state == 'draft':
     order.button_confirm()
 action = {'type': 'ir.actions.act_window_close', 'res_id': order.id}
