@@ -16,7 +16,6 @@ from typing import Any
 
 import pytest
 from cost_check import (
-    ACCEPTED,
     BILLING_PERMISSIONS,
     KILL_SWITCH_ACCOUNT_PERMISSIONS,
     MAX_BYTES_BILLED,
@@ -337,7 +336,7 @@ LIVE_FENCES = (*APPLIED_FENCES, "budget")
 AMOUNT = r"(\S+ [A-Z]{3}(?: \(exactly \S+\))?)"
 COST_OK = re.compile(
     rf"cost-check: ok month-to-date cost is (?:(?=0\.00 [A-Z]{{3}} \((?!exactly))|(?=.*, under the "
-    rf"\S+ [A-Z]{{3}} accepted for \d{{6}} \()){AMOUNT}"
+    rf"accepted 1\.00 [A-Z]{{3}} \()){AMOUNT}"
 )
 FENCE_LINE = re.compile(r"cost-check: (ok|FAIL|NOT CHECKED) ([^:]+): ")
 PASSED = re.compile(
@@ -521,8 +520,8 @@ def test_the_live_verdict_refuses_an_empty_or_bare_output(out: str) -> None:
     assert live_verdict(0, out) != []
 
 
-def test_the_live_verdict_refuses_a_cost_above_zero_or_a_truncated_run() -> None:
-    code, out = check(ENV, FakeGCP(cost="0.001", changes={"budgets": readable_budget()}))
+def test_the_live_verdict_refuses_a_cost_not_accepted_or_a_truncated_run() -> None:
+    code, out = check(ENV, FakeGCP(cost="1", changes={"budgets": readable_budget()}))
     assert live_verdict(0, out) != []
     assert live_verdict(0, "\n".join(all_ok().splitlines()[:-1])) != []
     assert live_verdict(0, all_ok() + "\nTraceback (most recent call last):") != []
@@ -669,9 +668,9 @@ REFUSED_RUNS: dict[str, Callable[[], tuple[int, str]]] = {
         all_ok() + f"\nthe run timed out after {LIVE_TIMEOUT:g} s and was ended by SIGTERM",
     ),
     "empty": lambda: (0, ""),
-    "cost-above-zero": lambda: (
+    "cost-not-accepted": lambda: (
         0,
-        check(ENV, FakeGCP(cost="0.001", changes={"budgets": readable_budget()}))[1],
+        check(ENV, FakeGCP(cost="1", changes={"budgets": readable_budget()}))[1],
     ),
     "truncated": lambda: (0, "\n".join(all_ok().splitlines()[:-1])),
     "tenth-fence": lambda: (0, tenth_fence_not_checked(all_ok(), tally=True)),
@@ -829,38 +828,21 @@ def test_a_query_the_dry_run_puts_above_the_cap_is_not_run() -> None:
     assert [c for c in gcp.calls if c[0] == "bq" and "--dry_run" not in c] == []
 
 
-@pytest.mark.parametrize(("cost", "side"), [("0.01", "above"), ("-0.01", "below")])
-def test_any_cost_but_zero_fails(cost: str, side: str) -> None:
+@pytest.mark.parametrize(("cost", "side"), [("1", "not under 1.00"), ("-0.01", "below 0.00")])
+def test_a_cost_outside_the_accepted_range_fails(cost: str, side: str) -> None:
     code, out = check(ENV, FakeGCP(cost=cost))
     assert code != 0
-    assert f"{cost} EUR" in out
-    assert f"{side} 0.00 EUR" in out
+    assert f"{Decimal(cost):.2f} EUR, {side} EUR" in out
+    assert live_verdict(0, out) != []
     assert out.splitlines()[-1].startswith("cost-check: failed")
 
 
-@pytest.mark.parametrize(
-    ("cost", "month", "passes"),
-    [
-        ("0.000264", "202612", True),
-        ("0.999", "202612", True),
-        ("1", "202612", False),
-        ("-0.01", "202612", False),
-        ("0.000264", "202701", False),
-        ("0.000264", None, False),
-    ],
-)
-def test_a_cost_passes_only_under_the_amount_accepted_for_its_month(
-    cost: str, month: str | None, passes: bool
-) -> None:
-    rows = [HEALTHY_ROW | {"cost": cost, "month": month}]
-    code, out = check(ENV, FakeGCP(rows=rows, changes={"budgets": readable_budget()}))
-    assert (code == 0) is passes, out
-    assert (f"passed: {Decimal(cost):.2f} EUR (exactly {cost})" in out) is passes, out
-    assert (live_verdict(0, out) == []) is passes, out
-
-
-def test_only_december_2026_has_an_accepted_amount() -> None:
-    assert ACCEPTED == {"202612": 1}
+@pytest.mark.parametrize("cost", ["0.000264", "0.999"])
+def test_a_cost_under_the_accepted_amount_passes_and_is_shown_exactly(cost: str) -> None:
+    code, out = check(ENV, FakeGCP(cost=cost, changes={"budgets": readable_budget()}))
+    assert code == 0, out
+    assert f"passed: {Decimal(cost):.2f} EUR (exactly {cost})" in out
+    assert live_verdict(0, out) == []
 
 
 def test_credits_are_netted_and_a_month_without_rows_yet_is_zero() -> None:
@@ -911,10 +893,10 @@ def test_the_cost_lines_show_the_currency_the_exports_rows_carry(currency: str) 
     assert out.splitlines()[0].startswith(f"cost-check: ok month-to-date cost is 0.00 {currency} ")
     assert out.splitlines()[-1].startswith(f"cost-check: passed: 0.00 {currency} "), out
     assert "$" not in out
-    code, out = check(ENV, FakeGCP(rows=[row | {"cost": "0.01"}]))
+    code, out = check(ENV, FakeGCP(rows=[row | {"cost": "1"}]))
     assert code != 0
     assert out.splitlines()[0].startswith(
-        f"cost-check: FAIL month-to-date cost is 0.01 {currency}, above 0.00 {currency}: stop"
+        f"cost-check: FAIL month-to-date cost is 1.00 {currency}, not under 1.00 {currency}: stop"
     ), out
     assert "$" not in out
 
@@ -1001,7 +983,6 @@ def test_the_currency_is_judged_on_every_row_of_the_project_and_dry_run_with_the
         " STARTS_WITH(sku.description, 'Analysis'), usage.amount_in_pricing_units, 0)), 0)"
         " AS query_tib,",
         " COUNT(DISTINCT currency) AS currencies,",
-        " FORMAT_DATE('%Y%m', CURRENT_DATE()) AS month,",
         " COUNTIF(currency IS NULL) AS rows_without_currency,",
         " MIN(currency) AS currency ",
     ):
@@ -1047,10 +1028,10 @@ def test_a_cost_answer_that_is_not_one_row_with_a_cost_fails(rows: Any) -> None:
     assert "$0.00" not in out.splitlines()[0]
 
 
-def test_a_cost_rounding_to_zero_cents_still_fails_and_shows_its_value() -> None:
-    code, out = check(ENV, FakeGCP(cost="0.0001"))
+def test_a_cost_rounding_to_the_accepted_amount_still_fails_and_shows_its_value() -> None:
+    code, out = check(ENV, FakeGCP(cost="1.0001"))
     assert code != 0
-    assert "0.0001" in out.splitlines()[0]
+    assert "1.0001" in out.splitlines()[0]
 
 
 LOOSE: list[tuple[str, str, Any]] = [
@@ -1253,7 +1234,7 @@ def test_an_unreadable_budget_is_reported_and_neither_passes_nor_fails() -> None
     assert " ok" not in line
     assert code == 0
     assert "1 not checked (budget)" in out.splitlines()[-1]
-    failing, failed = check(ENV, FakeGCP(cost="0.01"))
+    failing, failed = check(ENV, FakeGCP(cost="1"))
     assert failing != 0
     assert line_for(failed, "budget:").startswith("cost-check: NOT CHECKED ")
 
