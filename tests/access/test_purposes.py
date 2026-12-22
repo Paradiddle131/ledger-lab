@@ -841,6 +841,10 @@ ABSENT_COLUMNS = {
             "excess_in_2002_row",
         ],
     },
+    "fleet-manager": {
+        "vehicle_complaints": ["incident_on", "crash", "fire", "injuries", "deaths"],
+        "vehicle_recalls": ["manufacturer", "units_affected", "complaints_before"],
+    },
     "payroll-officer": {
         "pay_against_appropriations": [
             "pay_line_key",
@@ -1038,6 +1042,12 @@ LANDED_READ = {
         "safety_review.complaint_parts": (3, {"all": 220342}),
         "safety_review.vehicle_recalls": (9, {"all": 13854}),
         "safety_review.recalled_vehicles": (6, {"all": 104879}),
+    },
+    "fleet-manager": {
+        "fleet_repair.vehicle_complaints": (6, {"all": 151972}),
+        "fleet_repair.complaint_parts": (3, {"all": 220342}),
+        "fleet_repair.vehicle_recalls": (6, {"all": 13854}),
+        "fleet_repair.recalled_vehicles": (6, {"all": 104879}),
     },
 }
 

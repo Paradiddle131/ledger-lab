@@ -83,7 +83,7 @@ def test_each_purpose_is_one_dataset_of_one_view_per_table_and_copy(
                 expected.add((dataset, masked, product["id"].replace("-", "_"), masked))
     assert {(v.dataset, v.name, v.source_dataset, v.source) for v in found} == expected
     assert len(found) == len(expected)
-    assert len(found) == 20
+    assert len(found) == 24
 
 
 def test_the_datasets_and_sources_are_the_ones_platform_gcp_declares(
@@ -294,7 +294,7 @@ def test_apply_lists_each_purpose_dataset_then_writes_its_views_capped(
     listed = [c[-1] for c in stub.commands if "ls" in c]
     assert listed == [f"{PROJECT}:{d}" for d in datasets for _ in ("tables", "routines")]
     assert stub.statements == plan(access, columns, purposes, aggregates, PROJECT)
-    assert "20 views written, 0 not generated dropped" in capsys.readouterr().out
+    assert "24 views written, 0 not generated dropped" in capsys.readouterr().out
     stub.commands.clear()
     stub.statements.clear()
     assert main(["apply"], LAB) == 0

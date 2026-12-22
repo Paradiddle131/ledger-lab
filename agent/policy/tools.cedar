@@ -1,6 +1,6 @@
 // The agent's tool policy, deny by default: Cedar allows a call only when a permit below matches
 // it and no forbid does, so a tool no permit names is denied.
-// Each permit names one read-only tool of tools.cedarschema.
+// No permit names a tool that writes.
 
 // Running a governed metric's query is permitted to the personas of access/personas.yaml that hold
 // a read or aggregate grant on a data product holding figures (payments, ledger, group totals);
@@ -25,3 +25,15 @@ when
      Persona::"auditor",
      Persona::"metric-owner"]
 };
+
+// The repair desk works only for the persona that runs the fleet.
+@id("use-repair-desk")
+permit (
+  principal == Persona::"fleet-manager",
+  action in
+    [Action::"run_own_query",
+     Action::"read_list",
+     Action::"ask_person",
+     Action::"finish_task"],
+  resource == Desk::"repair"
+);
