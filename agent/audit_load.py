@@ -225,8 +225,9 @@ class BigQuery:
             call(self.run, f"load {DATASET}.{table}", command)
 
 
-def load(folders: Sequence[Path], warehouse: Any) -> dict[str, int]:
-    """Append the folders' rows the tables lack; the count added per table."""
+def load(folders: Sequence[Path], warehouse: Any, new: bool = False) -> dict[str, int]:
+    """Append the folders' rows the tables lack; the count added per table. `new` runs were never
+    loaded, so no query looks for their rows and a spent query cap cannot stop the copy."""
     runs = sorted({f.name for f in folders})
     built = {
         RECORDS: [r for f in folders for r in record_rows(f)],
@@ -234,17 +235,19 @@ def load(folders: Sequence[Path], warehouse: Any) -> dict[str, int]:
     }
     added = {}
     for table, rows in built.items():
-        fresh = new_rows(table, rows, warehouse.held(table, runs))
+        fresh = new_rows(table, rows, set() if new else warehouse.held(table, runs))
         if fresh:
             warehouse.append(table, fresh)
         added[table] = len(fresh)
     return added
 
 
-def anchor_and_copy(folder: Path, env: Mapping[str, str]) -> tuple[str, dict[str, int]] | None:
+def anchor_and_copy(
+    folder: Path, env: Mapping[str, str], new: bool
+) -> tuple[str, dict[str, int]] | None:
     if (head := anchor.anchor(folder, env)) is None:
         return None
-    return head, load([folder], BigQuery(env))
+    return head, load([folder], BigQuery(env), new)
 
 
 def check(runs: Sequence[str], warehouse: Any, env: Mapping[str, str]) -> int:

@@ -724,7 +724,7 @@ def run_evals(
         texts.append(f"the run's {rate}")
     kept_fault = False
     try:
-        if (done := audit_load.anchor_and_copy(run.path, environ)) is not None:
+        if (done := audit_load.anchor_and_copy(run.path, environ, resume is None)) is not None:
             head, added = done
             texts.append(f"audit heads anchored as {head}")
             texts.append(
