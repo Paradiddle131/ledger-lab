@@ -334,10 +334,14 @@ APPLIED_FENCES = (
     "agent permissions",
 )
 LIVE_FENCES = (*APPLIED_FENCES, "budget")
-COST_OK = re.compile(r"cost-check: ok month-to-date cost is 0\.00 ([A-Z]{3}) \((?!exactly)")
+AMOUNT = r"(\S+ [A-Z]{3}(?: \(exactly \S+\))?)"
+COST_OK = re.compile(
+    rf"cost-check: ok month-to-date cost is (?:(?=0\.00 [A-Z]{{3}} \((?!exactly))|(?=.*, under the "
+    rf"\S+ [A-Z]{{3}} accepted for \d{{6}} \()){AMOUNT}"
+)
 FENCE_LINE = re.compile(r"cost-check: (ok|FAIL|NOT CHECKED) ([^:]+): ")
 PASSED = re.compile(
-    r"cost-check: passed: 0\.00 ([A-Z]{3}) month-to-date for the lab project only .*; "
+    r"cost-check: passed: " + AMOUNT + r" month-to-date for the lab project only .*; "
     r"(\d+) fences ok, 0 not checked"
 )
 LIVE_TIMEOUT = 600.0
@@ -352,7 +356,7 @@ def live_verdict(code: int, out: str) -> list[str]:
         return [*problems, "no output"]
     cost = COST_OK.match(lines[0])
     if cost is None:
-        problems.append(f"the first line does not read the cost as ok at 0.00: {lines[0]}")
+        problems.append(f"the first line does not read the cost as ok: {lines[0]}")
     judged: list[str] = []
     ok = 0
     for line in lines[1:-1]:
@@ -372,7 +376,7 @@ def live_verdict(code: int, out: str) -> list[str]:
     if passed is None:
         problems.append(f"the last line is not the passed line with none not checked: {lines[-1]}")
     if cost is not None and passed is not None and cost[1] != passed[1]:
-        problems.append(f"the cost is in {cost[1]}, the passed line in {passed[1]}")
+        problems.append(f"the cost is {cost[1]}, the passed line says {passed[1]}")
     if passed is not None and int(passed[2]) != ok:
         problems.append(f"the passed line counts {passed[2]} fences ok, the lines {ok}")
     return problems
@@ -848,9 +852,11 @@ def test_any_cost_but_zero_fails(cost: str, side: str) -> None:
 def test_a_cost_passes_only_under_the_amount_accepted_for_its_month(
     cost: str, month: str | None, passes: bool
 ) -> None:
-    code, out = check(ENV, FakeGCP(rows=[HEALTHY_ROW | {"cost": cost, "month": month}]))
+    rows = [HEALTHY_ROW | {"cost": cost, "month": month}]
+    code, out = check(ENV, FakeGCP(rows=rows, changes={"budgets": readable_budget()}))
     assert (code == 0) is passes, out
     assert (f"passed: {Decimal(cost):.2f} EUR (exactly {cost})" in out) is passes, out
+    assert (live_verdict(0, out) == []) is passes, out
 
 
 def test_only_december_2026_has_an_accepted_amount() -> None:
@@ -992,7 +998,10 @@ def test_a_negative_currency_count_fails(negative: str) -> None:
 def test_the_currency_is_judged_on_every_row_of_the_project_and_dry_run_with_the_cost() -> None:
     sql = month_to_date_sql(PROJECT, "billing.export_v1")
     for column in (
+        " STARTS_WITH(sku.description, 'Analysis'), usage.amount_in_pricing_units, 0)), 0)"
+        " AS query_tib,",
         " COUNT(DISTINCT currency) AS currencies,",
+        " FORMAT_DATE('%Y%m', CURRENT_DATE()) AS month,",
         " COUNTIF(currency IS NULL) AS rows_without_currency,",
         " MIN(currency) AS currency ",
     ):

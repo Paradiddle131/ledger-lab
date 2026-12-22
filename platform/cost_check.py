@@ -807,7 +807,8 @@ def month_to_date(project: str, export: str, run: Runner) -> tuple[bool, str, st
     fresh = f"{rows}, {queried}, newest export {row.newest or 'unknown'}"
     accepted = ACCEPTED.get(row.month or "", Decimal(0))
     if row.cost != 0 and not 0 < row.cost < accepted:  # below zero: credits outran a billed cost
-        side = f"above {accepted:.2f}" if row.cost > 0 else "below 0.00"
+        limit = f"not under {accepted:.2f}" if accepted else "above 0.00"
+        side = limit if row.cost > 0 else "below 0.00"
         line = f"FAIL month-to-date cost is {shown}, {side} {unit}: stop GCP work ({fresh})"
         return False, f"cost-check: {line}", shown
     under = f", under the {accepted:.2f} {unit} accepted for {row.month}" if row.cost else ""
