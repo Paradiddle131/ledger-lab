@@ -1,5 +1,6 @@
 """The scorer of the repair desk's test jobs (`workflow/desk_jobs.py`): what it calls right."""
 
+import json
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
@@ -8,6 +9,8 @@ from unittest.mock import MagicMock
 import pytest
 import yaml
 
+from agent.ask import Audit
+from tests.workflow.test_desk import Script, Usage
 from tests.workflow.test_fleet import erp  # noqa: F401 - the ERP fixture
 from workflow import desk_jobs
 from workflow.desk import Handed
@@ -101,22 +104,23 @@ def test_no_plan_is_wrong(outcome: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    ("ends", "cap", "asked", "code"),
+    ("older", "ends", "cap", "code"),
     [
-        (["ok"] * 3, "1", "knock", 0),
-        (["ok", "wrong", "ok"], "1", "knock", 1),
-        (["ok", "infra", "ok"], "1", "knock", 2),
-        (["ok"] * 3, "0.02", "knock", 2),
-        (["infra"] * 3, "0.02", "knock", 2),
-        ([], "1", "no-such-job", 2),
+        (None, ["ok"] * 3, "1", 0),
+        (None, ["ok", "wrong", "ok"], "1", 1),
+        (None, ["ok", "infra", "ok"], "1", 2),
+        (None, ["ok"] * 3, "0.02", 2),
+        (None, ["infra"] * 3, "0.02", 2),
+        ("ok", ["ok"] * 3, "0.02", 2),
+        ("wrong", ["ok"] * 3, "1", 0),
     ],
 )
 def test_the_runner_passes_only_a_whole_scored_pass(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    older: str | None,
     ends: list[str],
     cap: str,
-    asked: str,
     code: int,
 ) -> None:
     left = list(ends)
@@ -127,12 +131,29 @@ def test_the_runner_passes_only_a_whole_scored_pass(
     monkeypatch.setattr(
         desk_jobs, "play", lambda *_: {"outcome": left.pop(0), "faults": [], "cost": 0.01}
     )
-    out = ["--out", str(tmp_path / "runs.jsonl"), "--max-cost"]
-    assert desk_jobs.main(["any", *out, cap, "--job", asked]) == code
+    out = tmp_path / "eval-runs" / "desk.jsonl"
+    asked = ["any", "--out", str(out), "--max-cost", cap, "--job", "knock"]
+    with pytest.raises(SystemExit, match="2"):
+        desk_jobs.main([*asked, "--job", "typo"])
+    assert left == ends
+    if older:
+        old = {"job": "knock", "version": TOLD["version"] - 1, "outcome": older, "cost": 0}
+        out.parent.mkdir()
+        out.write_text("".join(json.dumps(old | {"repeat": n}) + "\n" for n in range(3)))
+    assert desk_jobs.main(asked) == code
     assert len(left) == (1 if cap == "0.02" else 0)
     if "infra" in ends and cap == "1":
         left.append("ok")
-        assert desk_jobs.main(["any", *out, cap, "--job", asked]) == 0
+        assert desk_jobs.main(asked) == 0
+
+
+def test_a_run_that_breaks_keeps_its_cost(monkeypatch: pytest.MonkeyPatch, audit: Audit) -> None:
+    script = Script(("read_list", {"name": "drivers"}), usage=Usage(prompt_token_count=1_000_000))
+    script.model = "claude-haiku-5-5"
+    monkeypatch.setattr("workflow.desk.model_from_config", lambda _: script)
+    row = desk_jobs.play(FOUND["knock"], [], lambda _: MagicMock(), audit.data, TOLD["today"])
+    assert (row["outcome"], row["faults"]) == ("infra", ["KeyError: 'drivers'"])
+    assert row["cost"] == pytest.approx(0.10)
 
 
 @pytest.mark.stack

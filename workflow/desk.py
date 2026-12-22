@@ -478,17 +478,18 @@ def words_of(event: Event) -> str:
     return "".join(p.text or "" for p in parts if not p.thought).strip()
 
 
+def questions(event: Event) -> list[types.FunctionCall]:
+    """The calls that put a question to the person; ADK refuses one without its text."""
+    calls = event.get_function_calls()
+    return [c for c in calls if c.name == ask_person.__name__ and "question" in (c.args or {})]
+
+
 def waiting(session: Session) -> list[types.FunctionCall]:
     """The questions put to the person and not yet answered."""
     answered = {
         r.id for e in session.events if e.author == "user" for r in e.get_function_responses()
     }
-    return [
-        call
-        for e in session.events
-        for call in e.get_function_calls()
-        if call.name == ask_person.__name__ and call.id not in answered
-    ]
+    return [call for e in session.events for call in questions(e) if call.id not in answered]
 
 
 def said(session: Session) -> tuple[list[str], list[str]]:
@@ -505,10 +506,8 @@ def said(session: Session) -> tuple[list[str], list[str]]:
             desk.append([])
             continue
         spoken = [text] if (text := words_of(event)) else []
+        spoken += [str(c.args["question"]) for c in questions(event) if c.args]
         calls = event.get_function_calls()
-        spoken += [
-            str(c.args["question"]) for c in calls if c.name == ask_person.__name__ and c.args
-        ]
         spoken += [str(c.args.get("answer")) for c in calls if c.name == "finish_task" and c.args]
         desk[-1] += spoken
     return people, ["\n".join(texts) for texts in desk]

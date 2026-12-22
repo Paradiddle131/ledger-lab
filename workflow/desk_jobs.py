@@ -1,8 +1,8 @@
 """Play the repair desk's test jobs (`desk_jobs.yaml`) on its model and score each plan.
 
 `python -m workflow.desk_jobs <warehouse> --out eval-runs/desk.jsonl --max-cost <dollars>` runs on
-a build of the landed files, keeps each run's plan and steps in `--out` and skips the runs already
-there. It exits 1 on a wrong plan and 2 when a run is not scored yet."""
+a build of the landed files, keeps each run in `--out` and skips those scored for this version
+of the jobs. It exits 1 on a wrong plan and 2 when a run is unscored."""
 
 import argparse
 import json
@@ -20,7 +20,6 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 from typing import Any
 
-import anthropic
 import duckdb
 import yaml
 
@@ -28,7 +27,6 @@ from agent import claude
 from agent.ask import AsPersona, Audit
 from agent.audit import FileLog
 from agent.evals.score import personas_over
-from agent.hosted import ModelUnavailable
 from workflow.desk import Desk, Handed
 from workflow.erp.fleet import SEED
 from workflow.screening import release
@@ -209,6 +207,23 @@ def cost(desk: Desk) -> float:
     return float(sum(n * p for n, p in zip(desk.usage, prices, strict=True))) / 1_000_000
 
 
+def scored(desk: Desk, job: Job, database: Path) -> dict[str, Any]:
+    turns = [desk.ask(PERSONA, job.text)]
+    for reply in (job.reply, UNKNOWN, UNKNOWN):
+        if turns[-1].outcome != "asked":
+            break
+        turns.append(desk.ask(PERSONA, reply, turns[-1].session))
+    handed, asked = turns[-1], len(turns) - 1
+    wrong = faults(job, handed, asked)
+    return {
+        "outcome": "wrong" if wrong else "ok",
+        "faults": wrong,
+        "asked": asked,
+        "handed": handed.proposal or handed.text,
+        "steps": trace(database),
+    }
+
+
 def play(
     job: Job,
     parts: Sequence[Mapping[str, Any]],
@@ -216,8 +231,8 @@ def play(
     data: Mapping[str, Any],
     today: date,
 ) -> dict[str, Any]:
-    """One run in its own session database and audit log."""
-    with TemporaryDirectory() as name:
+    """One run in its own session database and audit log, with its cost whatever ended it."""
+    with TemporaryDirectory(ignore_cleanup_errors=True) as name:
         folder = Path(name)
         found = {"cars": [dict(c) for c in job.cars], "parts": [dict(p) for p in parts]}
         desk = Desk(
@@ -228,48 +243,38 @@ def play(
             today=lambda: today,
         )
         try:
-            turns = [desk.ask(PERSONA, job.text)]
-            for reply in (job.reply, UNKNOWN, UNKNOWN):
-                if turns[-1].outcome != "asked":
-                    break
-                turns.append(desk.ask(PERSONA, reply, turns[-1].session))
-        except (anthropic.APIError, ModelUnavailable, ValueError) as error:
-            return {"outcome": "infra", "faults": [str(error)[:200]], "cost": cost(desk)}
-        steps = trace(folder / "desk.db")
-    handed, asked = turns[-1], len(turns) - 1
-    wrong = faults(job, handed, asked)
-    return {
-        "outcome": "wrong" if wrong else "ok",
-        "faults": wrong,
-        "asked": asked,
-        "cost": cost(desk),
-        "handed": handed.proposal or handed.text,
-        "steps": steps,
-    }
+            row = scored(desk, job, folder / "desk.db")
+        except Exception as error:
+            row = {"outcome": "infra", "faults": [f"{type(error).__name__}: {error}"[:200]]}
+        return row | {"cost": cost(desk)}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     from tests.models.dbt_build import build_data
 
+    told = yaml.safe_load(JOBS.read_text(encoding="utf-8"))
+    cars, parts = lists(yaml.safe_load(SEED.read_text(encoding="utf-8")))
+    known = {job.id: job for job in jobs(told, cars)}
     parser = argparse.ArgumentParser(prog="python -m workflow.desk_jobs")
     parser.add_argument("warehouse", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--max-cost", type=float, required=True, help="start no run past it")
-    parser.add_argument("--job", action="append", help="only this job")
+    parser.add_argument("--job", action="append", choices=known, metavar="ID", help="only it")
     parser.add_argument("--repeats", type=int, default=3)
     arguments = parser.parse_args(argv)
-    told = yaml.safe_load(JOBS.read_text(encoding="utf-8"))
-    cars, parts = lists(yaml.safe_load(SEED.read_text(encoding="utf-8")))
-    held = arguments.out.read_text().splitlines() if arguments.out.exists() else []
-    rows = [json.loads(line) for line in held]
-    done = {(r["job"], r["repeat"]) for r in rows if r["outcome"] != "infra"}
-    wanted = [
-        (job, repeat)
-        for repeat in range(arguments.repeats)
-        for job in jobs(told, cars)
-        if job.id in (arguments.job or [job.id])
-    ]
-    todo = [(job, repeat) for job, repeat in wanted if (job.id, repeat) not in done]
+    arguments.out.parent.mkdir(parents=True, exist_ok=True)
+    arguments.out.touch()
+    rows = [json.loads(line) for line in arguments.out.read_text().splitlines()]
+    asked = dict.fromkeys(arguments.job or known)
+    wanted = [(name, repeat) for repeat in range(arguments.repeats) for name in asked]
+
+    def ends() -> dict[tuple[str, int], str]:
+        """How each wanted run last ended on this version of the jobs."""
+        now = [r for r in rows if r["version"] == told["version"]]
+        last = {(r["job"], r["repeat"]): r["outcome"] for r in now}
+        return {one: last.get(one, "not run") for one in wanted}
+
+    todo = [(known[n], repeat) for (n, repeat), e in ends().items() if e not in ("ok", "wrong")]
     data, lock = build_data(arguments.warehouse.parent), Lock()
 
     def run(one: tuple[Job, int]) -> None:
@@ -292,11 +297,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ready(PERSONA)
             with ThreadPoolExecutor(WORKERS) as pool:
                 list(pool.map(run, todo))
-    last = {(r["job"], r["repeat"]): r["outcome"] for r in rows}
-    ends = Counter(last.values())
-    print(f"{dict(ends)}, ${sum(r['cost'] for r in rows):.4f}")
-    unscored = any(last.get((job.id, repeat), "infra") == "infra" for job, repeat in wanted)
-    return 1 if ends["wrong"] else 2 if unscored or not wanted else 0
+    counts = Counter(ends().values())
+    print(f"{dict(counts)}, ${sum(r['cost'] for r in rows):.4f}")
+    return 1 if counts["wrong"] else 0 if set(counts) == {"ok"} else 2
 
 
 if __name__ == "__main__":

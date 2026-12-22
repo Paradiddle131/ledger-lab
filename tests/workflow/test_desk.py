@@ -259,6 +259,17 @@ def test_a_question_in_plain_text_stops_too_and_a_plan_can_be_changed(
     ]
 
 
+@pytest.mark.parametrize("args", [{"text": "Which?"}, {}])
+def test_a_question_without_its_text_does_not_hold_back_the_plan(
+    make: Callable[..., Desk], audit: Audit, args: dict[str, Any]
+) -> None:
+    made = make(("ask_person", args), plan())
+    handed = made.ask(MANAGER, WORDS)
+    assert "mandatory input parameters" in answers(made)[0]
+    assert handed.outcome == "answered" and handed.proposal is not None
+    assert [r["outcome"] for r in records(audit)] == ["answered"]
+
+
 @pytest.mark.parametrize(
     ("wrong", "why"),
     [
