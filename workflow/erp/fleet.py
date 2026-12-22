@@ -1,8 +1,8 @@
-"""The repair desk's side of the ERP: an invented fleet, who reads it, and the three things a
-signed plan may do there (book a repair, order a part, tell the driver) with their undoing.
+"""The repair desk's side of the ERP: an invented fleet, who reads it, and what a signed plan may
+do there (book a repair, order a part, tell the driver, undo).
 
-The reader's group changes nothing. The approver's group runs the actions only, each of which
-does its step once per `key`. `cars` and `parts` are the lists the desk reads."""
+The reader's group changes nothing; the approver's runs the actions only, each doing its step
+once per `key`. The desk reads `cars` and `parts`."""
 
 import re
 from collections.abc import Mapping
