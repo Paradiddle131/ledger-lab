@@ -1,8 +1,8 @@
-"""Give the checker (`workflow/checker.py`) right and faulty plans and count what it says.
+"""Count what the checker (`workflow/checker.py`) says of right and faulty plans.
 
 `python -m workflow.checker_cases <warehouse> --out eval-runs/checker.jsonl --max-cost <dollars>`
-runs `checker_cases.yaml` on a build of the landed files. It exits 1 when fewer than eleven in
-twelve mistakes are caught or more than five in 24 right plans are objected to."""
+runs on a build of the landed files. It exits 1 under 22 in 24 mistakes caught or over 5 in 24
+right plans objected to, and 2 when a plan went unscored."""
 
 import argparse
 import asyncio

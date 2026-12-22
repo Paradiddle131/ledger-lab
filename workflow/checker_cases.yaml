@@ -1,7 +1,6 @@
-# Repair plans for checker_cases.py: each right one, and the same with one mistake that
-# workflow/proposals/repair.py's rules let through. `tuned` cases shaped the checker's prompt.
-# A step is `recall <car> <id>`, `workshop <car> <day> <part or none>`, `order <car> <count> <part>`
-# or `tell <car> <text>`. `wrong` and `wrong_asked` replace the right plan's own.
+# Plans for checker_cases.py: a right one, then what one mistake no fixed rule sees replaces in it.
+# Steps: `recall <car> <id>`, `workshop <car> <day> <part or none>`, `order <car> <count> <part>`,
+# `tell <car> <text>`. The `tuned` cases shaped the checker's prompt.
 version: 1
 today: 2026-12-22
 tuned:

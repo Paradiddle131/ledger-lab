@@ -1,7 +1,7 @@
 """The repair desk's agent: a request about the fleet in, one question back or one plan out.
 
-It runs on ADK, reads as the asking persona, writes its own SELECTs and changes nothing.
-A plan with steps carries the checker's `objections`, None when it could not be checked.
+It runs on ADK, reads as the asking persona with its own SELECTs and changes nothing.
+A plan with steps carries the checker's `objections`, or None unchecked.
 `Desk.ask` starts a session or answers its open question, from any process.
 `python -m workflow.desk purge` ends old sessions."""
 

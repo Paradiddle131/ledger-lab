@@ -4,7 +4,7 @@ Stage: lab
 
 These paths take the sensitive tier, with the lenses each adds.
 They guard personal data, access, spend and project fences.
-A change elsewhere that touches personal data, a grant or spend is raised to sensitive by judgment.
+By judgment, raise a change elsewhere that touches personal data, a grant or spend.
 
 ## Sensitive
 - `ingest/individuals.py`, `ingest/entities.py`, `ingest/scrub.py`, `tests/ingest/test_individuals.py`, `tests/ingest/test_entities.py`, `tests/ingest/test_scrub.py`, `ingest/chicago/**`, `ingest/uk_transport/**`, `ingest/gleif/**`, `ingest/nhtsa/**`, `ingest/personal.py`, `ingest/fetch.py`, `ingest/sources.yaml`, `ingest/sources.schema.json`, `tests/ingest/test_chicago_*.py`, `tests/ingest/test_uk_transport_spend.py`, `tests/ingest/test_gleif_legal_entities.py`, `tests/ingest/test_fetch.py`, `tests/ingest/test_personal.py`, `tests/ingest/test_nhtsa_safety.py`, `models/models/marts/payments/payments.sql`, `models/models/intermediate/vendors/vendor_entity.sql`, `models/tests/payments/**`, `models/tests/uk_transport/**`, `models/tests/vendors/**`, `tests/models/test_payments_mart.py`, `tests/models/test_vendor_entity.py`, `tests/models/test_uk_transport.py`, `models/seeds/staging/**`, `models/models/staging/nhtsa/**`, `models/models/marts/vehicle_safety/**`, `models/seeds/intermediate/vendors/**`, `tests/models/*_sample.*`, `models/models/staging/chicago/stg_chicago__payments.sql`, `models/models/intermediate/chicago/int_chicago__payments.sql`, `models/models/intermediate/uk_transport/int_uk_transport__payments.sql`, `models/models/marts/payments/_payments__models.yml`; lenses: leak-hunter, control-prober
