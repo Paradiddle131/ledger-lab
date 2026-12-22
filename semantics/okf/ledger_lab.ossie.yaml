@@ -92,6 +92,35 @@ datasets:
     data:
       defaults:
         agg_time_dimension: approval_cohort
+- name: complaint_parts
+  source: '"ledger_lab"."main"."complaint_parts"'
+  primary_key:
+  - complaint_part
+  description: One row per complaint and part group it names, so a complaint can sit
+    on several.
+  fields:
+  - name: complaint_part
+    expression:
+      sql: complaint_part_key
+  - name: received_on
+    expression:
+      sql: received_on
+    dimension:
+      is_time: true
+  - name: part_group
+    expression:
+      sql: part_group
+    dimension:
+      is_time: false
+  - name: complaints_naming_part
+    expression:
+      sql: CASE WHEN complaint_part_key IS NOT NULL THEN 1 ELSE 0 END
+    description: Complaints that name the part group.
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      defaults:
+        agg_time_dimension: received_on
 - name: group_totals
   source: '"ledger_lab"."main"."group_totals"'
   primary_key:
@@ -360,6 +389,70 @@ datasets:
     data:
       defaults:
         agg_time_dimension: payment_date
+- name: vehicle_complaints
+  source: '"ledger_lab"."main"."vehicle_complaints"'
+  primary_key:
+  - complaint
+  description: 'One row per complaint about a vehicle that a driver sent the US road
+    safety agency (NHTSA) since January 2025: a claim, not a proven defect.
+
+    '
+  fields:
+  - name: complaint
+    expression:
+      sql: complaint_id
+  - name: received_on
+    expression:
+      sql: received_on
+    dimension:
+      is_time: true
+  - name: make
+    expression:
+      sql: make
+    dimension:
+      is_time: false
+  - name: complaints_received
+    expression:
+      sql: CASE WHEN complaint_id IS NOT NULL THEN 1 ELSE 0 END
+    description: Complaints, each once.
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      defaults:
+        agg_time_dimension: received_on
+- name: vehicle_recalls
+  source: '"ledger_lab"."main"."vehicle_recalls"'
+  primary_key:
+  - recall
+  description: 'One row per vehicle recall NHTSA received since 2010, with the complaints
+    received before it about all the cars and part groups it covers.
+
+    '
+  fields:
+  - name: recall
+    expression:
+      sql: recall_id
+  - name: received_on
+    expression:
+      sql: received_on
+    dimension:
+      is_time: true
+  - name: comparable_recalls
+    expression:
+      sql: case when complaints_before is not null then 1 else 0 end
+    description: Recalls received after the complaints begin.
+  - name: preceded_recalls
+    expression:
+      sql: case when complaints_before >= 5 then 1 else 0 end
+    description: Recalls that five or more complaints came before.
+  - name: complaints_before
+    expression:
+      sql: complaints_before
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      defaults:
+        agg_time_dimension: received_on
 metrics:
 - name: chicago_payment_amount
   expression:
@@ -573,6 +666,54 @@ metrics:
         term: trial-balance
         role: headline
         version: 1
+- name: recalls_after_complaints
+  expression:
+    sql: SUM(case when vehicle_recalls.complaints_before >= 5 then 1 else 0 end)
+  description: 'Not for direct use: the numerator of `recalls_after_complaints_rate`.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: safety-analyst
+        term: safety-recall
+        role: input
+        version: 1
+- name: recalls_after_complaints_rate
+  expression:
+    sql: (SUM(case when vehicle_recalls.complaints_before >= 5 then 1 else 0 end))
+      / NULLIF(SUM(case when vehicle_recalls.complaints_before is not null then 1
+      else 0 end), 0)
+  description: 'The share of vehicle recalls received since the complaints begin (January
+    2025) that five or more complaints came before, added up over every make, model,
+    model year and part group the recall covers. The complaints are not proven to
+    be about the recalled defect.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: safety-analyst
+        term: safety-recall
+        role: headline
+        version: 1
+- name: recalls_since_complaints_begin
+  expression:
+    sql: SUM(case when vehicle_recalls.complaints_before is not null then 1 else 0
+      end)
+  description: 'Not for direct use: the denominator of `recalls_after_complaints_rate`.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: safety-analyst
+        term: safety-recall
+        role: input
+        version: 1
 - name: remaining_commitment
   expression:
     sql: "SUM(case when chicago_contracts.award_held_to > 0 then\n  case when chicago_contracts.paid\
@@ -685,6 +826,37 @@ metrics:
   - vendor_name: DBT
     data:
       agg_time_dimension: year_start
+- name: vehicle_complaints
+  expression:
+    sql: SUM(CASE WHEN vehicle_complaints.complaint IS NOT NULL THEN 1 ELSE 0 END)
+  description: 'Complaints about vehicles NHTSA received since January 2025, each
+    counted once. Group by `complaint__make`, or by month. Popular makes draw more,
+    so it is no ranking of safety.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: safety-analyst
+        term: vehicle-complaint
+        role: headline
+        version: 1
+- name: vehicle_complaints_by_part
+  expression:
+    sql: SUM(CASE WHEN complaint_parts.complaint_part IS NOT NULL THEN 1 ELSE 0 END)
+  description: 'Complaints that name a part group. Group by `complaint_part__part_group`:
+    a complaint can name several, so the groups add up to more than the complaints.
+
+    '
+  nonportable_extensions:
+  - vendor_name: DBT
+    data:
+      meta:
+        owner: safety-analyst
+        term: vehicle-complaint
+        role: headline
+        version: 1
 nonportable_extensions:
 - vendor_name: DBT
   data:
