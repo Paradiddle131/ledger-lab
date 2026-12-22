@@ -37,7 +37,8 @@ MANAGER = "fleet-manager"
 TODAY = date(2026, 12, 22)
 RECALL = "25V900000"
 WORDS = "The E300's brake pedal sinks. Get it fixed."
-CARS = [{"car": "CAR-01", "make": "NORTH-STAR", "model": "E300", "model_year": 2024}]
+CAR = {"car": "CAR-01", "make": "NORTH-STAR", "model": "E300", "model_year": 2024}
+CARS = [CAR | {"recalls_done": []}]
 Step = str | tuple[str, dict[str, Any]]
 Usage = types.GenerateContentResponseUsageMetadata
 
@@ -46,6 +47,10 @@ def plan(recall: str = RECALL, text: str = "Please take the car to the dealer.")
     booked = {"action": "dealer_recall", "car": "CAR-01", "recall_id": recall}
     told = {"action": "message", "car": "CAR-01", "text": text}
     return "finish_task", {"answer": "The dealer repairs it.", "actions": [booked, told]}
+
+
+def verdict(*why: str) -> Step:
+    return json.dumps({"objections": [{"car": "CAR-01", "why": each} for each in why]})
 
 
 def sql(text: str) -> Step:
@@ -99,6 +104,7 @@ def make(as_persona: AsPersona, audit: Audit, tmp_path: Path) -> Callable[..., D
             "audit": audit,
             "lists": {"cars": lambda _: CARS, "parts": lambda _: []},
             "model": Script(*steps, usage=usage),
+            "checks": Script(verdict()),
             "database": f"sqlite+aiosqlite:///{tmp_path / 'desk.db'}",
             "today": lambda: TODAY,
         }
@@ -145,8 +151,8 @@ def test_a_request_becomes_one_proposal_on_the_recalls_own_words(
     ]
     (record,) = records(audit)
     assert (record["agent"], record["outcome"]) == ("repair-desk", "answered")
-    # The query it wrote and the one that read the recall's words, their values sealed apart.
-    assert [run["as"] for run in record["runs"]] == [MANAGER, MANAGER]
+    # The query it wrote, the one that read the recall's words and the checker's, values sealed.
+    assert [run["as"] for run in record["runs"]] == [MANAGER] * 3
     assert RECALL not in json.dumps(record)
     opened = kept(audit, 0)
     assert opened["question"][1] == WORDS
@@ -205,6 +211,7 @@ def answer(folder: str, database: str, session: str) -> None:
         audit=audit,
         lists={"cars": lambda _: CARS, "parts": lambda _: []},
         model=Script(plan()),
+        checks=Script(verdict()),
         database=f"sqlite+aiosqlite:///{at / 'desk.db'}",
         today=lambda: TODAY + timedelta(days=1),
     )
