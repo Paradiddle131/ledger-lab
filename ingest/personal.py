@@ -6,6 +6,7 @@ It runs Presidio and misses some, so cleaned text is not anonymous.
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Collection, Sequence
@@ -22,14 +23,14 @@ PASSED_ON = ("PATH", "HOME", "TMPDIR", "LANG")
 
 # Case is ignored; a word may touch the number after it.
 SHAPES = {
-    "VEHICLE_NUMBER": r"(?=[A-Z]*\d)(?:\b[A-HJ-NPR-Z\d]{17}"
-    r"|[A-HJ-NPR-Z\d]{11}[ -]?[A-HJ-NPR-Z\d]{2}\d{4})(?![A-Z\d])",
+    "VEHICLE_NUMBER": r"\bVIN\W{0,4}(?=[A-Z]*\d)[A-Z\d]{17,}|(?=[A-Z]*\d)"
+    r"(?:\b[A-Z\d]{17}(?![A-Z\d])|[A-Z\d]{11}[ -]?[A-Z\d]{2}\d{4}(?!\d))",
     # Presidio's own check skips numbers no plan holds.
     "PHONE_NUMBER": r"(?<!\d)(?:\(?\d{3}\)[-. ]{0,2}|\d{3}[-. ]{1,2})\d{3}[-. ]\d{4}(?!\d)",
     "ADDRESS": r"\b(?:address(?: in [\w, ]{1,30})?(?: is:?|:)|I live at) {0,2}\d+ "
     r"(?:(?:\S+ ){1,8}?\d{5}\b|\S+(?: \S+){0,6})",
-    "PLATE": r"\b(?:plate|tag)(?: number| no\.?| #)?(?:(?: is|:)? ?(?=[A-Z]*\d)[A-Z\d]{5,8}"
-    r"|(?: is|:) (?=[A-Z -]*\d)[A-Z\d]{2,4}[ -][A-Z\d]{3,4})\b",
+    "PLATE": r"\b(?:plate|tag)(?: number| no| is)?\W{1,4}(?=[A-Z]*\d)[A-Z\d]{5,8}\b"
+    r"|\b(?:plate|tag)(?: is|\W)\W{1,3}(?=[A-Z]*[ -]?[A-Z]*\d)[A-Z\d]{2,4}[ -][A-Z\d]{3,4}\b",
 }
 
 # (start, end, entity) of each find, by text.
@@ -64,9 +65,15 @@ def cleaned(texts: Sequence[str], known: Collection[str] = ()) -> list[str]:
 
 
 def _without(text: str, finds: Sequence[tuple[int, int, str]], keep: Collection[str]) -> str:
+    """The finds replaced, and a person's name wherever else the text repeats it."""
+    names = set()
     for start, end, entity in sorted(finds, reverse=True):
-        if entity != "PERSON" or text[start:end].strip().casefold() not in keep:
+        found = text[start:end].strip()
+        if entity != "PERSON" or found.casefold() not in keep:
             text = text[:start] + REMOVED + text[end:]
+            names |= {found} if entity == "PERSON" else set()
+    for name in sorted(names, key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", REMOVED, text)
     return text
 
 

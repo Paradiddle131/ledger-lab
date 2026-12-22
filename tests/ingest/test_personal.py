@@ -37,6 +37,12 @@ def test_each_find_is_replaced_and_a_known_name_is_kept(monkeypatch: pytest.Monk
     assert cleaned([CALL, "No one."])[0] == f"{REMOVED} at {REMOVED} said call {REMOVED}."
 
 
+def test_a_removed_name_goes_wherever_the_text_repeats_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    text = "Dana Example called. I told Dana Example, not Dana Examples."
+    answers(monkeypatch, {text: finds(text, ("Dana Example", "PERSON"))})
+    assert cleaned([text]) == [f"{REMOVED} called. I told {REMOVED}, not Dana Examples."]
+
+
 def test_a_known_name_excuses_only_a_person_find(monkeypatch: pytest.MonkeyPatch) -> None:
     answers(monkeypatch, {CALL: finds(CALL, ("555-010-0199", "SEVERAL"))})
     assert REMOVED in cleaned([CALL], {"555-010-0199"})[0]
@@ -130,17 +136,24 @@ def test_an_answer_for_fewer_texts_is_refused(monkeypatch: pytest.MonkeyPatch) -
         cleaned([CALL])
 
 
+# One text for each way a kind is written.
 PLANTED = {
     "Jane Doe": "I spoke with Jane Doe, the service manager, on Monday.",
-    "555-010-0199": "Please call me at 555-010-0199 about the brakes.",
     "jane@example.com": "Write to jane@example.com for the photos.",
-    "1ABCD23E4FG567890": "The vehicle is 1ABCD23E4FG567890, bought new.",
-    "1ABCD23E4FG 567890": "My VIN is 1ABCD23E4FG 567890.",
+    "1ABCD23E4FG56789X": "The vehicle is 1ABCD23E4FG56789X, bought new.",
+    "1ABCD23E4FG 567890": "My car is 1ABCD23E4FG 567890.",
     "2ABCD23E4FG567890": "Bought in May, VIN2ABCD23E4FG567890, new.",
+    "3ABCD23E4FG567890": "Seen on 3ABCD23E4FG567890INCIDENT in May.",
+    "4ABCD23E4FG56789O": "VIN: 4ABCD23E4FG56789OBOUGHT in May.",
     "555-010-0123": "The dealer said555-010-0123 is the number.",
-    "(202)555-0123": "Call me at (202)555-0123 please.",
-    "123 Sample Place": "My home address is 123 Sample Place, Sampletown, OH 45000.",
+    "2025550123": "Call me at 2025550123 please.",
+    "(555)010-0199": "Please call (555)010-0199 about the brakes.",
+    "OH 45000": "My home address is 123 Sample Place, Sampletown, OH 45000.",
+    "124 Sample Place": "My address is 124 Sample Place in Sampletown.",
+    "125 Sample Place": "I live at 125 Sample Place in Sampletown.",
     "7ABC123": "The car has license plate 7ABC123.",
+    "8ABC123": "The car has an Iowa license plate (8ABC123) and failed.",
+    "ABC 1234": "The license plate is ABC 1234 and it is blue.",
 }
 SAMPLED = 1000
 
