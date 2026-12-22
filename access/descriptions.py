@@ -94,7 +94,7 @@ def _aggregate(view: thresholds.View, texts: Mapping[str, Text]) -> Text:
     units, least = view.units, view.minimum
     if view.count == "max":  # the source's rows each carry a count, which cannot be added up
         left_out = f"A group with no source row of {least} or more {units} is left out."
-        counted = f"The most {units} on any one source row of the group, not the group's total."
+        counted = f"The most {units} on any one source row of the group."
     else:
         left_out = f"A group under {least} {units} is left out."
         counted = f"How many {units} the group holds, {least} or more."
