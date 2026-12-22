@@ -359,14 +359,15 @@ class LocalEngine:
             shutil.rmtree(built)
 
 
-# Invented: an audit log, bank columns, and rows for every entity so each has kept groups.
-INVENTED_TABLES = {"audit-log": "audit_log"}
+# Invented: an audit log, a fleet, bank columns, and rows for every entity so each has kept groups.
+INVENTED_TABLES = {"audit-log": "audit_log", "fleet": "fleet_cars"}
 INVENTED_BANK = {
     "payments.vendor_bank_account_number": "bank-account-number",
     "payments.vendor_bank_account_holder": "bank-account-holder",
 }
 INVENTED_COLUMNS = {
     "audit_log": ["answer"],
+    "fleet_cars": ["driver"],
 }
 INVENTED_BANK_PURPOSES = ("payment-review", "audit")
 INVENTED_YEAR = 1999
@@ -376,6 +377,7 @@ def invent(access: Doc) -> list[str]:
     """Statements that add the invented tables and rows to a copy of a build."""
     sql = [
         "create table audit_log as select 'invented answer' as answer",
+        "create table fleet_cars as select 'invented driver' as driver",
         "alter table payments add column vendor_bank_account_number varchar",
         "alter table payments add column vendor_bank_account_holder varchar",
         "update payments set vendor_bank_account_number = 'INVENTED-' || payment_key,"
@@ -982,15 +984,16 @@ SAMPLE_PROVEN = {
     "aggregate": 7,
     "aggregate invented": 2,
     "clear": 13,
-    "clear invented": 5,
-    "denied": 49,
-    "denied invented": 66,
+    "clear invented": 6,
+    "denied": 61,
+    "denied invented": 90,
     "draft": 1,
     "post": 1,
+    "post invented": 1,
     "tag clear": 3,
     "tag clear invented": 4,
-    "tag denied": 8,
-    "tag denied invented": 8,
+    "tag denied": 12,
+    "tag denied invented": 12,
     "tag masked": 12,
     "tag masked invented": 13,
 }
@@ -1635,7 +1638,7 @@ LANDED_PROVEN = {
         "aggregate": 1,
         "clear": 1,
         "denied": 4,
-        "denied invented": 6,
+        "denied invented": 7,
         "tag masked": 2,
         "tag masked invented": 2,
     },
@@ -1643,7 +1646,7 @@ LANDED_PROVEN = {
         "aggregate": 1,
         "clear": 1,
         "denied": 4,
-        "denied invented": 6,
+        "denied invented": 7,
         "tag masked": 2,
         "tag masked invented": 2,
     },
@@ -1651,7 +1654,7 @@ LANDED_PROVEN = {
         "aggregate": 1,
         "clear invented": 1,
         "denied": 5,
-        "denied invented": 5,
+        "denied invented": 6,
         "tag masked": 1,
         "tag masked invented": 3,
     },
@@ -1659,14 +1662,14 @@ LANDED_PROVEN = {
         "clear": 3,
         "clear invented": 1,
         "denied": 3,
-        "denied invented": 5,
+        "denied invented": 6,
         "tag masked": 2,
         "tag masked invented": 2,
     },
     "payables-clerk": {
         "clear": 1,
         "denied": 5,
-        "denied invented": 6,
+        "denied invented": 7,
         "tag clear": 1,
         "tag clear invented": 2,
         "tag masked": 1,
@@ -1674,7 +1677,7 @@ LANDED_PROVEN = {
     "payroll-officer": {
         "clear": 1,
         "denied": 5,
-        "denied invented": 6,
+        "denied invented": 7,
         "tag clear": 1,
         "tag masked": 1,
         "tag masked invented": 2,
@@ -1682,7 +1685,21 @@ LANDED_PROVEN = {
     "safety-analyst": {
         "clear": 1,
         "denied": 5,
+        "denied invented": 7,
+        "tag denied": 2,
+        "tag denied invented": 2,
+    },
+    "fleet-manager": {
+        "clear invented": 1,
+        "denied": 6,
         "denied invented": 6,
+        "tag denied": 2,
+        "tag denied invented": 2,
+    },
+    "fleet-approver": {
+        "denied": 6,
+        "denied invented": 6,
+        "post invented": 1,
         "tag denied": 2,
         "tag denied invented": 2,
     },
@@ -1690,7 +1707,7 @@ LANDED_PROVEN = {
         "aggregate": 1,
         "clear": 1,
         "denied": 3,
-        "denied invented": 6,
+        "denied invented": 7,
         "post": 1,
         "tag masked": 2,
         "tag masked invented": 2,
@@ -1699,7 +1716,7 @@ LANDED_PROVEN = {
         "clear": 4,
         "clear invented": 2,
         "denied": 2,
-        "denied invented": 4,
+        "denied invented": 5,
         "tag clear": 1,
         "tag clear invented": 2,
         "tag masked": 1,
@@ -1708,20 +1725,20 @@ LANDED_PROVEN = {
         "aggregate": 4,
         "aggregate invented": 1,
         "denied": 2,
-        "denied invented": 5,
+        "denied invented": 6,
         "tag denied": 2,
         "tag denied invented": 2,
     },
     "agent-operator": {
         "clear invented": 1,
         "denied": 6,
-        "denied invented": 5,
+        "denied invented": 6,
         "tag denied": 2,
         "tag denied invented": 2,
     },
     "proposer": {
         "denied": 5,
-        "denied invented": 6,
+        "denied invented": 7,
         "draft": 1,
         "tag denied": 2,
         "tag denied invented": 2,

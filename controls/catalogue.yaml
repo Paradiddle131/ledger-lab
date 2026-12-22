@@ -46,7 +46,7 @@ controls:
     status: not-implemented
     awaits:
       parameter: bigquery
-      until_then: "Passes on the local engine. On BigQuery (make bigquery-visibility, owner's machine) it checks 95 of 192 cells the landed data holds; the rest wait for bank and Dutch payment tables."
+      until_then: "Passes locally. On BigQuery (make bigquery-visibility, owner's machine) it checks 111 of 238 cells the landed data holds; the rest wait for bank and Dutch payment tables."
   - id: aggregates-hold-a-minimum-group-across-the-session
     layer: Data access
     owner: group-controller

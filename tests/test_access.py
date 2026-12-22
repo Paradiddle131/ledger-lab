@@ -74,7 +74,7 @@ def test_drafting_and_posting_never_share_an_identity(access: dict[str, Any]) ->
 
 
 def test_write_access_is_only_on_products_that_take_writes(access: dict[str, Any]) -> None:
-    writable = {"ledger": {"draft", "post", "read"}}
+    writable = {"ledger": {"draft", "post", "read"}, "fleet": {"post", "read"}}
     for grant in access["grants"]:
         allowed = writable.get(grant["product"], {"read", "aggregate"})
         assert grant["access"] in allowed, grant
