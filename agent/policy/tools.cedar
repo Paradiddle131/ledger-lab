@@ -23,5 +23,6 @@ when
      Persona::"payables-clerk",
      Persona::"approver",
      Persona::"auditor",
-     Persona::"metric-owner"]
+     Persona::"metric-owner",
+     Persona::"safety-analyst"]
 };

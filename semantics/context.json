@@ -190,6 +190,14 @@
       ],
       "term": "Reversing accrual"
     },
+    "safety-recall": {
+      "definition": "A manufacturer's notice that a vehicle has a safety defect, which it must repair free of charge.",
+      "owner": "safety-analyst",
+      "see_also": [
+        "vehicle-complaint"
+      ],
+      "term": "Safety recall"
+    },
     "segregation-of-duties": {
       "definition": "The rule that no one person both starts and approves the same transaction, so one mistake or fraud needs two people.",
       "owner": "auditor",
@@ -223,6 +231,14 @@
         "record-to-report"
       ],
       "term": "Trial balance"
+    },
+    "vehicle-complaint": {
+      "definition": "What a driver tells the road safety agency went wrong with a vehicle; a claim, not a finding.",
+      "owner": "safety-analyst",
+      "see_also": [
+        "safety-recall"
+      ],
+      "term": "Vehicle complaint"
     },
     "voucher": {
       "definition": "The approved record that an invoice may be paid, naming the vendor, the amount and the contract it is charged to.",
@@ -552,6 +568,63 @@
       ],
       "version": 1
     },
+    "recalls_after_complaints": {
+      "description": "Not for direct use: the numerator of `recalls_after_complaints_rate`.",
+      "label": "Recalls five or more complaints came before",
+      "owner": "safety-analyst",
+      "role": "input",
+      "term": "safety-recall",
+      "type": "simple",
+      "type_params": {
+        "join_to_timespine": false,
+        "measure": {
+          "join_to_timespine": false,
+          "name": "preceded_recalls"
+        }
+      },
+      "version": 1
+    },
+    "recalls_after_complaints_rate": {
+      "description": "The share of vehicle recalls received since the complaints begin (January 2025) that five or more complaints about the same make, model, model year and part group came before. The complaints are not proven to be about the recalled defect.",
+      "label": "Recalls that complaints came before",
+      "owner": "safety-analyst",
+      "role": "headline",
+      "term": "safety-recall",
+      "type": "ratio",
+      "type_params": {
+        "denominator": {
+          "name": "recalls_since_complaints_begin"
+        },
+        "join_to_timespine": false,
+        "numerator": {
+          "name": "recalls_after_complaints"
+        }
+      },
+      "verified_queries": [
+        {
+          "id": "recalls-after-complaints-rate",
+          "question": "What share of vehicle recalls came after five or more complaints about the same car and part?",
+          "sql": "select\n  cast(sum(case when complaints_before >= 5 then 1 else 0 end) as double)\n    / cast(nullif(sum(case when complaints_before is not null then 1 else 0 end), 0) as double)\n    as recalls_after_complaints_rate\nfrom vehicle_recalls\n"
+        }
+      ],
+      "version": 1
+    },
+    "recalls_since_complaints_begin": {
+      "description": "Not for direct use: the denominator of `recalls_after_complaints_rate`.",
+      "label": "Recalls since the complaints begin",
+      "owner": "safety-analyst",
+      "role": "input",
+      "term": "safety-recall",
+      "type": "simple",
+      "type_params": {
+        "join_to_timespine": false,
+        "measure": {
+          "join_to_timespine": false,
+          "name": "comparable_recalls"
+        }
+      },
+      "version": 1
+    },
     "remaining_commitment": {
       "description": "What the City of Chicago's fixed contract awards still allow: award less paid, per contract, never below 0. Not money owed, and ended contracts are included; filter on `contract__last_ends_on` for running ones. `metric_time` groups contracts by the day of their first revision, so a year is that year's new contracts, not a balance.",
       "label": "Remaining commitment",
@@ -677,7 +750,67 @@
         }
       },
       "version": 2
+    },
+    "vehicle_complaints": {
+      "description": "Complaints about vehicles NHTSA received since January 2025, each counted once. Group by `complaint__make`, or by month. Popular makes draw more, so it is no ranking of safety.",
+      "label": "Vehicle complaints",
+      "owner": "safety-analyst",
+      "role": "headline",
+      "term": "vehicle-complaint",
+      "type": "simple",
+      "type_params": {
+        "join_to_timespine": false,
+        "measure": {
+          "join_to_timespine": false,
+          "name": "complaints_received"
+        }
+      },
+      "verified_queries": [
+        {
+          "group_by": [
+            "complaint__make"
+          ],
+          "id": "vehicle-complaints-by-make",
+          "question": "How many vehicle complaints did the road safety agency receive about each make?",
+          "sql": "select\n  make as complaint__make,\n  count(complaint_id) as vehicle_complaints\nfrom vehicle_complaints\ngroup by make\n"
+        },
+        {
+          "group_by": [
+            "metric_time__month"
+          ],
+          "id": "vehicle-complaints-by-month",
+          "question": "How many vehicle complaints did the road safety agency receive each month?",
+          "sql": "select\n  date_trunc('month', received_on) as metric_time__month,\n  count(complaint_id) as vehicle_complaints\nfrom vehicle_complaints\ngroup by date_trunc('month', received_on)\n"
+        }
+      ],
+      "version": 1
+    },
+    "vehicle_complaints_by_part": {
+      "description": "Complaints that name a part group. Group by `complaint_part__part_group`: a complaint can name several, so the groups add up to more than the complaints.",
+      "label": "Vehicle complaints by part",
+      "owner": "safety-analyst",
+      "role": "headline",
+      "term": "vehicle-complaint",
+      "type": "simple",
+      "type_params": {
+        "join_to_timespine": false,
+        "measure": {
+          "join_to_timespine": false,
+          "name": "complaints_naming_part"
+        }
+      },
+      "verified_queries": [
+        {
+          "group_by": [
+            "complaint_part__part_group"
+          ],
+          "id": "vehicle-complaints-by-part",
+          "question": "How many vehicle complaints name each part of the car?",
+          "sql": "select\n  part_group as complaint_part__part_group,\n  count(complaint_part_key) as vehicle_complaints_by_part\nfrom complaint_parts\ngroup by part_group\n"
+        }
+      ],
+      "version": 1
     }
   },
-  "semantic_model_version": "sha256:96c8860f38be493dc58ff7662db97385c818c7e487900d5a19852054f023196d"
+  "semantic_model_version": "sha256:26ca5d0b5e01d00700e706c8e67f46754049f02de83242cc77970d34afc3ef61"
 }

@@ -2,7 +2,7 @@
 type: Metric
 title: Remaining commitment
 semantic_model: /ledger_lab.ossie.yaml
-semantic_model_version: sha256:96c8860f38be493dc58ff7662db97385c818c7e487900d5a19852054f023196d
+semantic_model_version: sha256:26ca5d0b5e01d00700e706c8e67f46754049f02de83242cc77970d34afc3ef61
 metric: remaining_commitment
 dimensions: [chicago_contracts.last_ends_on]
 ---

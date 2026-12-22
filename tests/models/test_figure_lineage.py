@@ -152,7 +152,7 @@ def test_every_verified_query_column_traces_to_pinned_sources(build: Build) -> N
         for q in bundle.verified(REPO)["verified_queries"]
         for c, found in trace(q["sql"]).items()
     ]
-    assert len(pairs) == 24
+    assert len(pairs) == 31
     assert [f"{q}.{c}" for q, c, found in pairs if not found] == []
     assert unpinned(build, sources_yaml(), posted_from()) == []
     assert posted_from() == {extract.NAME: list(extract.POSTED_FROM)}

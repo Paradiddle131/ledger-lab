@@ -62,6 +62,10 @@ models:
           - not_null
           - relationships:
               arguments: {to: ref('vehicle_complaints'), field: complaint_id}
+      - name: received_on
+        data_type: date
+        description: The day NHTSA received the complaint.
+        data_tests: [not_null]
       - name: part_group
         data_type: string
         description: &part_group The part of the car, named alike for complaints and recalls.
