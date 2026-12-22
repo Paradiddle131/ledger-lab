@@ -14,7 +14,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pytest
+import sqlglot
 from cost_check import (
     BILLING_PERMISSIONS,
     KILL_SWITCH_ACCOUNT_PERMISSIONS,
@@ -527,6 +529,18 @@ def test_the_live_verdict_refuses_a_cost_not_accepted_or_a_truncated_run() -> No
     assert live_verdict(0, all_ok() + "\nTraceback (most recent call last):") != []
 
 
+def test_the_live_verdict_refuses_a_cost_line_that_fails_or_differs_from_the_passed_line() -> None:
+    first, *rest = all_ok().splitlines()
+    failed = first.replace("cost-check: ok ", "cost-check: FAIL ")
+    assert live_verdict(0, "\n".join([failed, *rest])) == [
+        f"the first line does not read the cost as ok: {failed}"
+    ]
+    other = first.replace("0.00 EUR", "0.00 USD")
+    assert live_verdict(0, "\n".join([other, *rest])) == [
+        "the cost is 0.00 USD, the passed line says 0.00 EUR"
+    ]
+
+
 # A child pytest over stubs that answer as FakeGCP; no real GCP tool is on its PATH.
 STUB_GCP = f"""#!{sys.executable}
 import json, os, sys
@@ -977,21 +991,54 @@ def test_a_negative_currency_count_fails(negative: str) -> None:
     assert out.splitlines()[0].startswith("cost-check: FAIL cost: the cost query answered"), out
 
 
-def test_the_currency_is_judged_on_every_row_of_the_project_and_dry_run_with_the_cost() -> None:
-    sql = month_to_date_sql(PROJECT, "billing.export_v1")
-    for column in (
-        " STARTS_WITH(sku.description, 'Analysis'), usage.amount_in_pricing_units, 0)), 0)"
-        " AS query_tib,",
-        " COUNT(DISTINCT currency) AS currencies,",
-        " COUNTIF(currency IS NULL) AS rows_without_currency,",
-        " MIN(currency) AS currency ",
+def test_the_query_sums_this_months_net_cost_and_query_use_and_counts_every_row() -> None:
+    db = duckdb.connect()
+    db.execute(f"attach ':memory:' as \"{PROJECT}\"")
+    db.execute(f'create schema "{PROJECT}".billing')
+    db.execute(
+        f'create table "{PROJECT}".billing.export_v1 (project struct(id text),'
+        " invoice struct(month text), cost decimal(9, 2), credits struct(amount decimal(9, 2))[],"
+        " service struct(description text), sku struct(description text),"
+        " usage struct(amount_in_pricing_units decimal(9, 2)), export_time timestamp,"
+        " currency text)"
+    )
+    # project, months ago, cost, credits, service, SKU, usage, currency
+    for project, ago, cost, credits, service, sku, used, currency in (
+        (PROJECT, 0, 8, [-2, -1], "BigQuery", "Analysis (US)", 0.25, "EUR"),
+        (PROJECT, 0, 16, [], "BigQuery", "Active Storage", 32, "EUR"),
+        (PROJECT, 0, None, [-4], "Workflows", "Analysis", 64, None),
+        (PROJECT, 1, 128, [-32], "BigQuery", "Analysis (US)", 128, "USD"),
+        ("another-lab", 0, 256, [], "BigQuery", "Analysis (US)", 256, "GBP"),
     ):
-        assert column in sql, sql
-    assert sql.endswith(" WHERE project.id = @project")
+        db.execute(
+            f'insert into "{PROJECT}".billing.export_v1 select {{id: ?}},'
+            " {month: strftime(current_date - to_months(?), '%Y%m')}, ?,"
+            " list_transform(?::decimal(9, 2)[], lambda a: {amount: a}),"
+            " {description: ?}, {description: ?}, {amount_in_pricing_units: ?},"
+            " timestamp '2026-11-13 10:00', ?",
+            [project, ago, cost, credits, service, sku, used, currency],
+        )
+    sql = month_to_date_sql(PROJECT, "billing.export_v1")
+    query = db.execute(sqlglot.transpile(sql, "bigquery", "duckdb")[0], {"project": PROJECT})
+    names = [column[0] for column in query.description]
+    (row,) = query.fetchall()
+    assert dict(zip(names, row, strict=True)) == {
+        "cost": 17,
+        "query_tib": Decimal("0.25"),
+        "month_rows": 3,
+        "all_rows": 4,
+        "newest_export": "2026-11-13T10:00Z",
+        "currencies": 2,
+        "rows_without_currency": 1,
+        "currency": "EUR",
+    }
+
+
+def test_the_dry_run_sends_the_query_that_reads_the_cost() -> None:
     gcp = FakeGCP()
     check(ENV, gcp)
     dry, run = [c for c in gcp.calls if c[0] == "bq"]
-    assert dry[-1] == run[-1] == sql
+    assert dry[-1] == run[-1] == month_to_date_sql(PROJECT, "billing.export_v1")
     assert [a for a in dry if a != "--dry_run"] == run
 
 
@@ -1050,7 +1097,17 @@ LOOSE: list[tuple[str, str, Any]] = [
         changed(
             "quota",
             lambda a: a["consumerQuotaLimits"][0]["quotaBuckets"][0].update(
-                effectiveLimit="209715200", consumerOverride={"overrideValue": "209715200"}
+                consumerOverride={"overrideValue": "209715200"}
+            ),
+        ),
+    ),
+    (
+        "daily query cap",
+        "quota",
+        changed(
+            "quota",
+            lambda a: a["consumerQuotaLimits"][0]["quotaBuckets"][0].update(
+                effectiveLimit="209715200"
             ),
         ),
     ),
