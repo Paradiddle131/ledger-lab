@@ -1,8 +1,7 @@
-# Runs on every budget notification (an Eventarc Pub/Sub event), about 60 a day. Below the kill
-# threshold it ends in one step: Workflows' 5,000 free internal steps a month are the billing
-# account's, shared by its projects. Above it, it unlinks billing from the project it runs in.
+# Runs on every budget notification (an Eventarc Pub/Sub event). Below the kill threshold it
+# ends in one step: Workflows' 5,000 free internal steps a month are the billing account's,
+# shared by its projects. Above it, it unlinks billing from the project it runs in.
 main:
-  params: [event]
   steps:
     - decide:
         switch:

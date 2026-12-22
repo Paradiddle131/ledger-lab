@@ -116,7 +116,9 @@ def test_the_kill_switch_fires_far_above_the_alerts_and_holds_one_billing_role()
 
 
 def test_the_workflow_unlinks_billing_only_above_the_threshold_and_else_ends_in_one_step() -> None:
-    steps = yaml.safe_load((GCP / "kill_switch.workflow.yaml").read_text())["main"]["steps"]
+    main = yaml.safe_load((GCP / "kill_switch.workflow.yaml").read_text())["main"]
+    assert main["params"] == ["event"]
+    steps = main["steps"]
     by_name = {name: body for step in steps for name, body in step.items()}
     assert next(iter(steps[0])) == "decide"
     assert by_name["decide"]["next"] == "end"
@@ -127,8 +129,10 @@ def test_the_workflow_unlinks_billing_only_above_the_threshold_and_else_ends_in_
     assert then == "unlink"
     unlink = by_name["unlink"]
     assert unlink["call"] == "http.put"
-    assert unlink["args"]["url"].startswith('${"https://cloudbilling.googleapis.com/v1/projects/"')
-    assert unlink["args"]["url"].endswith('+ "/billingInfo"}')
+    assert unlink["args"]["url"] == (
+        '${"https://cloudbilling.googleapis.com/v1/projects/"'
+        ' + sys.get_env("GOOGLE_CLOUD_PROJECT_ID") + "/billingInfo"}'
+    )
     assert unlink["args"]["auth"] == {"type": "OAuth2"}
     assert unlink["args"]["body"] == {"billingAccountName": ""}
 
