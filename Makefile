@@ -141,14 +141,16 @@ heads-live: sync ; $(call live,-m heads -rA tests/agent/test_anchor.py)
 catalog-publish: sync ; $(call live,-m catalog -rA tests/semantics/test_catalog.py)
 
 # Every landed test over a full landing: LEDGER_LAB_LANDING when set, else, in the lab's own
-# environment, a temporary copy of the landing bucket, read between two cost reads.
+# environment, a temporary copy of the landing bucket, read between two cost reads, once
+# BigQuery has planned every model and test (models/dry_run.py).
 LANDED := LEDGER_LAB_LANDED_GATE=1 uv run pytest -n auto -m "landed and not pages"
 landed: sync
 	@if [ -n "$$LEDGER_LAB_LANDING" ]; then $(LANDED); exit $$?; fi; \
 	case "$$(uv run --no-sync python -E platform/gcp_project.py)" in \
 	own) uv run --no-sync python -E platform/cost_check.py || exit 1; \
 		copy=$$(mktemp -d) || exit 1; trap 'rm -r -- "$${copy:?}"' EXIT; status=0; \
-		gcloud storage cp -q "gs://$$LEDGER_LAB_GCP_PROJECT-landing/*" "$$copy" \
+		uv run --no-sync python models/dry_run.py \
+			&& gcloud storage cp -q "gs://$$LEDGER_LAB_GCP_PROJECT-landing/*" "$$copy" \
 			&& LEDGER_LAB_LANDING="$$copy" $(LANDED) || status=$$?; \
 		uv run --no-sync python -E platform/cost_check.py || exit 1; exit $$status ;; \
 	*) echo "landed: set LEDGER_LAB_LANDING to a full landing, or run in the lab's own environment" >&2; exit 1 ;; \

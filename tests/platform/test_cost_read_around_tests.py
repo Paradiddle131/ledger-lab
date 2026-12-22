@@ -49,6 +49,9 @@ elif line == "run --no-sync python -E platform/cost_check.py":
     open(counter, "w").write(str(done + 1))
     codes = os.environ.get("FAKE_COST_CODES", "").split()
     sys.exit(int(codes[done]) if done < len(codes) else 0)
+elif line == "run --no-sync python models/dry_run.py":
+    log("dry-run")
+    sys.exit(int(os.environ.get("FAKE_DRY_RUN_CODE", "0")))
 elif args[:2] == ["run", "pytest"]:
     sys.path.insert(0, "platform")
     from gcp_project import lab_project_or_none

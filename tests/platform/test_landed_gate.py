@@ -1,4 +1,4 @@
-"""`make landed`: the bucket copy and tests between two cost reads, over stub `uv` and `gcloud`."""
+"""`make landed`: the dry run, bucket copy and tests between two cost reads, over stubs."""
 
 import os
 import shutil
@@ -13,12 +13,13 @@ from tests.platform.test_cost_read_around_tests import OWN, PROJECT, environment
 
 REPO = Path(__file__).resolve().parents[2]
 GCLOUD = '#!/bin/sh\necho gcloud >> "$FAKE_LOG"\nexit "${FAKE_GCLOUD_CODE:-0}"\n'
-FULL = ["cost", "gcloud", "pytest:own", "cost"]
+FULL = ["cost", "dry-run", "gcloud", "pytest:own", "cost"]
 
 CASES = {
     "own": (OWN, {}, 0, FULL),
     "a-failed-read-before": (OWN, {"FAKE_COST_CODES": "1"}, 1, ["cost"]),
-    "a-failed-copy": (OWN, {"FAKE_GCLOUD_CODE": "1"}, 1, ["cost", "gcloud", "cost"]),
+    "a-failed-copy": (OWN, {"FAKE_GCLOUD_CODE": "1"}, 1, ["cost", "dry-run", "gcloud", "cost"]),
+    "sql-bigquery-refuses": (OWN, {"FAKE_DRY_RUN_CODE": "1"}, 1, ["cost", "dry-run", "cost"]),
     "failed-tests": (OWN, {"FAKE_PYTEST_CODE": "1"}, 1, FULL),
     "a-failed-read-after": (OWN, {"FAKE_COST_CODES": "0 1"}, 1, FULL),
     "a-landing-given": (OWN | {"LEDGER_LAB_LANDING": "/a-landing"}, {}, 0, ["pytest:own"]),
@@ -27,7 +28,7 @@ CASES = {
 
 
 @pytest.mark.parametrize(("lab", "fake", "failed", "events"), CASES.values(), ids=CASES.keys())
-def test_make_landed_copies_and_tests_only_between_two_cost_reads(
+def test_make_landed_calls_gcp_and_tests_only_between_two_cost_reads(
     tmp_path: Path, lab: dict[str, str], fake: dict[str, str], failed: int, events: list[str]
 ) -> None:
     env = environment(tmp_path, lab, **fake)

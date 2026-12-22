@@ -50,6 +50,7 @@ Reference data: ECB euro rates, the GLEIF register (organisations versus people)
 
 Every model runs on DuckDB in-process, so the platform builds with nothing to start.
 The same dbt project targets BigQuery in the lab's own environment (`models/profiles.yml`).
+There `make landed` first has BigQuery plan every model and test without running it (`models/dry_run.py`).
 `make warehouse-parity` compares the two builds and fails on a product dataset table its catalogue omits.
 
 ## Access
