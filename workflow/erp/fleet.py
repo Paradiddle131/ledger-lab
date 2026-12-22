@@ -1,8 +1,8 @@
 """The repair desk's side of the ERP: an invented fleet, who reads it, and what a signed plan may
 do there (book a repair, order a part, tell the driver, undo).
 
-The reader's group changes nothing; the approver's runs the actions only, each doing its step
-once per `key`. The desk reads `cars` and `parts`."""
+The reader's group may follow a car and change nothing; the approver's also runs the actions,
+each once per `key`. The desk reads `cars` and `parts`."""
 
 import re
 from collections.abc import Mapping
@@ -31,8 +31,8 @@ READABLE = (
 RECALL, WORKSHOP = "service_recall", "service_workshop"
 # A field of our own on the ERP's parts; Odoo wants the prefix.
 HOURS = "x_labour_hours"
-# What every action runs first. A step's key names the record it made, so a repeated run returns
-# that one. The write makes an overlapping run fail to serialize, and Odoo then runs it again.
+# Every action runs this first. A step's key names the record it made, so a repeat returns that
+# one. The write makes an overlapping run fail to serialize, and Odoo then repeats it.
 STEP_CODE = """\
 step = env.context.get('step') or {{}}
 if sorted(step) != {fields} or not step.get('key'):
@@ -92,7 +92,7 @@ bookings = env['fleet.vehicle.log.services'].sudo().search([('notes', '=', step[
 bookings.write({'state': 'cancelled'})
 env['purchase.order'].sudo().search([('origin', '=', step['key'])] + mine).button_cancel()
 """
-# action: (the fields its step holds, its code)
+# action: (its step's fields, its code)
 ACTIONS = {
     "book_repair": (["key", "vehicle", "date", "recall", "work"], BOOK_CODE),
     "order_part": (["key", "part", "quantity"], ORDER_CODE),
@@ -107,7 +107,7 @@ def model(erp: Odoo, name: str) -> int:
 
 def rights(erp: Odoo) -> dict[str, int]:
     """The ERP group each access to the fleet maps to."""
-    # A portal user holds next to nothing; Odoo's internal users change stock and message anyone.
+    # Odoo's internal users change stock and message anyone.
     portal = [(6, 0, [ref(erp, "base.group_portal")])]
     read = {"name": "Ledger lab: read the fleet", "implied_ids": portal}
     mapped = {"read": ensure(erp, f"{MODULE}.read_fleet", "res.groups", read)}
@@ -115,6 +115,10 @@ def rights(erp: Odoo) -> dict[str, int]:
         xmlid = f"{MODULE}.read_{name.replace('.', '_')}"
         values = {"name": xmlid, "model_id": model(erp, name), "group_id": mapped["read"]}
         ensure(erp, xmlid, "ir.model.access", values | {"perm_read": True})
+    # Portal users may post on a record they follow; here only `tell_driver` posts.
+    silent = {"name": "Ledger lab: write no message", "model_id": model(erp, "mail.message")}
+    silent |= {"groups": [(6, 0, [mapped["read"]])], "domain_force": "[(0, '=', 1)]"}
+    ensure(erp, f"{MODULE}.write_no_message", "ir.rule", silent | {"perm_read": False})
     post = {"name": "Ledger lab: carry out repairs", "implied_ids": [(4, mapped["read"])]}
     mapped["post"] = ensure(erp, f"{MODULE}.carry_out_repairs", "res.groups", post)
     vehicle = model(erp, VEHICLES)

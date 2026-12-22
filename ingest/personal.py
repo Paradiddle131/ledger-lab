@@ -1,12 +1,12 @@
-"""Removes people's names, phone numbers, emails and vehicle numbers from free text.
+"""Removes names, phone numbers, emails, vehicle numbers and stated addresses and plates from text.
 
-It runs Presidio in the `privacy` group's environment and misses some names, so cleaned text is
-not anonymous.
+It runs Presidio and misses some, so cleaned text is not anonymous.
 """
 
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Collection, Sequence
@@ -15,8 +15,23 @@ from typing import Any
 
 GROUP_ENV = Path(__file__).resolve().parents[1] / "platform" / "group_env.py"
 REMOVED = "[removed]"
-# NHTSA's redaction mark, and a common word.
-NEVER_NAMES = frozenset({"xxx", "vin"})
+# NHTSA's redaction mark, a common word and our own mark.
+NEVER_NAMES = frozenset({"xxx", "vin", "removed", REMOVED})
+PASSES = 10
+TIMEOUT_SECONDS = 3600
+PASSED_ON = ("PATH", "HOME", "TMPDIR", "LANG")
+
+# Case is ignored; a word may touch the number after it.
+SHAPES = {
+    "VEHICLE_NUMBER": r"\bVIN\W{0,4}(?=[A-Z]*\d)[A-Z\d]{17,}|(?=[A-Z]*\d)"
+    r"(?:\b[A-Z\d]{17}(?![A-Z\d])|[A-Z\d]{11}[ -]?[A-Z\d]{2}\d{4}(?!\d))",
+    # Presidio's own check skips numbers no plan holds.
+    "PHONE_NUMBER": r"(?<!\d)(?:\(?\d{3}\)[-. ]{0,2}|\d{3}[-. ]{1,2})\d{3}[-. ]\d{4}(?!\d)",
+    "ADDRESS": r"\b(?:address(?: in [\w, ]{1,30})?(?: is:?|:)|I live at) {0,2}\d+ "
+    r"(?:(?:\S+ ){1,8}?\d{5}\b|\S+(?: \S+){0,6})",
+    "PLATE": r"\b(?:plate|tag)(?: number| no\.?)?(?: is)?(?:[ :#(]{0,4}(?=[A-Z]*\d)[A-Z\d]{5,8}"
+    r"|(?:(?<= is)| ?[:#(])[ :#(]{1,3}(?=[A-Z]*[ -]?[A-Z]*\d)[A-Z\d]{2,4}[ -][A-Z\d]{3,4})\b",
+}
 
 # (start, end, entity) of each find, by text.
 Spans = list[list[tuple[int, int, str]]]
@@ -27,18 +42,38 @@ class DetectorError(RuntimeError):
 
 
 def cleaned(texts: Sequence[str], known: Collection[str] = ()) -> list[str]:
-    """Each text with its finds replaced, except a name that is one of the `known`."""
+    """Each text with its finds replaced, except a `known` name.
+
+    A replaced find can uncover another, so a changed text is read again.
+    """
     keep = NEVER_NAMES | {name.casefold() for name in known}
-    found = spans(texts)
-    if len(found) != len(texts):
-        raise DetectorError("the detector answered for another number of texts")
-    return [_without(text, finds, keep) for text, finds in zip(texts, found, strict=True)]
+    clean = dict.fromkeys(texts, "")
+    left = {text: text for text in clean}
+    for _ in range(PASSES):
+        found = spans(list(left.values()))
+        if len(found) != len(left):
+            raise DetectorError("the detector answered for another number of texts")
+        for (text, seen), finds in zip(list(left.items()), found, strict=True):
+            clean[text] = _without(seen, finds, keep)
+            if clean[text] == seen:
+                del left[text]
+            else:
+                left[text] = clean[text]
+        if not left:
+            return [clean[text] for text in texts]
+    raise DetectorError(f"the detector still finds something after {PASSES} passes")
 
 
 def _without(text: str, finds: Sequence[tuple[int, int, str]], keep: Collection[str]) -> str:
+    """The finds replaced, a full name wherever it is repeated."""
+    names = set()
     for start, end, entity in sorted(finds, reverse=True):
-        if entity != "PERSON" or text[start:end].strip().casefold() not in keep:
+        found = text[start:end].strip()
+        if entity != "PERSON" or found.casefold() not in keep:
             text = text[:start] + REMOVED + text[end:]
+            names |= {found} if entity == "PERSON" and " " in found else set()
+    for name in sorted(names, key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", REMOVED, text)
     return text
 
 
@@ -52,14 +87,19 @@ def spans(texts: Sequence[str]) -> Spans:
         folder = group_env.environment("privacy", offline=False)
     except group_env.UnbuiltError as error:
         raise DetectorError(str(error)) from None
-    run = subprocess.run(  # noqa: S603
-        group_env.command(folder, "python", str(Path(__file__).resolve())),
-        input=json.dumps(texts),
-        capture_output=True,
-        text=True,
-        check=False,
-        env=group_env.run_environment(folder, dict(os.environ)),
-    )
+    passed_on = {name: os.environ[name] for name in PASSED_ON if name in os.environ}
+    try:
+        run = subprocess.run(  # noqa: S603
+            group_env.command(folder, "python", str(Path(__file__).resolve())),
+            input=json.dumps(texts),
+            capture_output=True,
+            text=True,
+            check=False,
+            env=group_env.run_environment(folder, passed_on),
+            timeout=TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise DetectorError(f"the detector ran over {TIMEOUT_SECONDS} seconds") from None
     if run.returncode != 0:
         # Its stderr can quote a text.
         raise DetectorError(f"the detector failed (exit status {run.returncode})")
@@ -74,17 +114,16 @@ def detect(texts: Sequence[str]) -> Spans:
     engine.load()
     for pipe in ("tagger", "parser", "attribute_ruler", "lemmatizer"):
         engine.nlp["en"].disable_pipe(pipe)
-    vehicle = presidio.Pattern("vin", r"\b(?=[A-Z0-9]*[0-9])[A-HJ-NPR-Z0-9]{17}\b", 0.9)
-    # Presidio's own check skips numbers no plan holds.
-    phone = presidio.Pattern("phone", r"\(?\b\d{3}\)?[-. ]{1,2}\d{3}[-. ]\d{4}\b", 0.9)
     analyzer = presidio.AnalyzerEngine(
         registry=presidio.RecognizerRegistry(
             [
                 kinds.SpacyRecognizer(supported_entities=["PERSON"]),
                 kinds.EmailRecognizer(),
                 kinds.PhoneRecognizer(supported_regions=("US", "CA")),
-                presidio.PatternRecognizer("VEHICLE_NUMBER", patterns=[vehicle]),
-                presidio.PatternRecognizer("PHONE_NUMBER", patterns=[phone]),
+                *(
+                    presidio.PatternRecognizer(kind, patterns=[presidio.Pattern(kind, shape, 0.9)])
+                    for kind, shape in SHAPES.items()
+                ),
             ],
             supported_languages=["en"],
         ),

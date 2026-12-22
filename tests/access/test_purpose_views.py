@@ -589,7 +589,7 @@ class Simulated:
             ("vehicle_safety", "vehicle_complaints"): [{"complaint_id": "1"}],
             ("vehicle_safety", "complaint_parts"): [{"complaint_part_key": "1"}],
             ("vehicle_safety", "vehicle_recalls"): [{"recall_id": "1"}],
-            ("vehicle_safety", "recalled_vehicles"): [{"recalled_vehicle_key": "1"}],
+            ("vehicle_safety", "recalled_vehicles"): [{"recall_id": "1"}],
         }
 
     def datasets(self, persona: str | None) -> set[str]:
@@ -772,12 +772,24 @@ def test_the_live_checks_report_each_kind_of_fault_in_one_line(
 PRODUCT_GRANTS = "LEDGER_LAB_PRODUCT_GRANTS"
 
 
+# One column of the table passes the cap, so each summary reads its rows before and from the day.
+READ_IN_HALVES = {"vehicle_complaints": ("received_on", "2026-01-01")}
+
+
+def halves(table: str) -> tuple[str | None, ...]:
+    if table not in READ_IN_HALVES:
+        return (None,)
+    column, day = READ_IN_HALVES[table]
+    return (f"{column} < DATE '{day}'", f"{column} >= DATE '{day}'")
+
+
 def summary_sql(
     project: str,
     dataset: str,
     table: str,
     columns: Sequence[str],
     entities: frozenset[str] | None,
+    half: str | None = None,
 ) -> str:
     """Per entity: the row count and a column digest, as text; names are checked for SQL."""
     for name in (dataset, table, *columns):
@@ -791,7 +803,7 @@ def summary_sql(
         + ", ".join(columns)
         + ")))) AS STRING) AS digest"
     )
-    where = ""
+    where = f" WHERE {half}" if half else ""
     if entities is not None:
         listed = ", ".join(f"'{e}'" for e in sorted(entities)) or "NULL"
         where = f" WHERE {ENTITY} IN ({listed})"
@@ -828,6 +840,20 @@ def test_the_summary_compares_counts_and_a_digest_per_entity_of_the_entities_giv
         count_sql(PROJECT, "audit", "pay`ments")
 
 
+def test_a_table_with_a_column_over_the_cap_is_summarised_in_halves_that_hold_every_row() -> None:
+    asked: list[str] = []
+
+    def run(sql: str) -> list[tuple[Any, ...]]:
+        asked.append(sql.partition(" WHERE ")[2])
+        return [(str(len(asked)), "digest")]
+
+    summary = Live(PROJECT, run).summary(
+        "vehicle_safety", "vehicle_complaints", ["narrative"], None
+    )
+    assert summary == [("1", "digest"), ("2", "digest")]
+    assert asked == ["received_on < DATE '2026-01-01'", "received_on >= DATE '2026-01-01'"]
+
+
 @dataclass
 class Live:
     project: str
@@ -836,7 +862,11 @@ class Live:
     def summary(
         self, dataset: str, table: str, columns: Sequence[str], entities: frozenset[str] | None
     ) -> list[tuple[Any, ...]]:
-        return self.run(summary_sql(self.project, dataset, table, columns, entities))
+        return [
+            row
+            for half in halves(table)
+            for row in self.run(summary_sql(self.project, dataset, table, columns, entities, half))
+        ]
 
     def count(self, dataset: str, table: str) -> int:
         ((n,),) = self.run(count_sql(self.project, dataset, table))

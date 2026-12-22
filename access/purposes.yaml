@@ -163,7 +163,6 @@ purposes:
         - remedy
         - complaints_before
       recalled_vehicles:
-        - recalled_vehicle_key
         - recall_id
         - make
         - model
@@ -181,7 +180,6 @@ purposes:
         - model_year
         - narrative
       complaint_parts:
-        - complaint_part_key
         - complaint_id
         - part_group
       vehicle_recalls:
@@ -192,7 +190,6 @@ purposes:
         - consequence
         - remedy
       recalled_vehicles:
-        - recalled_vehicle_key
         - recall_id
         - make
         - model

@@ -75,12 +75,40 @@ def test_neither_persona_changes_or_messages_anything_directly(erp: odoo.Odoo, l
     for model in ("purchase.order", "stock.move.line", "mail.template"):
         with pytest.raises(RuntimeError, match="not allowed to"):
             user.execute(model, "create", {})
-    driver = identities.action(erp, "driver_mark")
-    words = {"body": "x", "partner_ids": [driver], "email_from": "x@example.com"}
-    for method in ("message_notify", "message_post"):
-        with pytest.raises(RuntimeError):
-            user.execute(fleet.VEHICLES, method, [car(erp)], **words)
-    assert not erp.execute("mail.message", "search", [("body", "=", "<p>x</p>")])
+
+
+@pytest.mark.stack
+@pytest.mark.parametrize("login", ["fleet-manager", "fleet-approver"])
+def test_neither_persona_writes_to_a_driver_even_on_a_record_it_follows(
+    erp: odoo.Odoo, approver: odoo.Odoo, login: str
+) -> None:
+    user = identities.as_persona(login)
+    [me] = user.execute("res.users", "read", [user.uid], ["partner_id"])
+    booked = fleet.run(approver, erp, "book_repair", booking(erp))
+    key, driver = uuid.uuid4().hex, identities.action(erp, "driver_mark")
+    words = {"body": "x", "subject": key, "partner_ids": [driver], "email_from": "x@example.com"}
+    for model, record in ((fleet.VEHICLES, car(erp)), (fleet.SERVICES, booked)):
+        user.execute(model, "message_subscribe", [record], [me["partner_id"][0]])
+        for method in ("message_post", "message_notify"):
+            with pytest.raises(RuntimeError):
+                user.execute(model, method, [record], **words, email_layout_xmlid="x.y")
+    bare = {"subject": key, "body": "x", "author_id": me["partner_id"][0]}
+    with pytest.raises(RuntimeError):
+        user.execute("mail.message", "create", bare | {"message_type": "notification"})
+    assert not erp.execute("mail.message", "search", [("subject", "=", key)])
+
+
+@pytest.mark.stack
+def test_an_action_leaves_a_record_someone_else_made_alone(
+    erp: odoo.Odoo, approver: odoo.Odoo
+) -> None:
+    step = booking(erp)
+    kind = identities.ref(erp, "ledger_lab.service_workshop")
+    theirs = {"vehicle_id": step["vehicle"], "notes": step["key"], "service_type_id": kind}
+    other = erp.execute(fleet.SERVICES, "create", theirs)
+    assert fleet.run(approver, erp, "book_repair", step) != other
+    fleet.run(approver, erp, "undo_step", {"key": step["key"]})
+    assert erp.execute(fleet.SERVICES, "read", [other], ["state"])[0]["state"] == "new"
 
 
 @pytest.mark.stack

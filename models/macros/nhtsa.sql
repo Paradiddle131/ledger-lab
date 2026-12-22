@@ -7,7 +7,7 @@
 {#- The served make and model, and the key each is matched on. NHTSA prefixes a retired catalogue
     name `redundant`, and files one pickup as DODGE `RAM 1500` and as RAM `1500`. -#}
 {% macro vehicle_names(make, model) -%}
-    {%- set name = "trim(replace(" ~ model ~ ", 'redundant ', ''))" -%}
+    {%- set name = "trim(replace(replace(" ~ model ~ ", 'redundant ', ''), 'REDUNDANT ', ''))" -%}
     {%- set pickup = "trim(" ~ make ~ ") = 'DODGE' and " ~ name ~ " like 'RAM %00'" -%}
     {%- set maker = "case when " ~ pickup ~ " then 'RAM' else trim(" ~ make ~ ") end" -%}
     {%- set car = "case when " ~ pickup ~ " then substr(" ~ name ~ ", 5) else " ~ name ~ " end" -%}
