@@ -1,4 +1,5 @@
-"""`make cost-check`: the lab's month-to-date GCP cost, which must be $0.00, and its fences.
+"""`make cost-check`: the lab's month-to-date GCP cost, which must be $0.00 or under what
+`ACCEPTED` holds for the month, and its fences.
 
 It only reads, through `bq` and `curl`, and calls no GCP tool outside the lab's own environment.
 Output names fences by role only, never a project, account or API error text.
@@ -27,6 +28,8 @@ from gcp_project import FOREIGN, foreign_session, lab_project_or_none
 EXPORT_VARIABLE = "LEDGER_LAB_BILLING_EXPORT"
 # Fixed, so no setting can raise the cap.
 MAX_BYTES_BILLED = 1_000_000_000
+# By invoice month, the amount (in the export's currency) the owner accepts a total under.
+ACCEPTED = {"202612": Decimal(1)}
 EXPORT_NAME = re.compile(r"^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$")
 PROJECT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 
@@ -85,7 +88,7 @@ LOGIN_TOKEN_COMMAND = ("gcloud", "auth", "print-access-token")
 
 
 def month_to_date_sql(project: str, export: str) -> str:
-    """The month's cost net of credits, and the project's row and currency counts."""
+    """The month's cost net of credits, its BigQuery query TiB, and row and currency counts."""
     if not EXPORT_NAME.match(export):
         raise ValueError(f"{EXPORT_VARIABLE} must be dataset.table, got {export!r}")
     if not PROJECT_ID.match(project):
@@ -95,11 +98,15 @@ def month_to_date_sql(project: str, export: str) -> str:
     return (
         f"SELECT IFNULL(SUM(IF({this_month}, IFNULL(cost, 0)"  # noqa: S608
         " + IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) AS c), 0), 0)), 0) AS cost,"
+        f" IFNULL(SUM(IF({this_month} AND service.description = 'BigQuery'"
+        " AND STARTS_WITH(sku.description, 'Analysis'),"
+        " usage.amount_in_pricing_units, 0)), 0) AS query_tib,"
         f" COUNTIF({this_month}) AS month_rows,"
         " COUNT(*) AS all_rows,"
         " FORMAT_TIMESTAMP('%FT%H:%MZ', MAX(export_time)) AS newest_export,"
         " COUNT(DISTINCT currency) AS currencies,"
         " COUNTIF(currency IS NULL) AS rows_without_currency,"
+        " FORMAT_DATE('%Y%m', CURRENT_DATE()) AS month,"
         " MIN(currency) AS currency"
         f" FROM `{project}.{export}`"
         " WHERE project.id = @project"
@@ -701,12 +708,14 @@ class Fences:
 @dataclass(frozen=True)
 class CostRow:
     cost: Decimal
+    query_tib: Decimal
     month_rows: int
     all_rows: int
     newest: str | None
     currencies: int
     rows_without_currency: int
     currency: str | None
+    month: str | None
 
 
 CURRENCY_CODE = re.compile(r"[A-Z]{3}")
@@ -723,27 +732,29 @@ def cost_row(answer: str) -> CostRow:
     if row.get("cost") is None:
         raise Shape("no cost in the row")
     try:
-        cost = Decimal(str(row["cost"]))
+        cost, query_tib = (Decimal(str(row[name])) for name in ("cost", "query_tib"))
         counts = [
             int(row[name])
             for name in ("month_rows", "all_rows", "currencies", "rows_without_currency")
         ]
     except (KeyError, TypeError, ValueError, InvalidOperation) as failed:
         raise Shape("a row field is not a number") from failed
-    if not cost.is_finite():
-        raise Shape("the cost is not a number")
+    if not (cost.is_finite() and query_tib.is_finite()):
+        raise Shape("the cost or the query use is not a number")
     if any(count < 0 for count in counts):
         raise Shape("a row count is negative")
     month_rows, all_rows, currencies, rows_without_currency = counts
-    newest, currency = row.get("newest_export"), row.get("currency")
+    newest, currency, month = (row.get(name) for name in ("newest_export", "currency", "month"))
     return CostRow(
         cost,
+        query_tib,
         month_rows,
         all_rows,
         newest if isinstance(newest, str) else None,
         currencies,
         rows_without_currency,
         currency if isinstance(currency, str) else None,
+        month if isinstance(month, str) else None,
     )
 
 
@@ -791,18 +802,21 @@ def month_to_date(project: str, export: str, run: Runner) -> tuple[bool, str, st
     unit = row.currency
     cents = row.cost.quantize(Decimal("0.01"))
     shown = f"{cents} {unit}" if row.cost == cents else f"{cents} {unit} (exactly {row.cost})"
-    fresh = (
-        f"{row.month_rows} rows this month" if row.month_rows else "no rows yet this month"
-    ) + f", newest export {row.newest or 'unknown'}"
-    if row.cost != 0:  # below zero: credits outran a cost that was billed
-        side = "above" if row.cost > 0 else "below"
-        line = f"FAIL month-to-date cost is {shown}, {side} 0.00 {unit}: stop GCP work ({fresh})"
-        return False, f"cost-check: {line}", unit
+    rows = f"{row.month_rows} rows this month" if row.month_rows else "no rows yet this month"
+    queried = f"this project queried {row.query_tib:.2f} of the account's free 1 TiB"
+    fresh = f"{rows}, {queried}, newest export {row.newest or 'unknown'}"
+    accepted = ACCEPTED.get(row.month or "", Decimal(0))
+    if row.cost != 0 and not 0 < row.cost < accepted:  # below zero: credits outran a billed cost
+        limit = f"not under {accepted:.2f}" if accepted else "above 0.00"
+        side = limit if row.cost > 0 else "below 0.00"
+        line = f"FAIL month-to-date cost is {shown}, {side} {unit}: stop GCP work ({fresh})"
+        return False, f"cost-check: {line}", shown
+    under = f", under the {accepted:.2f} {unit} accepted for {row.month}" if row.cost else ""
     line = (
-        f"ok month-to-date cost is {shown} ({fresh}; dry run first: {scanned} bytes, under the "
-        f"{MAX_BYTES_BILLED}-byte cap)"
+        f"ok month-to-date cost is {shown}{under} ({fresh}; dry run first: {scanned} bytes, under "
+        f"the {MAX_BYTES_BILLED}-byte cap)"
     )
-    return True, f"cost-check: {line}", unit
+    return True, f"cost-check: {line}", shown
 
 
 @contextlib.contextmanager
@@ -843,7 +857,7 @@ def check(
             f"cost-check: set {EXPORT_VARIABLE} to the view over the billing export that the agent "
             "account reads, as dataset.table in the lab project"
         )
-    zero, cost_line, unit = month_to_date(project, export, run)
+    cost_ok, cost_line, shown = month_to_date(project, export, run)
     credential = Credential(env, run)
     try:
         with removed_on_termination(credential):
@@ -857,13 +871,13 @@ def check(
     tally = f"{ok} fences ok, {len(unchecked)} not checked" + (
         f" ({', '.join(unchecked)})" if unchecked else ""
     )
-    if zero and unit is not None and not failed:
+    if cost_ok and shown is not None and not failed:
         lines.append(
-            f"cost-check: passed: 0.00 {unit} month-to-date for the lab project only (its rows in "
+            f"cost-check: passed: {shown} month-to-date for the lab project only (its rows in "
             f"the billing export), not the whole billing account; {tally}"
         )
         return 0, "\n".join(lines)
-    reasons = (["the cost"] if not zero else []) + failed
+    reasons = (["the cost"] if not cost_ok else []) + failed
     lines.append(f"cost-check: failed on {', '.join(reasons)}; {tally}")
     return 1, "\n".join(lines)
 

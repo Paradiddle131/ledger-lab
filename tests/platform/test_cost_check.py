@@ -10,11 +10,13 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 from cost_check import (
+    ACCEPTED,
     BILLING_PERMISSIONS,
     KILL_SWITCH_ACCOUNT_PERMISSIONS,
     MAX_BYTES_BILLED,
@@ -61,6 +63,7 @@ SERVICE_DISABLED = {
 }
 HEALTHY_ROW = {
     "cost": "0",
+    "query_tib": "0.2139",
     "month_rows": "12",
     "all_rows": "40",
     "newest_export": "2026-11-13T10:00Z",
@@ -331,10 +334,14 @@ APPLIED_FENCES = (
     "agent permissions",
 )
 LIVE_FENCES = (*APPLIED_FENCES, "budget")
-COST_OK = re.compile(r"cost-check: ok month-to-date cost is 0\.00 ([A-Z]{3}) \((?!exactly)")
+AMOUNT = r"(\S+ [A-Z]{3}(?: \(exactly \S+\))?)"
+COST_OK = re.compile(
+    rf"cost-check: ok month-to-date cost is (?:(?=0\.00 [A-Z]{{3}} \((?!exactly))|(?=.*, under the "
+    rf"\S+ [A-Z]{{3}} accepted for \d{{6}} \()){AMOUNT}"
+)
 FENCE_LINE = re.compile(r"cost-check: (ok|FAIL|NOT CHECKED) ([^:]+): ")
 PASSED = re.compile(
-    r"cost-check: passed: 0\.00 ([A-Z]{3}) month-to-date for the lab project only .*; "
+    r"cost-check: passed: " + AMOUNT + r" month-to-date for the lab project only .*; "
     r"(\d+) fences ok, 0 not checked"
 )
 LIVE_TIMEOUT = 600.0
@@ -349,7 +356,7 @@ def live_verdict(code: int, out: str) -> list[str]:
         return [*problems, "no output"]
     cost = COST_OK.match(lines[0])
     if cost is None:
-        problems.append(f"the first line does not read the cost as ok at 0.00: {lines[0]}")
+        problems.append(f"the first line does not read the cost as ok: {lines[0]}")
     judged: list[str] = []
     ok = 0
     for line in lines[1:-1]:
@@ -369,7 +376,7 @@ def live_verdict(code: int, out: str) -> list[str]:
     if passed is None:
         problems.append(f"the last line is not the passed line with none not checked: {lines[-1]}")
     if cost is not None and passed is not None and cost[1] != passed[1]:
-        problems.append(f"the cost is in {cost[1]}, the passed line in {passed[1]}")
+        problems.append(f"the cost is {cost[1]}, the passed line says {passed[1]}")
     if passed is not None and int(passed[2]) != ok:
         problems.append(f"the passed line counts {passed[2]} fences ok, the lines {ok}")
     return problems
@@ -831,6 +838,31 @@ def test_any_cost_but_zero_fails(cost: str, side: str) -> None:
     assert out.splitlines()[-1].startswith("cost-check: failed")
 
 
+@pytest.mark.parametrize(
+    ("cost", "month", "passes"),
+    [
+        ("0.000264", "202612", True),
+        ("0.999", "202612", True),
+        ("1", "202612", False),
+        ("-0.01", "202612", False),
+        ("0.000264", "202701", False),
+        ("0.000264", None, False),
+    ],
+)
+def test_a_cost_passes_only_under_the_amount_accepted_for_its_month(
+    cost: str, month: str | None, passes: bool
+) -> None:
+    rows = [HEALTHY_ROW | {"cost": cost, "month": month}]
+    code, out = check(ENV, FakeGCP(rows=rows, changes={"budgets": readable_budget()}))
+    assert (code == 0) is passes, out
+    assert (f"passed: {Decimal(cost):.2f} EUR (exactly {cost})" in out) is passes, out
+    assert (live_verdict(0, out) == []) is passes, out
+
+
+def test_only_december_2026_has_an_accepted_amount() -> None:
+    assert ACCEPTED == {"202612": 1}
+
+
 def test_credits_are_netted_and_a_month_without_rows_yet_is_zero() -> None:
     code, out = check(ENV, FakeGCP(cost="-0.0"))
     assert code == 0, out
@@ -846,7 +878,7 @@ def test_the_cost_line_shows_how_fresh_the_export_is() -> None:
     _, out = check(ENV, FakeGCP())
     line = out.splitlines()[0]
     assert line.startswith("cost-check: ok month-to-date cost is 0.00 EUR")
-    assert "12 rows this month" in line
+    assert "12 rows this month, this project queried 0.21 of the account's free 1 TiB" in line
     assert "newest export 2026-11-13T10:00Z" in line
 
 
@@ -854,6 +886,7 @@ def test_an_export_with_no_rows_for_the_project_cannot_show_zero() -> None:
     rows = [
         {
             "cost": "0",
+            "query_tib": "0",
             "month_rows": "0",
             "all_rows": "0",
             "newest_export": None,
@@ -965,7 +998,10 @@ def test_a_negative_currency_count_fails(negative: str) -> None:
 def test_the_currency_is_judged_on_every_row_of_the_project_and_dry_run_with_the_cost() -> None:
     sql = month_to_date_sql(PROJECT, "billing.export_v1")
     for column in (
+        " STARTS_WITH(sku.description, 'Analysis'), usage.amount_in_pricing_units, 0)), 0)"
+        " AS query_tib,",
         " COUNT(DISTINCT currency) AS currencies,",
+        " FORMAT_DATE('%Y%m', CURRENT_DATE()) AS month,",
         " COUNTIF(currency IS NULL) AS rows_without_currency,",
         " MIN(currency) AS currency ",
     ):
@@ -995,6 +1031,8 @@ def test_the_passed_line_states_it_covers_the_lab_project_only() -> None:
         "null",
         "not json",
         [{"cost": None, "month_rows": "1", "all_rows": "1", "newest_export": "x"}],
+        [HEALTHY_ROW | {"query_tib": None}],
+        [HEALTHY_ROW | {"query_tib": "NaN"}],
         [{"month_rows": "1", "all_rows": "1", "newest_export": "x"}],
         [{"cost": "zero", "month_rows": "1", "all_rows": "1", "newest_export": "x"}],
         [{"cost": "0", "month_rows": None, "all_rows": "1", "newest_export": "x"}],

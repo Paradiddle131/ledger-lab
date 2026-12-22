@@ -189,6 +189,7 @@ def test_served_bytes_are_hashed_and_never_kept(monkeypatch: pytest.MonkeyPatch)
 LAB = {"LEDGER_LAB_GCP_PROJECT": "example-project", "LEDGER_LAB_BILLING_EXPORT": "billing.cost"}
 ROW = {
     "cost": "0.0",
+    "query_tib": "0.21",
     "month_rows": 3,
     "all_rows": 90,
     "currencies": 1,
@@ -205,7 +206,7 @@ def test_the_cost_is_not_read_outside_the_labs_own_environment() -> None:
 @pytest.mark.parametrize(
     ("answer", "expected"),
     [
-        (ROW, {"month_to_date": "0.0", "currency": "EUR"}),
+        (ROW, {"month_to_date": "0.0", "currency": "EUR", "query_tib": "0.21"}),
         (ROW | {"all_rows": 0, "currencies": 0, "currency": None}, None),
         (ROW | {"currencies": 2}, None),
         (subprocess.CalledProcessError(2, ["bq"]), None),
