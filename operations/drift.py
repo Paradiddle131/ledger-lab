@@ -3,7 +3,7 @@
 `python -m operations.drift <run> [--sources] [--cost] [--base <run>]` prints it as JSON: release,
 models, sets, scores per model and failures (`agent/evals/report.py`), latency histogram, tokens,
 the run's dollar cost, infra failures, detection hits; `--sources` adds pins moved upstream;
-`--cost`, GCP's month-to-date cost; `--base`, each suite paired against that run."""
+`--cost`, GCP's month to date; `--base`, each suite paired against that run."""
 
 import argparse
 import io
@@ -203,7 +203,11 @@ def cost(env: Mapping[str, str]) -> dict[str, Any]:
         return {"unread": "the billing export holds no rows for the lab project"}
     if problem := cost_check.currency_problem(found):
         return {"unread": problem}
-    return {"month_to_date": str(found.cost), "currency": found.currency}
+    return {
+        "month_to_date": str(found.cost),
+        "currency": found.currency,
+        "query_tib": str(found.query_tib),
+    }
 
 
 def main(argv: Sequence[str]) -> int:

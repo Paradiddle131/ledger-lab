@@ -131,7 +131,7 @@ stack-test: sync stack-up
 cost-check:
 	@uv run --no-sync python -E platform/cost_check.py
 
-# Proves the spend fences live: cost 0.00 and every fence ok.
+# Proves the spend fences live: the cost and every fence ok.
 fences-live: sync ; $(call live,-m fences -rA --runxfail tests/platform/test_cost_check.py::test_the_applied_fences_match_their_definitions)
 
 # Proves live that an audit head, once anchored, cannot be replaced.
