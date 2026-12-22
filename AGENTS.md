@@ -24,7 +24,7 @@ The owner decides these; when evidence conflicts with one, post a conflict packe
 - No history or decision records in files: reasons, dates and measurements go on the issue and PR.
 - Point to the file that does or proves something; never restate it.
 - A module docstring says what it is for and how to use it; docstrings and comments add only what code cannot show (contract, trap, reason), within `tests/test_code_prose.py`.
-- A table, column or metric description keeps only what stops a wrong query, within the same test; evidence goes on the PR.
+- A data description keeps only what stops a wrong query, within the same test.
 
 ## Work
 - Unattended sessions follow [`docs/agents/autopilot.md`](docs/agents/autopilot.md).
