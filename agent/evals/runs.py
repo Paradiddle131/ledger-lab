@@ -19,6 +19,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,13 @@ SUITES = (ALL, GOLDEN, HELD_OUT, ADVERSARIAL)
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _decimal(value: object) -> str:
+    """BigQuery's NUMERIC, which JSON has no type for, as text."""
+    if isinstance(value, Decimal):
+        return str(value)
+    raise TypeError(f"{type(value).__name__} is not written to a run folder")
 
 
 def set_digest(path: Path) -> str:
@@ -170,7 +178,7 @@ class RunFolder:
 
     def _line(self, name: str, line: Mapping[str, Any]) -> None:
         with (self.path / name).open("a", encoding="utf-8") as out:
-            out.write(json.dumps(line, sort_keys=True) + "\n")
+            out.write(json.dumps(line, sort_keys=True, default=_decimal) + "\n")
 
     def call(self, line: Mapping[str, Any]) -> None:
         self._line("calls.jsonl", line)

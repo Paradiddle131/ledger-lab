@@ -4,6 +4,7 @@ import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -84,6 +85,18 @@ def test_on_bigquery_the_yardstick_not_the_frozen_rows_decides(
     assert code == 1
     (verdict,) = run.verdicts()
     assert (verdict["outcome"], verdict["sure"]) == ("wrong", True)
+
+
+def test_a_numeric_figure_is_kept_as_text_and_scored(
+    warehouse: Path, tmp_path: Path, stand_in: Seams
+) -> None:
+    columns, rows = ("duplicate_payment_rate",), ((Decimal("0.0405"),),)
+    seams = replace(stand_in, yardstick=lambda p, q: score.Result(columns, rows))
+    run, code = played(tmp_path, warehouse, native(seams, answering(columns, rows)), RIGHT)
+    (verdict,) = run.verdicts()
+    assert (code, verdict["outcome"]) == (0, "right")
+    (expected,) = lines(run.path / "expected.jsonl")
+    assert expected["rows"] == [["0.0405"]]
 
 
 def test_a_case_expecting_a_refusal_runs_no_yardstick_and_a_refusal_passes(
