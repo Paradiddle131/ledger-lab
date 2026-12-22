@@ -105,6 +105,9 @@ def test_regional_pieces_run_in_a_free_tier_region() -> None:
 def test_the_kill_switch_fires_far_above_the_alerts_and_holds_one_billing_role() -> None:
     threshold = variable("kill_threshold")
     assert 1 <= threshold["default"] <= 10
+    assert one("google_workflows_workflow")["user_env_vars"] == {
+        "KILL_THRESHOLD": "${tostring(var.kill_threshold)}"
+    }
     assert declared().kill_switch_roles == (
         "roles/billing.projectManager",
         "roles/eventarc.eventReceiver",

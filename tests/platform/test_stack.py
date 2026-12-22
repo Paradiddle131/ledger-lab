@@ -96,7 +96,7 @@ def test_the_stack_refuses_to_start_without_a_password_from_the_environment() ->
     env = stack_env(LEDGER_LAB_ERP_MASTER_PASSWORD=secrets.token_hex(16))
     result = compose("-f", str(COMPOSE), "config", env=env)
     assert result.returncode != 0
-    assert "LEDGER_LAB_DB_PASSWORD" in result.stderr
+    assert "required variable LEDGER_LAB_DB_PASSWORD" in result.stderr
 
 
 @pytest.mark.stack
