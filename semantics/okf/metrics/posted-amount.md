@@ -2,7 +2,7 @@
 type: Metric
 title: Posted amount
 semantic_model: /ledger_lab.ossie.yaml
-semantic_model_version: sha256:967dc8c371dcb154097d9e2f8320e5248d48e87a0c2d50dc0e578fd4075a2540
+semantic_model_version: sha256:96c8860f38be493dc58ff7662db97385c818c7e487900d5a19852054f023196d
 metric: posted_amount
 dimensions: [ledger.account, ledger.posting_date]
 ---

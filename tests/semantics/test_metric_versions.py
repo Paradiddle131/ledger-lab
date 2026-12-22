@@ -7,6 +7,7 @@ run it whole.
 
 import copy
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -38,6 +39,12 @@ def tracked(*paths: str) -> dict[str, str]:
 REAL = tracked("models", FOLDER, *GATE_FILES)
 CONTRACTS = f"{FOLDER}/contracts.yml"
 PAYMENTS = f"{FOLDER}/payments.yml"
+VERSIONS = {
+    m["name"]: m["config"]["meta"]["version"]
+    for path, text in REAL.items()
+    if path.startswith(FOLDER)
+    for m in yaml.safe_load(text).get("metrics") or []
+}
 CALENDARS = "models/models/calendars/calendars.yml"
 Block = dict[str, Any]
 Edit = Callable[[dict[str, str]], None]
@@ -130,12 +137,13 @@ def measure(model: str, name: str, key: str, value: object, path: str = CONTRACT
     return on(path, "semantic_models", model, change)
 
 
-def bump(name: str, path: str = CONTRACTS, to: int = 2, was: int = 1) -> Edit:
+def bump(name: str, path: str = CONTRACTS) -> Edit:
     """Raises the version in its own text line, so two such edits merge; through the YAML where
     another edit rewrote the file."""
 
     def edit(files: dict[str, str]) -> None:
         text = files[path]
+        was, to = VERSIONS[name], VERSIONS[name] + 1
         line = f"version: {was}}}"
         if f"\n  - name: {name}\n" not in text:
             metric(name, lambda b: b["config"]["meta"].update(version=to), path)(files)
@@ -165,27 +173,20 @@ def lines(report: str) -> list[str]:
     return [line for line in report.splitlines() if line.startswith("- ")]
 
 
-def still(*names: str, at: int = 1) -> list[str]:
-    return [f"- metric {m}'s definition changed and its version is still {at}" for m in names]
+def still(*names: str, raised: int = 0) -> list[str]:
+    """The gate's lines for metrics left at the version the repo gives them, plus `raised`."""
+    promise = "definition changed and its version is still"
+    return [f"- metric {m}'s {promise} {VERSIONS.get(m, 1) + raised}" for m in names]
 
 
 def all_still() -> list[str]:
-    return [
-        line for m in ALL_METRICS for line in still(m, at=2 if m in GROUP_TOTALS_METRICS else 1)
-    ]
+    return still(*ALL_METRICS)
 
 
 FIXED_AWARD_EXPR = "expr: case when award_held_to > 0 then award_held_to end"
 NEW_EXPR = "expr: case when award_held_to > 1 then award_held_to end"
 PAID_AGAINST_EXPR = "expr: case when award_held_to > 0 then paid end"
 REPEATS = "{{ Dimension('payment__entity_id') }} = 'uk-transport'"
-GROUP_TOTALS_METRICS = [
-    "constant_currency_spend",
-    "spend_bases_in_periods",
-    "spend_bases_in_years",
-    "spend_in_periods",
-    "spend_in_years",
-]
 PAYMENT_METRICS = [
     "chicago_payment_amount",
     "chicago_payment_rows",
@@ -306,8 +307,7 @@ VAR_EDITS: dict[str, Edit] = {
 
 def every_version_bumped(files: dict[str, str]) -> None:
     for path in [p for p in files if p.startswith(FOLDER)]:
-        text = files[path].replace("version: 2}", "version: 3}")
-        files[path] = text.replace("version: 1}", "version: 2}")
+        files[path] = re.sub(r"(?<=version: )\d+(?=\})", lambda m: str(int(m[0]) + 1), files[path])
 
 
 @pytest.mark.parametrize("name", list(VAR_EDITS))
@@ -564,23 +564,23 @@ RULE_FAILS: dict[str, tuple[Change, str]] = {
     ),
     "a metric's description changed, no version": (
         on_metric("spend_against_award", "description", "Said otherwise."),
-        "metric spend_against_award's definition changed and its version is still 1",
+        still("spend_against_award")[0][2:],
     ),
     "a metric's label changed, no version": (
         on_metric("spend_against_award", "label", "Award spent"),
-        "metric spend_against_award's definition changed and its version is still 1",
+        still("spend_against_award")[0][2:],
     ),
     "a metric's role changed, no version": (
         on_meta("fixed_award", role="headline"),
-        "metric fixed_award's definition changed and its version is still 1",
+        still("fixed_award")[0][2:],
     ),
     "a semantic model's relation changed, no version": (
         relation_moved,
-        "metric remaining_commitment's definition changed and its version is still 1",
+        still("remaining_commitment")[0][2:],
     ),
     "a measure's aggregation changed, no version": (
         on_measure("unpaid_award", "agg", "max"),
-        "metric remaining_commitment's definition changed and its version is still 1",
+        still("remaining_commitment")[0][2:],
     ),
 }
 
@@ -597,14 +597,14 @@ def test_a_metric_without_a_version_an_owner_or_its_promise_fails_the_comparison
 
 def test_a_version_that_goes_down_fails_the_comparison(committed: Block) -> None:
     ok, report = compared(
-        committed, on_meta("paid_over_award", version=2), on_meta("paid_over_award", version=3)
+        committed, on_meta("paid_over_award", version=8), on_meta("paid_over_award", version=9)
     )
     assert not ok, report
-    assert lines(report) == ["- metric paid_over_award's version went down from 3 to 2"], report
+    assert lines(report) == ["- metric paid_over_award's version went down from 9 to 8"], report
 
 
 RULE_PASSES: dict[str, Change] = {
-    "a version raised with no change": on_meta("paid_over_award", version=2),
+    "a version raised with no change": on_meta("paid_over_award", version=9),
     "an owner changed alone": on_meta("paid_over_award", owner="group-controller"),
     "a new metric": added,
 }
@@ -755,7 +755,7 @@ def test_two_branches_publishing_one_version_cannot_both_pass(tmp_path: Path) ->
     run(repo, "merge", "--quiet", "--no-edit", "origin/main")
     ok, report = versions.check(repo)
     assert not ok, report
-    assert lines(report) == still("spend_against_award", at=2), report
+    assert lines(report) == still("spend_against_award", raised=1), report
 
 
 GATE_ENV = {k: v for k, v in os.environ.items() if k != "LEDGER_LAB_GCP_PROJECT"}

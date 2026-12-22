@@ -6,58 +6,58 @@ models:
     columns:
       - name: payroll_key
         data_type: string
-        description: "The row's key: unique, and the same in every landing made with the same hash key."
+        description: &payroll_key "The row's key: unique, and the same in every landing made with the same hash key."
         data_tests: [unique, not_null]
       - name: entity_id
         data_type: string
-        description: The entity whose employees are paid.
+        description: &entity_id The entity whose employees are paid.
         data_tests: [not_null]
       - name: currency
         data_type: string
-        description: The currency of `amount`.
+        description: &currency The currency of `amount`.
         data_tests: [not_null]
       - name: fiscal_year
         data_type: integer
-        description: The payroll year, the City's fiscal and calendar year.
+        description: &fiscal_year The payroll year, the City's fiscal and calendar year.
         data_tests: [not_null]
       - name: payroll_period
         data_type: integer
-        description: The pay period, 1 to 24 in the year.
+        description: &payroll_period The pay period, 1 to 24 in the year.
         data_tests: [not_null]
       - name: employee_key
         data_type: string
-        description: "The keyed hash of the City's dataset id for the employee: a person."
+        description: &employee_key "The keyed hash of the City's dataset id for the employee: a person."
         data_tests: [not_null]
       - name: department_code
         data_type: string
-        description: The department as the Budget Ordinance numbers it (`57`).
+        description: &department_code The department as the Budget Ordinance numbers it (`57`).
       - name: department_name
         data_type: string
-        description: The department's name, as served.
+        description: &department_name The department's name, as served.
       - name: fund_code
         data_type: string
-        description: The fund as the Budget Ordinance codes it (`0100`).
+        description: &fund_code The fund as the Budget Ordinance codes it (`0100`).
       - name: fund_name
         data_type: string
-        description: The fund's name, as served.
+        description: &fund_name The fund's name, as served.
       - name: appropriation_code
         data_type: string
-        description: The ordinance account the pay is charged to (`0005`, salaries on payroll).
+        description: &appropriation_code The ordinance account the pay is charged to (`0005`, salaries on payroll).
       - name: appropriation_name
         data_type: string
-        description: The account's name, as served.
+        description: &appropriation_name The account's name, as served.
       - name: title_code
         data_type: string
-        description: The job title's code (`9161`).
+        description: &title_code The job title's code (`9161`).
       - name: title_name
         data_type: string
-        description: The job title, as served.
+        description: &title_name The job title, as served.
       - name: pay_element
         data_type: string
-        description: What the pay is for, as served (`REGULAR SALARY`, `OT 1_5`).
+        description: &pay_element What the pay is for, as served (`REGULAR SALARY`, `OT 1_5`).
       - name: amount
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
-        description: The dollars paid, with the sign served (a correction is negative).
+        description: &amount The dollars paid, with the sign served (a correction is negative).
         data_tests: [not_null]
   - name: payroll_masked
     description: >
@@ -66,36 +66,52 @@ models:
     columns:
       - name: payroll_key
         data_type: string
+        description: *payroll_key
       - name: entity_id
         data_type: string
+        description: *entity_id
       - name: currency
         data_type: string
+        description: *currency
       - name: fiscal_year
         data_type: integer
+        description: *fiscal_year
       - name: payroll_period
         data_type: integer
+        description: *payroll_period
       - name: employee_key
         data_type: string
+        description: "The employee's keyed hash, hashed again: equal employees share a hash. It stands for a person."
       - name: department_code
         data_type: string
+        description: *department_code
       - name: department_name
         data_type: string
+        description: *department_name
       - name: fund_code
         data_type: string
+        description: *fund_code
       - name: fund_name
         data_type: string
+        description: *fund_name
       - name: appropriation_code
         data_type: string
+        description: *appropriation_code
       - name: appropriation_name
         data_type: string
+        description: *appropriation_name
       - name: title_code
         data_type: string
+        description: *title_code
       - name: title_name
         data_type: string
+        description: *title_name
       - name: pay_element
         data_type: string
+        description: *pay_element
       - name: amount
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
+        description: *amount
   - name: appropriations
     description: >
       Chicago's Budget Ordinance for the payroll's year, one row per line, coded as the payroll is,
@@ -155,22 +171,28 @@ models:
     columns:
       - name: pay_line_key
         data_type: string
+        description: "The row's key: year, fund, department, account and measure, hashed."
         data_tests: [unique, not_null]
       - name: entity_id
         data_type: string
+        description: *entity_id
         data_tests: [not_null]
       - name: currency
         data_type: string
+        description: *currency
       - name: fiscal_year
         data_type: integer
+        description: *fiscal_year
         data_tests: [not_null]
       - name: year_start
         data_type: date
         description: The fiscal year's first day.
       - name: fund_code
         data_type: string
+        description: *fund_code
       - name: department_code
         data_type: string
+        description: *department_code
       - name: appropriation_code
         data_type: string
         description: A payroll account (`0005`); accounts no pay is charged to are left out.

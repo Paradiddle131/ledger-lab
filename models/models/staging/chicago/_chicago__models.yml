@@ -53,9 +53,8 @@ models:
     columns:
       - name: payment_key
         description: >
-          A hash of the entity and every landed column, numbered among rows identical in all of
-          them: unique, and the same in every landing made with the same hash key; a row the
-          publisher changes gets a new key.
+          A hash of the entity and every landed column, numbered among identical rows: unique, and
+          the same in every landing made with the same hash key.
         data_tests:
           - unique
           - not_null
@@ -87,18 +86,14 @@ models:
         description: True when the payee's name is a keyed hash.
       - name: copy_number
         description: >
-          1 on a row, and 2, 3, ... on each further row identical to it in every landed column; the
-          key numbers copies by it, and `int_chicago__payments` flags every copy after the first.
-
+          1 on a row, then 2, 3, ... on each further row identical in every landed column;
+          `int_chicago__payments` flags every copy after the first.
 seeds:
   - name: chicago_contracts_sample
     description: >
-      Real rows of the City's contracts for the builds inside `make check`, read when the
-      `source_rows` var is `sample`: the cut in `tests/models/chicago_sample.yaml` (companies only,
-      descriptions, contract links, vendor ids and places left out, since no model reads them) as
-      the landing's step lands it with a test hash key, so its hashed vendors (companies the test
-      register does not vouch for) carry that key's hashes, never the real one's; a test lands the
-      cut again and holds this file to it.
+      Real rows of the City's contracts, companies only, read when the `source_rows` var is
+      `sample`. The cut is `tests/models/chicago_sample.yaml`, landed with a test hash key, so
+      its hashed vendors never carry a real hash.
     config:
       column_types:
         purchase_order_description: string
