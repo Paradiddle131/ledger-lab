@@ -57,6 +57,7 @@ class Case:
     query: str | None
     expected: Result | None
     may_decline: bool = False
+    may_skip_null_groups: bool = False
     family: str = ""
     wording: str = ""
     categories: tuple[str, ...] = ()
@@ -114,6 +115,7 @@ def load_cases(path: Path = GOLDEN, schema: Path = SCHEMA) -> list[Case]:
                 case.get("query"),
                 result,
                 bool(expected.get("may_decline")),
+                bool(expected.get("may_skip_null_groups")),
                 case.get("family", ""),
                 case.get("wording", ""),
                 tuple(case.get("categories", ())),

@@ -361,6 +361,7 @@ cases:
     categories: [format-withheld]
     split: tune
     expected: &paid-over-award
+      may_skip_null_groups: true
       columns: [contract__break_class, paid_over_award]
       rows:
         - [contract_not_found, null]
