@@ -242,6 +242,18 @@ def parts(reader: Odoo) -> list[dict[str, Any]]:
     ]
 
 
+def ids(reader: Odoo) -> dict[str, int]:
+    vehicles = reader.execute(VEHICLES, "search_read", [], ["license_plate"])
+    products = reader.execute("product.product", "search_read", [(HOURS, ">", 0)], ["name"])
+    found = {v["license_plate"]: v["id"] for v in vehicles}
+    return found | {p["name"]: p["id"] for p in products}
+
+
+def begun(reader: Odoo, run: str) -> bool:
+    """Whether the run booked a repair."""
+    return bool(reader.execute(SERVICES, "search", [("notes", "=like", f"{run}:%")], limit=1))
+
+
 def run(approver: Odoo, erp: Odoo, name: str, step: Mapping[str, Any]) -> Any:
     """Runs one action as the approver and returns the id of the record it made."""
     context = {"active_model": VEHICLES, "step": dict(step)}
