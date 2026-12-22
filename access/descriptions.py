@@ -44,7 +44,6 @@ class Described:
     dataset: str
     name: str
     text: Text
-    by_dbt: bool = False
 
     def sql(self, project: str) -> list[str]:
         target = f"alter {self.kind} {path(project, self.dataset, self.name)}"
@@ -92,28 +91,29 @@ def _text(texts: Mapping[str, Text], table: str, columns: Sequence[str] | None =
 
 def _aggregate(view: thresholds.View, texts: Mapping[str, Text]) -> Text:
     source = _text(texts, view.source, (*view.group_by, *view.sums))
-    table = (
-        f"`{view.source}` summed by {', '.join(view.group_by)}."
-        f" A group under {view.minimum} {view.units} is left out."
-    )
+    units, least = view.units, view.minimum
+    if view.count == "max":  # the source's rows each carry a count, which cannot be added up
+        left_out = f"A group with no source row of {least} or more {units} is left out."
+        counted = f"The most {units} on any one source row of the group, not the group's total."
+    else:
+        left_out = f"A group under {least} {units} is left out."
+        counted = f"How many {units} the group holds, {least} or more."
+    table = f"`{view.source}` summed by {', '.join(view.group_by)}. {left_out}"
     if view.one_count_over is not None:
         table += f" A series over {view.one_count_over} shows only at its most frequent headcount."
     summed = {c: f"Summed over the group. {source.columns[c]}" for c in view.sums}
-    units = {view.units: f"How many {view.units} the group holds, {view.minimum} or more."}
-    return Text(table, {**source.columns, **summed, **units})
+    return Text(table, {**source.columns, **summed, units: counted})
 
 
 def described(texts: Mapping[str, Text] | None = None) -> list[Described]:
-    """Everything personas read, and the dbt tables behind it."""
+    """Every governed copy, purpose view and aggregate view."""
     texts = dbt_texts() if texts is None else texts
     catalogue, columns = load(), load(purpose_views.COLUMNS)
     aggregates = load(purpose_views.AGGREGATES)
     purposes = purpose_views.views(catalogue, columns, load(purpose_views.PURPOSES), aggregates)
     governed = {(c.dataset, c.table) for c in copies(catalogue, columns)}
-    built = {(v.source_dataset, v.source) for v in purposes} - governed
     return [
         *(Described("table", d, t, _text(texts, t)) for d, t in sorted(governed)),
-        *(Described("table", d, t, _text(texts, t), by_dbt=True) for d, t in sorted(built)),
         *(
             Described("view", v.dataset, v.name, _text(texts, v.source, v.columns))
             for v in purposes
@@ -172,7 +172,7 @@ def main(argv: Sequence[str], env: Mapping[str, str]) -> int:
             print("\n".join(f"descriptions: {name} differs from dbt's" for name in wrong))
             print(f"descriptions: {len(wanted)} tables and views read, {len(wrong)} texts differ")
             return 1 if wrong else 0
-        statements = [sql for each in wanted if not each.by_dbt for sql in each.sql(project)]
+        statements = [sql for each in wanted for sql in each.sql(project)]
         for statement in statements:
             if command == "plan":
                 print(f"{statement};")

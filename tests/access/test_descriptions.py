@@ -6,8 +6,10 @@ from collections.abc import Sequence
 
 import pytest
 
-from access import descriptions
+from access import descriptions, thresholds
 from access.descriptions import Described, DescriptionError, Text, dbt_texts, described
+from access.purpose_views import AGGREGATES
+from access.row_policies import load
 from agent.bigquery import load_catalogues, relations
 
 PROJECT, WHERE = "the-lab", "somewhere"
@@ -72,6 +74,17 @@ def test_a_text_changed_or_missing_in_bigquery_is_named() -> None:
         "audit.payments.amount",
         "audit.payments.currency",
     ]
+
+
+def test_an_aggregate_view_says_whether_its_count_is_the_groups_or_one_rows() -> None:
+    texts = {(e.dataset, e.name): e.text for e in described()}
+    found = thresholds.views(load(), load(AGGREGATES))
+    assert {view.count for view in found} == {"count_distinct", "max"}
+    for view in found:
+        text = texts[view.dataset, view.name]
+        one_row = view.count == "max"
+        assert ("on any one source row" in text.columns[view.units]) is one_row
+        assert ("no source row of" in text.table) is one_row
 
 
 def test_a_column_dbt_does_not_describe_is_refused() -> None:
