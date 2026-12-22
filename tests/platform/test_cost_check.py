@@ -10,11 +10,13 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 from cost_check import (
+    ACCEPTED,
     BILLING_PERMISSIONS,
     KILL_SWITCH_ACCOUNT_PERMISSIONS,
     MAX_BYTES_BILLED,
@@ -830,6 +832,29 @@ def test_any_cost_but_zero_fails(cost: str, side: str) -> None:
     assert f"{cost} EUR" in out
     assert f"{side} 0.00 EUR" in out
     assert out.splitlines()[-1].startswith("cost-check: failed")
+
+
+@pytest.mark.parametrize(
+    ("cost", "month", "passes"),
+    [
+        ("0.000264", "202612", True),
+        ("0.999", "202612", True),
+        ("1", "202612", False),
+        ("-0.01", "202612", False),
+        ("0.000264", "202701", False),
+        ("0.000264", None, False),
+    ],
+)
+def test_a_cost_passes_only_under_the_amount_accepted_for_its_month(
+    cost: str, month: str | None, passes: bool
+) -> None:
+    code, out = check(ENV, FakeGCP(rows=[HEALTHY_ROW | {"cost": cost, "month": month}]))
+    assert (code == 0) is passes, out
+    assert (f"passed: {Decimal(cost):.2f} EUR (exactly {cost})" in out) is passes, out
+
+
+def test_only_december_2026_has_an_accepted_amount() -> None:
+    assert ACCEPTED == {"202612": 1}
 
 
 def test_credits_are_netted_and_a_month_without_rows_yet_is_zero() -> None:
