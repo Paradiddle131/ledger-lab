@@ -919,7 +919,12 @@ def test_payment_review_and_audit_are_the_purposes_that_list_every_column_of_the
         for p in purposes["purposes"]
         if all(set(c) == set(base[t]) for t, c in p["tables"].items())
     }
-    assert whole == {"payment-review", "payroll-review", "audit"}
+    assert whole == {
+        "payment-review",
+        "payroll-review",
+        "safety-review",
+        "audit",
+    }
 
 
 def semantic_columns(table: str, columns: list[str]) -> set[str]:
@@ -1027,6 +1032,12 @@ LANDED_READ = {
     "payroll-officer": {
         "payroll_review.payroll": (16, {"chicago": 1512358}),
         "payroll_review.appropriations": (14, {"chicago": 3477}),
+    },
+    "safety-analyst": {
+        "safety_review.vehicle_complaints": (11, {"all": 151972}),
+        "safety_review.complaint_parts": (3, {"all": 220342}),
+        "safety_review.vehicle_recalls": (9, {"all": 13854}),
+        "safety_review.recalled_vehicles": (6, {"all": 104879}),
     },
 }
 

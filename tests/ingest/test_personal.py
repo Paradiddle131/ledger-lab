@@ -1,0 +1,130 @@
+"""Free text lands with its people's names, phone numbers, emails and vehicle numbers removed.
+
+The texts are invented. The detector itself runs over the landed texts (marker `landed`)."""
+
+from pathlib import Path
+
+import duckdb
+import pytest
+from conftest import landed_file
+
+from ingest import personal
+from ingest.personal import REMOVED, DetectorError, cleaned
+
+CALL = "Jane Example at Harbor said call 555-010-0199."
+
+
+def finds(text: str, *parts: tuple[str, str]) -> list[tuple[int, int, str]]:
+    return [(text.index(p), text.index(p) + len(p), kind) for p, kind in parts]
+
+
+def test_each_find_is_replaced_and_a_known_name_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    found = finds(
+        CALL, ("Jane Example", "PERSON"), ("Harbor", "PERSON"), ("555-010-0199", "PHONE_NUMBER")
+    )
+    monkeypatch.setattr(personal, "spans", lambda _: [found, []])
+    assert cleaned([CALL, "No one."], {"HARBOR"}) == [
+        f"{REMOVED} at Harbor said call {REMOVED}.",
+        "No one.",
+    ]
+    assert cleaned([CALL, "No one."])[0] == f"{REMOVED} at {REMOVED} said call {REMOVED}."
+
+
+def test_a_known_name_excuses_only_a_person_find(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(personal, "spans", lambda _: [finds(CALL, ("555-010-0199", "SEVERAL"))])
+    assert REMOVED in cleaned([CALL], {"555-010-0199"})[0]
+
+
+def test_overlapping_finds_are_replaced_once() -> None:
+    assert personal._apart([(5, 9, "PERSON"), (0, 6, "EMAIL_ADDRESS"), (9, 12, "PERSON")]) == [
+        (0, 9, "SEVERAL"),
+        (9, 12, "PERSON"),
+    ]
+
+
+STAND_IN = """
+import sys
+from pathlib import Path
+
+class UnbuiltError(RuntimeError): ...
+
+def environment(group, *, offline):
+    assert (group, offline) == ("privacy", False)
+    if {unbuilt}: raise UnbuiltError("uv could not build it")
+    return Path("built")
+
+def command(folder, *argv): return [sys.executable, "-c", {script!r}]
+
+def run_environment(folder, env): return env
+"""
+ANSWERS = "import json, sys; print(json.dumps([[[0, 4, 'PERSON']] for _ in json.load(sys.stdin)]))"
+FAILS = "import sys; print(sys.stdin.read(), file=sys.stderr); sys.exit(1)"
+
+
+def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **kwargs: object) -> None:
+    path = tmp_path / "group_env.py"
+    path.write_text(STAND_IN.format(**{"unbuilt": False, "script": FAILS} | kwargs))
+    monkeypatch.setattr(personal, "GROUP_ENV", path)
+
+
+def test_the_texts_go_to_the_detectors_own_environment_and_its_finds_come_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stand_in(tmp_path, monkeypatch, script=ANSWERS)
+    assert cleaned([CALL]) == [f"{REMOVED}{CALL[4:]}"]
+
+
+@pytest.mark.parametrize("unbuilt", [True, False])
+def test_no_text_comes_back_or_is_quoted_when_the_detector_cannot_run(
+    unbuilt: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    stand_in(tmp_path, monkeypatch, unbuilt=unbuilt)
+    with pytest.raises(DetectorError) as failed:
+        cleaned([CALL])
+    assert "Jane" not in str(failed.value) + "".join(capfd.readouterr())
+
+
+def test_an_answer_for_fewer_texts_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(personal, "spans", lambda _: [])
+    with pytest.raises(DetectorError, match="another number of texts"):
+        cleaned([CALL])
+
+
+PLANTED = {
+    "Jane Doe": "I spoke with Jane Doe, the service manager, on Monday.",
+    "555-010-0199": "Please call me at 555-010-0199 about the brakes.",
+    "jane@example.com": "Write to jane@example.com for the photos.",
+    "1ABCD23E4FG567890": "The vehicle is 1ABCD23E4FG567890, bought new.",
+}
+SAMPLED = 1000
+
+
+@pytest.mark.landed
+def test_the_detector_removes_each_kind_and_finds_little_left_in_the_landed_texts() -> None:
+    with duckdb.connect() as con:
+        path = str(landed_file("nhtsa-complaints"))
+        texts = [
+            text
+            for (text,) in con.execute(
+                "select distinct cdescr from read_parquet(?) order by md5(cdescr) limit ?",
+                [path, SAMPLED],
+            ).fetchall()
+        ]
+        known = {
+            name.casefold()
+            for row in con.execute(
+                "select distinct maketxt, modeltxt, maketxt || ' ' || modeltxt"
+                " from read_parquet(?)",
+                [path],
+            ).fetchall()
+            for name in row
+        }
+    again = cleaned([*PLANTED.values(), *texts], known)
+    for planted, text in zip(PLANTED, again, strict=False):
+        assert planted not in text and REMOVED in text
+    changed = sum(a != b for a, b in zip(again[len(PLANTED) :], texts, strict=True))
+    print(f"{changed} of {SAMPLED} landed texts still hold a find")
+    assert changed <= SAMPLED * 0.01

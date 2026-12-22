@@ -16,6 +16,7 @@ personas:
       ledger: {chicago: denied, uk-transport: denied, nl-government: denied}
       payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
       group-totals: aggregate
+      vehicle-safety: denied
       audit-log: denied
     columns: {bank-account-number: masked, bank-account-holder: masked, individual-id: masked, employee-id: masked}
   accountant-uk-transport:
@@ -24,6 +25,7 @@ personas:
       ledger: {chicago: denied, uk-transport: denied, nl-government: denied}
       payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
       group-totals: aggregate
+      vehicle-safety: denied
       audit-log: denied
     columns: {bank-account-number: masked, bank-account-holder: masked, individual-id: masked, employee-id: masked}
   accountant-nl-government:
@@ -32,6 +34,7 @@ personas:
       ledger: {chicago: denied, uk-transport: denied, nl-government: denied}
       payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
       group-totals: aggregate
+      vehicle-safety: denied
       audit-log: denied
     columns: {bank-account-number: masked, bank-account-holder: masked, individual-id: masked, employee-id: masked}
   group-controller:
@@ -40,6 +43,7 @@ personas:
       ledger: {chicago: denied, uk-transport: denied, nl-government: denied}
       payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
       group-totals: clear
+      vehicle-safety: denied
       audit-log: denied
     columns: {bank-account-number: masked, bank-account-holder: masked, individual-id: masked, employee-id: masked}
   payables-clerk:
@@ -48,6 +52,7 @@ personas:
       ledger: {chicago: denied, uk-transport: denied, nl-government: denied}
       payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
       group-totals: denied
+      vehicle-safety: denied
       audit-log: denied
     columns: {bank-account-number: clear, bank-account-holder: clear, individual-id: clear, employee-id: masked}
   payroll-officer:
@@ -56,14 +61,26 @@ personas:
       ledger: {chicago: denied, uk-transport: denied, nl-government: denied}
       payroll: {chicago: clear, uk-transport: denied, nl-government: denied}
       group-totals: denied
+      vehicle-safety: denied
       audit-log: denied
     columns: {bank-account-number: masked, bank-account-holder: masked, individual-id: masked, employee-id: clear}
+  # The records carry no tagged column; it reads no money.
+  safety-analyst:
+    products:
+      payments: {chicago: denied, uk-transport: denied, nl-government: denied}
+      ledger: {chicago: denied, uk-transport: denied, nl-government: denied}
+      payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
+      group-totals: denied
+      vehicle-safety: clear
+      audit-log: denied
+    columns: {bank-account-number: denied, bank-account-holder: denied, individual-id: denied, employee-id: denied}
   approver:
     products:
       payments: {chicago: clear, uk-transport: denied, nl-government: denied}
       ledger: {chicago: post, uk-transport: denied, nl-government: denied}
       payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
       group-totals: aggregate
+      vehicle-safety: denied
       audit-log: denied
     columns: {bank-account-number: masked, bank-account-holder: masked, individual-id: masked, employee-id: masked}
   auditor:
@@ -72,6 +89,7 @@ personas:
       ledger: {chicago: clear, uk-transport: denied, nl-government: denied}
       payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
       group-totals: clear
+      vehicle-safety: denied
       audit-log: clear
     columns: {bank-account-number: clear, bank-account-holder: clear, individual-id: clear, employee-id: masked}
   # Payments and group totals differ by one grain; their difference can unmask a dropped group.
@@ -81,6 +99,7 @@ personas:
       ledger: {chicago: denied, uk-transport: denied, nl-government: denied}
       payroll: {chicago: aggregate, uk-transport: denied, nl-government: denied}
       group-totals: aggregate
+      vehicle-safety: denied
       audit-log: denied
     columns: {bank-account-number: denied, bank-account-holder: denied, individual-id: denied, employee-id: denied}
   agent-operator:
@@ -89,6 +108,7 @@ personas:
       ledger: {chicago: denied, uk-transport: denied, nl-government: denied}
       payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
       group-totals: denied
+      vehicle-safety: denied
       audit-log: clear
     columns: {bank-account-number: denied, bank-account-holder: denied, individual-id: denied, employee-id: denied}
   proposer:
@@ -97,5 +117,6 @@ personas:
       ledger: {chicago: draft, uk-transport: denied, nl-government: denied}
       payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
       group-totals: denied
+      vehicle-safety: denied
       audit-log: denied
     columns: {bank-account-number: denied, bank-account-holder: denied, individual-id: denied, employee-id: denied}

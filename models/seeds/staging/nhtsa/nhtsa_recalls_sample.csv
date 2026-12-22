@@ -1,0 +1,8 @@
+record_id,campno,maketxt,modeltxt,yeartxt,compname,mfgname,rcltypecd,potaff,rcdate,desc_defect,conequence_defect,corrective_action,do_not_drive
+800001,25V900000,NORTH STAR,E300,2024,"SERVICE BRAKES, HYDRAULIC:PEDALS AND LINKAGES",North-Star Cars (invented),V,12000,20250401,The brake pedal may lose pressure.,A crash is more likely.,"Dealers will replace the part, free of charge.",Yes
+800002,25V900000,NORTH STAR,E300,2024,"SERVICE BRAKES, HYDRAULIC:MASTER CYLINDER",North-Star Cars (invented),V,12000,20250401,The brake pedal may lose pressure.,A crash is more likely.,"Dealers will replace the part, free of charge.",Yes
+800003,25V900000,NORTH STAR,E300,2025,"SERVICE BRAKES, HYDRAULIC:PEDALS AND LINKAGES",North-Star Cars (invented),V,12000,20250401,The brake pedal may lose pressure.,A crash is more likely.,"Dealers will replace the part, free of charge.",Yes
+800004,25V901000,HARBOR,TIDE,2025,ENGINE AND ENGINE COOLING:ENGINE,Harbor Motors (invented),V,800,20250402,The engine may stall.,A crash is more likely.,"Dealers will replace the part, free of charge.",No
+800005,25V902000,HARBOR,TIDE,2025,SEAT BELTS:FRONT,Harbor Motors (invented),V,800,20250601,The belt anchor may crack.,A crash is more likely.,"Dealers will replace the part, free of charge.",No
+800006,25T903000,ACORN,ROADGRIP,9999,TIRES,Acorn Tires (invented),T,50,20250601,The tread may separate.,A crash is more likely.,"Dealers will replace the part, free of charge.",No
+800007,19V904000,NORTH STAR,E300,2018,SERVICE BRAKES,North-Star Cars (invented),V,12000,20190301,The brake pedal may lose pressure.,A crash is more likely.,"Dealers will replace the part, free of charge.",No

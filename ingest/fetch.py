@@ -27,6 +27,7 @@ from ingest.ecb import rates
 from ingest.entities import REGISTER
 from ingest.filings import facts, frames
 from ingest.gleif import legal_entities
+from ingest.nhtsa import safety
 from ingest.nl_government import budget
 from ingest.uk_transport import spend
 
@@ -55,6 +56,8 @@ STEPS: dict[str, Callable[[Any], bytes]] = {
     "nl-government-budget": budget.step,
     "payroll-chicago": payroll.payroll_step,
     "appropriations-chicago": payroll.appropriations_step,
+    "nhtsa-complaints": safety.complaints_step,
+    "nhtsa-recalls": safety.recalls_step,
 }
 SET_STEPS: dict[str, Callable[[dict[str, Any]], bytes | dict[str, bytes]]] = {
     spend.SET: spend.step,

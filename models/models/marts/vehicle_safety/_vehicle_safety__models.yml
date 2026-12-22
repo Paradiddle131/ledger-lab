@@ -1,0 +1,135 @@
+models:
+  - name: vehicle_complaints
+    description: >
+      One row per complaint about a vehicle that a driver sent the US road safety agency (NHTSA)
+      since January 2025. A complaint is a claim, not a proven defect, and popular cars draw more,
+      so never rank makes by safety on counts.
+    columns:
+      - name: complaint_id
+        data_type: string
+        description: NHTSA's reference number for the complaint.
+        data_tests: [unique, not_null]
+      - name: received_on
+        data_type: date
+        description: The day NHTSA received it. The last month is part-filled.
+        data_tests: [not_null]
+      - name: incident_on
+        data_type: date
+        description: The day the driver says it happened, unchecked; null when not given.
+      - name: make
+        data_type: string
+        description: The make, its spellings merged into one; a Dodge Ram pickup is a RAM.
+        data_tests: [not_null]
+      - name: model
+        data_type: string
+        description: The model, its spellings merged into one.
+        data_tests: [not_null]
+      - name: model_year
+        data_type: int64
+        description: The model year; null when unknown.
+      - name: crash
+        data_type: boolean
+        description: Whether the driver reports a crash.
+      - name: fire
+        data_type: boolean
+        description: Whether the driver reports a fire.
+      - name: injuries
+        data_type: int64
+        description: People the driver says were hurt, unchecked.
+      - name: deaths
+        data_type: int64
+        description: People the driver says died, unchecked.
+      - name: narrative
+        data_type: string
+        description: >
+          The driver's own words. `[XXX]` is NHTSA's redaction, `[removed]` the landing's; a name
+          can still slip through.
+        data_tests: [not_null]
+
+  - name: complaint_parts
+    description: >
+      One row per complaint and part group it names. A complaint can name several, so counts by
+      part add up to more than the complaints.
+    columns:
+      - name: complaint_part_key
+        data_type: string
+        description: The row's key, the complaint and the part group.
+        data_tests: [unique, not_null]
+      - name: complaint_id
+        data_type: string
+        description: The complaint, in `vehicle_complaints`.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('vehicle_complaints'), field: complaint_id}
+      - name: part_group
+        data_type: string
+        description: &part_group The part of the car, named alike for complaints and recalls.
+        data_tests: [not_null]
+
+  - name: vehicle_recalls
+    description: >
+      One row per vehicle recall NHTSA received since 2010, with how many complaints came before
+      it. Complaints begin in January 2025.
+    columns:
+      - name: recall_id
+        data_type: string
+        description: NHTSA's recall number.
+        data_tests: [unique, not_null]
+      - name: received_on
+        data_type: date
+        description: The day NHTSA received the manufacturer's report.
+        data_tests: [not_null]
+      - name: manufacturer
+        data_type: string
+        description: The company that reported the recall.
+      - name: units_affected
+        data_type: int64
+        description: Vehicles the manufacturer says may be affected.
+      - name: do_not_drive
+        data_type: boolean
+        description: Whether owners are told not to drive the vehicle.
+      - name: defect
+        data_type: string
+        description: The defect, in the notice's words.
+      - name: consequence
+        data_type: string
+        description: What the defect can lead to, in the notice's words.
+      - name: remedy
+        data_type: string
+        description: What the manufacturer will do, in the notice's words.
+      - name: complaints_before
+        data_type: int64
+        description: >
+          Complaints received on an earlier day about the same make, model, model year and part
+          group, not proven to be about this defect; null for recalls before 2025.
+
+  - name: recalled_vehicles
+    description: One row per recall, make, model, model year and part group it covers.
+    columns:
+      - name: recalled_vehicle_key
+        data_type: string
+        description: The row's key.
+        data_tests: [unique, not_null]
+      - name: recall_id
+        data_type: string
+        description: The recall, in `vehicle_recalls`.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('vehicle_recalls'), field: recall_id}
+      - name: make
+        data_type: string
+        description: The make, spelled as in `vehicle_complaints`.
+        data_tests: [not_null]
+      - name: model
+        data_type: string
+        description: The model, spelled as in `vehicle_complaints`.
+        data_tests: [not_null]
+      - name: model_year
+        data_type: int64
+        description: The model year; null when unknown.
+      - name: part_group
+        data_type: string
+        description: *part_group
+        data_tests: [not_null]

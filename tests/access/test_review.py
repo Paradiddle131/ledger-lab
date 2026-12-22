@@ -239,6 +239,7 @@ def test_a_purpose_persona_reaches_its_purposes_views_and_no_product_dataset_wit
         "warehouse dataset ledger",
         "warehouse dataset payroll",
         "warehouse dataset group_totals",
+        "warehouse dataset vehicle_safety",
     }
 
 

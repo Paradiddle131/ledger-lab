@@ -1,0 +1,52 @@
+{
+  "name": "nhtsa-complaints",
+  "meta": {
+    "pinned": {
+      "rows": 228642,
+      "complaints": 152693,
+      "vehicle_complaints": 151972,
+      "without_incident_day": 912
+    },
+    "names": [
+      "cdescr"
+    ]
+  },
+  "expectations": [
+    {"type": "expect_table_columns_to_match_ordered_list", "kwargs": {"column_list": ["cmplid", "odino", "maketxt", "modeltxt", "yeartxt", "crash", "faildate", "fire", "injured", "deaths", "compdesc", "ldate", "cdescr", "prod_type", "received_on", "model_year", "people_hurt", "vehicle_complaint", "is_incident_day_missing", "is_contact_kept"]}, "notes": "Schema: every landed column in order, then the query's own; a landed column more or less breaks it."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "cmplid", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "odino", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "maketxt", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "modeltxt", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "yeartxt", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "crash", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "faildate", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "fire", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "injured", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "deaths", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "compdesc", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "ldate", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "cdescr", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "prod_type", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "odino"}, "notes": "The key every row of one complaint shares."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "maketxt"}, "notes": "A complaint always names a make."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "modeltxt"}, "notes": "A complaint always names a model."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "compdesc"}, "notes": "A complaint always names a component."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "prod_type"}, "notes": "What the row is about; the models keep vehicles."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "cdescr"}, "notes": "A complaint always has a text."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "received_on"}, "notes": "A receipt day no calendar has reads as null."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "odino", "regex": "^\\d{8}$"}, "notes": "NHTSA's eight-digit reference."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "faildate", "regex": "^(?:19|20)\\d\\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])$"}, "notes": "An incident day; 19691231 stands for none."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "yeartxt", "regex": "^(?:(?:19|20)\\d\\d|9999)$"}, "notes": "A model year; 9999 stands for unknown."},
+    {"type": "expect_column_values_to_be_in_set", "kwargs": {"column": "prod_type", "value_set": ["V", "T", "E", "C"]}, "notes": "The four kinds of product the layout names."},
+    {"type": "expect_column_values_to_be_in_set", "kwargs": {"column": "crash", "value_set": ["Y", "N"]}, "notes": "A crash is told or not."},
+    {"type": "expect_column_values_to_be_in_set", "kwargs": {"column": "fire", "value_set": ["Y", "N"]}, "notes": "A fire is told or not."},
+    {"type": "expect_column_values_to_be_between", "kwargs": {"column": "received_on", "min_value": 20250101, "max_value": 20261231}, "notes": "Range: received since the file's first day."},
+    {"type": "expect_column_values_to_be_between", "kwargs": {"column": "model_year", "min_value": 1900, "max_value": 2028}, "notes": "Range: no road vehicle is older; 9999 is read as null."},
+    {"type": "expect_column_values_to_be_between", "kwargs": {"column": "people_hurt", "min_value": 0, "max_value": 99}, "notes": "Range: a plausibility bound on the hurt and the dead of one complaint."},
+    {"type": "expect_column_values_to_be_in_set", "kwargs": {"column": "is_contact_kept", "value_set": [0]}, "notes": "No phone number, email or full vehicle number is left in a text."},
+    {"type": "expect_table_row_count_to_equal", "kwargs": {"value": {"$PARAMETER": "rows"}}, "notes": "Pinned: every row the pin serves."},
+    {"type": "expect_column_unique_value_count_to_be_between", "kwargs": {"column": "odino", "min_value": {"$PARAMETER": "complaints"}, "max_value": {"$PARAMETER": "complaints"}}, "notes": "Pinned: rows repeat a complaint once per component."},
+    {"type": "expect_column_unique_value_count_to_be_between", "kwargs": {"column": "vehicle_complaint", "min_value": {"$PARAMETER": "vehicle_complaints"}, "max_value": {"$PARAMETER": "vehicle_complaints"}}, "notes": "Pinned: the complaints the models keep."},
+    {"type": "expect_column_sum_to_be_between", "kwargs": {"column": "is_incident_day_missing", "min_value": {"$PARAMETER": "without_incident_day"}, "max_value": {"$PARAMETER": "without_incident_day"}}, "notes": "Pinned mess: rows with the placeholder incident day."}
+  ]
+}

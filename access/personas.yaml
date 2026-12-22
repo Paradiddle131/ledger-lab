@@ -35,6 +35,12 @@ data_products:
       One entity's payroll for a closed year, a row per employee, pay period and pay element, and
       the appropriations it is charged against (Chicago).
     tables: [payroll, appropriations, pay_against_appropriations]
+  - id: vehicle-safety
+    scope: group
+    holds: >-
+      Complaints drivers sent the US road safety agency and the recalls it received, public
+      records about vehicles that belong to none of the entities.
+    tables: [vehicle_complaints, complaint_parts, vehicle_recalls, recalled_vehicles]
   - id: audit-log
     scope: group
     holds: One record per agent answer, proposal, approval and posting.
@@ -65,6 +71,10 @@ personas:
     name: Payroll officer, City of Chicago
     kind: human
     duties: Runs and checks one entity's payroll, employee by employee.
+  - id: safety-analyst
+    name: Vehicle safety analyst
+    kind: human
+    duties: Reads drivers' complaints against recalls to find defects early.
   - id: approver
     name: Approver
     kind: human
@@ -99,6 +109,7 @@ grants:
   - {persona: group-controller, product: group-totals, access: read}
   - {persona: payables-clerk, entity: chicago, product: payments, access: read}
   - {persona: payroll-officer, entity: chicago, product: payroll, access: read}
+  - {persona: safety-analyst, product: vehicle-safety, access: read}
   - {persona: approver, entity: chicago, product: payments, access: read}
   - {persona: approver, entity: chicago, product: ledger, access: post}
   - {persona: approver, product: group-totals, access: aggregate}

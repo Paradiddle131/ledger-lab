@@ -40,6 +40,21 @@ sources:
     publisher: City of Chicago
     names_people: false
     no_people: budget lines by fund, department and account; no payee or employee column
+  # Both rebuilt daily with no archived copy, so a fetch matches only on its pin's day; the landing
+  # bucket keeps what landed.
+  nhtsa-complaints:
+    url: https://static.nhtsa.gov/odi/ffdd/cmpl/COMPLAINTS_RECEIVED_2025-2026.zip
+    sha256: 595737d44b599987deeba158e139d12be18b162f406adb64e30926ca0c6b549b  # pragma: allowlist secret
+    licence: https://www.usa.gov/government-works
+    publisher: National Highway Traffic Safety Administration
+    names_people: true
+  nhtsa-recalls:
+    url: https://static.nhtsa.gov/odi/ffdd/rcl/FLAT_RCL_POST_2010.zip
+    sha256: 7d88133ed2febcf178c2eda788fec581ea0be8cefccb1c00ec0aae8f6a59177d  # pragma: allowlist secret
+    licence: https://www.usa.gov/government-works
+    publisher: National Highway Traffic Safety Administration
+    names_people: false
+    no_people: manufacturers' notices on vehicles; no driver or owner column
   # Amounts in thousands of euros; one file for every year, rewritten at each budget moment.
   nl-government-budget:
     url: https://www.rijksfinancien.nl/sites/default/files/bestanden/open_data/Begrotingsstaten_2013-2027.csv

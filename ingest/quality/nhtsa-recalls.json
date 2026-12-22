@@ -1,0 +1,48 @@
+{
+  "name": "nhtsa-recalls",
+  "meta": {
+    "pinned": {
+      "rows": 250030,
+      "recalls": 15522,
+      "vehicle_recalls": 13854,
+      "without_model_year": 24720
+    },
+    "names": []
+  },
+  "expectations": [
+    {"type": "expect_table_columns_to_match_ordered_list", "kwargs": {"column_list": ["record_id", "campno", "maketxt", "modeltxt", "yeartxt", "compname", "mfgname", "rcltypecd", "potaff", "rcdate", "desc_defect", "conequence_defect", "corrective_action", "do_not_drive", "received_on", "model_year", "units", "vehicle_recall", "is_model_year_missing"]}, "notes": "Schema: every landed column in order, then the query's own; a landed column more or less breaks it."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "record_id", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "campno", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "maketxt", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "modeltxt", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "yeartxt", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "compname", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "mfgname", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "rcltypecd", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "potaff", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "rcdate", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "desc_defect", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "conequence_defect", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "corrective_action", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "do_not_drive", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "campno"}, "notes": "The key every row of one recall shares."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "maketxt"}, "notes": "A recall always names a make."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "modeltxt"}, "notes": "A recall always names a model."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "compname"}, "notes": "A recall always names a component."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "mfgname"}, "notes": "A recall always names its manufacturer."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "desc_defect"}, "notes": "A recall always describes its defect."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "rcltypecd"}, "notes": "What the row is about; the models keep vehicles."},
+    {"type": "expect_column_values_to_not_be_null", "kwargs": {"column": "received_on"}, "notes": "A receipt day no calendar has reads as null."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "campno", "regex": "^\\d\\d[VETC]\\d\\d[0-9A-Z]\\d{3}$"}, "notes": "NHTSA's number: the year, the kind and a serial."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "yeartxt", "regex": "^(?:(?:19|20)\\d\\d|9999)$"}, "notes": "A model year; 9999 stands for unknown."},
+    {"type": "expect_column_values_to_match_regex", "kwargs": {"column": "potaff", "regex": "^\\d+$"}, "notes": "Units the manufacturer reports."},
+    {"type": "expect_column_values_to_be_in_set", "kwargs": {"column": "do_not_drive", "value_set": ["Yes", "No"]}, "notes": "The advice is given or not."},
+    {"type": "expect_column_values_to_be_between", "kwargs": {"column": "received_on", "min_value": 20100101, "max_value": 20261231}, "notes": "Range: received since the file's first year."},
+    {"type": "expect_column_values_to_be_between", "kwargs": {"column": "model_year", "min_value": 1900, "max_value": 2028}, "notes": "Range: no road vehicle is older; 9999 is read as null."},
+    {"type": "expect_column_values_to_be_between", "kwargs": {"column": "units", "min_value": 0, "max_value": 100000000}, "notes": "Range: a plausibility bound on one recall."},
+    {"type": "expect_table_row_count_to_equal", "kwargs": {"value": {"$PARAMETER": "rows"}}, "notes": "Pinned: every row the pin serves."},
+    {"type": "expect_column_unique_value_count_to_be_between", "kwargs": {"column": "campno", "min_value": {"$PARAMETER": "recalls"}, "max_value": {"$PARAMETER": "recalls"}}, "notes": "Pinned: rows repeat a recall once per vehicle and component."},
+    {"type": "expect_column_unique_value_count_to_be_between", "kwargs": {"column": "vehicle_recall", "min_value": {"$PARAMETER": "vehicle_recalls"}, "max_value": {"$PARAMETER": "vehicle_recalls"}}, "notes": "Pinned: the recalls the models keep."},
+    {"type": "expect_column_sum_to_be_between", "kwargs": {"column": "is_model_year_missing", "min_value": {"$PARAMETER": "without_model_year"}, "max_value": {"$PARAMETER": "without_model_year"}}, "notes": "Pinned mess: rows with the placeholder model year."}
+  ]
+}

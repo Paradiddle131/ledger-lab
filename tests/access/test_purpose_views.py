@@ -83,7 +83,7 @@ def test_each_purpose_is_one_dataset_of_one_view_per_table_and_copy(
                 expected.add((dataset, masked, product["id"].replace("-", "_"), masked))
     assert {(v.dataset, v.name, v.source_dataset, v.source) for v in found} == expected
     assert len(found) == len(expected)
-    assert len(found) == 16
+    assert len(found) == 20
 
 
 def test_the_datasets_and_sources_are_the_ones_platform_gcp_declares(
@@ -294,7 +294,7 @@ def test_apply_lists_each_purpose_dataset_then_writes_its_views_capped(
     listed = [c[-1] for c in stub.commands if "ls" in c]
     assert listed == [f"{PROJECT}:{d}" for d in datasets for _ in ("tables", "routines")]
     assert stub.statements == plan(access, columns, purposes, aggregates, PROJECT)
-    assert "16 views written, 0 not generated dropped" in capsys.readouterr().out
+    assert "20 views written, 0 not generated dropped" in capsys.readouterr().out
     stub.commands.clear()
     stub.statements.clear()
     assert main(["apply"], LAB) == 0
@@ -586,6 +586,10 @@ class Simulated:
             ("payroll", "appropriations"): [{"entity_id": "chicago", "appropriation_key": "1"}],
             ("group_totals", "group_totals"): totals,
             ("group_totals", "group_totals_left_out"): totals[:1],
+            ("vehicle_safety", "vehicle_complaints"): [{"complaint_id": "1"}],
+            ("vehicle_safety", "complaint_parts"): [{"complaint_part_key": "1"}],
+            ("vehicle_safety", "vehicle_recalls"): [{"recall_id": "1"}],
+            ("vehicle_safety", "recalled_vehicles"): [{"recalled_vehicle_key": "1"}],
         }
 
     def datasets(self, persona: str | None) -> set[str]:
@@ -641,6 +645,8 @@ class Simulated:
                     for r in self.read(dataset, table)
                     if entities is None or r["entity_id"] in entities
                 ]
+                if ENTITY not in columns:
+                    return [(str(len(rows)), "digest")]
                 keys = sorted({r["entity_id"] for r in rows})
                 return [
                     (k, str(sum(1 for r in rows if r["entity_id"] == k)), "digest") for k in keys
@@ -685,7 +691,9 @@ def test_a_summary_over_the_bytes_cap_is_compared_in_parts_and_still_finds_a_lea
     capped = Simulated(access, columns, found, purposes, cap=3)
     assert offline_run(capped, access, columns, purposes) == []
     assert capped.summaries
-    assert all(len(part) <= 3 and "entity_id" in part for part in capped.summaries)
+    assert all(len(part) <= 3 for part in capped.summaries)
+    named = {c for v in found if ENTITY not in v.columns for c in v.columns}
+    assert all(ENTITY in part or named.issuperset(part) for part in capped.summaries)
     leaked = offline_run(
         Simulated(access, columns, found, purposes, cap=3, leak=True), access, columns, purposes
     )

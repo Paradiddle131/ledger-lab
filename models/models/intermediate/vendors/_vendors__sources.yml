@@ -30,6 +30,10 @@ sources:
         identifier: payroll_chicago
       - name: appropriations-chicago
         identifier: appropriations_chicago
+      - name: nhtsa-complaints
+        identifier: nhtsa_complaints
+      - name: nhtsa-recalls
+        identifier: nhtsa_recalls
 
 seeds:
   - name: vendor_contracts_sample

@@ -1,0 +1,7 @@
+models:
+  - name: int_nhtsa__vehicle_names
+    description: One row per make and model, with the one spelling the marts show for it.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "make_key || '|' || model_key"
