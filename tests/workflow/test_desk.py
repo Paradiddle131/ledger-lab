@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 from collections.abc import AsyncGenerator, Callable
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -38,6 +39,7 @@ RECALL = "25V900000"
 WORDS = "The E300's brake pedal sinks. Get it fixed."
 CARS = [{"car": "CAR-01", "make": "NORTH-STAR", "model": "E300", "model_year": 2024}]
 Step = str | tuple[str, dict[str, Any]]
+Usage = types.GenerateContentResponseUsageMetadata
 
 
 def plan(recall: str = RECALL, text: str = "Please take the car to the dealer.") -> Step:
@@ -59,11 +61,12 @@ class Script(BaseLlm):
 
     model: str = "script"
     _steps: list[Step] = PrivateAttr()
+    _usage: Usage | None = PrivateAttr()
     _shown: list[LlmRequest] = PrivateAttr(default_factory=list)
 
-    def __init__(self, *steps: Step) -> None:
+    def __init__(self, *steps: Step, usage: Usage | None = None) -> None:
         super().__init__(model="script")
-        self._steps = list(steps)
+        self._steps, self._usage = list(steps), usage
 
     async def generate_content_async(
         self, llm_request: LlmRequest, stream: bool = False
@@ -75,7 +78,9 @@ class Script(BaseLlm):
         else:
             call = types.FunctionCall(id=f"call-{len(self._steps)}", name=step[0], args=step[1])
             part = types.Part(function_call=call)
-        yield LlmResponse(content=types.Content(role="model", parts=[part]))
+        yield LlmResponse(
+            content=types.Content(role="model", parts=[part]), usage_metadata=self._usage
+        )
 
     def answers(self) -> list[str]:
         """Each tool's answer, as the last call was shown them."""
@@ -88,12 +93,12 @@ class Script(BaseLlm):
 
 @pytest.fixture
 def make(as_persona: AsPersona, audit: Audit, tmp_path: Path) -> Callable[..., Desk]:
-    def made(*steps: Step, **more: Any) -> Desk:
+    def made(*steps: Step, usage: Usage | None = None, **more: Any) -> Desk:
         given: dict[str, Any] = {
             "as_persona": as_persona,
             "audit": audit,
             "lists": {"cars": lambda _: CARS, "parts": lambda _: []},
-            "model": Script(*steps),
+            "model": Script(*steps, usage=usage),
             "database": f"sqlite+aiosqlite:///{tmp_path / 'desk.db'}",
             "today": lambda: TODAY,
         }
@@ -381,17 +386,36 @@ def test_the_stacks_database_keeps_a_stopped_request(
         assert purged(made) == [False, True]
 
 
-def test_words_outside_any_tool_reach_the_person_as_a_question(make: Callable[..., Desk]) -> None:
-    asked = make("The recall is open.").ask(MANAGER, WORDS)
-    assert (asked.outcome, asked.text) == ("asked", "The recall is open.")
-    resumed = make(plan())
-    made = resumed.ask(MANAGER, "Then book it.", asked.session).proposal
-    assert made is not None and made["asked"] == [
-        {"question": "The recall is open.", "reply": "Then book it."}
-    ]
-    assert isinstance(resumed.model, Script)
-    first = resumed.model._shown[0].contents[0].parts
-    assert first and first[0].text == WORDS
+@pytest.mark.parametrize("ending", ["question", "text", "plan", "cap", "failure"])
+def test_a_later_message_adds_to_what_the_model_was_shown(
+    make: Callable[..., Desk], audit: Audit, ending: str
+) -> None:
+    count = sql("select count(*) from vehicle_recalls")
+    steps = {
+        "question": [question()],
+        "text": ["Which E300?"],
+        "plan": [plan()],
+        "cap": [count] * load_limits().model_calls_per_turn,
+        "failure": [count, ""],
+    }[ending]
+    first = make(*steps)
+    with pytest.raises(ModelUnavailable) if ending == "failure" else nullcontext():
+        first.ask(MANAGER, WORDS)
+    later = make(plan())
+    later.ask(MANAGER, "Tell them noon.", records(audit)[0]["asker"]["session"])
+    assert isinstance(first.model, Script) and isinstance(later.model, Script)
+    before, now = first.model._shown[-1].contents, later.model._shown[0].contents
+    assert before[0].parts and before[0].parts[0].text == WORDS
+    assert now[: len(before)] == before
+    assert "Tell them noon." in str(now[-1])
+
+
+def test_thinking_is_counted_and_a_failed_turn_too(make: Callable[..., Desk]) -> None:
+    used = Usage(prompt_token_count=10, candidates_token_count=2, thoughts_token_count=30)
+    failing = make(sql("select count(*) from vehicle_recalls"), "", usage=used)
+    with pytest.raises(ModelUnavailable):
+        failing.ask(MANAGER, WORDS)
+    assert failing.usage == [20, 64]
 
 
 def test_a_model_that_says_nothing_fails_the_turn(make: Callable[..., Desk], audit: Audit) -> None:

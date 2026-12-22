@@ -21,11 +21,12 @@ import anthropic
 import sqlglot
 from google.adk.agents import LlmAgent
 from google.adk.agents.invocation_context import LlmCallsLimitExceededError
+from google.adk.agents.llm.task._finish_task_tool import FinishTaskTool
 from google.adk.agents.run_config import RunConfig
 from google.adk.apps import App, ResumabilityConfig
+from google.adk.events import Event
 from google.adk.models.anthropic_llm import AnthropicGenerateContentConfig, AnthropicLlm
 from google.adk.models.base_llm import BaseLlm
-from google.adk.models.llm_response import LlmResponse
 from google.adk.runners import Runner
 from google.adk.sessions import DatabaseSessionService, Session
 from google.adk.tools import BaseTool, FunctionTool, ToolContext
@@ -93,8 +94,6 @@ class Handed:
     outcome: Literal["asked", "answered", "stopped"]
     text: str
     proposal: dict[str, Any] | None = None
-    # Tokens read and written.
-    usage: tuple[int, int] = (0, 0)
 
 
 def bounded(sql: str) -> str:
@@ -116,7 +115,7 @@ def bounded(sql: str) -> str:
     given = limit.expression.name if limit is not None and limit.expression else ""
     if not (given.isdigit() and int(given) <= ROWS):
         tree = tree.limit(ROWS + 1)
-    return tree.sql(dialect="duckdb")
+    return tree.sql(dialect="duckdb", comments=False)
 
 
 def shown(result: Citation) -> str:
@@ -270,6 +269,8 @@ class Desk:
         self.limits = load_limits() if limits is None else limits
         self.today = today
         self.catalogues = bigquery.load_catalogues()
+        # Tokens read and written, failed turns included.
+        self.usage = [0, 0]
 
     def ask(self, persona: str, words: str, session: str | None = None) -> Handed:
         """Take one message from `persona`: a new request, or their reply in `session`."""
@@ -283,7 +284,10 @@ class Desk:
             self._record(None, fresh, 1, words, ("refused", "no-identity"), str(error))
             raise NoPersonaError(f"{persona!r} is not a persona of the catalogue") from None
         async with AsyncExitStack() as stack:
-            store = await stack.enter_async_context(DatabaseSessionService(self.database))
+            stack.enter_context(own._turn_held(self.audit, persona))
+            store = await stack.enter_async_context(
+                DatabaseSessionService(self.database, hide_parameters=True)
+            )
             session = None
             if given is not None:
                 session = await store.get_session(app_name=NAME, user_id=persona, session_id=given)
@@ -295,7 +299,6 @@ class Desk:
                     raise foreign
             name = given or fresh
             number = len(said(session)[0]) + 1 if session else 1
-            stack.enter_context(own._turn_held(self.audit, persona))
             decision = authorize(Entity("Persona", persona), "finish_task", DESK, {"session": name})
             if not decision:
                 why = "; ".join(decision.reasons)
@@ -331,7 +334,7 @@ class Desk:
             )
             for call in waiting(session)
         ] or [types.Part(text=words)]
-        used = [0, 0]
+        ending = ""
         try:
             async for event in runner.run_async(
                 user_id=turn.persona,
@@ -339,12 +342,17 @@ class Desk:
                 new_message=types.Content(role="user", parts=parts),
                 run_config=RunConfig(max_llm_calls=self.limits.model_calls_per_turn),
             ):
-                if event.usage_metadata and not event.partial:
-                    used[0] += event.usage_metadata.prompt_token_count or 0
-                    used[1] += event.usage_metadata.candidates_token_count or 0
+                if event.partial:
+                    continue
+                if used := event.usage_metadata:
+                    self.usage[0] += used.prompt_token_count or 0
+                    self.usage[1] += used.candidates_token_count or 0
+                    self.usage[1] += used.thoughts_token_count or 0
+                if event.content:
+                    ending = words_of(event)
         except LlmCallsLimitExceededError:
             self._written(turn, words, ("stopped", own.CAP), STOPPED)
-            return Handed(turn.session, turn.number, "stopped", STOPPED, None, (used[0], used[1]))
+            return Handed(turn.session, turn.number, "stopped", STOPPED)
         except Exception:
             self._written(turn, words, ("failed", turn.stage), None)
             raise
@@ -353,13 +361,14 @@ class Desk:
         )
         assert after is not None  # noqa: S101
         people, desk = said(after)
-        if turn.plan is None and not waiting(after):
+        asked = bool(ending or waiting(after))
+        if turn.plan is None and not asked:
             self._written(turn, words, ("failed", own.MODEL_ERROR), None)
             raise ModelUnavailable("the model stopped without a question or a plan")
-        if turn.plan is None or waiting(after):
+        if turn.plan is None or asked:
             text = desk[-1]
             self._written(turn, words, ("asked", None), text)
-            return Handed(turn.session, turn.number, "asked", text, None, (used[0], used[1]))
+            return Handed(turn.session, turn.number, "asked", text)
         signed = proposal(
             turn.plan,
             {"persona": turn.persona, "session": turn.session, "turn": turn.number},
@@ -369,9 +378,7 @@ class Desk:
             turn.recalls,
         )
         self._written(turn, words, ("answered", None), canonical(signed).decode())
-        return Handed(
-            turn.session, turn.number, "answered", turn.plan.answer, signed, (used[0], used[1])
-        )
+        return Handed(turn.session, turn.number, "answered", turn.plan.answer, signed)
 
     def _agent(self, turn: _Turn) -> LlmAgent:
         def run_own_query(sql: str) -> str:
@@ -410,26 +417,11 @@ class Desk:
             why = turn.accept(plan)
             return None if why is None else {"error": f"{why}; change the plan"}
 
-        def spoken(callback_context: Any, llm_response: LlmResponse) -> LlmResponse | None:
-            """Words outside any tool become a question: they would end the task, and ADK would
-            then drop the request from what the model sees."""
-            parts = (llm_response.content.parts if llm_response.content else None) or []
-            words = "".join(p.text or "" for p in parts if not p.thought).strip()
-            if not words or any(p.function_call for p in parts) or llm_response.partial:
-                return None
-            put = types.FunctionCall(
-                id=f"toolu_{uuid.uuid4().hex}", name=ask_person.__name__, args={"question": words}
-            )
-            kept = [p for p in parts if p.thought]
-            content = types.Content(role="model", parts=[*kept, types.Part(function_call=put)])
-            return llm_response.model_copy(update={"content": content})
-
         prompt = instruction(
             self.today(), readable(turn.persona, self.catalogues.purposes), self.queries
         )
         return LlmAgent(
             name=NAME,
-            mode="task",
             model=self.model,
             # A function, since ADK fills braces in a plain string from the session's state.
             instruction=lambda _: prompt,
@@ -437,10 +429,9 @@ class Desk:
                 FunctionTool(run_own_query),
                 FunctionTool(read_list),
                 LongRunningFunctionTool(ask_person),
+                FinishTaskTool(LlmAgent(name=NAME, output_schema=Plan)),
             ],
             before_tool_callback=check,
-            after_model_callback=spoken,
-            output_schema=Plan,
             generate_content_config=AnthropicGenerateContentConfig(
                 effort=claude.EFFORT, thinking_config=types.ThinkingConfig(thinking_budget=-1)
             ),
@@ -479,6 +470,14 @@ class Desk:
         )
 
 
+def words_of(event: Event) -> str:
+    """What the model says in `event` outside any tool."""
+    parts = (event.content.parts if event.content else None) or []
+    if event.author == "user" or any(p.function_call or p.function_response for p in parts):
+        return ""
+    return "".join(p.text or "" for p in parts if not p.thought).strip()
+
+
 def waiting(session: Session) -> list[types.FunctionCall]:
     """The questions put to the person and not yet answered."""
     answered = {
@@ -505,9 +504,8 @@ def said(session: Session) -> tuple[list[str], list[str]]:
             people.append(next(iter(replies), "".join(p.text or "" for p in parts)))
             desk.append([])
             continue
-        spoken = [p.text for p in parts if p.text and not p.thought]
+        spoken = [text] if (text := words_of(event)) else []
         calls = event.get_function_calls()
-        spoken = [] if calls else spoken
         spoken += [
             str(c.args["question"]) for c in calls if c.name == ask_person.__name__ and c.args
         ]

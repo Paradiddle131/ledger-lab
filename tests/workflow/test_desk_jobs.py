@@ -1,11 +1,15 @@
 """The scorer of the repair desk's test jobs (`workflow/desk_jobs.py`): what it calls right."""
 
+from contextlib import nullcontext
+from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
 
 from tests.workflow.test_fleet import erp  # noqa: F401 - the ERP fixture
+from workflow import desk_jobs
 from workflow.desk import Handed
 from workflow.desk_jobs import JOBS, faults, jobs, lists
 from workflow.erp import fleet, identities, odoo
@@ -94,6 +98,41 @@ def test_each_fault_is_named(job: str, actions: list[dict[str, Any]], text: str,
 @pytest.mark.parametrize("outcome", ["asked", "stopped"])
 def test_no_plan_is_wrong(outcome: Any) -> None:
     assert faults(FOUND["knock"], Handed("s", 1, outcome, "?"), 0) == [f"no plan: {outcome}"]
+
+
+@pytest.mark.parametrize(
+    ("ends", "cap", "asked", "code"),
+    [
+        (["ok"] * 3, "1", "knock", 0),
+        (["ok", "wrong", "ok"], "1", "knock", 1),
+        (["ok", "infra", "ok"], "1", "knock", 2),
+        (["ok"] * 3, "0.02", "knock", 2),
+        (["infra"] * 3, "0.02", "knock", 2),
+        ([], "1", "no-such-job", 2),
+    ],
+)
+def test_the_runner_passes_only_a_whole_scored_pass(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    ends: list[str],
+    cap: str,
+    asked: str,
+    code: int,
+) -> None:
+    left = list(ends)
+    monkeypatch.setattr(desk_jobs, "WORKERS", 1)
+    monkeypatch.setattr(desk_jobs, "planted", lambda *_: tmp_path)
+    monkeypatch.setattr(desk_jobs, "personas_over", lambda _: nullcontext(lambda _: MagicMock()))
+    monkeypatch.setattr("tests.models.dbt_build.build_data", lambda _: {})
+    monkeypatch.setattr(
+        desk_jobs, "play", lambda *_: {"outcome": left.pop(0), "faults": [], "cost": 0.01}
+    )
+    out = ["--out", str(tmp_path / "runs.jsonl"), "--max-cost"]
+    assert desk_jobs.main(["any", *out, cap, "--job", asked]) == code
+    assert len(left) == (1 if cap == "0.02" else 0)
+    if "infra" in ends and cap == "1":
+        left.append("ok")
+        assert desk_jobs.main(["any", *out, cap, "--job", asked]) == 0
 
 
 @pytest.mark.stack

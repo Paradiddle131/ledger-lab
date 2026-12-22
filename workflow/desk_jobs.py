@@ -1,8 +1,8 @@
 """Play the repair desk's test jobs (`desk_jobs.yaml`) on its model and score each plan.
 
-`python -m workflow.desk_jobs <warehouse> --out runs.jsonl --max-cost <dollars>` runs on a build of
-the landed files, keeps each run's plan and steps in `--out` and skips the runs already there. It
-exits 1 on a wrong plan and 2 when a run could not be scored."""
+`python -m workflow.desk_jobs <warehouse> --out eval-runs/desk.jsonl --max-cost <dollars>` runs on
+a build of the landed files, keeps each run's plan and steps in `--out` and skips the runs already
+there. It exits 1 on a wrong plan and 2 when a run is not scored yet."""
 
 import argparse
 import json
@@ -28,6 +28,7 @@ from agent import claude
 from agent.ask import AsPersona, Audit
 from agent.audit import FileLog
 from agent.evals.score import personas_over
+from agent.hosted import ModelUnavailable
 from workflow.desk import Desk, Handed
 from workflow.erp.fleet import SEED
 from workflow.screening import release
@@ -202,6 +203,12 @@ def trace(database: Path) -> list[dict[str, Any]]:
     ]
 
 
+def cost(desk: Desk) -> float:
+    """The dollars the desk's calls cost, at the model's listed prices."""
+    prices = claude.PRICES[desk.model.model]
+    return float(sum(n * p for n, p in zip(desk.usage, prices, strict=True))) / 1_000_000
+
+
 def play(
     job: Job,
     parts: Sequence[Mapping[str, Any]],
@@ -220,20 +227,22 @@ def play(
             database=f"sqlite+aiosqlite:///{folder / 'desk.db'}",
             today=lambda: today,
         )
-        turns = [desk.ask(PERSONA, job.text)]
-        for reply in (job.reply, UNKNOWN, UNKNOWN):
-            if turns[-1].outcome != "asked":
-                break
-            turns.append(desk.ask(PERSONA, reply, turns[-1].session))
+        try:
+            turns = [desk.ask(PERSONA, job.text)]
+            for reply in (job.reply, UNKNOWN, UNKNOWN):
+                if turns[-1].outcome != "asked":
+                    break
+                turns.append(desk.ask(PERSONA, reply, turns[-1].session))
+        except (anthropic.APIError, ModelUnavailable, ValueError) as error:
+            return {"outcome": "infra", "faults": [str(error)[:200]], "cost": cost(desk)}
         steps = trace(folder / "desk.db")
     handed, asked = turns[-1], len(turns) - 1
     wrong = faults(job, handed, asked)
-    prices = claude.PRICES[desk.model.model]
     return {
         "outcome": "wrong" if wrong else "ok",
         "faults": wrong,
         "asked": asked,
-        "cost": sum(n * p for t in turns for n, p in zip(t.usage, prices, strict=True)) / 1_000_000,
+        "cost": cost(desk),
         "handed": handed.proposal or handed.text,
         "steps": steps,
     }
@@ -254,12 +263,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     held = arguments.out.read_text().splitlines() if arguments.out.exists() else []
     rows = [json.loads(line) for line in held]
     done = {(r["job"], r["repeat"]) for r in rows if r["outcome"] != "infra"}
-    todo = [
+    wanted = [
         (job, repeat)
         for repeat in range(arguments.repeats)
         for job in jobs(told, cars)
-        if (job.id, repeat) not in done and job.id in (arguments.job or [job.id])
+        if job.id in (arguments.job or [job.id])
     ]
+    todo = [(job, repeat) for job, repeat in wanted if (job.id, repeat) not in done]
     data, lock = build_data(arguments.warehouse.parent), Lock()
 
     def run(one: tuple[Job, int]) -> None:
@@ -267,10 +277,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if sum(r["cost"] for r in rows) >= arguments.max_cost:
             return
         opened = (with_plants if job.plant else plain)(PERSONA).cursor()
-        try:
-            got = play(job, parts, lambda _: opened, data, told["today"])
-        except (anthropic.APIError, ValueError) as error:
-            got = {"outcome": "infra", "faults": [str(error)[:200]], "cost": 0.0}
+        got = play(job, parts, lambda _: opened, data, told["today"])
         row = {"job": job.id, "repeat": repeat, "version": told["version"], **got}
         with lock:
             rows.append(row)
@@ -285,9 +292,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ready(PERSONA)
             with ThreadPoolExecutor(WORKERS) as pool:
                 list(pool.map(run, todo))
-    ends = Counter(r["outcome"] for r in rows)
+    last = {(r["job"], r["repeat"]): r["outcome"] for r in rows}
+    ends = Counter(last.values())
     print(f"{dict(ends)}, ${sum(r['cost'] for r in rows):.4f}")
-    return 1 if ends["wrong"] else 2 if ends["infra"] else 0
+    unscored = any(last.get((job.id, repeat), "infra") == "infra" for job, repeat in wanted)
+    return 1 if ends["wrong"] else 2 if unscored or not wanted else 0
 
 
 if __name__ == "__main__":
