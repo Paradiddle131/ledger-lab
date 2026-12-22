@@ -163,7 +163,6 @@ purposes:
         - remedy
         - complaints_before
       recalled_vehicles:
-        - recalled_vehicle_key
         - recall_id
         - make
         - model

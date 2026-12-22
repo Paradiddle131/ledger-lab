@@ -7,7 +7,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from ingest import StepError, fetch
+from ingest import StepError
 from ingest.nhtsa import safety
 from ingest.personal import DetectorError
 
@@ -102,10 +102,3 @@ def test_another_layout_is_refused() -> None:
         safety.recalls_step(archive([["one", "two"]]))
     with pytest.raises(StepError, match="2 files"):
         safety.recalls_step(archive([], files=2))
-
-
-def test_the_fetch_kit_lands_both_sources_through_their_steps() -> None:
-    sources = fetch.load_sources(fetch.SOURCES)
-    assert fetch.STEPS["nhtsa-complaints"] is safety.complaints_step
-    assert fetch.STEPS["nhtsa-recalls"] is safety.recalls_step
-    assert sources["nhtsa-complaints"]["names_people"] is True

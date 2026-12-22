@@ -1,3 +1,6 @@
+{# The texts together pass a persona's cap on one query's bytes, so a query reads them by month. #}
+{% set by_month = {'field': 'received_on', 'data_type': 'date', 'granularity': 'month'} %}
+{{ config(partition_by=by_month if target.type == 'bigquery' else none) }}
 -- One row per complaint about a vehicle; every served row of a complaint repeats these columns.
 select distinct
     served.complaint_id,

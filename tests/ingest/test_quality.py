@@ -115,9 +115,9 @@ FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
         "without_incident_day": 1,
     },
     "nhtsa-recalls": {
-        "rows": 7,
-        "recalls": 5,
-        "vehicle_recalls": 4,
+        "rows": 8,
+        "recalls": 6,
+        "vehicle_recalls": 5,
         "without_model_year": 1,
     },
     "chicago-contracts": {
@@ -286,8 +286,8 @@ RULES = {
     "ecb-rates": 20,
     "gleif-legal-entities": 70,
     "nl-government-budget": 37,
-    "nhtsa-complaints": 36,
-    "nhtsa-recalls": 34,
+    "nhtsa-complaints": 35,
+    "nhtsa-recalls": 33,
     "sec-annual-filings": 47,
     "sec-revenue-frames": 25,
     "uk-transport-spend": 44,
@@ -708,6 +708,28 @@ def test_each_suite_fails_on_its_fixture_with_one_planted_break(
     altered = plant(fixture(source, tmp_path), kind, statements)
     broken = failed(quality.check(source, altered, FIXTURE_COUNTS[source]))
     assert any(line.startswith(f"FAIL {rule}:") for line in broken), broken
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        "said555-010-0199 is it",
+        "(202)555-0123",
+        "jane@example.com",
+        "VIN1ABCD23E4FG567890",
+        "1ABCD23E4FG 567890",
+        "1abcd23e4fg567890",
+    ],
+)
+def test_a_contact_or_vehicle_number_left_in_a_complaint_fails_its_suite(
+    kept: str, tmp_path: Path
+) -> None:
+    source = "nhtsa-complaints"
+    altered = plant(fixture(source, tmp_path), "mess", [on_first(f"cdescr = 'It is {kept}.'")])
+    broken = failed(quality.check(source, altered, FIXTURE_COUNTS[source]))
+    assert [line.partition(":")[0] for line in broken] == [
+        "FAIL expect_column_values_to_be_in_set on is_contact_kept"
+    ]
 
 
 def test_a_file_missing_a_column_the_suite_reads_fails_as_a_schema_break(tmp_path: Path) -> None:

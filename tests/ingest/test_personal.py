@@ -18,11 +18,18 @@ def finds(text: str, *parts: tuple[str, str]) -> list[tuple[int, int, str]]:
     return [(text.index(p), text.index(p) + len(p), kind) for p, kind in parts]
 
 
+def answers(
+    monkeypatch: pytest.MonkeyPatch, by_text: dict[str, list[tuple[int, int, str]]]
+) -> None:
+    """A detector that finds these and nothing in any other text."""
+    monkeypatch.setattr(personal, "spans", lambda texts: [by_text.get(t, []) for t in texts])
+
+
 def test_each_find_is_replaced_and_a_known_name_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
     found = finds(
         CALL, ("Jane Example", "PERSON"), ("Harbor", "PERSON"), ("555-010-0199", "PHONE_NUMBER")
     )
-    monkeypatch.setattr(personal, "spans", lambda _: [found, []])
+    answers(monkeypatch, {CALL: found})
     assert cleaned([CALL, "No one."], {"HARBOR"}) == [
         f"{REMOVED} at Harbor said call {REMOVED}.",
         "No one.",
@@ -31,8 +38,24 @@ def test_each_find_is_replaced_and_a_known_name_is_kept(monkeypatch: pytest.Monk
 
 
 def test_a_known_name_excuses_only_a_person_find(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(personal, "spans", lambda _: [finds(CALL, ("555-010-0199", "SEVERAL"))])
+    answers(monkeypatch, {CALL: finds(CALL, ("555-010-0199", "SEVERAL"))})
     assert REMOVED in cleaned([CALL], {"555-010-0199"})[0]
+
+
+def test_a_find_uncovered_by_a_replaced_one_is_replaced_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    once = CALL.replace("Jane Example", REMOVED)
+    first, then = finds(CALL, ("Jane Example", "PERSON")), finds(once, ("Harbor", "PERSON"))
+    answers(monkeypatch, {CALL: first, once: then})
+    twice = once.replace("Harbor", REMOVED)
+    assert cleaned([CALL, "No one.", CALL]) == [twice, "No one.", twice]
+
+
+def test_a_text_that_never_comes_clean_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(personal, "spans", lambda texts: [[(0, 1, "PERSON")] for _ in texts])
+    with pytest.raises(DetectorError, match="after 10 passes"):
+        cleaned([CALL])
 
 
 def test_overlapping_finds_are_replaced_once() -> None:
@@ -57,7 +80,12 @@ def command(folder, *argv): return [sys.executable, "-c", {script!r}]
 
 def run_environment(folder, env): return env
 """
-ANSWERS = "import json, sys; print(json.dumps([[[0, 4, 'PERSON']] for _ in json.load(sys.stdin)]))"
+ANSWERS = """
+import json, os, sys
+texts = json.load(sys.stdin)
+if {"LEDGER_LAB_HASH_KEY", "CLOUDSDK_AUTH_ACCESS_TOKEN"} & set(os.environ): sys.exit(1)
+print(json.dumps([[[0, 4, "PERSON"]] if t.startswith("Jane") else [] for t in texts]))
+"""
 FAILS = "import sys; print(sys.stdin.read(), file=sys.stderr); sys.exit(1)"
 
 
@@ -67,10 +95,12 @@ def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **kwargs: object) 
     monkeypatch.setattr(personal, "GROUP_ENV", path)
 
 
-def test_the_texts_go_to_the_detectors_own_environment_and_its_finds_come_back(
+def test_the_texts_go_to_the_detectors_own_environment_without_our_keys(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stand_in(tmp_path, monkeypatch, script=ANSWERS)
+    monkeypatch.setenv("LEDGER_LAB_HASH_KEY", "invented")
+    monkeypatch.setenv("CLOUDSDK_AUTH_ACCESS_TOKEN", "invented")
     assert cleaned([CALL]) == [f"{REMOVED}{CALL[4:]}"]
 
 
@@ -87,6 +117,13 @@ def test_no_text_comes_back_or_is_quoted_when_the_detector_cannot_run(
     assert "Jane" not in str(failed.value) + "".join(capfd.readouterr())
 
 
+def test_a_detector_that_hangs_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stand_in(tmp_path, monkeypatch, script="import time; time.sleep(60)")
+    monkeypatch.setattr(personal, "TIMEOUT_SECONDS", 0.2)
+    with pytest.raises(DetectorError, match="ran over"):
+        cleaned([CALL])
+
+
 def test_an_answer_for_fewer_texts_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(personal, "spans", lambda _: [])
     with pytest.raises(DetectorError, match="another number of texts"):
@@ -98,12 +135,18 @@ PLANTED = {
     "555-010-0199": "Please call me at 555-010-0199 about the brakes.",
     "jane@example.com": "Write to jane@example.com for the photos.",
     "1ABCD23E4FG567890": "The vehicle is 1ABCD23E4FG567890, bought new.",
+    "1ABCD23E4FG 567890": "My VIN is 1ABCD23E4FG 567890.",
+    "2ABCD23E4FG567890": "Bought in May, VIN2ABCD23E4FG567890, new.",
+    "555-010-0123": "The dealer said555-010-0123 is the number.",
+    "(202)555-0123": "Call me at (202)555-0123 please.",
+    "123 Sample Place": "My home address is 123 Sample Place, Sampletown, OH 45000.",
+    "7ABC123": "The car has license plate 7ABC123.",
 }
 SAMPLED = 1000
 
 
 @pytest.mark.landed
-def test_the_detector_removes_each_kind_and_finds_little_left_in_the_landed_texts() -> None:
+def test_the_detector_removes_each_kind_and_finds_nothing_in_the_landed_texts() -> None:
     with duckdb.connect() as con:
         path = str(landed_file("nhtsa-complaints"))
         texts = [
@@ -125,6 +168,4 @@ def test_the_detector_removes_each_kind_and_finds_little_left_in_the_landed_text
     again = cleaned([*PLANTED.values(), *texts], known)
     for planted, text in zip(PLANTED, again, strict=False):
         assert planted not in text and REMOVED in text
-    changed = sum(a != b for a, b in zip(again[len(PLANTED) :], texts, strict=True))
-    print(f"{changed} of {SAMPLED} landed texts still hold a find")
-    assert changed <= SAMPLED * 0.01
+    assert len(texts) == SAMPLED and again[len(PLANTED) :] == texts

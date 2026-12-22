@@ -9,8 +9,16 @@ select
     cast(
         regexp_matches(
             cdescr,
-            '\b\d{3}\)?[-. ]{1,2}\d{3}[-. ]\d{4}\b|\w@[\w-]+\.[A-Za-z]{2}'
-            || '|\b[A-HJ-NPR-Z0-9]{13}[0-9]{4}\b'
-        ) as integer
+            '(^|\D)(\d{3}\)[-. ]{0,2}|\d{3}[-. ]{1,2})\d{3}[-. ]\d{4}(\D|$)|\w@[\w-]+\.[A-Za-z]{2}'
+        )
+        or len(
+            list_filter(
+                regexp_extract_all(
+                    upper(cdescr),
+                    '[A-HJ-NPR-Z0-9]{11}[ -]?[A-HJ-NPR-Z0-9]{2}[0-9]{4}([^A-Z0-9]|$)'
+                ),
+                lambda number: regexp_matches(left(number, 11), '[0-9]')
+            )
+        ) > 0 as integer
     ) as is_contact_kept
 from landed
