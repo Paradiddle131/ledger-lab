@@ -107,8 +107,8 @@ def model(erp: Odoo, name: str) -> int:
 
 def rights(erp: Odoo) -> dict[str, int]:
     """The ERP group each access to the fleet maps to."""
-    # Odoo's internal users change stock and message anyone. Its portal users change and message
-    # what they follow, web pages included, so here that group keeps only a price's currency.
+    # Odoo's internal users change stock. Its portal users change and message what they follow,
+    # so here that group reads currencies only.
     portal = ref(erp, "base.group_portal")
     granted = [("group_id", "=", portal), ("model_id.model", "!=", "res.currency")]
     rows = erp.execute("ir.model.access", "search", granted)
