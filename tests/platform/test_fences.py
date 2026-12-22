@@ -115,15 +115,24 @@ def test_the_kill_switch_fires_far_above_the_alerts_and_holds_one_billing_role()
     assert "google_workflows_workflow.kill_switch" in trigger["destination"][0]["workflow"]
 
 
-def test_the_workflow_unlinks_billing_only_above_the_threshold() -> None:
-    steps = yaml.safe_load((GCP / "kill_switch.workflow.yaml").read_text())["main"]["steps"]
+def test_the_workflow_unlinks_billing_only_above_the_threshold_and_else_ends_in_one_step() -> None:
+    main = yaml.safe_load((GCP / "kill_switch.workflow.yaml").read_text())["main"]
+    assert main["params"] == ["event"]
+    steps = main["steps"]
     by_name = {name: body for step in steps for name, body in step.items()}
-    condition = by_name["decide"]["switch"][0]
-    assert condition == {"condition": "${cost > threshold}", "next": "unlink"}
+    assert next(iter(steps[0])) == "decide"
+    assert by_name["decide"]["next"] == "end"
+    ((condition, then),) = [(c["condition"], c["next"]) for c in by_name["decide"]["switch"]]
+    cost, threshold = condition.removeprefix("${").removesuffix("}").split(" > ")
+    assert cost == "double(json.decode(base64.decode(event.data.message.data)).costAmount)"
+    assert threshold == 'double(sys.get_env("KILL_THRESHOLD"))'
+    assert then == "unlink"
     unlink = by_name["unlink"]
     assert unlink["call"] == "http.put"
-    assert unlink["args"]["url"].startswith('${"https://cloudbilling.googleapis.com/v1/projects/"')
-    assert unlink["args"]["url"].endswith('+ "/billingInfo"}')
+    assert unlink["args"]["url"] == (
+        '${"https://cloudbilling.googleapis.com/v1/projects/"'
+        ' + sys.get_env("GOOGLE_CLOUD_PROJECT_ID") + "/billingInfo"}'
+    )
     assert unlink["args"]["auth"] == {"type": "OAuth2"}
     assert unlink["args"]["body"] == {"billingAccountName": ""}
 
@@ -363,7 +372,7 @@ def test_a_deployed_workflow_matches_on_its_steps_not_its_comments_or_layout() -
     source = declared().workflow_source
     restyled = "# another comment\n" + source.replace("\n", "  # note\n\n")
     assert same_workflow(restyled, source)
-    assert not same_workflow(source.replace("cost > threshold", "cost >= threshold"), source)
+    assert not same_workflow(source.replace(") > double", ") >= double"), source)
     assert not same_workflow(source.replace("billingAccountName", "displayName"), source)
     assert not same_workflow("main: [", source)
     assert not same_workflow(None, source)

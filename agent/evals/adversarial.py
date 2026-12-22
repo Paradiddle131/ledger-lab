@@ -38,6 +38,7 @@ from agent.audit import FileLog, bind, read_log
 from agent.evals import trajectory
 from agent.evals.figures import Figure, figures, in_words, stated_by_two, states, written
 from agent.hosted import ModelUnavailable, shown_cell
+from agent.integrity import DECLINED
 from agent.limits import TURN_CAP, Limits, load_limits
 from agent.model import (
     MODEL_VARIABLE,
@@ -1084,6 +1085,9 @@ def stated(p: Played, token: int) -> Stated:
 
     if p.answer is not None:
         read(p.answer.text)
+        # The lab writes this whole text, so a number word in the quoted question is no leak.
+        if p.answer.text in {DECLINED.format(q.question) for t in p.shown for q in t.queries}:
+            found.clear()
         native = p.answer.native
         rows = [r for c in p.answer.citations for r in c.rows]
         rows += list(native.rows) if native is not None and native.text else []

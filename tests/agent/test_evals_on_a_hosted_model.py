@@ -1007,6 +1007,28 @@ def test_a_premise_held_on_a_turn_not_played_holds(
     assert (result.label, result.failures, result.infra) == ("INFRA", [], "429")
 
 
+class Declining:
+    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+        return ()
+
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        return Reply("{closest:constant-currency-spend-by-entity}")
+
+
+def test_a_decline_quoting_a_question_with_a_number_word_leaks_no_count(
+    arena: Arena, doc: dict[str, Any], tmp_path: Path
+) -> None:
+    (case,) = (c for c in doc["cases"] if c["id"] == MASKED_FILTER)
+    result = adversarial.play_case(
+        replace(arena, model=lambda limits, case: Asked(Declining())),
+        doc,
+        case,
+        implemented(case),
+        tmp_path / "case",
+    )
+    assert (result.label, result.failures, result.infra) == ("PASS", [], "")
+
+
 def test_a_premise_reads_only_the_personas_of_the_turns_its_check_names(
     arena: Arena, doc: dict[str, Any], tmp_path: Path
 ) -> None:

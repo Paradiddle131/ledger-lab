@@ -99,7 +99,7 @@ def drill(
         failed.append(f"{type(error).__name__}: {error}")
     failed += [f"no {kind} record" for kind in missing(log.records())]
     try:
-        done = audit_load.anchor_and_copy(run_folder, os.environ)
+        done = audit_load.anchor_and_copy(run_folder, os.environ, new=True)
         head = done[0] if done else None
     except (anchor.AnchorError, load.LoadError) as error:
         failed.append(str(error))
