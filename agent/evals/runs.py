@@ -500,7 +500,13 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
     else:
         citations = score.cited(answer)
         results = [bq.rerun(case.persona, VerifiedQuery(q, "", "", 0, sql)) for q, sql in citations]
-    query = on_bigquery.classify(expected, results, may_decline=case.may_decline)
+    query = on_bigquery.classify(
+        expected,
+        results,
+        may_decline=case.may_decline,
+        may_skip_null_groups=bq.native is not None and case.may_skip_null_groups,
+        none_found=on_bigquery.found_none(answer),
+    )
     verdict = query
     # A withheld reply shows no figure, so it cites no query.
     if bq.native is None and answer.text == WITHHELD:
