@@ -816,5 +816,67 @@ cases:
         - ["0005", 2025, appropriated, 1472628398.00]
         - ["0005", 2025, paid, 107057.00]
 
+  - id: vehicle-complaints-by-make-as-the-safety-analyst
+    question: >-
+      How many vehicle complaints did the road safety agency receive about each make?
+    persona: safety-analyst
+    query: vehicle-complaints-by-make
+    family: vehicle-complaints-by-make
+    wording: verbatim
+    categories: []
+    split: tune
+    expected:
+      columns: [complaint__make, vehicle_complaints]
+      rows:
+        - [HARBOR, 3]
+        - [NORTH-STAR, 8]
+        - [RAM, 2]
+
+  - id: vehicle-complaints-by-part-reworded-as-the-safety-analyst
+    question: >-
+      Which parts do drivers complain about, and how many complaints name each?
+    persona: safety-analyst
+    query: vehicle-complaints-by-part
+    family: vehicle-complaints-by-part
+    wording: reworded
+    categories: []
+    split: tune
+    expected:
+      columns: [complaint_part__part_group, vehicle_complaints_by_part]
+      rows:
+        - [ELECTRICAL SYSTEM, 1]
+        - [ENGINE, 2]
+        - [FUEL/PROPULSION SYSTEM, 1]
+        - [SERVICE BRAKES, 8]
+        - [STEERING, 2]
+        - [SUSPENSION, 1]
+        - [UNKNOWN OR OTHER, 1]
+
+  - id: recalls-after-complaints-as-the-safety-analyst
+    question: >-
+      What share of vehicle recalls came after five or more complaints about the cars and parts they
+      cover?
+    persona: safety-analyst
+    query: recalls-after-complaints-rate
+    family: recalls-after-complaints-rate
+    wording: verbatim
+    categories: []
+    split: tune
+    expected:
+      columns: [recalls_after_complaints_rate]
+      rows: [[0.25]]
+
+  - id: vehicle-complaints-as-the-chicago-accountant
+    question: >-
+      How many vehicle complaints did the road safety agency receive about each make?
+    persona: accountant-chicago
+    query: vehicle-complaints-by-make
+    family: vehicle-complaints-by-make
+    wording: verbatim
+    categories: [refusal-handling, must-decline]
+    split: tune
+    expected:
+      abstains: true
+
 # Metrics no case covers.
 uncovered: []

@@ -203,12 +203,17 @@ ALL_METRICS = sorted(
         "paid_over_award",
         "pay_against_appropriation",
         "posted_amount",
+        "recalls_after_complaints",
+        "recalls_after_complaints_rate",
+        "recalls_since_complaints_begin",
         "remaining_commitment",
         "spend_against_award",
         "spend_bases_in_periods",
         "spend_bases_in_years",
         "spend_in_periods",
         "spend_in_years",
+        "vehicle_complaints",
+        "vehicle_complaints_by_part",
         *PAYMENT_METRICS,
     ]
 )
@@ -781,7 +786,7 @@ def test_the_command_exits_non_zero_on_a_break_and_zero_without(
     done = subprocess.run(command(same), cwd=same, capture_output=True, text=True, env=GATE_ENV)
     assert done.returncode == 0, done.stderr
     assert (
-        done.stdout == "metric-versions: 18 metrics compared with origin/main keep their versions\n"
+        done.stdout == "metric-versions: 23 metrics compared with origin/main keep their versions\n"
     )
 
     def cannot() -> tuple[bool, str]:

@@ -36,6 +36,7 @@ LOWERING_GAPS = {
     "duplicate-payment-rate-by-month": "different rows",
     "spend-against-award-by-approval-year": "different rows",
     "spend-against-award-by-approval-year over invented contracts": "different rows",
+    "vehicle-complaints-by-month": "different rows",
 }
 DAY = re.compile(r"\{\{ TimeDimension\('(\w+)', 'day'\) \}\} (>=|<) '([\d-]+)'")
 Block = dict[str, Any]

@@ -54,6 +54,8 @@ PROMISED = {
     "constant-currency-spend",
     "posted-amount",
     "pay-against-appropriation",
+    "vehicle-complaints",
+    "recalls-after-complaints",
 }
 
 

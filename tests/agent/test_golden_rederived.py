@@ -1,5 +1,6 @@
 """Re-derives golden expected results in Python from each question's definition, not its SQL."""
 
+from collections import Counter
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
@@ -160,6 +161,24 @@ def pay_by_account(connection: duckdb.DuckDBPyConnection) -> Result:
     return Result((*columns, "pay_against_appropriation"), tuple((*k, v) for k, v in lines.items()))
 
 
+def counted(sql: str, column: str, name: str) -> Callable[[duckdb.DuckDBPyConnection], Result]:
+    def count(connection: duckdb.DuckDBPyConnection) -> Result:
+        return Result((column, name), tuple(Counter(v for (v,) in fetch(connection, sql)).items()))
+
+    return count
+
+
+def recalls_preceded(connection: duckdb.DuckDBPyConnection) -> Result:
+    before = [
+        n
+        for (n,) in fetch(connection, "select complaints_before from vehicle_recalls")
+        if n is not None
+    ]
+    return Result(
+        ("recalls_after_complaints_rate",), ((sum(n >= 5 for n in before) / len(before),),)
+    )
+
+
 DERIVED: dict[str, Callable[[duckdb.DuckDBPyConnection], Result]] = {
     "duplicate-payment-rate": duplicate_rate,
     "duplicate-payment-amount-rate": duplicate_amount_rate,
@@ -172,6 +191,15 @@ DERIVED: dict[str, Callable[[duckdb.DuckDBPyConnection], Result]] = {
     "constant-currency-spend-by-basis-and-fiscal-year": by_basis_and_year,
     "posted-amount-by-account-in-june": posted_in_june,
     "pay-against-appropriation-by-account": pay_by_account,
+    "vehicle-complaints-by-make": counted(
+        "select make from vehicle_complaints", "complaint__make", "vehicle_complaints"
+    ),
+    "vehicle-complaints-by-part": counted(
+        "select part_group from complaint_parts",
+        "complaint_part__part_group",
+        "vehicle_complaints_by_part",
+    ),
+    "recalls-after-complaints-rate": recalls_preceded,
 }
 
 WITH_FIGURES = [c for c in load_cases() if c.expected is not None]
