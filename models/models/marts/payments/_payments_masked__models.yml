@@ -1,49 +1,71 @@
 models:
   - name: payments_masked
     description: >
-      The payments data product as its masked readers read it: the columns a tag in
-      access/columns.yaml marks under that tag's masking rule (the published payee, its document
-      number and the keyed hash that stands for a person, each hashed), every other column as in
-      `payments`. On BigQuery its governed copy is the table the masked readers' row access
-      policies grant.
+      One row per payment of every entity, as `payments` holds it, for masked readers: the published
+      payee, the document number and a person's key are hashed, and equal values share a hash, so
+      they still join and count. To total spend, leave repeats out and never add currencies
+      together.
     columns:
       - name: payment_key
         data_type: string
+        description: "{{ doc('payment_key') }}"
         data_tests:
           - unique
           - not_null
       - name: entity_id
         data_type: string
+        description: "{{ doc('payment_entity_id') }}"
       - name: currency
         data_type: string
+        description: "{{ doc('payment_currency') }}"
       - name: payment_date
         data_type: date
+        description: "{{ doc('payment_date') }}"
       - name: fiscal_year
         data_type: int64
+        description: "{{ doc('payment_fiscal_year') }}"
       - name: fiscal_period
         data_type: int64
+        description: "{{ doc('payment_fiscal_period') }}"
       - name: amount
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
+        description: "{{ doc('payment_amount') }}"
       - name: vendor_name
         data_type: string
+        description: >
+          The published payee, hashed: equal payees share a hash. `vendor_organisation_name` gives
+          an organisation's name in clear.
       - name: vendor_is_hashed
         data_type: bool
+        description: "{{ doc('payment_vendor_is_hashed') }}"
       - name: document_number
         data_type: string
+        description: >
+          The document number, hashed: equal numbers share a hash. `document_reference` gives the
+          number in clear where a reader may see it.
       - name: contract_number
         data_type: string
+        description: "{{ doc('payment_contract_number') }}"
       - name: award_after_revisions
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
+        description: "{{ doc('payment_award_after_revisions') }}"
       - name: source_table
         data_type: string
+        description: "{{ doc('payment_source_table') }}"
       - name: is_repeat
         data_type: bool
+        description: "{{ doc('payment_is_repeat') }}"
       - name: vendor_organisation_name
         data_type: string
+        description: "{{ doc('payment_vendor_organisation_name') }}"
       - name: vendor_person_key
         data_type: string
+        description: >
+          The key that stands for a payee who is or may be a person, hashed again; null for an
+          organisation.
       - name: document_reference
         data_type: string
+        description: "{{ doc('payment_document_reference') }}"
 
 unit_tests:
   - name: a_masked_reader_reads_each_tagged_column_hashed_and_the_rest_as_it_is

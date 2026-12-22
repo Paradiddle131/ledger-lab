@@ -1194,7 +1194,7 @@ def test_a_word_only_untrusted_text_brought_in_is_withheld(
 def test_a_word_a_trusted_text_holds_is_shown_though_untrusted_text_holds_it(
     trusted: str,
 ) -> None:
-    word = {"common": "the", "released": "lab"}.get(trusted, "zebra")
+    word = {"common": "the", "released": "payee"}.get(trusted, "zebra")
     queries = dict(ASKED_OF)
     question = ASKED
     columns = ("c0",)

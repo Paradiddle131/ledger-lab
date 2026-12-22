@@ -1,15 +1,10 @@
 models:
   - name: payments
     description: >
-      The payments data product: one row per payment of every entity, in the entity's own
-      currency, with the contract it was made against and that contract's award after revisions.
-      Rows are as the source serves them: refunds stay negative, a row the source serves again
-      stays and is flagged `is_repeat`, so a sum that leaves repeats out counts each payment once,
-      and a row the source gives only a year (Chicago's rolled-up payments) stays, with no day. Each entity's intermediate model brings its rows in this column shape; the
-      City of Chicago's detail (rolled-up rows, department) stays in `int_chicago__payments`, and
-      every landed version of a UK month in `int_uk_transport__payment_versions`. The last three columns hold the
-      published `vendor_name` split by the hash each value carries and the document numbers a
-      clear column may show.
+      One row per payment of every entity, in the entity's own currency, with its contract and that
+      contract's award. Refunds are negative, repeats stay and are flagged `is_repeat`, and
+      Chicago's rolled-up payments have a year and no day. To total spend, leave repeats out and
+      never add currencies together.
     columns:
       - name: payment_key
         data_type: string

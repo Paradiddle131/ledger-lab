@@ -10,7 +10,7 @@ extra:
   resource:
     labels:
       metric: paid_over_award
-      version: "1"
+      version: "2"
       owner: payables-clerk
 ---
 

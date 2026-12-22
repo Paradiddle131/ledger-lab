@@ -1,15 +1,26 @@
-"""Docstrings and comments stay short, so history and restated code cannot pile up in them."""
+"""Docstrings, comments and data descriptions stay short, so history and restated code cannot pile
+up in them."""
 
 import ast
+import re
 import shutil
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 MODULE_WORDS, DEF_WORDS, COMMENT_LINES = 60, 40, 3
+TABLE_WORDS, COLUMN_WORDS = 60, 30
+# What dbt and MetricFlow describe: whole things, then the parts of one.
+WHOLES = ("models", "seeds", "sources", "tables", "semantic_models", "metrics")
+PARTS = ("columns", "dimensions", "measures", "entities")
 COMMENTED = {".sql": "--"} | dict.fromkeys((".py", ".yml", ".yaml", ".tf", ".toml", ".sh"), "#")
+DOC = re.compile(r"\{\{\s*doc\('(\w+)'\)\s*\}\}")
+DOC_BLOCK = re.compile(r"\{% docs (\w+) %\}(.*?)\{% enddocs %\}", re.S)
 GIT = shutil.which("git") or "git"
 
 
@@ -47,6 +58,42 @@ def test_no_comment_runs_past_its_budget() -> None:
             if run == COMMENT_LINES + 1:
                 over.append(f"{path.relative_to(REPO)}:{number}")
     assert over == [], f"comment runs over {COMMENT_LINES} lines:\n" + "\n".join(over)
+
+
+def descriptions(
+    text: str, blocks: dict[str, str], where: str = ""
+) -> Iterator[tuple[str, int, int]]:
+    """Each description's place, its words with dbt `doc()` blocks expanded, and its limit."""
+
+    def walk(node: dict[str, Any], where: str) -> Iterator[tuple[str, int, int]]:
+        for key in (*WHOLES, *PARTS):
+            for each in node.get(key) or []:
+                place = f"{where} {each['name']}"
+                written = DOC.sub(lambda m: blocks[m[1]], each.get("description") or "")
+                limit = TABLE_WORDS if key in WHOLES else COLUMN_WORDS
+                yield place, len(written.split()), limit
+                yield from walk(each, place)
+
+    yield from walk(yaml.safe_load(text) or {}, where)
+
+
+def test_data_descriptions_are_within_their_budget() -> None:
+    paths = [p for p in tracked() if p.is_relative_to(REPO / "models" / "models")]
+    blocks = dict(
+        found for p in paths if p.suffix == ".md" for found in DOC_BLOCK.findall(p.read_text())
+    )
+    paths += [p for p in tracked() if p.is_relative_to(REPO / "semantics" / "metricflow")]
+    found = [
+        each
+        for p in paths
+        if p.suffix == ".yml"
+        for each in descriptions(p.read_text(), blocks, str(p.relative_to(REPO)))
+    ]
+    assert found, "no description read, so nothing would be checked"
+    over = [f"{where}: {words} > {limit} words" for where, words, limit in found if words > limit]
+    assert over == [], "keep only what stops a wrong query; evidence goes on the PR:\n" + "\n".join(
+        over
+    )
 
 
 def test_a_failed_or_empty_listing_fails(tmp_path: Path, monkeypatch) -> None:

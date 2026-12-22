@@ -1,24 +1,10 @@
 models:
   - name: budget_against_outturn
     description: >
-      The Dutch central government's budget against its outturn, as the publisher's file serves it:
-      one row per budget line, year and kind of amount, for the fiscal years the calendar covers,
-      each budget moment in its own column, the year's current budget and the moment it came from,
-      and the outturn in its own column beside it, never in place of a budget figure. A line is one
-      article as the file serves it; an article served on two rows that repeat a figure is one line,
-      counted once. A moment the file does not serve for a year is null on every line; a zero is the
-      figure as served, and the file sometimes serves zero where the publisher's own budget
-      documents print a figure (`has_doubtful_zero`). Wrong figures pass through as served and are
-      counted by the landed tests, never corrected: in 2025 most first supplementary cash and
-      receipts figures are three times the publisher's (the King's allowance is served as 37,266
-      thousand where the publisher prints 12,422), in 2024 seven chapter XV commitment lines carry
-      the premium-financed first supplementary figure, three of them over a hundred times their
-      budget-financed draft, and in 2026 four articles are served under two chapter codes, so a sum
-      over chapters counts them twice (Algemene Zaken's article 1 under IIB, with the Raad van
-      State's September figure, and under III). Amounts are euros; commitments, cash expenditure and
-      receipts are separate rows and never add up. The file carries budget lines, not payments to
-      anyone, so no payments rows come from it. Source: Ministerie van Financiën
-      (Rijksbegrotingsstaten), CC0 1.0.
+      The Dutch central government's budget against its outturn, in euros: one row per budget line,
+      year and kind (commitments, cash, receipts), and kinds never add up. Figures are as the
+      publisher's file serves them, its errors included; `has_doubtful_zero` marks zeros that may be
+      missing figures. Source: Ministerie van Financiën (Rijksbegrotingsstaten), CC0 1.0.
     columns:
       - name: budget_line_key
         data_type: string
@@ -53,8 +39,8 @@ models:
       - name: chapter_code
         data_type: string
         description: >
-          The budget chapter's code as served. One code can hold several chapters' articles
-          (`IIB` serves an Algemene Zaken article, `L` several funds and Foreign Affairs articles).
+          The budget chapter's code as served; one code can hold several chapters' articles. In 2026
+          four articles are served under two codes, so a sum over chapters counts them twice.
       - name: chapter_name
         data_type: string
         description: >
@@ -70,14 +56,13 @@ models:
       - name: line_in_article
         data_type: int64
         description: >
-          The line's place, from 1 in served order, among the lines of one year, kind, chapter
-          code and article number: 2 where the file serves two articles, or two rows it gives no
-          evidence are one article, under one code.
+          The line's place, from 1, among lines of one year, kind, chapter code and article number;
+          2 means the file serves more than one line under that code.
       - name: served_rows
         data_type: int64
         description: >
-          How many served rows the line is made of: 2 where two rows of one code repeat a figure
-          and differ at no moment, the file's evidence that they are one article.
+          How many served rows make up the line: 2 where two rows repeat a figure and differ at no
+          moment, so they are one article.
         data_tests:
           - accepted_values:
               arguments:
@@ -89,10 +74,9 @@ models:
       - name: first_supplementary_eur
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >
-          The budget after the first supplementary budget (`StandO1`), in euros, as served; null
-          when the file serves no figure for it that year (2026, though the publisher has
-          published one). In 2025 most cash and receipts figures are three times the publisher's, as
-          served.
+          The budget after the first supplementary budget (`StandO1`), null when unserved. Wrong as
+          served for 2024 chapter XV commitments, and three times too high for most 2025 cash and
+          receipts.
       - name: september_supplementary_eur
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >
@@ -106,10 +90,8 @@ models:
       - name: current_budget_eur
         data_type: "{{ 'numeric' if target.type == 'bigquery' else 'decimal(28,6)' }}"
         description: >
-          The year's current budget in euros: the figure of the latest budget moment the file
-          serves for the year (`current_budget_moment`), as served, a zero included; never the
-          outturn. Where `has_doubtful_zero` is true it may be a zero the file serves in place of
-          a figure.
+          The year's budget at the latest moment served (`current_budget_moment`), in euros; never
+          the outturn. Where `has_doubtful_zero` is true, a zero may be a missing figure.
         data_tests:
           - not_null
       - name: current_budget_moment
@@ -123,13 +105,8 @@ models:
       - name: has_doubtful_zero
         data_type: bool
         description: >
-          True when a budget moment is served as zero between non-zero figures of the line, or
-          the draft is zero before a non-zero figure at every later moment served: the file
-          sometimes serves zero where the publisher prints a figure (its 2023 second
-          supplementary budget for chapter XII shows 290,715 thousand for article 16 and 109,767
-          for article 13, where the file serves 0), so a comparison of budget with outturn can
-          leave these lines out or show them. Some are real zeros (an article opened during the
-          year); the file cannot tell which.
+          True when a budget moment is zero but its neighbours are not, so it may be a missing
+          figure. Some are real; leave these lines out or show them apart.
         data_tests:
           - not_null
 

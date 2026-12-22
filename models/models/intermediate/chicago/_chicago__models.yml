@@ -2,11 +2,8 @@ models:
   - name: int_chicago__contract_revisions
     description: >
       One row per contract and revision of the City of Chicago's contracts: the original award or
-      one change to it. A revision the publisher serves on several rows counts once: 41 on the
-      pinned files, all with one amount and day, 31 of them under two vendor names and 10 under
-      one (4 exact repeats, the rest differing by vendor id, department or another column); rows
-      of one revision that disagree on the amount or the day would make two rows here, which the
-      unique test refuses.
+      one change to it. A revision the publisher serves on several rows counts once; the unique test
+      refuses rows of one revision that disagree on the amount or the day.
     data_tests:
       - unique:
           arguments:
@@ -41,15 +38,8 @@ models:
           - not_null
       - name: award_after_revisions
         description: >
-          The US dollars awarded once every revision is applied: the sum of the original award and
-          each revision's amount, each revision counted once, since every row of the contracts
-          table is a change to the award, not a new total (the publisher marks reductions by
-          negative amounts, and paid totals match the sum to the cent, not the latest row). A
-          revision whose number is not a number (`C514026`) is a modification from the legacy
-          system and counts like any other. An award of 0 is not a break: a blanket contract
-          awarded $0 "depends upon requirements" (the City's description), with no fixed award
-          (5,328 contracts on the pinned files, 2,125 of them paid $2.73bn in all); 28 contracts
-          have a negative award, their reductions exceeding what the rows served award.
+          The US dollars awarded once every revision is added to the original award: each row served
+          is a change, not a new total. 0 means no fixed award.
         data_tests:
           - not_null
       - name: revision_count
@@ -101,20 +91,8 @@ models:
         description: "{{ doc('payment_is_repeat') }}"
       - name: repeat_kind
         description: >
-          Why a row is a repeat, null on a first row: `exact`, a copy after the first of rows
-          identical in every column; `without_department`, a row
-          with no department beside an otherwise identical row that has one;
-          `without_department_other_name`, a row with no department beside a row that has one
-          and is the same in voucher, amount, day or year and contract but for the vendor name, so
-          the City serves one payment under two names of its vendor, a spelling (`ACME INC`,
-          `ACME, INC.`) or an old and a new company name (3,982 rows, $3.04bn); or
-          `rolled_up_itemised`, a rolled-up year whose amount equals to the cent the unflagged
-          dated payments of its vendor, contract and year (1); or `other_name_series`, every row,
-          two or more, of one vendor name on a contract the same as a row under another name but
-          for the name: the City serves the contract's payments twice, and the name kept is one
-          with rows of its own. A lone pair the same but for the vendor name, neither with a
-          department, is not flagged: nothing beside the name pairs them, and a wrong flag would
-          drop a real payment from every total.
+          Why a row is a repeat, null on a first row: an `exact` copy, a twin with no department or
+          under another vendor name, or a roll-up of itemised payments.
         data_tests:
           - accepted_values:
               arguments:
