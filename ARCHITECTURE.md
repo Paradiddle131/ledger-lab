@@ -17,7 +17,7 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
 4. **Govern.** `semantics/` defines finance metrics (MetricFlow), glossary and verified queries. `access/` compiles who may read what.
 5. **Answer.** `agent/` takes a persona's question, runs governed metric queries as that persona, and cites every figure it answers with.
 
-Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`); the GCP catalog's lineage and quality scans cost money.
+Loads and `dbt-ol` builds send OpenLineage events where `OPENLINEAGE_*` points (`ingest/lineage.py`).
 
 ## Sources
 
@@ -41,7 +41,7 @@ Vehicle safety, outside the entities: complaints and recalls from the US road sa
 | `semantics/` | metrics (MetricFlow, Ossie), glossary, verified queries (OKF), version gate, actions (Ossie draft) | over the dbt build; the catalog |
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
-| `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation names no approver) | session and audit log; PostgreSQL and the ERP (Odoo) in the stack; a free model drafts accruals |
+| `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation names no approver); the repair desk | session and audit log; PostgreSQL and the ERP (Odoo) in the stack; a free model drafts accruals, Claude repair plans |
 | `operations/` | release manifest and eval gate, drills, backup and restore, evidence pack, drift rows, stack digest | data and a check; the stack |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
 | `platform/` | GCP definitions (OpenTofu), container stack with its Airflow DAGs (`platform/dags/`), cost and project checks | GCP free tier; Docker |
@@ -49,31 +49,33 @@ Vehicle safety, outside the entities: complaints and recalls from the US road sa
 
 ## Two engines, one model
 
-Every model runs on DuckDB in-process, so the platform builds with nothing to start.
+Every model runs on DuckDB in-process.
 The same dbt project targets BigQuery in the lab's own environment (`models/profiles.yml`).
-`make warehouse-parity` compares the two builds and fails on a product dataset table its catalogue omits.
+`make warehouse-parity` compares the two builds.
 
 ## Access
 
 Personas (`access/personas.yaml`) are the people and agents who use the data, from entity accountants to an auditor.
 Grants give each persona products, entities and purposes; policy tags guard personal columns, which masked readers read from a masked copy; aggregate grants allow groups above a minimum size, one headcount per pay-period series.
-On DuckDB, `access/compile.py` builds a database file per persona holding only what it may read; tests act as each persona against it.
+On DuckDB, `access/compile.py` builds a database file per persona holding only what it may read.
 On BigQuery the same catalogues generate service accounts, row access policies, policy tags and views, declared in `platform/gcp/`.
 `access/visibility.yaml` states what each persona must and must not see; tests check both engines against it.
 
 ## The agent
 
-`agent/ask.py` is the one entry point. For each turn it:
+`agent/ask.py` is its entry point. Each turn it:
 
-- loads the persona and its session (PostgreSQL, 30-day retention);
+- loads the persona and its session (PostgreSQL, 30 days);
 - asks the model for a plan, then runs each metric query only if the Cedar tool policy (`agent/policy/`) allows it, as the persona;
-- renders figures from query results, so the model's text holds no digits;
-- withholds an answer holding a link, an address or words only untrusted input brought, after one retry;
+- renders figures from query results, so model text holds no digits;
+- withholds an answer holding a link, address or words only untrusted input brought, after one retry;
 - writes a hash-chained audit record first.
 
 The model is scripted for tests, a chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses others.
-A native mode asks BigQuery's data agent as the persona.
+Native mode asks BigQuery's data agent.
 Evals in `agent/evals/` are one Inspect AI task (`agent/evals/task.py`) of golden, held-out (own query hidden) and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`); runs are kept, anchored where the agent only creates (`agent/anchor.py`), and copied to `audit_log` (`agent/audit_load.py`).
+
+The repair desk (`workflow/desk.py`, on ADK) takes a request about the company's cars: it reads as the asking persona with its own read-only queries, asks back when unclear, and hands in one plan to sign. `workflow/desk_jobs.py` scores it.
 
 ## Rules that shape the design
 
@@ -87,4 +89,4 @@ Evals in `agent/evals/` are one Inspect AI task (`agent/evals/task.py`) of golde
 
 `make check` runs lint, types, tests and repository checks offline; CI (`.github/`) runs it per PR, and signs releases.
 GCP tests run only through their `make` targets in the lab's own environment.
-`REVIEW.md` lists the sensitive areas, which keep every test.
+`REVIEW.md` lists the sensitive areas.

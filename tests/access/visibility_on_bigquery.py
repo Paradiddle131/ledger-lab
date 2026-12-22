@@ -352,7 +352,6 @@ class BigQueryEngine:
                             if v.name == table
                             for p in self._purpose_personas(v)
                         }
-                        # The widest view stands in: it holds every column another purpose lists.
                         widest = max(sorted(readers), key=lambda p: len(readers[p].columns))
                         reader = reference if reference in readers else widest
                         place = Place(self._session(reader), readers[reader].dataset, table)

@@ -22,6 +22,7 @@ from pydantic import PrivateAttr
 from access.compile import connect
 from agent.ask import Audit, NoPersonaError
 from agent.audit import FileLog, verify_chain
+from agent.hosted import ModelUnavailable
 from agent.limits import load_limits
 from agent.model import ModelNotConfigured, VerifiedQuery
 from agent.sessions import ForeignSession
@@ -378,3 +379,32 @@ def test_the_stacks_database_keeps_a_stopped_request(
         made = make(plan(), database=desk.DATABASE)
         assert made.ask(MANAGER, "The 2024 one.", stopped.session).proposal is not None
         assert purged(made) == [False, True]
+
+
+def test_words_outside_any_tool_reach_the_person_as_a_question(make: Callable[..., Desk]) -> None:
+    asked = make("The recall is open.").ask(MANAGER, WORDS)
+    assert (asked.outcome, asked.text) == ("asked", "The recall is open.")
+    resumed = make(plan())
+    made = resumed.ask(MANAGER, "Then book it.", asked.session).proposal
+    assert made is not None and made["asked"] == [
+        {"question": "The recall is open.", "reply": "Then book it."}
+    ]
+    assert isinstance(resumed.model, Script)
+    first = resumed.model._shown[0].contents[0].parts
+    assert first and first[0].text == WORDS
+
+
+def test_a_model_that_says_nothing_fails_the_turn(make: Callable[..., Desk], audit: Audit) -> None:
+    with pytest.raises(ModelUnavailable):
+        make("").ask(MANAGER, WORDS)
+    assert records(audit)[-1]["outcome"] == "failed"
+
+
+def test_a_stray_last_quote_is_dropped_and_a_plan_without_its_actions_goes_back(
+    make: Callable[..., Desk],
+) -> None:
+    lost: Step = ("finish_task", {"answer": "Done.</answer><parameter name=actions>[]"})
+    made = make(sql('select count(*) as n from vehicle_recalls"'), lost, plan())
+    assert made.ask(MANAGER, WORDS).outcome == "answered"
+    first, second = answers(made)
+    assert "(1 rows)" in first and "actions as its own list" in second
