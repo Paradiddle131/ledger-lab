@@ -50,7 +50,24 @@ def test_a_recall_counts_only_earlier_complaints_on_its_make_model_year_and_part
     # Left out: one received later or that day, on the plus version, on another year.
     assert query(
         build, "select recall_id, complaints_before from vehicle_recalls order by recall_id"
-    ) == [("19V904000", None), ("25V900000", 5), ("25V901000", 1), ("25V902000", 0)]
+    ) == [
+        ("19V904000", None),
+        ("25V900000", 5),
+        ("25V901000", 1),
+        ("25V902000", 0),
+        ("25V905000", 0),
+    ]
+
+
+def test_the_reported_harm_and_the_notices_orders_keep_their_meaning(build: Build) -> None:
+    assert query(
+        build,
+        "select complaint_id, crash, fire, injuries, deaths from vehicle_complaints"
+        " where crash or fire order by 1",
+    ) == [("90000002", True, False, 1, 0), ("90000010", False, True, 0, 1)]
+    assert query(build, "select recall_id from vehicle_recalls where do_not_drive") == [
+        ("25V900000",)
+    ]
 
 
 SPELLED_ALIKE = """

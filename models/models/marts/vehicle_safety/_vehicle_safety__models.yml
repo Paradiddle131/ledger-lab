@@ -42,8 +42,8 @@ models:
       - name: narrative
         data_type: string
         description: >
-          The driver's own words. `[XXX]` is NHTSA's redaction, `[removed]` the landing's; a name
-          can still slip through.
+          The driver's own words. `[XXX]` is NHTSA's redaction, `[removed]` the landing's; personal
+          details can still slip through. Filter on `received_on`: all of it passes the byte cap.
         data_tests: [not_null]
 
   - name: complaint_parts
@@ -106,11 +106,13 @@ models:
 
   - name: recalled_vehicles
     description: One row per recall, make, model, model year and part group it covers.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: >
+              recall_id || '|' || make || '|' || model || '|' || part_group || '|'
+              || cast(coalesce(model_year, 0) as string)
     columns:
-      - name: recalled_vehicle_key
-        data_type: string
-        description: The row's key.
-        data_tests: [unique, not_null]
       - name: recall_id
         data_type: string
         description: The recall, in `vehicle_recalls`.

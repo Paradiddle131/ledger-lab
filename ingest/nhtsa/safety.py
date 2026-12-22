@@ -1,7 +1,7 @@
 """NHTSA's vehicle complaints and safety recalls, as they land.
 
-The publisher's `CMPL.txt` and `RCL.txt` give the layouts. A complaint's text lands cleaned; its
-city, vehicle number and dealer never do.
+The publisher's `CMPL.txt` and `RCL.txt` give the layouts. A complaint's text lands cleaned,
+without its city, vehicle number or dealer.
 """
 
 import csv
@@ -15,7 +15,6 @@ from ingest.scrub import parquet_from_csv
 # Landed column -> its place in the served row.
 COMPLAINT_FIELDS = 51
 COMPLAINTS = {
-    "cmplid": 0,
     "odino": 1,
     "maketxt": 3,
     "modeltxt": 4,
@@ -32,7 +31,6 @@ COMPLAINTS = {
 }
 RECALL_FIELDS = 29
 RECALLS = {
-    "record_id": 0,
     "campno": 1,
     "maketxt": 2,
     "modeltxt": 3,

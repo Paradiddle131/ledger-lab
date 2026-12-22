@@ -1,8 +1,5 @@
 -- One row per recall, vehicle (make, model, model year) and part group it covers.
 select distinct
-    {{ dbt.concat(['served.recall_id', "'|'", 'served.make_key', "'|'", 'served.model_key', "'|'",
-        "coalesce(cast(served.model_year as " ~ dbt.type_string() ~ "), '')", "'|'",
-        'served.part_group']) }} as recalled_vehicle_key,
     served.recall_id,
     names.make,
     names.model,

@@ -10,8 +10,7 @@
     "names": []
   },
   "expectations": [
-    {"type": "expect_table_columns_to_match_ordered_list", "kwargs": {"column_list": ["record_id", "campno", "maketxt", "modeltxt", "yeartxt", "compname", "mfgname", "rcltypecd", "potaff", "rcdate", "desc_defect", "conequence_defect", "corrective_action", "do_not_drive", "received_on", "model_year", "units", "vehicle_recall", "is_model_year_missing"]}, "notes": "Schema: every landed column in order, then the query's own; a landed column more or less breaks it."},
-    {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "record_id", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
+    {"type": "expect_table_columns_to_match_ordered_list", "kwargs": {"column_list": ["campno", "maketxt", "modeltxt", "yeartxt", "compname", "mfgname", "rcltypecd", "potaff", "rcdate", "desc_defect", "conequence_defect", "corrective_action", "do_not_drive", "received_on", "model_year", "units", "vehicle_recall", "is_model_year_missing"]}, "notes": "Schema: every landed column in order, then the query's own; a landed column more or less breaks it."},
     {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "campno", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
     {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "maketxt", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
     {"type": "expect_column_values_to_be_of_type", "kwargs": {"column": "modeltxt", "type_": "str"}, "notes": "Schema: the landing keeps the publisher's text."},
