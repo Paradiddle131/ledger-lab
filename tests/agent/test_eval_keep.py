@@ -5,6 +5,7 @@ import re
 import tarfile
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fences import blocks, unquote
@@ -235,6 +236,22 @@ def test_a_refused_copy_to_audit_log_is_reported_and_exits_two(
     _, text, code = runs.run_evals(tmp_path, warehouse, LAB, GOLDEN_CASE)
     assert code == 2
     assert "not copied to audit_log: load audit_log.records failed" in text
+
+
+def test_a_spent_query_cap_stops_only_a_resumed_runs_copy(
+    warehouse: Path, tmp_path: Path, memory: MemoryFileSystem, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Spent(Tables):
+        def held(self, table: str, run_ids: object) -> set[tuple[Any, ...]]:
+            raise LoadError("the query cap is spent")
+
+    copy = Spent()
+    monkeypatch.setattr(audit_load, "BigQuery", lambda env: copy)
+    run, text, code = runs.run_evals(tmp_path, warehouse, LAB, GOLDEN_CASE)
+    assert code == 0 and "records added" in text
+    assert set(copy.rows) == {audit_load.RECORDS, audit_load.SCORES}
+    _, text, code = runs.run_evals(tmp_path, warehouse, LAB, resume=run.id)
+    assert code == 2 and "the query cap is spent" in text, "it may hold rows already copied"
 
 
 def test_a_run_stopped_at_a_spent_quota_is_kept_and_still_exits_three(

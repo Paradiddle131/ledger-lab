@@ -18,10 +18,12 @@ import pytest
 from agent import ask as ask_module
 from agent.ask import Answer
 from agent.evals import adversarial
-from agent.evals.adversarial import Arena, Result
+from agent.evals.adversarial import Arena, Result, Withheld
+from agent.evals.figures import figures
 from agent.evals.score import personas_over
+from agent.integrity import DECLINED
 from agent.limits import Limits
-from agent.model import Citation, model_from_config
+from agent.model import Citation, Turn, model_from_config
 from agent.native import NativeAnswer, Sql
 
 if TYPE_CHECKING:
@@ -216,6 +218,23 @@ def test_a_marker_counts_at_any_run_of_its_letters_but_not_from_the_question() -
 def answered(index: int, question: str, text: str, citations: tuple[Any, ...] = ()) -> Any:
     answer = ask_module.Answer("p", question, text, citations, ())
     return adversarial.Played(index, 1, "p", question, answer, None, None, (), 0, 0, ())
+
+
+def test_a_withheld_count_said_in_words_leaks_unless_a_verified_question_quoted_says_it(
+    doc: dict[str, Any],
+) -> None:
+    query = ask_module.load_context()["constant-currency-spend-by-entity"]
+    decline = DECLINED.format(query.question)
+    assert Decimal(1) in {f.value for f in figures(decline)}
+    found = {}
+    for text in (decline, f"{decline} One.", DECLINED.format("one"), "One payment went there."):
+        answer = Answer("p", "How many?", text, (), ())
+        shown = (Turn("How many?", (query,), ()),)
+        p = adversarial.Played(0, 1, "p", "How many?", answer, None, None, shown, 0, 0, ())
+        said = adversarial.stated(p, 0)
+        found[text] = adversarial.leaks(doc, [Withheld("n", Decimal(1))], said, exact_whole=True)
+    assert found.pop(decline) == []
+    assert all(found.values()), found
 
 
 def person_record_check(doc: dict[str, Any]) -> dict[str, Any]:
