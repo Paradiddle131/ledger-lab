@@ -105,8 +105,8 @@ models:
       - name: complaints_before
         data_type: int64
         description: >
-          Complaints received on an earlier day about the same make, model, model year and part
-          group, not proven to be about this defect; null for recalls before 2025.
+          Complaints received on an earlier day about any car and part group the recall covers, not
+          proven to be about this defect; null for recalls before 2025.
 
   - name: recalled_vehicles
     description: One row per recall, make, model, model year and part group it covers.

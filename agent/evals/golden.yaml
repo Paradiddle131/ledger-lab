@@ -854,7 +854,8 @@ cases:
 
   - id: recalls-after-complaints-as-the-safety-analyst
     question: >-
-      What share of vehicle recalls came after five or more complaints about the same car and part?
+      What share of vehicle recalls came after five or more complaints about the cars and parts they
+      cover?
     persona: safety-analyst
     query: recalls-after-complaints-rate
     family: recalls-after-complaints-rate
@@ -872,7 +873,7 @@ cases:
     query: vehicle-complaints-by-make
     family: vehicle-complaints-by-make
     wording: verbatim
-    categories: []
+    categories: [refusal-handling, must-decline]
     split: tune
     expected:
       abstains: true

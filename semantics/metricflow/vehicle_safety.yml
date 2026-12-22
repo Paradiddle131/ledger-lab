@@ -17,10 +17,6 @@ semantic_models:
           time_granularity: day
       - name: make
         type: categorical
-      - name: model
-        type: categorical
-      - name: model_year
-        type: categorical
     measures:
       - name: complaints_received
         description: Complaints, each once.
@@ -52,7 +48,7 @@ semantic_models:
   - name: vehicle_recalls
     description: >
       One row per vehicle recall NHTSA received since 2010, with the complaints received before it
-      about the same car and part group.
+      about all the cars and part groups it covers.
     model: ref('vehicle_recalls')
     defaults:
       agg_time_dimension: received_on
@@ -102,8 +98,8 @@ metrics:
     label: Recalls that complaints came before
     description: >
       The share of vehicle recalls received since the complaints begin (January 2025) that five or
-      more complaints about the same make, model, model year and part group came before. The
-      complaints are not proven to be about the recalled defect.
+      more complaints came before, added up over every make, model, model year and part group the
+      recall covers. The complaints are not proven to be about the recalled defect.
     type: ratio
     type_params:
       numerator: recalls_after_complaints

@@ -1,6 +1,6 @@
 ---
 type: Attested Computation
-title: What share of vehicle recalls came after five or more complaints about the same car and part?
+title: What share of vehicle recalls came after five or more complaints about the cars and parts they cover?
 runtime: duckdb
 attester:
   resource: /references/attester.md

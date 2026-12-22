@@ -585,7 +585,7 @@
       "version": 1
     },
     "recalls_after_complaints_rate": {
-      "description": "The share of vehicle recalls received since the complaints begin (January 2025) that five or more complaints about the same make, model, model year and part group came before. The complaints are not proven to be about the recalled defect.",
+      "description": "The share of vehicle recalls received since the complaints begin (January 2025) that five or more complaints came before, added up over every make, model, model year and part group the recall covers. The complaints are not proven to be about the recalled defect.",
       "label": "Recalls that complaints came before",
       "owner": "safety-analyst",
       "role": "headline",
@@ -603,7 +603,7 @@
       "verified_queries": [
         {
           "id": "recalls-after-complaints-rate",
-          "question": "What share of vehicle recalls came after five or more complaints about the same car and part?",
+          "question": "What share of vehicle recalls came after five or more complaints about the cars and parts they cover?",
           "sql": "select\n  cast(sum(case when complaints_before >= 5 then 1 else 0 end) as double)\n    / cast(nullif(sum(case when complaints_before is not null then 1 else 0 end), 0) as double)\n    as recalls_after_complaints_rate\nfrom vehicle_recalls\n"
         }
       ],
@@ -812,5 +812,5 @@
       "version": 1
     }
   },
-  "semantic_model_version": "sha256:26ca5d0b5e01d00700e706c8e67f46754049f02de83242cc77970d34afc3ef61"
+  "semantic_model_version": "sha256:d726c381578fbe39f5adea774e4dd739d6881de6f2392e2a6cf0fa4580f1508f"
 }

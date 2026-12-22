@@ -411,16 +411,6 @@ datasets:
       sql: make
     dimension:
       is_time: false
-  - name: model
-    expression:
-      sql: model
-    dimension:
-      is_time: false
-  - name: model_year
-    expression:
-      sql: model_year
-    dimension:
-      is_time: false
   - name: complaints_received
     expression:
       sql: CASE WHEN complaint_id IS NOT NULL THEN 1 ELSE 0 END
@@ -435,7 +425,7 @@ datasets:
   primary_key:
   - recall
   description: 'One row per vehicle recall NHTSA received since 2010, with the complaints
-    received before it about the same car and part group.
+    received before it about all the cars and part groups it covers.
 
     '
   fields:
@@ -696,9 +686,9 @@ metrics:
       / NULLIF(SUM(case when vehicle_recalls.complaints_before is not null then 1
       else 0 end), 0)
   description: 'The share of vehicle recalls received since the complaints begin (January
-    2025) that five or more complaints about the same make, model, model year and
-    part group came before. The complaints are not proven to be about the recalled
-    defect.
+    2025) that five or more complaints came before, added up over every make, model,
+    model year and part group the recall covers. The complaints are not proven to
+    be about the recalled defect.
 
     '
   nonportable_extensions:
