@@ -33,3 +33,11 @@ finance_metrics:
     name: Pay against appropriation
     term: appropriation
     metrics: [pay_against_appropriation]
+  - id: vehicle-complaints
+    name: Vehicle complaints
+    term: vehicle-complaint
+    metrics: [vehicle_complaints, vehicle_complaints_by_part]
+  - id: recalls-after-complaints
+    name: Recalls that complaints came before
+    term: safety-recall
+    metrics: [recalls_after_complaints_rate]
