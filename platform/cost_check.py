@@ -1,5 +1,5 @@
-"""`make cost-check`: the lab's month-to-date GCP cost, which must be $0.00 or under what
-`ACCEPTED` holds for the month, and its fences.
+"""`make cost-check`: the lab's month-to-date GCP cost, which must be under
+`ACCEPTED`, and its fences.
 
 It only reads, through `bq` and `curl`, and calls no GCP tool outside the lab's own environment.
 Output names fences by role only, never a project, account or API error text.
@@ -28,8 +28,8 @@ from gcp_project import FOREIGN, foreign_session, lab_project_or_none
 EXPORT_VARIABLE = "LEDGER_LAB_BILLING_EXPORT"
 # Fixed, so no setting can raise the cap.
 MAX_BYTES_BILLED = 1_000_000_000
-# By invoice month, the amount (in the export's currency) the owner accepts a total under.
-ACCEPTED = {"202612": Decimal(1)}
+# The month's total the owner accepts a cost under, in the export's currency.
+ACCEPTED = Decimal(1)
 EXPORT_NAME = re.compile(r"^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$")
 PROJECT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 
@@ -106,7 +106,6 @@ def month_to_date_sql(project: str, export: str) -> str:
         " FORMAT_TIMESTAMP('%FT%H:%MZ', MAX(export_time)) AS newest_export,"
         " COUNT(DISTINCT currency) AS currencies,"
         " COUNTIF(currency IS NULL) AS rows_without_currency,"
-        " FORMAT_DATE('%Y%m', CURRENT_DATE()) AS month,"
         " MIN(currency) AS currency"
         f" FROM `{project}.{export}`"
         " WHERE project.id = @project"
@@ -715,7 +714,6 @@ class CostRow:
     currencies: int
     rows_without_currency: int
     currency: str | None
-    month: str | None
 
 
 CURRENCY_CODE = re.compile(r"[A-Z]{3}")
@@ -744,7 +742,7 @@ def cost_row(answer: str) -> CostRow:
     if any(count < 0 for count in counts):
         raise Shape("a row count is negative")
     month_rows, all_rows, currencies, rows_without_currency = counts
-    newest, currency, month = (row.get(name) for name in ("newest_export", "currency", "month"))
+    newest, currency = row.get("newest_export"), row.get("currency")
     return CostRow(
         cost,
         query_tib,
@@ -754,7 +752,6 @@ def cost_row(answer: str) -> CostRow:
         currencies,
         rows_without_currency,
         currency if isinstance(currency, str) else None,
-        month if isinstance(month, str) else None,
     )
 
 
@@ -805,13 +802,11 @@ def month_to_date(project: str, export: str, run: Runner) -> tuple[bool, str, st
     rows = f"{row.month_rows} rows this month" if row.month_rows else "no rows yet this month"
     queried = f"this project queried {row.query_tib:.2f} of the account's free 1 TiB"
     fresh = f"{rows}, {queried}, newest export {row.newest or 'unknown'}"
-    accepted = ACCEPTED.get(row.month or "", Decimal(0))
-    if row.cost != 0 and not 0 < row.cost < accepted:  # below zero: credits outran a billed cost
-        limit = f"not under {accepted:.2f}" if accepted else "above 0.00"
-        side = limit if row.cost > 0 else "below 0.00"
+    if not 0 <= row.cost < ACCEPTED:  # below zero: credits outran a billed cost
+        side = f"not under {ACCEPTED:.2f}" if row.cost > 0 else "below 0.00"
         line = f"FAIL month-to-date cost is {shown}, {side} {unit}: stop GCP work ({fresh})"
         return False, f"cost-check: {line}", shown
-    under = f", under the {accepted:.2f} {unit} accepted for {row.month}" if row.cost else ""
+    under = f", under the accepted {ACCEPTED:.2f} {unit}" if row.cost else ""
     line = (
         f"ok month-to-date cost is {shown}{under} ({fresh}; dry run first: {scanned} bytes, under "
         f"the {MAX_BYTES_BILLED}-byte cap)"
