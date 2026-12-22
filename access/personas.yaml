@@ -41,6 +41,10 @@ data_products:
       Complaints drivers sent the US road safety agency and the recalls it received, public
       records about vehicles that belong to none of the entities.
     tables: [vehicle_complaints, complaint_parts, vehicle_recalls, recalled_vehicles]
+  - id: fleet
+    scope: group
+    holds: >-
+      An invented car fleet in the ERP, with its drivers, service records, parts and part orders.
   - id: audit-log
     scope: group
     holds: One record per agent answer, proposal, approval and posting.
@@ -75,6 +79,14 @@ personas:
     name: Vehicle safety analyst
     kind: human
     duties: Reads drivers' complaints against recalls to find defects early.
+  - id: fleet-manager
+    name: Fleet manager
+    kind: human
+    duties: Asks the repair desk to sort out the fleet's cars; changes nothing in the ERP.
+  - id: fleet-approver
+    name: Fleet approver
+    kind: human
+    duties: Signs the repair desk's plans, never ones they asked for, and carries them out in the ERP.
   - id: approver
     name: Approver
     kind: human
@@ -110,6 +122,8 @@ grants:
   - {persona: payables-clerk, entity: chicago, product: payments, access: read}
   - {persona: payroll-officer, entity: chicago, product: payroll, access: read}
   - {persona: safety-analyst, product: vehicle-safety, access: read}
+  - {persona: fleet-manager, product: fleet, access: read}
+  - {persona: fleet-approver, product: fleet, access: post}
   - {persona: approver, entity: chicago, product: payments, access: read}
   - {persona: approver, entity: chicago, product: ledger, access: post}
   - {persona: approver, product: group-totals, access: aggregate}

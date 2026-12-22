@@ -1,4 +1,4 @@
-"""The ERP users of the personas that hold a ledger grant, with the ERP rights their grants map to.
+"""The ERP users of the personas that hold a ledger or fleet grant, with their ERP rights.
 
 `create` makes them (`python -m workflow.erp.odoo` runs it), refusing a persona whose grants
 conflict; `held` reads the rights as grants for the conflict check. `draft` is the
@@ -11,9 +11,11 @@ from collections.abc import Mapping
 from typing import Any
 
 from access.review import Grant, conflicts, load_catalogues
+from workflow.erp import odoo
 from workflow.erp.odoo import Odoo
 
 ENTITY = "chicago"
+DATABASES = {"ledger": odoo.DATABASE, "fleet": odoo.FLEET}
 MODULE = "ledger_lab"
 READ = "account.group_account_readonly"
 # Odoo's own rights let whoever edits an entry also post it, and whoever posts also pay vendors.
@@ -79,7 +81,8 @@ def password(login: str) -> str:
 
 
 def as_persona(persona: str) -> Odoo:
-    return Odoo(persona, password(persona))
+    [database] = {name for p, name in DATABASES.items() if persona in grants(p)} or {odoo.DATABASE}
+    return Odoo(persona, password(persona), database)
 
 
 def ref(erp: Odoo, xmlid: str) -> int:
@@ -122,11 +125,11 @@ def revoke(admin: Odoo, login: str, since: str) -> dict[int, str]:
     return {m["id"]: "removed" if m["id"] in drafts else m["state"] for m in moves}
 
 
-def ledger_grants() -> dict[str, tuple[Grant, ...]]:
+def grants(product: str) -> dict[str, tuple[Grant, ...]]:
     found: dict[str, list[Grant]] = {}
     for g in load_catalogues()["access"]["grants"]:
-        if g["product"] == "ledger" and g.get("entity") == ENTITY:
-            found.setdefault(g["persona"], []).append(Grant("ledger", ENTITY, g["access"]))
+        if g["product"] == product and g.get("entity") in (None, ENTITY):
+            found.setdefault(g["persona"], []).append(Grant(product, g.get("entity"), g["access"]))
     return {persona: tuple(held) for persona, held in found.items()}
 
 
@@ -160,15 +163,14 @@ def rights(erp: Odoo) -> dict[str, int]:
     return mapped
 
 
-def create(erp: Odoo) -> None:
-    mapped = rights(erp)
-    for persona, grants in ledger_grants().items():
-        if clash := conflicting(grants):
+def create(erp: Odoo, product: str, mapped: Mapping[str, int]) -> None:
+    for persona, held in grants(product).items():
+        if clash := conflicting(held):
             raise PermissionError(f"{persona} would hold conflicting duties: {clash}")
         user = {
             "name": persona,
             "password": password(persona),
-            "groups_id": [(6, 0, [mapped[g.access] for g in grants])],
+            "groups_id": [(6, 0, [mapped[g.access] for g in held])],
         }
         if found := erp.execute("res.users", "search", [("login", "=", persona)]):
             erp.execute("res.users", "write", found, user)

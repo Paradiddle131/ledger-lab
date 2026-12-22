@@ -72,6 +72,8 @@ owners:
   payables-clerk: group-controller
   payroll-officer: group-controller
   safety-analyst: group-controller
+  fleet-manager: group-controller
+  fleet-approver: group-controller
   approver: group-controller
   auditor: group-controller
   metric-owner: group-controller
