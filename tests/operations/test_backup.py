@@ -19,7 +19,7 @@ from operations import backup
 from tests.stack import compose, stack_database
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, RUN_KEY, Ledger, evidence
 from workflow.engine import Workflow
-from workflow.erp import odoo
+from workflow.erp import fleet, identities, odoo
 
 PERSONA = "accountant-chicago"
 
@@ -52,7 +52,8 @@ def test_a_wiped_audit_log_sessions_database_and_erp_come_back_from_their_backup
     for path in log.kept.iterdir():
         path.unlink()
     backup.in_db(f'dropdb --force --username="$POSTGRES_USER" {backup.SESSIONS}')
-    odoo.rpc("db", "drop", os.environ["LEDGER_LAB_ERP_MASTER_PASSWORD"], odoo.DATABASE)
+    for database in backup.ERP:
+        odoo.rpc("db", "drop", os.environ["LEDGER_LAB_ERP_MASTER_PASSWORD"], database)
     backup.restore(tmp_path / "backup", log)
 
     assert log.records() == records
@@ -63,6 +64,7 @@ def test_a_wiped_audit_log_sessions_database_and_erp_come_back_from_their_backup
     store.connection.close()
     found = odoo.admin().execute("res.partner", "search", [("name", "=", vendor)])
     assert len(found) == 1
+    assert len(fleet.cars(identities.as_persona("fleet-manager"))) == 10
     with psycopg.connect(dbname="postgres", options="") as admin:
         (allowed,) = admin.execute(
             "select has_database_privilege('public', %s, 'connect')", [backup.SESSIONS]

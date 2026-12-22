@@ -22,17 +22,27 @@ READABLE = (
     "fleet.vehicle.model.brand",
     SERVICES,
     "fleet.service.type",
+    "product.product",
+    "product.template",
+    "product.supplierinfo",
+    "stock.quant",
+    "stock.location",
 )
 RECALL, WORKSHOP = "service_recall", "service_workshop"
 # A field of our own on the ERP's parts; Odoo wants the prefix.
 HOURS = "x_labour_hours"
-# A step's key names its record, so a repeated run returns the record it already made.
+# What every action runs first. A step's key names the record it made, so a repeated run returns
+# that one. The write makes an overlapping run fail to serialize, and Odoo then runs it again.
+STEP_CODE = """\
+step = env.context.get('step') or {{}}
+if sorted(step) != {fields} or not step.get('key'):
+    raise UserError('A step holds a key and its fields only.')
+group = env.ref('ledger_lab.carry_out_repairs').id
+env.cr.execute('UPDATE res_groups SET write_date = write_date WHERE id = %s', [group])
+"""
 BOOK_CODE = """\
-step = env.context.get('step') or {}
-if set(step) != {'key', 'vehicle', 'date', 'recall', 'work'}:
-    raise UserError('A booking holds a key, a vehicle, a date, a recall and the work only.')
 bookings = env['fleet.vehicle.log.services'].sudo()
-booking = bookings.search([('notes', '=', step['key'])], limit=1)
+booking = bookings.search([('notes', '=', step['key']), ('create_uid', '=', env.uid)], limit=1)
 if not booking:
     vehicle = env['fleet.vehicle'].sudo().browse(step['vehicle']).exists()
     if not vehicle:
@@ -47,11 +57,8 @@ if booking.state == 'cancelled':
 action = {'type': 'ir.actions.act_window_close', 'res_id': booking.id}
 """
 ORDER_CODE = """\
-step = env.context.get('step') or {}
-if set(step) != {'key', 'part', 'quantity'}:
-    raise UserError('An order holds a key, a part and a quantity only.')
 orders = env['purchase.order'].sudo()
-order = orders.search([('origin', '=', step['key'])], limit=1)
+order = orders.search([('origin', '=', step['key']), ('create_uid', '=', env.uid)], limit=1)
 if not order:
     part = env['product.product'].sudo().browse(step['part']).exists()
     seller = part.seller_ids[:1]
@@ -61,17 +68,14 @@ if not order:
     order = orders.create({
         'partner_id': seller.partner_id.id, 'origin': step['key'], 'order_line': [(0, 0, line)],
     })
+    order.button_confirm()
 if order.state == 'cancel':
     raise UserError('This step was undone.')
-if order.state == 'draft':
-    order.button_confirm()
 action = {'type': 'ir.actions.act_window_close', 'res_id': order.id}
 """
 TELL_CODE = """\
-step = env.context.get('step') or {}
-if set(step) != {'key', 'vehicle', 'text'}:
-    raise UserError('A message holds a key, a vehicle and its text only.')
-told = env['mail.message'].sudo().search([('subject', '=', step['key'])], limit=1)
+messages = env['mail.message'].sudo()
+told = messages.search([('subject', '=', step['key']), ('create_uid', '=', env.uid)], limit=1)
 if not told:
     vehicle = env['fleet.vehicle'].sudo().browse(step['vehicle']).exists()
     if not vehicle.driver_id:
@@ -83,19 +87,17 @@ action = {'type': 'ir.actions.act_window_close', 'res_id': told.id}
 """
 # A message cannot be taken back, so a plan sends it last.
 UNDO_CODE = """\
-key = (env.context.get('step') or {}).get('key')
-if not key:
-    raise UserError('An undoing names the key of its step.')
-env['fleet.vehicle.log.services'].sudo().search([('notes', '=', key)]).write(
-    {'state': 'cancelled'}
-)
-env['purchase.order'].sudo().search([('origin', '=', key)]).button_cancel()
+mine = [('create_uid', '=', env.uid)]
+bookings = env['fleet.vehicle.log.services'].sudo().search([('notes', '=', step['key'])] + mine)
+bookings.write({'state': 'cancelled'})
+env['purchase.order'].sudo().search([('origin', '=', step['key'])] + mine).button_cancel()
 """
+# action: (the fields its step holds, its code)
 ACTIONS = {
-    "book_repair": BOOK_CODE,
-    "order_part": ORDER_CODE,
-    "tell_driver": TELL_CODE,
-    "undo_step": UNDO_CODE,
+    "book_repair": (["key", "vehicle", "date", "recall", "work"], BOOK_CODE),
+    "order_part": (["key", "part", "quantity"], ORDER_CODE),
+    "tell_driver": (["key", "vehicle", "text"], TELL_CODE),
+    "undo_step": (["key"], UNDO_CODE),
 }
 
 
@@ -105,7 +107,9 @@ def model(erp: Odoo, name: str) -> int:
 
 def rights(erp: Odoo) -> dict[str, int]:
     """The ERP group each access to the fleet maps to."""
-    read = {"name": "Ledger lab: read the fleet", "implied_ids": [(4, ref(erp, "base.group_user"))]}
+    # A portal user holds next to nothing; Odoo's internal users change stock and message anyone.
+    portal = [(6, 0, [ref(erp, "base.group_portal")])]
+    read = {"name": "Ledger lab: read the fleet", "implied_ids": portal}
     mapped = {"read": ensure(erp, f"{MODULE}.read_fleet", "res.groups", read)}
     for name in READABLE:
         xmlid = f"{MODULE}.read_{name.replace('.', '_')}"
@@ -114,7 +118,8 @@ def rights(erp: Odoo) -> dict[str, int]:
     post = {"name": "Ledger lab: carry out repairs", "implied_ids": [(4, mapped["read"])]}
     mapped["post"] = ensure(erp, f"{MODULE}.carry_out_repairs", "res.groups", post)
     vehicle = model(erp, VEHICLES)
-    for name, code in ACTIONS.items():
+    for name, (fields, code) in ACTIONS.items():
+        code = STEP_CODE.format(fields=sorted(fields)) + code
         values = {"name": name, "model_id": vehicle, "state": "code", "code": code}
         values |= {"groups_id": [(6, 0, [mapped["post"]])]}
         ensure(erp, f"{MODULE}.{name}", "ir.actions.server", values)
@@ -132,7 +137,7 @@ def seed(erp: Odoo) -> None:
     put(WORKSHOP, "fleet.service.type", {"name": "Workshop", "category": "service"})
     for car in fleet["cars"]:
         make, name = car["make"], f"{car['make']} {car['model']}".lower().replace(" ", "_")
-        brand = put(f"make_{make.lower()}", "fleet.vehicle.model.brand", {"name": make})
+        brand = ref(erp, f"fleet.brand_{make.lower()}")
         kind = {"name": car["model"], "brand_id": brand, "vehicle_type": "car"}
         driver = put(f"driver_{car['driver'].lower()}", "res.partner", {"name": car["driver"]})
         values = {
@@ -154,7 +159,7 @@ def seed(erp: Odoo) -> None:
     warehouse = erp.execute("stock.warehouse", "search_read", [], ["lot_stock_id"], limit=1)
     shelf = warehouse[0]["lot_stock_id"][0]
     if not erp.execute("ir.model.fields", "search", [("name", "=", HOURS)]):
-        [products] = erp.execute("ir.model", "search", [("model", "=", "product.template")])
+        products = model(erp, "product.template")
         field = {"name": HOURS, "field_description": "Labour hours", "ttype": "float"}
         erp.execute("ir.model.fields", "create", field | {"model_id": products})
     for part in fleet["parts"]:

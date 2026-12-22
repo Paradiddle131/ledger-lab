@@ -1,7 +1,9 @@
 """The fleet in the stack's ERP (`workflow/erp/fleet.py`): who reads it, and what a signed plan's
 steps do there (`make stack-test`)."""
 
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -13,7 +15,7 @@ from workflow.erp import fleet, identities, odoo
 @pytest.fixture
 def erp(monkeypatch: pytest.MonkeyPatch) -> odoo.Odoo:
     monkeypatch.setenv("LEDGER_LAB_ERP_URL", f"http://{compose('port', 'erp', '8069')}")
-    return odoo.admin()
+    return odoo.admin(odoo.FLEET)
 
 
 @pytest.fixture
@@ -36,9 +38,7 @@ def order(erp: odoo.Odoo, **more: Any) -> dict[str, Any]:
 
 
 @pytest.mark.stack
-def test_the_fleet_manager_reads_cars_repairs_and_stock_and_changes_nothing(
-    erp: odoo.Odoo,
-) -> None:
+def test_the_fleet_manager_reads_cars_repairs_and_stock(erp: odoo.Odoo) -> None:
     manager = identities.as_persona("fleet-manager")
     cars = {c["car"]: c for c in fleet.cars(manager)}
     assert len(cars) == 10
@@ -61,35 +61,84 @@ def test_the_fleet_manager_reads_cars_repairs_and_stock_and_changes_nothing(
         "labour_hours": 1,
     }
     assert len(parts) == 5 and parts["starter motor"]["in_stock"] == 0
-    mirror = identities.action(erp, "part_door_mirror")
-    writes = [
-        ("fleet.vehicle", "write", [car(erp)], {"color": "pink"}),
-        ("fleet.vehicle.log.services", "create", {"vehicle_id": car(erp)}),
-        ("purchase.order", "create", {}),
-        ("product.product", "write", [mirror], {"name": "x"}),
-    ]
-    for model, method, *args in writes:
-        with pytest.raises(RuntimeError, match="not allowed to"):
-            manager.execute(model, method, *args)
-    with pytest.raises(RuntimeError):
-        fleet.run(manager, erp, "book_repair", booking(erp))
-    with pytest.raises(RuntimeError, match="not allowed to"):
-        manager.execute("account.move", "search_read", [], ["name"])
 
 
 @pytest.mark.stack
-def test_the_fleet_approver_changes_the_fleet_only_through_its_actions(
-    erp: odoo.Odoo, approver: odoo.Odoo
-) -> None:
-    for model in ("fleet.vehicle", "fleet.vehicle.log.services", "purchase.order"):
+@pytest.mark.parametrize("login", ["fleet-manager", "fleet-approver"])
+def test_neither_persona_changes_or_messages_anything_directly(erp: odoo.Odoo, login: str) -> None:
+    user = identities.as_persona(login)
+    for model in fleet.READABLE:
+        found = erp.execute(model, "search", [], limit=1)
+        for method, *args in (("create", {}), ("write", found, {}), ("unlink", found)):
+            with pytest.raises(RuntimeError, match="not allowed to"):
+                user.execute(model, method, *args)
+    for model in ("purchase.order", "stock.move.line", "mail.template"):
         with pytest.raises(RuntimeError, match="not allowed to"):
-            approver.execute(model, "create", {})
-    with pytest.raises(RuntimeError, match="a recall and the work only"):
+            user.execute(model, "create", {})
+    driver = identities.action(erp, "driver_mark")
+    words = {"body": "x", "partner_ids": [driver], "email_from": "x@example.com"}
+    for method in ("message_notify", "message_post"):
+        with pytest.raises(RuntimeError):
+            user.execute(fleet.VEHICLES, method, [car(erp)], **words)
+    assert not erp.execute("mail.message", "search", [("body", "=", "<p>x</p>")])
+
+
+@pytest.mark.stack
+def test_the_fleet_manager_runs_no_action(erp: odoo.Odoo) -> None:
+    manager = identities.as_persona("fleet-manager")
+    for name in fleet.ACTIONS:
+        with pytest.raises(RuntimeError, match="enough access rights"):
+            fleet.run(manager, erp, name, booking(erp))
+
+
+@pytest.mark.stack
+@pytest.mark.parametrize(
+    ("login", "other"),
+    [
+        ("proposer", odoo.FLEET),
+        ("approver", odoo.FLEET),
+        ("auditor", odoo.FLEET),
+        ("fleet-manager", odoo.DATABASE),
+        ("fleet-approver", odoo.DATABASE),
+    ],
+)
+def test_no_persona_opens_the_other_products_database(
+    erp: odoo.Odoo, login: str, other: str
+) -> None:
+    with pytest.raises(PermissionError):
+        odoo.Odoo(login, identities.password(login), other)
+
+
+@pytest.mark.stack
+def test_an_action_refuses_a_step_it_does_not_know(erp: odoo.Odoo, approver: odoo.Odoo) -> None:
+    with pytest.raises(RuntimeError, match="a key and its fields only"):
         fleet.run(approver, erp, "book_repair", booking(erp, amount=900))
     with pytest.raises(RuntimeError, match="car of the fleet"):
         fleet.run(approver, erp, "book_repair", booking(erp, vehicle=10**6))
     with pytest.raises(RuntimeError, match="one to ten"):
         fleet.run(approver, erp, "order_part", order(erp, quantity=11))
+    for name, (fields, _) in fleet.ACTIONS.items():
+        with pytest.raises(RuntimeError, match="a key and its fields only"):
+            fleet.run(approver, erp, name, dict.fromkeys(fields, ""))
+
+
+@pytest.mark.stack
+def test_two_runs_of_one_step_at_once_make_one_record(erp: odoo.Odoo, approver: odoo.Odoo) -> None:
+    text = {"key": uuid.uuid4().hex, "vehicle": car(erp), "text": "Tomorrow."}
+    for name, step in (
+        ("book_repair", booking(erp)),
+        ("order_part", order(erp)),
+        ("tell_driver", text),
+    ):
+        start = threading.Barrier(2)
+
+        def once(name: str = name, step: dict[str, Any] = step) -> Any:
+            start.wait()  # noqa: B023 - both threads end within this turn of the loop
+            return fleet.run(approver, erp, name, step)
+
+        with ThreadPoolExecutor(2) as pool:
+            first, second = [pool.submit(once) for _ in range(2)]
+            assert first.result() == second.result(), name
 
 
 @pytest.mark.stack
