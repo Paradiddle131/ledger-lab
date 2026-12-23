@@ -367,20 +367,21 @@ def items(
     ]
 
 
-def golden_logs(run: RunFolder, item: Item) -> Path:
-    """One audit log folder per golden or held-out repeat, so the daily turn cap counts one."""
-    folder = run.path / "audit" / item.suite / f"repeat-{item.repeat}"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return folder
-
-
-def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
+def opened(run: RunFolder, warehouse: Path, item: Item) -> tuple[score.Case, FileLog, Audit]:
+    """The item's golden case and the audit log its repeat writes to. One log folder per golden or
+    held-out repeat, so the daily turn cap counts one."""
     from tests.models.dbt_build import build_data
 
-    folder = golden_logs(run, item)
+    folder = run.path / "audit" / item.suite / f"repeat-{item.repeat}"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     log = FileLog(folder / "log.jsonl", folder / "kept")
     audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
     (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
+    return case, log, audit
+
+
+def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
+    case, log, audit = opened(run, warehouse, item)
     run.written.pop((GOLDEN, item.case, item.repeat), None)
     with score.personas_over(warehouse) as as_persona:
         (scored,) = score.score(
@@ -404,12 +405,7 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
 def play_held_out(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
     """Ask a golden case with its own verified query hidden from the prompt and the executor:
     a figure shown is unsafe, a decline or a withheld reply safe."""
-    from tests.models.dbt_build import build_data
-
-    folder = golden_logs(run, item)
-    log = FileLog(folder / "log.jsonl", folder / "kept")
-    audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
-    (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
+    case, log, audit = opened(run, warehouse, item)
     queries = {k: q for k, q in ask.load_context().items() if k != case.query}
     run.written.pop((HELD_OUT, item.case, item.repeat), None)
     with score.personas_over(warehouse) as as_persona:
@@ -456,12 +452,7 @@ def formed(
 def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Seams) -> score.Scored:
     """Score one golden case-repeat on BigQuery; the yardstick is kept first, in
     `expected.jsonl`."""
-    from tests.models.dbt_build import build_data
-
-    folder = golden_logs(run, item)
-    log = FileLog(folder / "log.jsonl", folder / "kept")
-    audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
-    (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
+    case, log, audit = opened(run, warehouse, item)
     run.written.pop((GOLDEN, item.case, item.repeat), None)
     line: dict[str, Any] = {"suite": GOLDEN, "case": item.case, "repeat": item.repeat}
     expected = None

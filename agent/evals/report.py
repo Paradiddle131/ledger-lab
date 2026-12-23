@@ -140,7 +140,7 @@ INVENTED = "chose-none: called a query the context does not offer"
 
 @dataclass(frozen=True)
 class Turns:
-    """A run's golden audit records by repeat and position (`runs.golden_logs`), and the
+    """A run's golden audit records by repeat and position (`runs.opened`), and the
     query ids each golden case-repeat's model called (`calls.jsonl`; planned ones excluded)."""
 
     records: Mapping[int, Sequence[Mapping[str, Any]]]
