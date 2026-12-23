@@ -6,8 +6,9 @@ sources:
       stand in. On BigQuery each is the `landed` table its load job wrote, in the
       `landed_dataset` var's dataset, underscores for the file name's hyphens.
     schema: "{{ var('landed_dataset', 'landed') }}"
-    meta:
-      external_location: "read_parquet('{{ env_var('LEDGER_LAB_LANDING', 'landing') }}/{name}')"
+    config:
+      meta:
+        external_location: "read_parquet('{{ env_var('LEDGER_LAB_LANDING', 'landing') }}/{name}')"
     tables:
       - name: chicago-contracts
         identifier: chicago_contracts
@@ -20,8 +21,9 @@ sources:
       - name: erp-journal-lines
         identifier: erp_journal_lines
         # Its lines are posted from these sources' rows, linked by `payment_key` in the data.
-        meta:
-          posted_from: [chicago-payments]
+        config:
+          meta:
+            posted_from: [chicago-payments]
       - name: sec-annual-filings
         identifier: sec_annual_filings
       - name: sec-revenue-frames
