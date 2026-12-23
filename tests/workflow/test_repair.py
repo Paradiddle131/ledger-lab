@@ -587,8 +587,9 @@ def test_the_last_part_goes_to_one_of_two_plans(erp: odoo.Odoo, tmp_path: Path) 
 KILLED = """
 import json, sys, time
 from pathlib import Path
-from tests.workflow.test_engine import KEY, RUN_KEY, evidence
-from tests.workflow.test_repair import SIGNERS, repairs
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from tests.workflow.test_engine import RUN_KEY, evidence
+from tests.workflow.test_repair import repairs
 from workflow.approval import sign
 from workflow.engine import Workflow
 from workflow.erp import fleet, odoo
@@ -601,9 +602,11 @@ def stalling(approver, erp, name, step):
     return carry_out(approver, erp, name, step)
 fleet.run = stalling
 folder = evidence(Path(sys.argv[1]))
-with Workflow.connect(repairs(odoo.admin(odoo.FLEET)), SIGNERS, folder, RUN_KEY) as workflow:
+key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(sys.argv[3]))
+signers = {"fleet-approver": key.public_key()}
+with Workflow.connect(repairs(odoo.admin(odoo.FLEET)), signers, folder, RUN_KEY) as workflow:
     run = workflow.propose(json.loads(sys.argv[2]))
-    workflow.decide(run, sign(KEY, "fleet-approver", *workflow.asked(run)))
+    workflow.decide(run, sign(key, "fleet-approver", *workflow.asked(run)))
 """
 
 
@@ -613,9 +616,10 @@ def test_a_run_killed_between_repair_and_order_finishes_without_a_second_repair(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    signer = KEY.private_bytes_raw().hex()  # a new process would make its own
     with stack_database(monkeypatch, "workflow_checkpoints"):
         killed = subprocess.Popen(  # noqa: S603
-            [sys.executable, "-c", KILLED, str(tmp_path), json.dumps(fresh())],
+            [sys.executable, "-c", KILLED, str(tmp_path), json.dumps(fresh()), signer],
             cwd=REPO,
             stdout=subprocess.PIPE,
             text=True,

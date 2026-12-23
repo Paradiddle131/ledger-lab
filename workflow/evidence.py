@@ -40,7 +40,7 @@ class Evidence:
         return {"seq": record["seq"], "digest": record["digest"], "salt": salts["draft"]}
 
     def records(self, proposed: Mapping[str, Any]) -> list[dict[str, Any]]:
-        """The log's records; refused when it is not the log that holds this proposal."""
+        """The log's records, refused when it is not the log that holds this proposal."""
         records = self.log.records()
         if proposed["digest"] not in (r["digest"] for r in records):
             raise Refused("this audit log does not hold the run's proposal")
@@ -77,25 +77,39 @@ class Evidence:
             body |= {"posting": draft, "signature": decision.signature}
         self.log.append(body, {"seen": (proposed["salt"], dict(proposal))})
 
-    def _approval(self, proposed: Mapping[str, Any]) -> dict[str, Any]:
-        (approval,) = (
+    def _approval(
+        self, proposed: Mapping[str, Any], proposal: Mapping[str, Any], draft: str
+    ) -> dict[str, Any]:
+        """The one approval of this proposal, found by its seal: a run's position can be edited."""
+        sealed = seal(proposed["salt"], dict(proposal))
+        approvals = [
             r
             for r in self.records(proposed)
-            if r["kind"] == "approval" and r["proposal"]["seq"] == proposed["seq"]
-        )
-        return approval
+            if r.get("decision") == "approved" and r["seen"] == sealed
+        ]
+        if [r["posting"] for r in approvals] != [draft]:
+            raise Refused("the log does not hold one approval of this proposal, for this entry")
+        return approvals[0]
 
-    def undone(self, proposed: Mapping[str, Any]) -> bool | None:
+    def undone(
+        self, proposed: Mapping[str, Any], proposal: Mapping[str, Any], draft: str
+    ) -> bool | None:
         """Whether the run's recorded posting was undone; None without one."""
-        approval = self._approval(proposed)
+        approval = self._approval(proposed, proposal, draft)
         for r in self.log.records():
             if r["kind"] == "posting" and r["approval"]["seq"] == approval["seq"]:
                 return "undone" in r
         return None
 
-    def posted(self, proposed: Mapping[str, Any], draft: str, undone: bool = False) -> None:
+    def posted(
+        self,
+        proposed: Mapping[str, Any],
+        proposal: Mapping[str, Any],
+        draft: str,
+        undone: bool = False,
+    ) -> None:
         """Records the posting of the run's approval, or that it was undone."""
-        approval = self._approval(proposed)
+        approval = self._approval(proposed, proposal, draft)
         self.log.append(
             {
                 "kind": "posting",
@@ -141,9 +155,13 @@ def rebuild(
     if not 0 <= seq < len(records) or records[seq].get("decision") != "approved":
         raise Refused(f"no approval at position {seq}")
     record = records[seq]
-    salt, proposal = json.loads((log.kept / f"{record['proposal']['seq']}.json").read_bytes())[
-        "draft"
-    ]
+    try:
+        kept = (log.kept / f"{record['proposal']['seq']}.json").read_bytes()
+    except FileNotFoundError:
+        raise Refused(f"the proposal approved at position {seq} is no longer kept") from None
+    salt, proposal = json.loads(kept)["draft"]
+    if seal(salt, proposal) != record["seen"]:
+        raise Refused(f"the kept proposal is not the one approved at position {seq}")
     decision = Decision(record["approver"], True, record["at"], seen(proposal), record["signature"])
     verify(approvers, decision, proposal, salt, bare=True)
     return proposal, decision
