@@ -67,8 +67,7 @@ def covering(as_persona: AsPersona) -> Covers:
 
 
 def sampled(warehouse: Path) -> dict[str, Any]:
-    """What the audit log says of a build of the samples; any other build is refused."""
-    # dbt keeps its results in `target`, where this repo's default warehouse file is too.
+    """What the audit log says of a build of the samples, the only kind read."""
     for folder in (warehouse.parent, warehouse.parent.parent):
         results = folder / "target" / "run_results.json"
         if results.is_file():
