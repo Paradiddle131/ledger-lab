@@ -80,6 +80,15 @@ def test_a_part_lost_from_every_complaint_raises_one_naming_what_moved(
     assert now < 1.5 < before == 2
 
 
+def test_a_column_written_another_way_raises_one_on_that_column(
+    landing: Path, tmp_path: Path
+) -> None:
+    found = alarms(landing, tmp_path, date(2026, 10, 25), "two-digit-year")
+    assert {
+        (field, usual, now) for *_, field, kind, _, usual, now, _ in found if "length" in kind
+    } == {("yeartxt", 4, 2)}
+
+
 @pytest.mark.landed
 def test_the_landed_files_honest_weeks_raise_few_and_their_day_is_the_newest_row(
     tmp_path: Path,

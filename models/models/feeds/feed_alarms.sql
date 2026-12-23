@@ -1,4 +1,4 @@
-{# The lowest whole limit under which fewer than one file-week in four of 2025 raises an alarm. #}
+{# Set on 2025, where 20 of 88 file-weeks raise an alarm. #}
 {% set limit = 9 %}
 with compared as (
     select
