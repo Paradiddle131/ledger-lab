@@ -584,7 +584,9 @@ class Simulated:
             ("payroll", "payroll"): [{"entity_id": "chicago", "payroll_key": "1"}],
             ("payroll", "payroll_masked"): [{"entity_id": "chicago", "payroll_key": "1"}],
             ("payroll", "appropriations"): [{"entity_id": "chicago", "appropriation_key": "1"}],
-            ("payroll", "pay_against_appropriations"): [{"entity_id": "chicago", "pay_line_key": "1"}],
+            ("payroll", "pay_against_appropriations"): [
+                {"entity_id": "chicago", "pay_line_key": "1"}
+            ],
             ("group_totals", "group_totals"): totals,
             ("group_totals", "group_totals_left_out"): totals[:1],
             ("vehicle_safety", "vehicle_complaints"): [{"complaint_id": "1"}],
