@@ -31,7 +31,8 @@ READABLE = (
 RECALL, WORKSHOP = "service_recall", "service_workshop"
 # Fields of our own, on a part and on a booking; Odoo wants the prefix.
 HOURS, TAKES, PART = "x_labour_hours", "x_takes_part", "x_part"
-# A line for each step that moved or cancelled the booking: the step's key and the day before.
+# A line for each step that moved or cancelled the booking: its key, the day before and, once put
+# back, `undone`. No line is dropped, so a stopped plan sees that another one was here.
 CHANGES = "x_changes"
 OPEN = ("state", "in", ["new", "running"])
 # The bookings whose part is still on the shelf.
@@ -115,6 +116,8 @@ if step['key'] + ' ' not in before:
     change = {'date': step['date']} if step['date'] else {'state': 'cancelled'}
     change['x_changes'] = before + '\\n' + step['key'] + ' ' + str(booking.date or '')
     booking.write(change)
+elif before.endswith(' undone'):
+    raise UserError('This step was undone.')
 action = {'type': 'ir.actions.act_window_close', 'res_id': booking.id}
 """
 TELL_CODE = """\
@@ -144,8 +147,10 @@ bookings.write({'state': 'cancelled'})
 env['purchase.order'].sudo().search([('origin', '=', step['key'])] + mine).button_cancel()
 services = env['fleet.vehicle.log.services'].sudo()
 for changed in services.search([('x_changes', 'like', step['key'] + ' ')]):
-    before, _, day = changed.x_changes.rpartition('\\n' + step['key'] + ' ')
-    changed.write({'state': 'new', 'date': day or False, 'x_changes': before})
+    day = changed.x_changes.rpartition(step['key'] + ' ')[2]
+    if not day.endswith(' undone'):
+        back = changed.x_changes + ' undone'
+        changed.write({'state': 'new', 'date': day or False, 'x_changes': back})
 """
 # action: (its step's fields, its code)
 ACTIONS = {

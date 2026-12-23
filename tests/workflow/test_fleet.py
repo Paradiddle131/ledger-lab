@@ -242,7 +242,7 @@ def test_a_car_is_booked_once_for_one_recall_or_part(erp: odoo.Odoo, approver: o
 
 
 @pytest.mark.stack
-def test_a_booking_is_changed_once_per_step_and_put_back_only_from_its_last_change(
+def test_a_booking_is_changed_and_put_back_once_per_step_and_only_from_its_last_change(
     erp: odoo.Odoo, approver: odoo.Odoo
 ) -> None:
     made = fleet.run(approver, erp, "book_repair", booking(erp))
@@ -260,12 +260,15 @@ def test_a_booking_is_changed_once_per_step_and_put_back_only_from_its_last_chan
     with pytest.raises(RuntimeError, match="not on the day the signer read"):
         run("change_booking", cancel)
     assert [run("change_booking", move) for _ in range(2)] == [("2027-01-05", "new")] * 2
-    assert run("change_booking", cancel) == ("2027-01-05", "cancelled")
-    for name, step in (("change_booking", move), ("undo_step", {"key": move["key"]})):
-        with pytest.raises(RuntimeError, match="Someone else changed a booking"):
-            run(name, step)
-    assert run("undo_step", {"key": cancel["key"]}) == ("2027-01-05", "new")
-    assert run("undo_step", {"key": move["key"]}) == ("2026-12-23", "new")
+    back = {"key": move["key"]}
+    assert [run("undo_step", back) for _ in range(2)] == [("2026-12-23", "new")] * 2
+    with pytest.raises(RuntimeError, match="This step was undone"):
+        run("change_booking", move)
+    cancel = change(False)
+    assert run("change_booking", cancel) == ("2026-12-23", "cancelled")
+    with pytest.raises(RuntimeError, match="Someone else changed a booking"):
+        run("undo_step", back)
+    assert run("undo_step", {"key": cancel["key"]}) == ("2026-12-23", "new")
     with pytest.raises(RuntimeError, match="has not started"):
         run("change_booking", change(False, vehicle=car(erp, "car_01")))
     erp.execute(fleet.SERVICES, "write", [made], {"state": "running"})
@@ -303,7 +306,7 @@ def test_a_step_stays_done_once_a_driver_was_told_of_its_plan(
 
 
 @pytest.mark.stack
-@pytest.mark.parametrize("by", ["a person", "another plan"])
+@pytest.mark.parametrize("by", ["a person", "another plan", "a person, then an undone plan"])
 @pytest.mark.parametrize("ours", ["booked", "moved"])
 def test_a_plan_stops_once_someone_else_changed_its_booking(
     erp: odoo.Odoo, approver: odoo.Odoo, by: str, ours: str
@@ -316,12 +319,15 @@ def test_a_plan_stops_once_someone_else_changed_its_booking(
     if ours == "moved":
         fleet.run(approver, erp, "change_booking", move)
     fleet.run(approver, erp, "order_part", order(erp, key=f"{run}:1"))
-    if by == "a person":
-        erp.execute(fleet.SERVICES, "write", [made], {"date": "2026-12-29"})
-    else:
-        was = move["date"] if ours == "moved" else move["was"]
-        other = {"key": f"{uuid.uuid4().hex}:0", "was": was, "date": "2026-12-29"}
-        fleet.run(approver, erp, "change_booking", move | other)
+    was, other = move["date"] if ours == "moved" else move["was"], f"{uuid.uuid4().hex}:0"
+    if by != "another plan":
+        was = "2026-12-29"
+        erp.execute(fleet.SERVICES, "write", [made], {"date": was})
+    if by != "a person":
+        theirs = {"key": other, "was": was, "date": "2026-12-29"}
+        fleet.run(approver, erp, "change_booking", move | theirs)
+    if "undone" in by:
+        fleet.run(approver, erp, "undo_step", {"key": other})
     told = {"key": f"{run}:2", "vehicle": car(erp), "text": "Come.", "driver": "Mark"}
     for name, step in (("tell_driver", told), ("undo_step", {"key": f"{run}:0"})):
         with pytest.raises(RuntimeError, match="Someone else changed a booking"):

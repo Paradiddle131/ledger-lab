@@ -204,7 +204,6 @@ class Workflow:
         self.evidence.checked(state["evidence"], state["proposal"]["kind"], outcome)
 
     def why(self, run: str) -> str:
-        """What the ERP refused of an undone run, if it said."""
         return self.graph.get_state(self._config(run)).values.get("why", "")
 
     def status(self, run: str) -> Status:
