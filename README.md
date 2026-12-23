@@ -18,22 +18,22 @@ A payee who may be a person is replaced by a keyed hash before anything is writt
 Needs Linux, [uv](https://docs.astral.sh/uv/), GNU make and git. `make check` also needs a clone of the shared agent rules collection beside this one, or its path as `LOADOUT=<path>`.
 
 ```bash
-uv sync           # pinned Python and tools
-make check        # all fast gates
+uv sync
+make check
 ```
 
-Build the models from the committed samples on DuckDB, then ask the agent as the auditor:
+Build the models from the samples, then ask the agent as the auditor:
 
 ```bash
 uv run dbt build --project-dir models --profiles-dir models --vars '{source_rows: sample}'
 uv run python -m agent.ask auditor "What share of the City of Chicago's fixed contract awards has been paid?"
 ```
 
-The default scripted model lists the questions it knows when asked another.
+The scripted default model lists the questions it knows.
 
 ## Repair desk
 
-A second agent plans repairs for an invented car fleet; the ERP (Odoo) books only what a person signs. You need Docker and a Claude key.
+A second agent plans repairs for an invented car fleet; the ERP (Odoo) books only what a person signs. Needs Docker and a Claude key.
 
 ```bash
 make desk         # starts Odoo, builds the samples, makes a signing key
@@ -55,13 +55,14 @@ desk sign <run> logs/desk/key.pem
 | `uv run --env-file platform/stack/.env.generated python -m workflow.erp.post --entity chicago --year <y>` | post a built year's Chicago payments to the ERP |
 | `uv run --env-file platform/stack/.env.generated python -m ingest.erp.extract --year <y>` | land a year's ERP lines for the `ledger` mart |
 | `uv run python -m operations.recall <source> <audit log>` | recorded answers a corrected file changes |
+| `uv run python -m operations.trail <audit log> <session> <page>` | one conversation drawn from source file to booking |
 | `make cost-check` | this month's GCP cost |
 
 Targets that call GCP (`bigquery-*`, `*-live`, `warehouse-parity`, `catalog-publish`) run only in the lab's own environment (below).
 
 ## Configuration
 
-Configuration comes from environment variables; `make check` needs none:
+`make check` needs none of these environment variables:
 
 | Variable | Used for |
 |---|---|
@@ -70,7 +71,7 @@ Configuration comes from environment variables; `make check` needs none:
 | `LEDGER_LAB_LANDING` | where fetched files land: a folder (default `landing/`) or `gs://…` |
 | `LEDGER_LAB_HASH_KEY` | key hashing people's names and approval runs |
 | `LEDGER_LAB_DUCKDB_PATH` | local DuckDB file (default `models/target/ledger_lab.duckdb`) |
-| `LEDGER_LAB_AGENT_MODEL` | `scripted` (default), or a comma-separated fallback chain of ids ending `:free` or starting `claude-` |
+| `LEDGER_LAB_AGENT_MODEL` | `scripted` (default), or a comma-separated chain of ids ending `:free` or starting `claude-` |
 | `OPENROUTER_API_KEY` | OpenRouter key (models, judge) |
 | `LEDGER_LAB_ANTHROPIC_KEY` | key for Claude; not `ANTHROPIC_API_KEY`, which Claude Code reads |
 | `LEDGER_LAB_BILLING_EXPORT` | the billing export view `make cost-check` reads |
@@ -82,9 +83,9 @@ A session is the lab's own GCP environment when `LEDGER_LAB_GCP_PROJECT` is set 
 ## Contributing
 
 Run `make check` before you push.
-Agents working here follow [`AGENTS.md`](AGENTS.md).
+Agents follow [`AGENTS.md`](AGENTS.md).
 
 ## Licence
 
 Code: [MIT](LICENSE).
-Data: each source's licence is in `ingest/sources.yaml`.
+Data: licences in `ingest/sources.yaml`.

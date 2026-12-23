@@ -105,6 +105,12 @@ def rerun(run: Mapping[str, Any], parameters: Mapping[str, Any], act: Persona) -
         return sealed_result(columns, ([cell_text(v) for v in row] for row in done.fetchall()))
 
 
+def kept_of(log: FileLog, seq: int) -> dict[str, Any]:
+    """A record's sealed values, each with its salt; empty once purged."""
+    path = log.kept / f"{seq}.json"
+    return json.loads(path.read_text()) if path.is_file() else {}
+
+
 def stands(records: list[dict[str, Any]], plan: Mapping[str, Any]) -> str:
     said = "waits for a signature"
     for decision in records:
@@ -175,20 +181,16 @@ class Recall:
         self.records = log.records()
         verify_links(self.records)
 
-    def kept(self, seq: int) -> dict[str, Any]:
-        path = self.log.kept / f"{seq}.json"
-        return json.loads(path.read_text()) if path.is_file() else {}
-
     def findings(self) -> list[Finding]:
         return [self.finding(r) for r in self.records if r["kind"] == "answer"]
 
     def finding(self, answer: Mapping[str, Any]) -> Finding:
-        kept = self.kept(answer["seq"])
+        kept = kept_of(self.log, answer["seq"])
         state, why, moved = self.judged(answer, kept)
         about = named(moved)
         plans, asked = [], []
         for plan in plans_from(self.records, answer):
-            draft = self.kept(plan["seq"]).get("draft", (None, {}))[1]
+            draft = kept_of(self.log, plan["seq"]).get("draft", (None, {}))[1]
             booked = {a["recall_id"] for a in draft.get("actions", ()) if a.get("recall_id")}
             # An unsettled query, or a deleted draft, may hide what the plan books.
             hidden = state != SAME and (why != MOVED or not draft) and (booked or not draft)
