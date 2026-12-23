@@ -52,8 +52,6 @@ class Citation:
 
 @dataclass(frozen=True)
 class Refusal:
-    """`code` is the reason as the audit record keeps it."""
-
     query: str
     reason: str
     tool: str = READ_ONLY_TOOL
