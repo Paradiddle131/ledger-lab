@@ -295,6 +295,7 @@ def test_the_verified_query_equals_mf_query_and_a_wrong_result_is_refused(
     assert any(r[query["metric"]] for r in mf_rows), mf_rows
     assert verify(build, query, mf_rows) == []
     plants = [p for p in GENERIC if query["group_by"] or p != "a-grain-value-rewritten"]
+    assert plants
     accepted = [
         p for p in plants if verify(build, query, mf_rows, GENERIC[p](query["sql"], query)) == []
     ]
