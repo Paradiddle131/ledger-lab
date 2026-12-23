@@ -28,6 +28,8 @@ from agent.feeds import file_of, files_behind
 from tests.models.dbt_build import data_beside, git_out, results_beside
 
 CHANGED, SAME, OPEN = "changed", "not affected", "undecided"
+MOVED = "its result changed"
+BOOKS, MAY = "books a changed recall", "may book a changed recall"
 SHIFTING = (
     exp.CurrentDate,
     exp.CurrentTime,
@@ -44,13 +46,13 @@ PAGE = Path(__file__).with_name("recall.html")
 
 Result = dict[str, Any]
 Persona = Callable[[str], duckdb.DuckDBPyConnection]
-Moved = list[tuple[Result, Result, set[str], bool]]
+Moved = list[tuple[Result, Result, set[str]]]
 
 
 @dataclass(frozen=True)
 class Finding:
     """One recorded answer. `was` and `now` are its first changed result; `plans` says where each
-    plan made from it stands, and whether that plan books what changed."""
+    plan made from it stands, and whether that plan books what changed (`BOOKS`, `MAY` or "")."""
 
     seq: int
     at: str
@@ -60,11 +62,11 @@ class Finding:
     why: str
     was: Result | None
     now: Result | None
-    plans: list[tuple[str, bool]]
+    plans: list[tuple[str, str]]
 
     @property
     def on_it(self) -> bool:
-        return any(books for _, books in self.plans)
+        return any(books == BOOKS for _, books in self.plans)
 
 
 def tables(sql: str, engine: str) -> set[str]:
@@ -129,13 +131,12 @@ def plans_from(records: list[dict[str, Any]], answer: Mapping[str, Any]) -> list
 
 
 def named(moved: Moved) -> set[str]:
-    """What the changed results are about: the cells of their changed rows, only those on both
-    sides where chance may have swapped rows, and the values asked for that no row shows."""
+    """What the changed results are about: the cells of their changed rows, and the values a query
+    asked for that its rows do not show."""
     about: set[str] = set()
-    for was, now, asked, sure in moved:
-        gone = {cell for row in was["rows"] if row not in now["rows"] for cell in row}
-        new = {cell for row in now["rows"] if row not in was["rows"] for cell in row}
-        about |= gone | new if sure else gone & new
+    for was, now, asked in moved:
+        for one, other in ((was, now), (now, was)):
+            about |= {cell for row in one["rows"] if row not in other["rows"] for cell in row}
         about |= asked - {cell for row in (*was["rows"], *now["rows"]) for cell in row}
     return about
 
@@ -170,7 +171,7 @@ class Recall:
             for s in manifest["sources"].values()
             if source in s["config"].get("meta", {}).get("posted_from", ())
         }
-        self.gone: dict[str, str] = {}  # personas that did not open, and why
+        self.gone: dict[str, str] = {}
         self.records = log.records()
         verify_links(self.records)
 
@@ -188,11 +189,14 @@ class Recall:
         plans, asked = [], []
         for plan in plans_from(self.records, answer):
             draft = self.kept(plan["seq"]).get("draft", (None, {}))[1]
-            books = {action.get("recall_id") for action in draft.get("actions", ())}
-            plans.append((stands(self.records, plan), bool(books & about)))
+            booked = {a["recall_id"] for a in draft.get("actions", ()) if a.get("recall_id")}
+            # An unsettled query, or a deleted draft, may hide what the plan books.
+            hidden = state != SAME and (why != MOVED or not draft) and (booked or not draft)
+            books = BOOKS if booked & about else MAY if hidden else ""
+            plans.append((stands(self.records, plan), books))
             # A plan holds the whole request; one turn may only say "the blue one".
             asked += [draft["request"]] if "request" in draft else []
-        was, now = moved[0][:2] if moved else (None, None)
+        was, now, _ = moved[0] if moved else (None, None, None)
         return Finding(
             answer["seq"],
             answer["at"],
@@ -220,22 +224,17 @@ class Recall:
         if any(f"runs/{i}/result" not in kept for i, _ in reading):
             return OPEN, "its results are no longer kept", []
         moved: Moved = []
-        maybe: Moved = []
         unsure = None
         for i, run in reading:
             (salt, was), (_, parameters) = (
                 kept[f"runs/{i}/result"],
                 kept.get(f"runs/{i}/query/parameters", (None, {})),
             )
-            if run["as"] in self.gone:
-                unsure = f"its persona cannot be opened ({self.gone[run['as']]})"
+            if gone := self.shut(run["as"]):
+                unsure = f"its persona cannot be opened ({gone})"
                 continue
             try:
                 now = rerun(run, parameters, self.act)
-            except (UnknownPersonaError, CompileError) as error:
-                self.gone[run["as"]] = type(error).__name__
-                unsure = f"its persona cannot be opened ({type(error).__name__})"
-                continue
             except duckdb.Error as error:
                 unsure = f"a query no longer runs ({type(error).__name__})"
                 continue
@@ -245,19 +244,27 @@ class Recall:
             chance = chancy(run["query"]["text"], run["engine"], parameters, len(was["rows"]))
             if chance:
                 unsure = f"a query {chance}, so its result may have moved by chance"
-                maybe.append((was, now, asked, False))
             else:
-                moved.append((was, now, asked, True))
+                moved.append((was, now, asked))
         if not moved:
-            return (OPEN, unsure, maybe) if unsure else (SAME, "run again, same results", [])
+            return (OPEN, unsure, []) if unsure else (SAME, "run again, same results", [])
         read = {file for _, run in reading for file in self.files(run)}
         others = sorted(f for f in read - mine if then.get(f) != self.sha.get(f))
         if not same_models(answer["data"]["build"]["commit"], self.commit):
             others.append("the models")
         if others:
-            return OPEN, f"its result changed, but so did {' and '.join(others)}", moved + maybe
-        why = "its result changed"
-        return CHANGED, f"{why}; also, {unsure}" if unsure else why, moved + maybe
+            return OPEN, f"{MOVED}, but so did {' and '.join(others)}", moved
+        return CHANGED, f"{MOVED}; also, {unsure}" if unsure else MOVED, moved
+
+    def shut(self, persona: str) -> str:
+        """Why the persona's database does not open, asked once; empty when it does."""
+        if persona not in self.gone:
+            self.gone[persona] = ""
+            try:
+                self.act(persona)
+            except (UnknownPersonaError, CompileError, duckdb.Error) as error:
+                self.gone[persona] = type(error).__name__
+        return self.gone[persona]
 
     def files(self, run: Mapping[str, Any]) -> set[str]:
         """The files behind a query; a table the build does not name counts as reading them all."""
@@ -278,7 +285,7 @@ def told(source: str, findings: list[Finding]) -> str:
         lines.append(f"\n{f.state}: {f.question or 'question deleted'}")
         lines.append(f"  record {f.seq}, {f.persona}, {f.at}: {f.why}")
         for stand, books in f.plans:
-            lines.append(f"  plan: {stand}" + (" (books a changed recall)" if books else ""))
+            lines.append(f"  plan: {stand}" + (f" ({books})" if books else ""))
     for why, count in Counter(f.why for f in findings if f.state == SAME).most_common():
         lines.append(f"\nnot affected, {why}: {count}")
     return "\n".join(lines)

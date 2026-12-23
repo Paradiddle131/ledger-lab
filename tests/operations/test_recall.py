@@ -16,7 +16,7 @@ from agent.ask import AsPersona, Audit, ask, load_context, record
 from agent.audit import FileLog
 from agent.evals.score import personas_over
 from operations import recall
-from operations.recall import CHANGED, OPEN, SAME, Finding, Persona, Recall
+from operations.recall import BOOKS, CHANGED, MAY, OPEN, SAME, Finding, Persona, Recall
 from tests.models.dbt_build import Build
 from tests.models.test_figure_lineage import stand_ins
 from tests.workflow.test_desk import MANAGER, RECALL, WORDS, plan, question, sql
@@ -165,7 +165,7 @@ def test_each_plan_is_followed_to_its_booking(
     planned(audit, RECALL, "booked")
     (answer,) = found(RECALLS, REWORDED)
     assert answer.state == CHANGED
-    assert answer.plans == [("withdrawn", True), (BOOKED, False), (BOOKED, True)]
+    assert answer.plans == [("withdrawn", BOOKS), (BOOKED, ""), (BOOKED, BOOKS)]
     assert recall.told(RECALLS, [answer]).count("(books a changed recall)") == 2
 
 
@@ -176,7 +176,7 @@ def test_a_recall_new_to_the_corrected_file_counts_as_changed(
     planned(audit, "99V999999", "waiting")
     more = "insert into vehicle_recalls by name select * replace ('99V999999' as recall_id)"
     (answer,) = found(RECALLS, f"{more} from vehicle_recalls limit 1")
-    assert answer.plans == [(WAITS, True)]
+    assert answer.plans == [(WAITS, BOOKS)]
 
 
 def test_a_plan_made_a_turn_after_the_query_still_belongs_to_it(
@@ -186,8 +186,8 @@ def test_a_plan_made_a_turn_after_the_query_still_belongs_to_it(
     desk.ask(MANAGER, "The blue one", session=desk.ask(MANAGER, WORDS).session)
     planned(audit, RECALL, "waiting")
     first, second = found("nhtsa-complaints", "delete from vehicle_complaints")
-    assert (first.state, first.plans) == (CHANGED, [(WAITS, False)])
-    assert (second.state, second.plans) == (SAME, [(WAITS, False)])
+    assert (first.state, first.plans) == (CHANGED, [(WAITS, "")])
+    assert (second.state, second.plans) == (SAME, [(WAITS, "")])
 
 
 @pytest.mark.parametrize(
@@ -269,16 +269,26 @@ def test_a_file_whose_source_has_a_shorter_name_can_be_recalled(
     assert found("ecb-rates", NOTHING) == []
 
 
-def test_a_plan_can_rest_on_a_result_cut_at_a_limit(
-    found: Callable[..., list[Finding]], make: Callable[..., Desk], audit: Audit
+@pytest.mark.parametrize("more", ["", " and remedy <> 'Stop'"])
+def test_a_plan_that_may_rest_on_a_result_cut_at_a_limit_says_so(
+    found: Callable[..., list[Finding]], make: Callable[..., Desk], audit: Audit, more: str
 ) -> None:
     count = sql("select count(*) as n from vehicle_recalls where remedy = 'Stop'")
-    one = sql(f"select remedy from vehicle_recalls where recall_id = '{RECALL}' limit 1")  # noqa: S608
-    make(count, one, DONE).ask(MANAGER, WORDS)
+    cut = f"select remedy from vehicle_recalls where recall_id = '{RECALL}'{more} limit 1"  # noqa: S608
+    make(count, sql(cut), DONE).ask(MANAGER, WORDS)
     planned(audit, RECALL, "booked")
     (answer,) = found(RECALLS, REWORDED)
-    assert (answer.state, answer.plans) == (CHANGED, [(BOOKED, True)])
+    assert (answer.state, answer.plans) == (CHANGED, [(BOOKED, MAY)])
     assert "cut its rows at a limit" in answer.why
+
+
+def test_answers_of_a_persona_that_does_not_open_are_undecided(
+    found: Callable[..., list[Finding]], as_persona: AsPersona, audit: Audit
+) -> None:
+    for _ in range(2):
+        ask("auditor", load_context()[BY_VALUE].question, as_persona=as_persona, audit=audit)
+    findings = found(PAYMENTS, "alter table payments drop column amount")
+    assert [f.state for f in findings] == [OPEN, OPEN]
 
 
 def test_a_file_posted_from_the_corrected_one_changes_with_it(
