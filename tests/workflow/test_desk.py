@@ -30,6 +30,7 @@ from agent.sessions import ForeignSession
 from tests.stack import stack_database
 from workflow import desk
 from workflow.desk import Desk, Handed, NotOneSelect, bounded
+from workflow.repair_plan import Plan
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 REPO = Path(__file__).resolve().parents[2]
@@ -37,7 +38,8 @@ MANAGER = "fleet-manager"
 TODAY = date(2026, 12, 22)
 RECALL = "25V900000"
 WORDS = "The E300's brake pedal sinks. Get it fixed."
-CARS = [{"car": "CAR-01", "make": "NORTH-STAR", "model": "E300", "model_year": 2024}]
+CAR = {"car": "CAR-01", "make": "NORTH-STAR", "model": "E300", "model_year": 2024}
+CARS = [CAR | {"recalls_done": []}]
 Step = str | tuple[str, dict[str, Any]]
 Usage = types.GenerateContentResponseUsageMetadata
 
@@ -46,6 +48,10 @@ def plan(recall: str = RECALL, text: str = "Please take the car to the dealer.")
     booked = {"action": "dealer_recall", "car": "CAR-01", "recall_id": recall}
     told = {"action": "message", "car": "CAR-01", "text": text}
     return "finish_task", {"answer": "The dealer repairs it.", "actions": [booked, told]}
+
+
+def verdict(*why: str) -> Step:
+    return json.dumps({"objections": [{"car": "CAR-01", "why": each} for each in why]})
 
 
 def sql(text: str) -> Step:
@@ -99,6 +105,7 @@ def make(as_persona: AsPersona, audit: Audit, tmp_path: Path) -> Callable[..., D
             "audit": audit,
             "lists": {"cars": lambda _: CARS, "parts": lambda _: []},
             "model": Script(*steps, usage=usage),
+            "checks": Script(verdict()),
             "database": f"sqlite+aiosqlite:///{tmp_path / 'desk.db'}",
             "today": lambda: TODAY,
         }
@@ -145,8 +152,8 @@ def test_a_request_becomes_one_proposal_on_the_recalls_own_words(
     ]
     (record,) = records(audit)
     assert (record["agent"], record["outcome"]) == ("repair-desk", "answered")
-    # The query it wrote and the one that read the recall's words, their values sealed apart.
-    assert [run["as"] for run in record["runs"]] == [MANAGER, MANAGER]
+    # The query it wrote, the one that read the recall's words and the checker's, values sealed.
+    assert [run["as"] for run in record["runs"]] == [MANAGER] * 3
     assert RECALL not in json.dumps(record)
     opened = kept(audit, 0)
     assert opened["question"][1] == WORDS
@@ -205,6 +212,7 @@ def answer(folder: str, database: str, session: str) -> None:
         audit=audit,
         lists={"cars": lambda _: CARS, "parts": lambda _: []},
         model=Script(plan()),
+        checks=Script(verdict()),
         database=f"sqlite+aiosqlite:///{at / 'desk.db'}",
         today=lambda: TODAY + timedelta(days=1),
     )
@@ -257,6 +265,59 @@ def test_a_question_in_plain_text_stops_too_and_a_plan_can_be_changed(
         {"question": "Which E300?", "reply": "The 2024 one."},
         {"question": "The dealer repairs it.", "reply": "Tell them noon."},
     ]
+
+
+def test_the_checker_objects_beside_the_plan_and_never_changes_it(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    first = make(question()).ask(MANAGER, WORDS)
+    done = CAR | {"car": "CAR-02", "recalls_done": [RECALL]}
+    used = Usage(prompt_token_count=30, candidates_token_count=5)
+    checks = Script(verdict("The recall is about brakes."), usage=used)
+    lists = {"cars": lambda _: [*CARS, done], "parts": lambda _: [{"part": "door mirror"}]}
+    made = make(plan(), checks=checks, lists=lists)
+    signed = made.ask(MANAGER, "The 2024 one.", first.session).proposal
+    drafted = plan()[1]
+    assert signed is not None and isinstance(drafted, dict)
+    assert signed["objections"] == ["CAR-01: The recall is about brakes."]
+    assert Plan.model_validate(drafted).model_dump(mode="json") == {
+        key: signed[key] for key in drafted
+    }
+    assert json.loads(kept(audit, 1)["answer"][1]) == signed
+    (asked,) = checks._shown
+    assert not (asked.config.tools or [])
+    assert desk.RULES in checks.system() and made.usage == [30, 5]
+    shown = str(asked.contents[0].parts)
+    waits = f"- {RECALL}, {CAR['car']}, received"
+    told = drafted["actions"][1]["text"]
+    for text in (WORDS, "Which E300?", "The 2024 one.", waits, "free of", told, "door mirror"):
+        assert text in shown
+
+
+@pytest.mark.parametrize("why", ["model", "words", "shape", "query", "list"])
+def test_a_plan_that_could_not_be_checked_says_so_and_logs_no_words(
+    make: Callable[..., Desk], caplog: pytest.LogCaptureFixture, why: str
+) -> None:
+    says = {"model": [], "words": ["Ask Planted Person."], "shape": ['{"objections": "Planted"}']}
+    limits = replace(load_limits(), queries_per_turn=1 if why == "query" else 9)
+
+    def cars(_: str) -> list[dict[str, Any]]:
+        if why == "list":
+            raise ConnectionError("Planted")
+        return CARS
+
+    checks = Script(*says.get(why, [verdict()]))
+    lists = {"cars": cars, "parts": lambda _: []}
+    signed = make(plan(), checks=checks, limits=limits, lists=lists).ask(MANAGER, WORDS).proposal
+    assert signed is not None and signed["objections"] is None and signed["actions"]
+    assert "Planted" not in caplog.text and ("not checked" in caplog.text) == (why != "query")
+
+
+def test_an_answer_alone_is_not_checked(make: Callable[..., Desk]) -> None:
+    checks = Script()
+    answer = ("finish_task", {"answer": "567 complaints.", "actions": []})
+    signed = make(answer, checks=checks).ask(MANAGER, "How many?").proposal
+    assert signed is not None and "objections" not in signed and checks._shown == []
 
 
 @pytest.mark.parametrize("args", [{"text": "Which?"}, {}])
@@ -325,7 +386,7 @@ def test_the_turns_caps_hold(make: Callable[..., Desk], audit: Audit) -> None:
     count = sql("select count(*) from vehicle_recalls")
     stopped = make(*[count] * 20).ask(MANAGER, WORDS)
     assert stopped.outcome == "stopped" and stopped.proposal is None
-    assert len(records(audit)[0]["runs"]) == limits.model_calls_per_turn
+    assert len(records(audit)[0]["runs"]) == limits.model_calls_per_turn - 1
     few = make(count, count, question(), limits=replace(limits, queries_per_turn=1))
     few.ask(MANAGER, WORDS)
     assert "no more than 1 queries run" in answers(few)[1]
