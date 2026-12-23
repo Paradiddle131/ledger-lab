@@ -27,7 +27,6 @@ from tests.models.dbt_build import data_beside, git_out, results_beside
 CHANGED, SAME, OPEN = "changed", "not affected", "undecided"
 PAGE = Path(__file__).with_name("recall.html")
 
-
 Result = dict[str, Any]
 Persona = Callable[[str], duckdb.DuckDBPyConnection]
 Moved = list[tuple[Result, Result]]
@@ -143,7 +142,13 @@ class Recall:
         booked = {action["recall_id"] for action in actions if "recall_id" in action}
         # A plan holds the whole request; the last turn may only say "the blue one".
         asked = [draft["request"] for draft in drafts if "request" in draft]
-        changed = [r for was, now in moved for r in was["rows"] if r not in now["rows"]]
+        changed = [
+            row
+            for pair in moved
+            for one, other in (pair, pair[::-1])
+            for row in one["rows"]
+            if row not in other["rows"]
+        ]
         was, now = moved[0] if moved else (None, None)
         return Finding(
             answer["seq"],

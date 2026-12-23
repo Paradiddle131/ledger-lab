@@ -144,6 +144,8 @@ def test_a_plan_is_followed_to_its_signed_booking(
         log.posted(proposed, proposal, "run-1")
     reworded = f"update vehicle_recalls set remedy = 'Stop' where recall_id = '{RECALL}'"  # noqa: S608
     first, second = found(RECALLS, reworded)
+    earlier = found(RECALLS, f"delete from vehicle_recalls where recall_id = '{RECALL}'")  # noqa: S608
+    assert [f.on_it for f in earlier] == [True, False]
     assert [f.state for f in (first, second)] == [CHANGED, CHANGED]
     assert first.plan == second.plan == "signed by approver and booked: run-1"
     assert (first.on_it, second.on_it) == (True, False)
