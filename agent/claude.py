@@ -116,7 +116,7 @@ def describe(model_id: str, client: Any) -> dict[str, Any]:
 
 
 def client_from_config(environ: Mapping[str, str]) -> anthropic.Anthropic:
-    key = environ.get(KEY_VARIABLE)
+    key = environ.get(KEY_VARIABLE, "").strip()
     if not key:
         raise ModelNotConfigured(
             f"{MODEL_VARIABLE} names a Claude model but {KEY_VARIABLE} is unset"

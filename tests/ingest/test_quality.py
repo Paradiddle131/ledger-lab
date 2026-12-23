@@ -115,9 +115,9 @@ FIXTURE_COUNTS: dict[str, dict[str, Any]] = {
         "without_incident_day": 1,
     },
     "nhtsa-recalls": {
-        "rows": 8,
-        "recalls": 6,
-        "vehicle_recalls": 5,
+        "rows": 9,
+        "recalls": 7,
+        "vehicle_recalls": 6,
         "without_model_year": 1,
     },
     "chicago-contracts": {

@@ -6,7 +6,6 @@ proposer's only way to change the books; `post` and `merge` are the approver's."
 
 import hashlib
 import hmac
-import os
 from collections.abc import Mapping
 from typing import Any
 
@@ -75,8 +74,8 @@ RIGHTS = {
 
 
 def password(login: str) -> str:
-    """Derived from the admin's, so the stack keeps one secret for the ERP's users."""
-    key = os.environ["LEDGER_LAB_ERP_ADMIN_PASSWORD"].encode()
+    """Derived from the admin's: one secret for all users."""
+    key = odoo.setting("LEDGER_LAB_ERP_ADMIN_PASSWORD").encode()
     return hmac.new(key, login.encode(), hashlib.sha256).hexdigest()
 
 
