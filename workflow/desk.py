@@ -246,10 +246,23 @@ class _Turn:
     stage: str = own.MODEL_ERROR
     plan: Plan | None = None
     recalls: list[Recall] = field(default_factory=list)
+    refused: list[dict[str, str]] = field(default_factory=list)
+    read: list[tuple[str, str, list[dict[str, Any]]]] = field(default_factory=list)
+
+    def refuse(self, tool: str, reason: str) -> None:
+        self.refused.append({"tool": tool, "reason": reason})
+
+    def listed(self, lists: Lists, name: Literal["cars", "parts"]) -> list[dict[str, Any]]:
+        """One of the company's lists as the persona reads it, kept for the record."""
+        at = own.now()
+        rows = json.loads(json.dumps(lists[name](self.persona), default=str))
+        self.read.append((name, at, rows))
+        return rows
 
     def run(self, sql: str) -> Citation | str:
         """The query's result as the persona, or why there is none."""
         if self.queries == self.limits.queries_per_turn:
+            self.refuse("run_own_query", "call-cap")
             return f"no more than {self.queries} queries run for one message"
         labels = bigquery.job_labels(AGENT, self.session, self.number)
         if self.connection is None:
@@ -263,14 +276,17 @@ class _Turn:
         self.stage = own.TOOL_ERROR
         self.queries += 1
         query = VerifiedQuery(f"own-{self.queries}", "", "", 0, sql)
-        result, ran, used, _ = own.run_as(
+        result, ran, used, cap = own.run_as(
             self.connection, query, self.persona, self.limits, self.spent, labels
         )
         self.stage = own.MODEL_ERROR
         self.spent += used
         if ran is not None:
             self.runs.append(ran)
-        return result if isinstance(result, Citation) else result.reason
+        if isinstance(result, Citation):
+            return result
+        self.refuse("run_own_query", "failed" if cap is None else "spending-cap")
+        return result.reason
 
     def accept(self, plan: Plan) -> str | None:
         """Keep the plan with its recalls' own words, or say why it cannot be handed in."""
@@ -465,7 +481,7 @@ class Desk:
         """The warnings code finds and the checker's objections; None for what gave out."""
         warnings = None
         try:
-            cars, parts = self.lists["cars"](turn.persona), self.lists["parts"](turn.persona)
+            cars, parts = turn.listed(self.lists, "cars"), turn.listed(self.lists, "parts")
             found = turn.run(checker.recalls_query(cars))
             if isinstance(found, str):
                 return None, None
@@ -485,13 +501,14 @@ class Desk:
             try:
                 result = turn.run(bounded(sql))
             except NotOneSelect as error:
+                turn.refuse("run_own_query", "not-one-select")
                 return f"error: {error}"
             return f"error: {result}" if isinstance(result, str) else shown(result)
 
         def read_list(name: Literal["cars", "parts"]) -> str:
             """Read one of the company's own lists in full: its cars, or the parts it can get."""
             turn.stage = own.TOOL_ERROR
-            read = json.dumps(self.lists[name](turn.persona), default=str)
+            read = json.dumps(turn.listed(self.lists, name))
             turn.stage = own.MODEL_ERROR
             return read
 
@@ -503,6 +520,7 @@ class Desk:
                 Entity("Persona", turn.persona), tool.name, DESK, {"session": turn.session}
             )
             if not allowed:
+                turn.refuse(tool.name, "policy")
                 return {"error": f"the tool policy denied it: {'; '.join(allowed.reasons)}"}
             if tool.name != "finish_task":
                 return None
@@ -513,7 +531,10 @@ class Desk:
             except ValidationError:
                 return None  # finish_task itself answers with what is wrong
             why = turn.accept(plan)
-            return None if why is None else {"error": f"{why}; change the plan"}
+            if why is None:
+                return None
+            turn.refuse(tool.name, "plan-rule")
+            return {"error": f"{why}; change the plan"}
 
         told = self.plans.told(turn.session) if self.plans else []
         records = [types.Part(text="\n".join([STANDING, *told]))] if told else []
@@ -559,7 +580,7 @@ class Desk:
     def _written(
         self, turn: _Turn, words: str, outcome: tuple[str, str | None], text: str | None
     ) -> None:
-        self._record(turn.persona, turn.session, turn.number, words, outcome, text, turn.runs)
+        self._record(turn.persona, turn.session, turn.number, words, outcome, text, turn)
 
     def _record(
         self,
@@ -569,7 +590,7 @@ class Desk:
         words: str,
         outcome: tuple[str, str | None],
         text: str | None,
-        runs: Sequence[own.Run] = (),
+        turn: _Turn | None = None,
     ) -> None:
         by = None
         if isinstance(self.model, AnthropicLlm):
@@ -581,11 +602,13 @@ class Desk:
             words,
             outcome,
             [],
-            list(runs),
+            turn.runs if turn else [],
             text,
             number,
             agent=AGENT,
             writer=by,
+            refused=turn.refused if turn else (),
+            lists=turn.read if turn else (),
         )
 
 

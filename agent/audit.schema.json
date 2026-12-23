@@ -185,6 +185,36 @@
         "data": {"$ref": "#/$defs/data"},
         "metrics": {"type": "array", "items": {"$ref": "#/$defs/metric"}},
         "runs": {"type": "array", "items": {"$ref": "#/$defs/run"}},
+        "refused": {
+          "description": "The tool calls that gave the model no result, in order; absent when there were none. A name the lab does not know is left out, as it is the model's own text.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["reason"],
+            "properties": {
+              "tool": {"$ref": "#/$defs/token"},
+              "query": {"description": "The verified query's id.", "$ref": "#/$defs/token"},
+              "reason": {"enum": ["call-cap", "failed", "no-such-query", "no-such-tool", "not-a-call", "not-one-select", "plan-rule", "policy", "small-group", "spending-cap", "unplanned"]}
+            }
+          }
+        },
+        "lists": {
+          "description": "A repair-desk turn only: the company's lists it or its checker read in the ERP, in order; absent when none.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "at", "rows"],
+            "properties": {
+              "name": {"enum": ["cars", "parts"]},
+              "at": {"$ref": "#/$defs/time"},
+              "rows": {"description": "The seal of the rows as read.", "$ref": "#/$defs/sealed"}
+            }
+          }
+        },
         "answer": {"description": "The seal of the text the turn showed, a repair plan as its proposal in canonical JSON; absent exactly when the turn failed.", "$ref": "#/$defs/sealed"},
         "generated": {"description": "A native-agent turn only: the seal of the SQL the native agent generated and the columns and rows of its last result, each cell as agent/audit.py's cell_text writes it.", "$ref": "#/$defs/sealed"},
         "aggregate_tables": {
@@ -211,6 +241,10 @@
         {
           "if": {"properties": {"agent": {"enum": ["own-agent", "repair-desk"]}}},
           "then": {"not": {"anyOf": [{"required": ["generated"]}, {"required": ["aggregate_tables"]}]}}
+        },
+        {
+          "if": {"required": ["lists"]},
+          "then": {"properties": {"agent": {"const": "repair-desk"}}}
         },
         {
           "if": {"properties": {"outcome": {"const": "refused"}}},
