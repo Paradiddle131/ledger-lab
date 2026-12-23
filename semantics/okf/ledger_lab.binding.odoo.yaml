@@ -18,3 +18,9 @@ actions:
     - vendor_name: LEDGER_LAB
       data:
         callable: workflow.proposals.vendor_merge:Merges
+- name: repair_plan
+  target:
+    nonportable_extensions:
+    - vendor_name: LEDGER_LAB
+      data:
+        callable: workflow.proposals.repair:Repairs
