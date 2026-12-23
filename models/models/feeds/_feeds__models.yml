@@ -1,0 +1,27 @@
+models:
+  - name: feed_measures
+    description: >
+      Weekly measures of the landed vehicle files, which their publisher rebuilds daily: one row per
+      file, week, column, measure and watched value, complete weeks only.
+    columns:
+      - name: week_no
+        description: Weeks since 6 January 2025.
+      - name: field
+        description: The landed column measured; empty for a measure of the whole file.
+      - name: watched
+        description: The value whose share is measured, one held by 2% of the 12 weeks before; else empty.
+  - name: feed_alarms
+    description: >
+      Weeks of a landed vehicle file that look unlike the 12 before: one row per measure that moved.
+      An alarm is a question, not a verdict: a large recall raises one too.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "file || '|' || cast(week_start as string) || '|' || field || '|' || measure || '|' || watched"
+    columns:
+      - name: usual
+        description: The measure's mean over the 12 weeks before.
+      - name: amount
+        description: The measure in the week.
+      - name: score
+        description: How many standard deviations of the 12 weeks before lie between them.

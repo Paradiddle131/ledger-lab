@@ -17,6 +17,8 @@ vars:
     first: 2023
     last: 2026
   source_rows: landed
+  # The day the landed vehicle files stand for; a replayed day passes its own.
+  feed_day: "2026-12-21"
   group_totals:
     reporting_currency: EUR
     constant_rates_on: "2023-12-29"
@@ -28,6 +30,8 @@ models:
     # BigQuery shows the descriptions of what dbt builds; access/descriptions.py carries them on.
     +persist_docs: {relation: true, columns: true}
     calendars:
+      +materialized: table
+    feeds:
       +materialized: table
     intermediate:
       +materialized: table
