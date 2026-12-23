@@ -39,7 +39,7 @@ CHANGED, GONE = 0.01, 0.001
 MISSING = 0.03
 TWICE = 0.02
 
-NUMBERS = "select record::bigint, min(day) from {file} group by 1"
+NUMBERS = "select record::bigint, min(day) from today group by 1"
 REPEATED = (
     "select coalesce(1 - count(distinct r) / count(*), 0) from today as r"
     " where day > $1 and record not in (select record from accepted)"
@@ -53,18 +53,20 @@ from was left join now using (record)
 """
 
 
-def landed(raw: bytes, file: str) -> bytes:
+def landed(raw: bytes, file: str, on: date) -> bytes:
     """Each row's number, day and a hash of it all: drivers' words never reach the disk."""
     fields, columns = FILES[file]
     record, day, form = RECORD[file]
     try:
         rows = safety._rows(raw, fields, columns)
-        for value in {row[day] for row in rows}:
-            datetime.strptime(value, "%Y%m%d")
+        days = {row[day] for row in rows}
+        real = all(f"{datetime.strptime(d, '%Y%m%d'):%Y%m%d}" == d <= f"{on:%Y%m%d}" for d in days)
     except Exception:  # its message may quote a cell
         raise StepError("the file does not hold the publisher's layout") from None
     if not rows:
         raise StepError("the file is empty")
+    if not real:
+        raise StepError("a day is not a past date in the publisher's form")
     if not all(form.fullmatch(row[record]) for row in rows):
         raise StepError("a record's number does not have the publisher's form")
     cut = [
@@ -78,14 +80,14 @@ def landed(raw: bytes, file: str) -> bytes:
     return safety._parquet(cut, dict.fromkeys(("record", "day", "said"), 0))
 
 
-def missing(own: dict[int, date], past: dict[int, date], since: date, until: date) -> float:
-    """The share missing in the worst week ending in the period, each on the day before its gap."""
+def missing(own: dict[int, date], accepted: int, since: date, until: date) -> float:
+    """The worst week's share missing above `accepted`, each on the day before its gap."""
     numbers, lacking = Counter[date](), Counter[date]()
-    newest, day = max(past, default=0), since
+    day = since
     for number in range(min(own), max(own) + 1):
         day = own.get(number, day)
         numbers[day] += 1
-        lacking[day] += number not in own and (number in past or number > newest)
+        lacking[day] += number not in own and number > accepted
     worst = 0.0
     for day in numbers:
         if since < day <= until:
@@ -115,11 +117,9 @@ def findings(
         if quiet > SILENT[file] and one("select max(day) from accepted") != (last,):
             found.append(f"nothing received in the last {quiet} days")
         if file == "nhtsa-complaints":
-            own, past = (
-                dict(con.execute(NUMBERS.format(file=name)).fetchall())
-                for name in ("today", "accepted")
-            )
-            gap = missing(own, past, since, last - SETTLED)
+            own = dict(con.execute(NUMBERS).fetchall())
+            [newest] = one("select coalesce(max(record::bigint), 0) from accepted")
+            gap = missing(own, newest, since, last - SETTLED)
             if gap > MISSING:
                 found.append(f"{gap:.1%} of a settled week's numbers are missing")
             [repeated] = one(REPEATED, since)
@@ -140,22 +140,21 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--accept", action="store_true")
     args = parser.parse_args(argv)
     args.kept.mkdir(parents=True, exist_ok=True)
+    on = date.today()
     broken = False
     for file in FILES:
         today, kept, accepted = (args.kept / f"{file}{end}" for end in (".today", "", ".accepted"))
         served = io.BytesIO()
         try:
             download(load_sources(SOURCES)[file], served, MAX_IN_MEMORY)
-        except FetchError as error:
-            print(f"car data: {file}: {error}", file=sys.stderr)
-            return 1
-        try:
-            today.write_bytes(landed(served.getvalue(), file))
+            today.write_bytes(landed(served.getvalue(), file, on))
+        except FetchError:
+            found, good = ["the file could not be downloaded"], False
         except StepError as error:
             found, good = [str(error)], False
         else:
             past = [path if path.is_file() else None for path in (kept, accepted)]
-            found = findings(file, today, date.today(), *past)
+            found = findings(file, today, on, *past)
             good = args.accept or not found
             if good and found:
                 shutil.copyfile(today, accepted)

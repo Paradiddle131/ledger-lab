@@ -9,6 +9,7 @@ from typing import Any, BinaryIO
 import duckdb
 import pytest
 
+from ingest.fetch import FetchError
 from ingest.nhtsa import safety
 from operations import car_data
 from operations.car_data import BROKEN, findings, main
@@ -44,7 +45,7 @@ def archive(rows: list[list[str]]) -> bytes:
 
 def write(path: Path, file: str, days: int = 60, sql: str = "from landed") -> Path:
     whole = path.with_suffix(".whole")
-    whole.write_bytes(car_data.landed(archive(served(file, days)), file))
+    whole.write_bytes(car_data.landed(archive(served(file, days)), file, on(days)))
     with duckdb.connect() as con:
         con.read_parquet(str(whole)).create_view("landed")
         con.sql(sql).write_parquet(str(path))
@@ -110,12 +111,15 @@ def test_lost_complaints_stay_reported_until_a_person_accepts_them(
 
 
 @pytest.fixture
-def today(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
+def today(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes | None]:
     """What the publisher serves, by file, on the day a 60-day file is fetched."""
-    files = {file: archive(served(file)) for file in car_data.FILES}
+    files: dict[str, bytes | None] = {file: archive(served(file)) for file in car_data.FILES}
 
     def download(entry: dict[str, Any], out: BinaryIO, cap: int) -> str:
-        out.write(files[COMPLAINTS if "cmpl" in entry["url"] else RECALLS])
+        served = files[COMPLAINTS if "cmpl" in entry["url"] else RECALLS]
+        if served is None:
+            raise FetchError("404")
+        out.write(served)
         return "any checksum"
 
     class Today(date):
@@ -129,7 +133,7 @@ def today(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
 
 
 def test_a_broken_file_is_not_kept_unless_a_person_accepts_it(
-    tmp_path: Path, today: dict[str, bytes], capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, today: dict[str, bytes | None], capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main([str(tmp_path)]) == 0
     first = {file: (tmp_path / file).read_bytes() for file in car_data.FILES}
@@ -148,7 +152,7 @@ def test_a_broken_file_is_not_kept_unless_a_person_accepts_it(
 
 
 def test_an_accepted_silence_and_accepted_repeats_stay_accepted(
-    tmp_path: Path, today: dict[str, bytes]
+    tmp_path: Path, today: dict[str, bytes | None]
 ) -> None:
     rows = served(COMPLAINTS, 50)
     today[COMPLAINTS] = archive(rows + rows[-900:])
@@ -159,7 +163,7 @@ def test_an_accepted_silence_and_accepted_repeats_stay_accepted(
 
 @pytest.mark.parametrize("column", ["compdesc", "ldate", "odino"])
 def test_moved_columns_put_no_words_on_the_disk_or_in_the_log(
-    tmp_path: Path, today: dict[str, bytes], capsys: pytest.CaptureFixture[str], column: str
+    tmp_path: Path, today: dict[str, bytes | None], capsys: pytest.CaptureFixture[str], column: str
 ) -> None:
     rows = served(COMPLAINTS)
     for row in rows:
@@ -175,19 +179,36 @@ def test_moved_columns_put_no_words_on_the_disk_or_in_the_log(
         assert not any("Sampletown" in str(cell) for row in cells for cell in row)
 
 
-@pytest.mark.parametrize("garble", ["cut short", "no bytes", "no rows", "a field more", "dates"])
+@pytest.mark.parametrize(
+    "garble",
+    [
+        "cut short",
+        "no bytes",
+        "no rows",
+        "a field more",
+        "dates",
+        "short dates",
+        "a day to come",
+        "no download",
+    ],
+)
 def test_a_garbled_file_is_reported_and_cannot_be_accepted(
-    tmp_path: Path, today: dict[str, bytes], capsys: pytest.CaptureFixture[str], garble: str
+    tmp_path: Path, today: dict[str, bytes | None], capsys: pytest.CaptureFixture[str], garble: str
 ) -> None:
     rows = served(COMPLAINTS)
     today[COMPLAINTS] = {
-        "cut short": today[COMPLAINTS][:-100],
+        "cut short": archive(rows)[:-100],
         "no bytes": b"",
         "no rows": archive([]),
         "a field more": archive([*rows, [*rows[0], "x"]]),
+        "short dates": archive([[c.replace("20261101", "202611") for c in row] for row in rows]),
+        "a day to come": archive(
+            [[c.replace("20261101", "20271101") for c in row] for row in rows]
+        ),
+        "no download": None,
         "dates": archive([[c.replace("202611", "2026-11-") for c in row] for row in rows]),
     }[garble]
     assert main([str(tmp_path), "--accept"]) == BROKEN
-    assert f"**{COMPLAINTS}**: looks broken\n- the file " in capsys.readouterr().out
+    assert f"**{COMPLAINTS}**: looks broken\n- " in capsys.readouterr().out
     assert not (tmp_path / COMPLAINTS).exists()
     assert (tmp_path / RECALLS).exists()
