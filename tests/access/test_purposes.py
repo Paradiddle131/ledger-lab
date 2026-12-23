@@ -846,21 +846,6 @@ ABSENT_COLUMNS = {
         "complaint_parts": ["complaint_part_key", "received_on"],
         "vehicle_recalls": ["manufacturer", "units_affected", "complaints_before"],
     },
-    "payroll-officer": {
-        "pay_against_appropriations": [
-            "pay_line_key",
-            "entity_id",
-            "currency",
-            "fiscal_year",
-            "year_start",
-            "fund_code",
-            "department_code",
-            "appropriation_code",
-            "measure",
-            "amount",
-            "employees",
-        ],
-    },
 }
 
 
@@ -1037,6 +1022,7 @@ LANDED_READ = {
     "payroll-officer": {
         "payroll_review.payroll": (16, {"chicago": 1512358}),
         "payroll_review.appropriations": (14, {"chicago": 3477}),
+        "payroll_review.pay_against_appropriations": (11, {"chicago": 1368}),
     },
     "safety-analyst": {
         "safety_review.vehicle_complaints": (11, {"all": 151972}),
