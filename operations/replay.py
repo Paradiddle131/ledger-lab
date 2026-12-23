@@ -13,7 +13,7 @@ import yaml
 from ingest.quality import QualityError, local_landing
 
 BREAKS = Path(__file__).with_name("breaks.yaml")
-# The publisher adds rows by receipt day.
+# Rows arrive by receipt day, newest late.
 RECEIVED = {"nhtsa-complaints": "ldate", "nhtsa-recalls": "rcdate"}
 
 

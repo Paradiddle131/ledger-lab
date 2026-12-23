@@ -29,8 +29,8 @@ Three public bodies, three currencies and fiscal calendars:
 | UK Department for Transport | monthly spending over £25,000 | GBP |
 | Dutch central government | budget against outturn | EUR |
 
-Reference data: ECB euro rates, the GLEIF register (organisations versus people), SEC financial statements.
-Vehicle safety, outside the entities: complaints and recalls from the US road safety agency (NHTSA).
+Reference data: ECB euro rates, GLEIF register (organisations versus people), SEC financial statements.
+Vehicle safety, outside the entities: US road safety agency (NHTSA) complaints and recalls.
 
 ## Components
 
@@ -42,14 +42,14 @@ Vehicle safety, outside the entities: complaints and recalls from the US road sa
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation names no approver); the repair desk | session and audit log; PostgreSQL and the ERP (Odoo) in the stack; a free model drafts accruals, Claude repair plans |
-| `operations/` | release manifest, eval gate, drills, backup, restore, evidence, drift rows, stack digest, vehicle replay | data and a check; the stack |
+| `operations/` | release manifest, eval gate, drills, backup, restore, evidence, drift rows, stack digest, vehicle replay and daily check | data and a check; the stack |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
 | `platform/` | GCP definitions (OpenTofu), container stack with its Airflow DAGs (`platform/dags/`), cost and project checks | GCP free tier; Docker |
 | `tests/` | pytest suites | the session |
 
 ## Two engines, one model
 
-Every model runs on DuckDB in-process, and on BigQuery in the lab's own environment (`models/profiles.yml`).
+Every model runs on DuckDB in-process and BigQuery in the lab's own environment (`models/profiles.yml`).
 `make warehouse-parity` compares the two builds.
 
 ## Access
@@ -58,7 +58,7 @@ Personas (`access/personas.yaml`) are the people and agents who use the data, fr
 Grants give each persona products, entities and purposes; policy tags guard personal columns, which masked readers read from a masked copy; aggregate grants allow groups above a minimum size, one headcount per pay-period series.
 On DuckDB, `access/compile.py` builds a database file per persona holding only what it may read.
 On BigQuery the same catalogues generate service accounts, row access policies, policy tags and views, declared in `platform/gcp/`.
-`access/visibility.yaml` states what each persona must and must not see; tests check both engines against it.
+`access/visibility.yaml` states what each persona must and must not see; tests hold both engines to it.
 
 ## The agent
 
