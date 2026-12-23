@@ -37,6 +37,7 @@ from workflow.desk import AGENT, Desk, Handed
 from workflow.engine import Workflow
 from workflow.erp import odoo
 from workflow.proposals.repair import Repairs
+from workflow.repair_plan import DRAFTED
 
 UNTESTED = ("--exclude-resource-type", "test", "unit_test")
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
@@ -153,7 +154,7 @@ def test_the_desk_takes_back_every_waiting_plan_of_its_conversation(tmp_path: Pa
     plans = repair.Kept(workflow, cast(Repairs, ledger))
     assert "withdrawn" in plans.withdraw("example-session")
     assert [workflow.status(run) for run in made] == ["posted", "rejected", "rejected"]
-    assert plans.told("example-session")[0] == "- [0]: signed and booked, its drivers told"
+    assert plans.told("example-session")[0] == "- [0]: signed and carried out, its drivers told"
     assert plans.withdraw("example-session").startswith("no plan")
 
 
@@ -286,17 +287,21 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         assert asked.startswith("Which Camry?")
         session = asked.rpartition(" ")[2].strip().rstrip(")")
         dropped = command("ask", "Ben's.", "--session", session).partition("run ")[2].split()[0]
+        assert command("reject", dropped) == "rejected\n"
         assert any("2 ordered, 1 missing" in answer for answer in model.answers())
         waits = command("ask", "No, any time.", "--session", session)
         run = waits.partition("run ")[2].split()[0]
         assert "Come at noon." in str(model._shown[-1].contents[-1])
+        assert waits.startswith(f"{DRAFTED}\nrun ")
         assert "cost for CAR-10: 490" in waits and made(erp, run) == NOTHING
         assert 'The checker objects: "CAR-01: It may be the battery."' in waits
         assert command("show", run) in waits
         assert set(logins) == {repair.ASKER}
         with pytest.raises(SystemExit, match="holds no Ed25519 key"):
             command("sign", run, str(folder / "approvers.json"))
-        assert command("sign", run, str(folder / "key.pem")) == "posted\n"
+        capsys.readouterr()
+        shown = command("show", run)
+        assert command("sign", run, str(folder / "key.pem")) == f"{shown}posted\n"
         for name, why in ((dropped, "is rejected"), (run, "is posted"), ("abc", "no run abc")):
             with pytest.raises(SystemExit, match=why):
                 command("sign", name, str(folder / "key.pem"))
@@ -305,10 +310,10 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
     assert (after["fleet"], after["purchase"], len(after["mail"])) == (["new"], ["purchase"], 1)
     records = FileLog(folder / "audit.log", folder / "kept").records()
     verify_links(records)
-    planned = ["answer", "proposal"]
-    ends = ["approval", "approval", "posting"]
-    assert [r["kind"] for r in records] == ["answer", *planned, *planned, *ends]
-    assert [r["decision"] for r in records if "decision" in r] == ["withdrawn", "approved"]
+    decided = ["answer", "proposal", "approval"]
+    assert [r["kind"] for r in records] == ["answer", *decided, *decided, "posting"]
+    decisions = [(r["decision"], r["approver"]) for r in records if "decision" in r]
+    assert decisions == [("withdrawn", repair.ASKER), ("approved", repair.SIGNER)]
     assert {r["agent"] for r in records if "agent" in r} == {AGENT}
     [data] = {json.dumps(r["data"]) for r in records if "data" in r}
     assert json.loads(data) == data_beside(target / "ledger_lab.duckdb")

@@ -68,7 +68,7 @@ actions:
     description: The payment that crosses the award.
   preconditions: [PaidOverAward]
 - name: repair_plan
-  description: Book a fleet's repairs, order their parts and tell the drivers, as one signed plan.
+  description: Book, move or cancel a fleet's repairs, order parts and tell the drivers, as one signed plan.
   parameters:
   - name: request
     datatype: String

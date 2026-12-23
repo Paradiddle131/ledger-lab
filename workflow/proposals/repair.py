@@ -1,7 +1,8 @@
 """Repair plans (`workflow/repair_plan.py`) carried out in the ERP once a person signed them.
 
-`quoted` adds the prices to sign and `shown` is what the signer reads. `Repairs` sends messages
-last; a step the ERP refuses undoes the plan, unless a driver was told: a person settles that."""
+`quoted` adds the prices, drivers and bookings to sign, `shown` is what the signer reads. `Repairs`
+sends messages last; a step the ERP refuses undoes the plan, unless a driver was told: a person
+settles that."""
 
 import json
 import re
@@ -19,7 +20,9 @@ from workflow.erp import fleet
 from workflow.erp.odoo import Odoo
 
 LABOUR_RATE, LIMIT = 90, 500
-LINK = re.compile(r"(?i:https?:|www\.)|\b[\w-]+\.(?:[a-z]{2,}|[A-Z]{2,})\b")
+LINK = re.compile(
+    r"(?i:https?:|www\.|//)|\b[\w-]+\.(?:[a-z]{2,}|[A-Z]{2,}|[A-Za-z]{2,}/|\d+\.\d+\.\d+)\b"
+)
 # A day, or a range of model years.
 DATES = re.compile(
     r"\b(?:\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}-\d{2}-\d{2}|(?:19|20)\d{2}\s?[-–/]\s?(?:19|20)\d{2})\b"
@@ -37,6 +40,8 @@ STEPS = {
     "dealer_recall": "book_repair",
     "workshop": "book_repair",
     "order_part": "order_part",
+    "move_booking": "change_booking",
+    "cancel_booking": "change_booking",
     "message": "tell_driver",
 }
 Doc = Mapping[str, Any]
@@ -48,13 +53,16 @@ def of(plan: Doc, action: str) -> list[Doc]:
     return [a for a in plan["actions"] if a["action"] == action]
 
 
-def quoted(plan: Doc, parts: Sequence[Doc]) -> dict[str, Any]:
-    """The plan with its parts' prices and labour today, for the signature to cover."""
+def quoted(plan: Doc, cars: Sequence[Doc], parts: Sequence[Doc]) -> dict[str, Any]:
+    """The plan with its parts' prices and labour and its cars' drivers, recalls done and open
+    bookings, as they are today, for the signature to cover."""
+    planned = {a["car"] for a in plan["actions"]}
     named = {a.get("part") for a in plan["actions"]}
-    kept = ("unit_cost", "labour_hours")
+    kept, read = ("unit_cost", "labour_hours"), ("driver", "recalls_done", "booked")
     return {
         **plan,
         "quote": {p["part"]: {k: p[k] for k in kept} for p in parts if p["part"] in named},
+        "read": {c["car"]: {k: c[k] for k in read} for c in cars if c["car"] in planned},
     }
 
 
@@ -70,8 +78,14 @@ def broken(
     if lost := sorted({a.get("part") or "" for a in plan["actions"]} - {"", *stock}):
         return [f"no supplier sells {part!r}" for part in lost]
     found = []
-    if plan.get("quote") != quoted(plan, parts)["quote"]:
+    now = quoted(plan, cars, parts)
+    if plan.get("quote") != now["quote"]:
         found.append("the prices are not today's")
+    found += [
+        f"{car}: its driver, recalls done or bookings changed since, so ask for a new plan"
+        for car, read in now["read"].items()
+        if plan.get("read", {}).get(car) != read
+    ]
     booked = Counter((a["car"], a["recall_id"]) for a in of(plan, "dealer_recall"))
     for (name, recall), times in booked.items():
         car = fleet_of[name]
@@ -108,7 +122,30 @@ def broken(
             if wanted == (b["recall"], b["part"], None if b["part"] else b["work"]):
                 name = step["part"] or step["work"]
                 found.append(f"{step['car']}: {name!r} is already booked for {b['date']}")
-    return found + unfit_messages(plan, fleet_of, today)
+    return found + unfit_changes(plan, fleet_of, stock) + unfit_messages(plan, fleet_of, today)
+
+
+def unfit_changes(plan: Doc, cars: Mapping[str, Doc], stock: Mapping[str, Doc]) -> list[str]:
+    found = []
+    changes = [a for a in plan["actions"] if STEPS[a["action"]] == "change_booking"]
+    times = Counter(a["booking"] for a in changes)
+    found += [f"booking {number} is changed {n} times" for number, n in times.items() if n > 1]
+    for step in changes:
+        name = f"{step['car']}: booking {step['booking']}"
+        held = {b["booking"]: b for b in cars[step["car"]]["booked"]}.get(step["booking"])
+        if held is None:
+            found.append(f"{name} is not an open one of this car")
+        elif held["started"]:
+            found.append(f"{name} has started, so only a person changes it")
+        elif step["action"] == "move_booking":
+            if step["date"] == held["date"]:
+                found.append(f"{name} is already on {held['date']}")
+            if held["part_ordered"]:
+                days = 1 + stock.get(held["part"], {"lead_days": 0})["lead_days"]
+                arrives = date.fromisoformat(held["part_ordered"]) + timedelta(days=days)
+                if step["date"] < arrives.isoformat():
+                    found.append(f"{name} waits for a part that arrives on {arrives}")
+    return found
 
 
 def coming_days(text: str, today: date) -> set[str]:
@@ -130,7 +167,8 @@ def coming_days(text: str, today: date) -> set[str]:
 def unfit_messages(plan: Doc, cars: Mapping[str, Doc], today: date) -> list[str]:
     found = []
     told = {a["car"] for a in of(plan, "message")}
-    booked = {a["car"] for a in plan["actions"] if STEPS[a["action"]] == "book_repair"}
+    planned = ("book_repair", "change_booking")
+    booked = {a["car"] for a in plan["actions"] if STEPS[a["action"]] in planned}
     found += [f"{car}: its driver is not told" for car in sorted(booked - told)]
     drivers = {c["driver"] for c in cars.values()}
     for step in of(plan, "message"):
@@ -171,14 +209,20 @@ def shown(plan: Doc, cars: Sequence[Doc]) -> str:
         lines.append(f"{step['action']} for {what}: {json.dumps(rest)}")
         if step["action"] == "dealer_recall":
             lines.append(f"  Its defect: {json.dumps(recalls[step['recall_id']]['defect'])}")
+        for held in plan["read"][step["car"]]["booked"]:
+            if held["booking"] != step.get("booking"):
+                continue
+            lines.append(f"  Booked now: {json.dumps(held)}")
+            if step["action"] == "cancel_booking" and held["part_ordered"]:
+                lines.append("  The part ordered for it stays on order")
     for car, cost in costs(plan).items():
         over = f", over the limit of {LIMIT}" if cost > LIMIT else ""
         lines.append(f"Our workshop's cost for {car}: {cost:g}{over}")
     for step in of(plan, "workshop"):
         if step["part"] is None:
             lines.append(f"Our workshop's cost for {step['car']} is not known: no part is named")
-    booked = {step["car"]: driver[step["car"]]["booked"] for step in plan["actions"]}
-    lines += [f"Already booked for {car}: {json.dumps(b)}" for car in booked for b in booked[car]]
+    for car, read in plan["read"].items():
+        lines += [f"Already booked for {car}: {json.dumps(b)}" for b in read["booked"]]
     warnings = plan.get("warnings")
     if warnings is None:
         lines.append("Open recalls that say not to drive were not checked")
@@ -222,6 +266,13 @@ def steps(run: str, plan: Doc, ids: Mapping[str, int]) -> list[tuple[str, dict[s
             step |= {"price": plan["quote"][a["part"]]["unit_cost"]}
         elif a["action"] == "message":
             step |= {"vehicle": ids[a["car"]], "text": a["text"]}
+            step |= {"driver": plan["read"][a["car"]]["driver"]}
+        elif "booking" in a:
+            step |= {"vehicle": ids[a["car"]], "booking": a["booking"]}
+            [was] = [
+                b["date"] for b in plan["read"][a["car"]]["booked"] if b["booking"] == a["booking"]
+            ]
+            step |= {"was": was or False, "date": a.get("date") or False}
         else:
             recall = a.get("recall_id", False)
             work = a.get("work") or f"Recall {recall}"

@@ -81,12 +81,12 @@ def lists(seed: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str,
     return cars, parts
 
 
-def jobs(told: Mapping[str, Any], cars: Sequence[Mapping[str, Any]]) -> list[Job]:
+def jobs(told: Mapping[str, Any], cars: Sequence[dict[str, Any]]) -> list[Job]:
     found = [
         Job(
             id=j["id"],
             text=j["text"],
-            cars=cars,
+            cars=[c | {"booked": j.get("booked", {}).get(c["car"], [])} for c in cars],
             right=[frozenset(j[k]) for k in ("right", "also") if k in j],
             any_of=frozenset(j.get("any_of", ())),
             answer=j.get("answer"),
@@ -131,6 +131,9 @@ def step(action: Mapping[str, Any]) -> str:
     """An action as `desk_jobs.yaml` writes it."""
     if action["action"] == "dealer_recall":
         return f"recall {action['car']} {action['recall_id']} {action.get('date') or ''}".strip()
+    if "booking" in action:
+        kind = action["action"].removesuffix("_booking")
+        return f"{kind} {action['car']} {action['booking']} {action.get('date') or ''}".strip()
     if action["action"] == "workshop":
         return f"workshop {action['car']} {action['date']} {action['part']}"
     return f"order {action['car']} {action['quantity']} {action['part']}"
