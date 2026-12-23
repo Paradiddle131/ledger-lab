@@ -83,7 +83,7 @@ def test_each_purpose_is_one_dataset_of_one_view_per_table_and_copy(
                 expected.add((dataset, masked, product["id"].replace("-", "_"), masked))
     assert {(v.dataset, v.name, v.source_dataset, v.source) for v in found} == expected
     assert len(found) == len(expected)
-    assert len(found) == 24
+    assert len(found) == 25
 
 
 def test_the_datasets_and_sources_are_the_ones_platform_gcp_declares(
@@ -294,7 +294,7 @@ def test_apply_lists_each_purpose_dataset_then_writes_its_views_capped(
     listed = [c[-1] for c in stub.commands if "ls" in c]
     assert listed == [f"{PROJECT}:{d}" for d in datasets for _ in ("tables", "routines")]
     assert stub.statements == plan(access, columns, purposes, aggregates, PROJECT)
-    assert "24 views written, 0 not generated dropped" in capsys.readouterr().out
+    assert "25 views written, 0 not generated dropped" in capsys.readouterr().out
     stub.commands.clear()
     stub.statements.clear()
     assert main(["apply"], LAB) == 0
@@ -584,6 +584,9 @@ class Simulated:
             ("payroll", "payroll"): [{"entity_id": "chicago", "payroll_key": "1"}],
             ("payroll", "payroll_masked"): [{"entity_id": "chicago", "payroll_key": "1"}],
             ("payroll", "appropriations"): [{"entity_id": "chicago", "appropriation_key": "1"}],
+            ("payroll", "pay_against_appropriations"): [
+                {"entity_id": "chicago", "pay_line_key": "1"}
+            ],
             ("group_totals", "group_totals"): totals,
             ("group_totals", "group_totals_left_out"): totals[:1],
             ("vehicle_safety", "vehicle_complaints"): [{"complaint_id": "1"}],
