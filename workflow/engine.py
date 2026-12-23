@@ -51,6 +51,7 @@ class Run(TypedDict):
     decision: NotRequired[dict[str, Any]]
     posted: NotRequired[bool]
     undone: NotRequired[bool]
+    why: NotRequired[str]
 
 
 class Workflow:
@@ -81,9 +82,9 @@ class Workflow:
             self._unchanged(state, state.get("decision", {}).get("seen"))
             try:
                 ledger.post(state["draft"])
-            except Undone:
+            except Undone as refused:
                 evidence.posted(state["evidence"], state["draft"], undone=True)
-                return {"undone": True}
+                return {"undone": True, "why": str(refused)}
             evidence.posted(state["evidence"], state["draft"])
             return {"posted": True}
 
@@ -189,6 +190,10 @@ class Workflow:
     def checked(self, run: str, outcome: Outcome) -> None:
         state = self.graph.get_state(self._config(run)).values
         self.evidence.checked(state["evidence"], state["proposal"]["kind"], outcome)
+
+    def why(self, run: str) -> str:
+        """What the ERP refused of an undone run, if it said."""
+        return self.graph.get_state(self._config(run)).values.get("why", "")
 
     def status(self, run: str) -> Status:
         snapshot = self.graph.get_state(self._config(run))

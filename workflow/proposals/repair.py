@@ -54,17 +54,15 @@ def of(plan: Doc, action: str) -> list[Doc]:
 
 
 def quoted(plan: Doc, cars: Sequence[Doc], parts: Sequence[Doc]) -> dict[str, Any]:
-    """The plan with its parts' prices and labour and its cars' drivers and open bookings, as they
-    are today, for the signature to cover."""
+    """The plan with its parts' prices and labour and its cars' drivers, recalls done and open
+    bookings, as they are today, for the signature to cover."""
     planned = {a["car"] for a in plan["actions"]}
     named = {a.get("part") for a in plan["actions"]}
-    kept = ("unit_cost", "labour_hours")
+    kept, read = ("unit_cost", "labour_hours"), ("driver", "recalls_done", "booked")
     return {
         **plan,
         "quote": {p["part"]: {k: p[k] for k in kept} for p in parts if p["part"] in named},
-        "read": {
-            c["car"]: {k: c[k] for k in ("driver", "booked")} for c in cars if c["car"] in planned
-        },
+        "read": {c["car"]: {k: c[k] for k in read} for c in cars if c["car"] in planned},
     }
 
 
@@ -84,7 +82,7 @@ def broken(
     if plan.get("quote") != now["quote"]:
         found.append("the prices are not today's")
     found += [
-        f"{car}: its driver or bookings changed since this plan was made, so ask for a new one"
+        f"{car}: its driver, recalls done or bookings changed since, so ask for a new plan"
         for car, read in now["read"].items()
         if plan.get("read", {}).get(car) != read
     ]
@@ -271,7 +269,10 @@ def steps(run: str, plan: Doc, ids: Mapping[str, int]) -> list[tuple[str, dict[s
             step |= {"driver": plan["read"][a["car"]]["driver"]}
         elif "booking" in a:
             step |= {"vehicle": ids[a["car"]], "booking": a["booking"]}
-            step |= {"date": a.get("date") or False}
+            [was] = [
+                b["date"] for b in plan["read"][a["car"]]["booked"] if b["booking"] == a["booking"]
+            ]
+            step |= {"was": was or False, "date": a.get("date") or False}
         else:
             recall = a.get("recall_id", False)
             work = a.get("work") or f"Recall {recall}"

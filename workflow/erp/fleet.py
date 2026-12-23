@@ -48,8 +48,10 @@ run = step['key'].rsplit(':', 1)[0] + ':'
 ours = ['|', '&', ('notes', '=like', run + '%'), ('create_uid', '=', env.uid)]
 ours += [('x_changes', 'like', run)]
 made = env['fleet.vehicle.log.services'].sudo().search(ours)
-if any(booking.write_uid.id != env.uid for booking in made):
-    raise UserError('Someone else changed a booking of this plan, so a person settles it.')
+for booking in made:
+    last = (booking.x_changes or '').split('\\n')[-1]
+    if booking.write_uid.id != env.uid or last and not last.startswith(run):
+        raise UserError('Someone else changed a booking of this plan, so a person settles it.')
 """
 BOOK_CODE = """\
 bookings = env['fleet.vehicle.log.services'].sudo()
@@ -108,6 +110,8 @@ before = booking.x_changes or ''
 if step['key'] + ' ' not in before:
     if booking.state != 'new' or booking.vehicle_id.id != step['vehicle']:
         raise UserError('Only a booking of the car that has not started is changed.')
+    if str(booking.date or '') != (step['was'] or ''):
+        raise UserError('This booking is not on the day the signer read.')
     change = {'date': step['date']} if step['date'] else {'state': 'cancelled'}
     change['x_changes'] = before + '\\n' + step['key'] + ' ' + str(booking.date or '')
     booking.write(change)
@@ -120,6 +124,10 @@ if not told:
     vehicle = env['fleet.vehicle'].sudo().browse(step['vehicle']).exists()
     if not vehicle.driver_id or vehicle.driver_id.name != step['driver']:
         raise UserError('A message goes to the driver the signer read.')
+    for booking in made.filtered(lambda b: b.inv_ref and b.state != 'cancelled'):
+        about = [('vehicle_id', '=', booking.vehicle_id.id), ('inv_ref', '=', booking.inv_ref)]
+        if made.search([*about, ('state', '=', 'done')], limit=1):
+            raise UserError('A recall of this plan is already done.')
     told = vehicle.message_post(
         body=step['text'], subject=step['key'], partner_ids=vehicle.driver_id.ids
     )
@@ -137,15 +145,13 @@ env['purchase.order'].sudo().search([('origin', '=', step['key'])] + mine).butto
 services = env['fleet.vehicle.log.services'].sudo()
 for changed in services.search([('x_changes', 'like', step['key'] + ' ')]):
     before, _, day = changed.x_changes.rpartition('\\n' + step['key'] + ' ')
-    if '\\n' in day:
-        raise UserError('The booking was changed again since, so a person settles it.')
     changed.write({'state': 'new', 'date': day or False, 'x_changes': before})
 """
 # action: (its step's fields, its code)
 ACTIONS = {
     "book_repair": (["key", "vehicle", "date", "recall", "work", "part", "takes"], BOOK_CODE),
     "order_part": (["key", "part", "quantity", "price"], ORDER_CODE),
-    "change_booking": (["key", "vehicle", "booking", "date"], CHANGE_CODE),
+    "change_booking": (["key", "vehicle", "booking", "was", "date"], CHANGE_CODE),
     "tell_driver": (["key", "vehicle", "driver", "text"], TELL_CODE),
     "undo_step": (["key"], UNDO_CODE),
 }

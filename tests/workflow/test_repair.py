@@ -24,6 +24,7 @@ from workflow.engine import Undone, Workflow
 from workflow.erp import fleet, identities, odoo
 from workflow.evidence import Evidence
 from workflow.proposals.repair import STEPS, Repairs, broken, quoted, shown, steps
+from workflow.repair import ended
 from workflow.repair_plan import Plan, Recall, proposal
 
 TODAY = date(2026, 12, 22)
@@ -209,9 +210,10 @@ def test_the_signer_reads_the_booking_a_plan_changes_and_signs_it_as_it_is() -> 
         f"  Booked now: {json.dumps(held)}",
         "  The part ordered for it stays on order",
     ]
-    for since in ({"booked": [held | {"date": "2026-12-30"}]}, {"driver": "Noor"}):
+    moved = {"booked": [held | {"date": "2026-12-30"}]}
+    for since in (moved, {"driver": "Noor"}, {"recalls_done": [RECALL]}):
         [changed] = broken(made, [CARS[0], cars[1] | since], PARTS, covers, TODAY)
-        assert changed.startswith("CAR-10: its driver or bookings changed since this plan")
+        assert "bookings changed since, so ask for a new plan" in changed
 
 
 def test_a_shelf_part_goes_to_the_first_repair_that_needs_it() -> None:
@@ -328,9 +330,10 @@ def test_only_an_approved_run_that_stopped_is_resumed(tmp_path: Path) -> None:
 
 def test_an_undone_run_is_recorded_as_undone(tmp_path: Path) -> None:
     log = evidence(tmp_path)
-    workflow = Workflow(Halting(Undone()), InMemorySaver(), SIGNERS, log, RUN_KEY)
+    workflow = Workflow(Halting(Undone("it is done")), InMemorySaver(), SIGNERS, log, RUN_KEY)
     run = workflow.propose(plan(WHOLE))
     assert workflow.decide(run, sign(KEY, "fleet-approver", *workflow.asked(run))) == "undone"
+    assert ended(workflow, run, "undone") == "undone: it is done"
     records = log.log.records()
     verify_links(records)
     assert records[-1]["kind"] == "posting" and records[-1]["undone"] is True
@@ -373,7 +376,8 @@ def made(admin: odoo.Odoo, run: str) -> dict[str, list[str]]:
 
 
 def fresh() -> dict[str, Any]:
-    return plan([TELL, ORDER, STARTER, DATED, TELL_MARK], f"Fix the Camry. {uuid.uuid4().hex}")
+    cars = fleet.cars(identities.as_persona("fleet-manager"))
+    return plan([TELL, ORDER, STARTER, DATED, TELL_MARK], f"Fix it. {uuid.uuid4().hex}", cars)
 
 
 NOTHING = {"fleet": [], "purchase": [], "mail": []}

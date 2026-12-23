@@ -222,6 +222,7 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         assert set(logins) == {repair.ASKER}
         with pytest.raises(ValueError, match="not waiting"):
             command("sign", dropped, str(folder / "key.pem"))
+        capsys.readouterr()
         shown = command("show", run)
         assert command("sign", run, str(folder / "key.pem")) == f"{shown}posted\n"
     assert made(erp, dropped) == NOTHING

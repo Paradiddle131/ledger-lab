@@ -128,11 +128,15 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
     return f"{handed.text}\nrun {run} waits for a signature\n{show(workflow, run)}"
 
 
-def signed(workflow: Workflow, run: str, key: Ed25519PrivateKey) -> Status:
+def ended(workflow: Workflow, run: str, status: Status) -> str:
+    return f"{status}: {why}" if (why := workflow.why(run)) else status
+
+
+def signed(workflow: Workflow, run: str, key: Ed25519PrivateKey) -> str:
     """Prints the plan, then signs that same read of it."""
     plan, salt = workflow.asked(run)
     print(shown(plan, LISTS["cars"](ASKER)))
-    return workflow.decide(run, sign(key, SIGNER, plan, salt))
+    return ended(workflow, run, workflow.decide(run, sign(key, SIGNER, plan, salt)))
 
 
 def private(path: Path) -> Ed25519PrivateKey:
@@ -175,7 +179,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif given.do == "reject":
                 print(workflow.withdraw(given.run))  # without a key, only the requester's
             else:
-                print(workflow.resume(given.run))
+                print(ended(workflow, given.run, workflow.resume(given.run)))
     return 0
 
 
