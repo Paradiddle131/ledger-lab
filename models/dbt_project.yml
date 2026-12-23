@@ -29,6 +29,8 @@ models:
     +persist_docs: {relation: true, columns: true}
     calendars:
       +materialized: table
+    feeds:
+      +materialized: table
     intermediate:
       +materialized: table
     reference:

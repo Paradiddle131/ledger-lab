@@ -42,7 +42,7 @@ Vehicle safety, outside the entities: complaints and recalls from the US road sa
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation names no approver); the repair desk | session and audit log; PostgreSQL and the ERP (Odoo) in the stack; a free model drafts accruals, Claude repair plans |
-| `operations/` | release manifest and eval gate, drills, backup and restore, evidence pack, drift rows, stack digest | data and a check; the stack |
+| `operations/` | release manifest, eval gate, drills, backup, restore, evidence, drift rows, stack digest, vehicle replay | data and a check; the stack |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
 | `platform/` | GCP definitions (OpenTofu), container stack with its Airflow DAGs (`platform/dags/`), cost and project checks | GCP free tier; Docker |
 | `tests/` | pytest suites | the session |
