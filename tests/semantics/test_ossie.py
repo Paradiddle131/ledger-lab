@@ -82,7 +82,7 @@ def status(metric: Block, original: Build, trip: Build, warned: list[str]) -> st
     return f"different numbers: {', '.join(differ)}" if differ else "same"
 
 
-PARTS = 4  # As one test it took over two minutes, and a CI runner ended waiting for it alone.
+PARTS = 4  # One for each of the runners CI deals the tests to.
 
 
 @pytest.mark.parametrize("part", range(PARTS))
@@ -91,7 +91,7 @@ def test_each_metric_gives_the_same_numbers_through_ossie_but_the_recorded_gaps(
 ) -> None:
     trip, back = round_trip
     lines = export.ossie(manifest(build))[1] + back
-    # dbt lists them in the order the disk gives their files, which may differ between runners.
+    # Unsorted, their order follows the disk, so runners could differ.
     metrics = sorted(manifest(build)["metrics"], key=itemgetter("name"))
     assert GAPS.keys() <= {m["name"] for m in metrics}
     found = {}
