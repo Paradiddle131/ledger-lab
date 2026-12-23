@@ -34,7 +34,7 @@ from agent.audit import FileLog, read_log, verify_chain
 from agent.evals import adversarial, keep, on_bigquery, score, trajectory
 from agent.evals.on_bigquery import BIGQUERY, SAMPLE, Seams
 from agent.hosted import ModelUnavailable, PaidReply
-from agent.integrity import WITHHELD, declined
+from agent.integrity import declined
 from agent.model import (
     MODEL_VARIABLE,
     SCRIPTED,
@@ -500,7 +500,7 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
     )
     verdict = query
     # A withheld reply or a decline cites no query.
-    held = answer.text == WITHHELD
+    held = score.withheld(answer.text, query)
     if bq.native is None and (held or declined(answer.text, ask.load_context())):
         ran = held and bool(results)
         verdict = on_bigquery.classify(expected, [], may_decline=case.may_decline, ran=ran)

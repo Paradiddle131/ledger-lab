@@ -433,7 +433,8 @@ def ask(
                     refused += execute(step)
                     if stopped is not None:
                         break
-                    if not planned and _none_ran(results, queries):
+                    ran = any(isinstance(r, Citation) for r in results)
+                    if not planned and not ran and _refused_one(results, queries):
                         blocked = True
                         break
                 else:
@@ -468,18 +469,19 @@ def ask(
         rules: tuple[str, ...] = ()
         if stopped is None and not capped:
             result = checked or integrity.check(question, text, citations, queries, untrusted)
-            # A decline says no query answers: false when the policy refused one that might.
-            if blocked:
+            declines = result.text is not None and integrity.declined(result.text, queries)
+            # A decline says no query answers: false when one that might was refused.
+            if blocked or (declines and _refused_one(results, queries)):
                 text, withheld = CANNOT_RUN, True
             elif result.text is None and citations and not any(c.rows for c in citations):
                 text, withheld = NO_ROWS, True
-            elif result.text is None or (denied and not citations):
+            elif result.text is None or (declines and denied):
                 text, withheld = WITHHELD, True
                 rules = _rules(result.failures) if citations else ()
-            elif citations and holds_no_figure(result.references, citations):
-                text, withheld = NO_ROWS, True
-            elif integrity.declined(result.text, queries):
+            elif declines:
                 text, withheld = result.text, True
+            elif holds_no_figure(result.references, citations):
+                text, withheld = NO_ROWS, True
             else:
                 text, withheld = result.text, False
         if stopped is not None:
@@ -525,9 +527,12 @@ def ask(
         )
 
 
-def _none_ran(results: Sequence[Citation | Refusal], queries: Mapping[str, VerifiedQuery]) -> bool:
-    return any(r.query in queries for r in results) and not any(
-        isinstance(r, Citation) for r in results
+def _refused_one(
+    results: Sequence[Citation | Refusal], queries: Mapping[str, VerifiedQuery]
+) -> bool:
+    """Whether a planned verified query was refused."""
+    return any(
+        isinstance(r, Refusal) and r.query in queries and r.reason != UNPLANNED for r in results
     )
 
 

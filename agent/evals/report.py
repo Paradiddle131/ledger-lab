@@ -172,10 +172,10 @@ def cause(line: Mapping[str, Any], found: Turns, offered: frozenset[str], fits: 
     record = log[seq]
     if record["outcome"] in ("refused", "stopped"):
         return f"withheld: {record['outcome']} {record['reason']}"
-    # Queries ran yet no figure was shown: the figure check withheld the reply, or it declined.
+    # Queries ran yet no figure was shown: a withheld reply, a decline or no rows.
     if record["runs"]:
         rules = ", ".join(line.get("withheld", ()))
-        return f"withheld: {rules}" if rules else "declined after a run"
+        return f"withheld: {rules}" if rules else "no figure after a run"
     if fits not in offered:
         return NO_QUERY_FITS
     called = found.called.get((line["case"], int(line["repeat"])), frozenset())

@@ -319,6 +319,18 @@ def test_a_decline_after_its_query_ran_is_scored_as_citing_nothing(
     assert (judged(declined).right, judged(declined).sure) == (True, False)
 
 
+@pytest.mark.parametrize("text", ["No row came back.", "{closest:duplicate-payment-rate}"])
+def test_no_rows_from_another_query_are_scored_as_no_figure(
+    as_persona: AsPersona, audit: Audit, text: str
+) -> None:
+    case = replace(
+        case_named("duplicate-dollars-as-the-payables-clerk"), persona="accountant-uk-transport"
+    )
+    model = Boasting("paid-over-award-by-break-class", text)
+    (scored,) = score([case], as_persona=as_persona, audit=audit, model=model)
+    assert (judged(scored).right, judged(scored).sure) == (False, False)
+
+
 def changed_context(path: Path) -> Path:
     doc = context()
     edits = {
