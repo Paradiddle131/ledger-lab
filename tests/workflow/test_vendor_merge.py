@@ -113,7 +113,7 @@ def test_a_merge_whose_match_or_vendors_moved_since_approval_is_refused(
         identities.merge(approver, action, [first, newer])  # a vendor the approver never saw
     with pytest.raises(Refused):
         workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
-    assert workflow.status(run) == "stopped"
+    assert workflow.status(run) == "waiting"
     assert histories(erp, names) == {names[0]: 1 if moved == "restated match" else 2, names[1]: 1}
 
 
