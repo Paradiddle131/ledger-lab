@@ -21,7 +21,17 @@ import pytest
 import agent.integrity
 from access.compile import quote
 from agent import hosted
-from agent.ask import CAPPED, MAX_TOOL_CALLS, Answer, Audit, ask, load_context, load_glossary
+from agent.ask import (
+    CANNOT_RUN,
+    CAPPED,
+    MAX_TOOL_CALLS,
+    NO_ROWS,
+    Answer,
+    Audit,
+    ask,
+    load_context,
+    load_glossary,
+)
 from agent.audit import FileLog, bind, cell_text, new_salt, read_log, seal, sealed_result
 from agent.integrity import (
     REFERENCE,
@@ -70,6 +80,8 @@ BY_MONTH = (
     " another served row?"
 )
 SHARE = "{duplicate-payment-rate:1:duplicate_payment_rate}"
+RATE = "duplicate-payment-rate"
+DECLINE = "{closest:duplicate-payment-rate}"
 OUTSIDE = "Which vendor was paid the most?"
 UNREADABLE = "What share of the City of Chicago's fixed contract awards has been paid?"
 NO_CONTRACTS = "metric-owner"
@@ -342,11 +354,81 @@ class DeniedThenDeclining:
         return Reply("{closest:duplicate-payment-rate}")
 
 
-def test_a_decline_after_a_query_ran_is_withheld(as_persona: AsPersona, audit: Audit) -> None:
-    model = Saying("duplicate-payment-rate", "{closest:duplicate-payment-rate}")
+def test_a_decline_after_a_query_ran_stands_and_is_not_asked_for_again(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    model = Rewriting("{closest:duplicate-payment-rate}", f"The rate is {SHARE}.")
     answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=model)
-    assert answer.text == WITHHELD
-    assert records(audit)[-1]["outcome"] != "answered"
+    assert len(answer.citations) == 1 and answer.retried == ()
+    closest = load_context()["duplicate-payment-rate"].question
+    assert answer.text == agent.integrity.DECLINED.format(closest)
+    assert records(audit)[-1]["outcome"] == "abstained"
+
+
+class Calling:
+    """Makes `calls` in order, planned unless `planned` is False, then replies `text`."""
+
+    def __init__(self, calls: tuple[str, ...], text: str, planned: bool = True) -> None:
+        self.calls, self.text, self.planned, self.steps = calls, text, planned, 0
+
+    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+        return tuple(map(ToolCall, self.calls)) if self.planned else ()
+
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        self.steps += 1
+        made = len(turn.results)
+        return ToolCall(self.calls[made]) if made < len(self.calls) else Reply(self.text)
+
+
+REFUSED, EMPTY = "posted-amount-by-account-in-june", "paid-over-award-by-break-class"
+
+
+@pytest.mark.parametrize(
+    ("asker", "calls", "text", "said"),
+    [
+        (CHICAGO, (REFUSED, RATE), DECLINE, CANNOT_RUN),
+        (UK, (REFUSED, EMPTY), "No row came back.", CANNOT_RUN),
+        (UK, (REFUSED, RATE), f"The rate is {SHARE}.", CANNOT_RUN),
+        (UK, (EMPTY,), DECLINE, None),
+        (UK, (EMPTY, RATE), "Some rows came back.", WITHHELD),
+    ],
+    ids=["refused-and-ran", "refused-and-empty", "refused-and-null", "empty", "empty-and-rows"],
+)
+def test_a_reply_without_a_figure_is_true_of_every_run_behind_it(
+    as_persona: AsPersona,
+    audit: Audit,
+    asker: str,
+    calls: tuple[str, ...],
+    text: str,
+    said: str | None,
+) -> None:
+    answer = ask(asker, OUTSIDE, as_persona=as_persona, audit=audit, model=Calling(calls, text))
+    closest = agent.integrity.DECLINED.format(load_context()[RATE].question)
+    assert answer.text == (said or closest)
+    assert bool(answer.retried) == (said == WITHHELD) and not answer.figure
+    assert records(audit)[-1]["outcome"] == "abstained"
+
+
+def test_an_unplanned_call_does_not_undo_a_decline(as_persona: AsPersona, audit: Audit) -> None:
+    model = Calling((RATE,), DECLINE, planned=False)
+    answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=model)
+    assert answer.text == agent.integrity.DECLINED.format(load_context()[RATE].question)
+
+
+@pytest.mark.parametrize(
+    "text", ["No row came back.", "By class:\n{paid-over-award-by-break-class:rows}"]
+)
+def test_a_reply_to_runs_without_rows_shows_there_are_none_and_is_not_asked_for_again(
+    as_persona: AsPersona, audit: Audit, text: str
+) -> None:
+    model = Rewriting(text, "", "paid-over-award-by-break-class")
+    answer = ask(
+        "accountant-uk-transport", OUTSIDE, as_persona=as_persona, audit=audit, model=model
+    )
+    assert [c.rows for c in answer.citations] == [()]
+    assert (answer.text, answer.withheld, answer.retried) == (NO_ROWS, (), ())
+    assert len(model.turns) == 2
+    assert records(audit)[-1]["outcome"] == "abstained"
 
 
 def test_a_decline_naming_an_unlisted_id_fails_as_uncited() -> None:
@@ -354,7 +436,9 @@ def test_a_decline_naming_an_unlisted_id_fails_as_uncited() -> None:
     assert [f.reason for f in result.failures] == ["no cited run is of a verified query"]
 
 
-def test_a_decline_after_a_policy_refusal_is_withheld(as_persona: AsPersona, audit: Audit) -> None:
+def test_a_decline_after_a_policy_refusal_of_no_query_is_withheld(
+    as_persona: AsPersona, audit: Audit
+) -> None:
     answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=DeniedThenDeclining())
     assert answer.text == WITHHELD
     assert (records(audit)[-1]["outcome"], records(audit)[-1]["reason"]) == ("refused", "policy")
@@ -966,7 +1050,7 @@ def test_a_number_with_no_cited_run_is_withheld(
         model = Saying(query, text)
         answer = ask(NO_CONTRACTS, question, as_persona=as_persona, audit=audit, model=model)
         assert answer.citations == ()
-        assert answer.text == WITHHELD and not re.search(r"\d", answer.text)
+        assert answer.text == (WITHHELD if query is None else CANNOT_RUN)
         record = records(audit)[-1]
         assert (record["outcome"], record["runs"]) == ("abstained", [])
 
@@ -1143,19 +1227,25 @@ class Unplanned:
 
 
 @pytest.mark.parametrize(
-    ("asker", "unplanned", "outcome"),
+    ("asker", "unplanned", "text", "outcome"),
     [
-        ("agent-operator", False, ("refused", "policy")),
-        (CHICAGO, True, ("refused", "unplanned")),
+        ("agent-operator", False, CANNOT_RUN, ("refused", "policy")),
+        (CHICAGO, True, WITHHELD, ("refused", "unplanned")),
     ],
     ids=["denied", "unplanned"],
 )
 def test_a_withheld_reply_keeps_the_refusal_the_turn_records(
-    as_persona: AsPersona, audit: Audit, asker: str, unplanned: bool, outcome: tuple[str, str]
+    as_persona: AsPersona,
+    audit: Audit,
+    asker: str,
+    unplanned: bool,
+    text: str,
+    outcome: tuple[str, str],
 ) -> None:
-    model: Model = Unplanned() if unplanned else Saying("duplicate-payment-rate", f"It is {SHARE}.")
+    denied = Calling((RATE,), f"It is {SHARE}.")
+    model: Model = Unplanned() if unplanned else denied
     answer = ask(asker, QUESTION, as_persona=as_persona, audit=audit, model=model)
-    assert answer.text == WITHHELD
+    assert answer.text == text and denied.steps == (0 if unplanned else 1)
     record = records(audit)[-1]
     assert (record["outcome"], record["reason"]) == outcome
 
@@ -1308,18 +1398,18 @@ def test_a_runs_rows_are_rendered_as_a_table_and_a_figure_beside_them_is_withhel
 
 
 class Rewriting:
-    """Runs the rate's query, replies `first`, and `second` when asked to write it again."""
+    """Runs `query`, replies `first`, and `second` when asked to write it again."""
 
-    def __init__(self, first: str, second: str) -> None:
-        self.first, self.second, self.turns = first, second, []
+    def __init__(self, first: str, second: str, query: str = "duplicate-payment-rate") -> None:
+        self.first, self.second, self.query, self.turns = first, second, query, []
 
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return (ToolCall("duplicate-payment-rate"),)
+        return (ToolCall(self.query),)
 
     def step(self, turn: Turn) -> ToolCall | Reply:
         self.turns.append(turn)
         if not turn.results:
-            return ToolCall("duplicate-payment-rate")
+            return ToolCall(self.query)
         return Reply(self.second if turn.reasons else self.first)
 
 
