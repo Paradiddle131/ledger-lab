@@ -806,6 +806,12 @@ def test_the_command_exits_non_zero_on_a_break_and_names_each_landed_file_of_a_s
     assert "chicago-payments: FAIL expect_table_row_count_to_equal: observed 74" in out
 
 
+def test_the_command_checks_another_days_file_by_the_lasting_rules_alone(tmp_path: Path) -> None:
+    land(tmp_path, "nhtsa-complaints")
+    assert quality.main(["nhtsa-complaints"]) == 1
+    assert quality.main(["nhtsa-complaints", "--lasting"]) == 0
+
+
 def test_the_command_refuses_what_is_not_landed_and_a_landing_that_is_not_local(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
