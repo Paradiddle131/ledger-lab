@@ -67,10 +67,11 @@ def covering(as_persona: AsPersona) -> Covers:
                 f" where make = '{make}' and model = '{model}' and model_year = {kind[2]}",
             )
             if opened is None:
-                opened = as_persona(ASKER)
-                if isinstance(opened, bigquery.BigQueryConnection):
+                unchecked = as_persona(ASKER)
+                if isinstance(unchecked, bigquery.BigQueryConnection):
                     catalogue = bigquery.load_catalogues().access
-                    spent += bigquery.verify(opened, ASKER, catalogue, labels, limits, spent)
+                    spent += bigquery.verify(unchecked, ASKER, catalogue, labels, limits, spent)
+                opened = unchecked
             found, _, used, _ = own.run_as(opened, query, ASKER, limits, spent, labels)
             spent += used
             if not isinstance(found, Citation):

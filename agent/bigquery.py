@@ -167,9 +167,8 @@ def _name_values(tree: Expr) -> None:
         named, source = cte.args["alias"], cte.this.args.get("from_")
         if not (named.columns and source and cte.this.is_star):
             continue
-        values = source.this
-        if isinstance(values, exp.Values) and not values.args["alias"].columns:
-            values.args["alias"].set("columns", named.columns)
+        if isinstance(source.this, exp.Values):
+            source.this.set("alias", exp.TableAlias(this=named.this.copy(), columns=named.columns))
             named.set("columns", None)
 
 

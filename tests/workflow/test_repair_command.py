@@ -69,8 +69,10 @@ def test_recalls_that_cannot_be_read_or_span_too_many_kinds_of_car_are_refused(
 
 def test_the_house_rules_read_bigquery_on_one_connection_checked_to_be_the_askers() -> None:
     fake = Fake(identity="someone-else")
-    with pytest.raises(WrongIdentity):
-        repair.covering(fake.connect())("25V900000", "NORTH-STAR", "E300", 2024)
+    covers = repair.covering(fake.connect())
+    for _ in range(2):
+        with pytest.raises(WrongIdentity):
+            covers("25V900000", "NORTH-STAR", "E300", 2024)
     assert not fake.queries
     fake = Fake()
     covers = repair.covering(fake.connect())
@@ -88,18 +90,21 @@ def test_the_recalls_are_read_on_bigquery_only_when_asked(
     fake, read = Fake(), []
     monkeypatch.setenv("LEDGER_LAB_HASH_KEY", RUN_KEY.decode())
     monkeypatch.setattr(repair.load, "lab", lambda _: ("the-lab", "EU"))
-    monkeypatch.setattr(repair.bigquery, "connector", lambda *_: fake.connect())
+    live = {"the-lab": fake.connect()}
+    monkeypatch.setattr(repair.bigquery, "connector", lambda project, _: live[project])
     monkeypatch.setattr(repair.identities, "as_persona", lambda _: None)
     monkeypatch.setattr(repair, "approvers_from", lambda _: APPROVERS)
-    monkeypatch.setattr(repair, "show", lambda *_: "")
+    monkeypatch.setattr(repair, "built", lambda _: {})
+    monkeypatch.setattr(repair, "Desk", lambda as_persona, **_: as_persona)
+    monkeypatch.setattr(repair, "ask", lambda desk, *_: read.append(desk is live["the-lab"]))
 
     def connect(ledger: Repairs, *_: object) -> nullcontext[None]:
         read.append(ledger.covers("25V900000", "NORTH-STAR", "E300", 2024))
         return nullcontext()
 
     monkeypatch.setattr(repair.Workflow, "connect", connect)
-    repair.main([str(tmp_path), str(warehouse), *flags, "show", "run"])
-    assert (read, len(fake.queries)) == (([False], 1) if flags else ([True], 0))
+    repair.main([str(tmp_path), str(warehouse), *flags, "ask", "Fix it."])
+    assert (read, len(fake.queries)) == (([False, True], 1) if flags else ([True, False], 0))
 
 
 def test_a_landed_build_is_recorded_only_with_every_file_it_read(tmp_path: Path) -> None:
