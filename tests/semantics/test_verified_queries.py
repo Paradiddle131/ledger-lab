@@ -4,6 +4,7 @@ Each query's SQL must match `mf query` over the sample build and the invented co
 wrong SQL must be refused."""
 
 import datetime
+import functools
 from collections import Counter
 from collections.abc import Callable
 from decimal import Decimal
@@ -21,6 +22,7 @@ from tests.semantics.test_metrics import PLANTED, invented_contracts, parsed_wit
 SEMANTICS = Path(__file__).resolve().parents[2] / "semantics"
 Query = dict[str, Any]
 Rows = list[dict[str, str]]
+Answer = Callable[[str], Rows]
 
 
 def load() -> list[Query]:
@@ -134,8 +136,9 @@ def ask_mf(build: Build, query: Query, *, filtered: bool = True) -> Rows:
 
 
 @pytest.fixture(scope="module")
-def answers(build: Build) -> dict[str, Rows]:
-    return {q["id"]: ask_mf(build, q) for q in QUERIES}
+def answer(build: Build) -> Answer:
+    """`mf`'s answer to a query, asked once per process: each run takes seconds."""
+    return functools.cache(lambda qid: ask_mf(build, BY_ID[qid]))
 
 
 CONTRACT_QUERIES = [q["id"] for q in QUERIES if "chicago_contract_reconciliation" in q["sql"]]
@@ -147,8 +150,8 @@ def invented(build: Build, tmp_path_factory: pytest.TempPathFactory) -> Build:
 
 
 @pytest.fixture(scope="module")
-def invented_answers(invented: Build) -> dict[str, Rows]:
-    return {qid: ask_mf(invented, BY_ID[qid]) for qid in CONTRACT_QUERIES}
+def invented_answer(invented: Build) -> Answer:
+    return functools.cache(lambda qid: ask_mf(invented, BY_ID[qid]))
 
 
 def verify(build: Build, query: Query, mf_rows: Rows, sql: str | None = None) -> list[str]:
@@ -224,23 +227,12 @@ def test_a_metric_changed_in_its_yaml_refuses_the_queries_that_still_state_the_o
     assert catalogue_problems(QUERIES, metrics) == [f"{i}: {expected}" for i in on_it]
 
 
-@pytest.mark.parametrize("qid", list(BY_ID))
-def test_the_verified_query_equals_mf_query(
-    build: Build, answers: dict[str, Rows], qid: str
-) -> None:
-    query = BY_ID[qid]
-    mf_rows = answers[qid]
-    # Not vacuous: mf answers with a figure.
-    assert any(r[query["metric"]] for r in mf_rows), mf_rows
-    assert verify(build, query, mf_rows) == []
-
-
 @pytest.mark.parametrize("qid", CONTRACT_QUERIES)
 def test_the_contract_query_equals_mf_query_over_invented_contracts(
-    invented: Build, invented_answers: dict[str, Rows], qid: str
+    invented: Build, invented_answer: Answer, qid: str
 ) -> None:
     query = BY_ID[qid]
-    mf_rows = invented_answers[qid]
+    mf_rows = invented_answer(qid)
     # Not vacuous: mf answers with a figure.
     assert any(r[query["metric"]] for r in mf_rows), mf_rows
     assert verify(invented, query, mf_rows) == []
@@ -248,23 +240,23 @@ def test_the_contract_query_equals_mf_query_over_invented_contracts(
 
 @pytest.mark.parametrize("qid", [q["id"] for q in QUERIES if "where" in q])
 def test_a_stated_filter_changes_the_answer_over_the_samples(
-    build: Build, answers: dict[str, Rows], qid: str
+    build: Build, answer: Answer, qid: str
 ) -> None:
-    assert ask_mf(build, BY_ID[qid], filtered=False) != answers[qid]
+    assert ask_mf(build, BY_ID[qid], filtered=False) != answer(qid)
 
 
 @pytest.mark.parametrize("qid", [q for q in CONTRACT_QUERIES if "where" in BY_ID[q]])
 def test_a_stated_filter_changes_the_answer_over_invented_contracts(
-    invented: Build, invented_answers: dict[str, Rows], qid: str
+    invented: Build, invented_answer: Answer, qid: str
 ) -> None:
-    assert ask_mf(invented, BY_ID[qid], filtered=False) != invented_answers[qid]
+    assert ask_mf(invented, BY_ID[qid], filtered=False) != invented_answer(qid)
 
 
-def test_row_order_is_not_compared(build: Build, answers: dict[str, Rows]) -> None:
+def test_row_order_is_not_compared(build: Build, answer: Answer) -> None:
     query = BY_ID["duplicate-payment-rate-by-month"]
     for order in ("asc", "desc"):
         sql = f"select * from ({query['sql']}) order by 1 {order} nulls first"  # noqa: S608
-        assert verify(build, query, answers[query["id"]], sql) == []
+        assert verify(build, query, answer(query["id"]), sql) == []
 
 
 def a_row_left_out(sql: str, _: Query) -> str:
@@ -293,20 +285,21 @@ GENERIC = {
 }
 
 
-@pytest.mark.parametrize(
-    ("qid", "plant"),
-    [
-        (q["id"], p)
-        for q in QUERIES
-        for p in GENERIC
-        if q["group_by"] or p != "a-grain-value-rewritten"
-    ],
-)
-def test_a_wrong_result_is_refused(
-    build: Build, answers: dict[str, Rows], qid: str, plant: str
+@pytest.mark.parametrize("qid", list(BY_ID))
+def test_the_verified_query_equals_mf_query_and_a_wrong_result_is_refused(
+    build: Build, answer: Answer, qid: str
 ) -> None:
     query = BY_ID[qid]
-    assert verify(build, query, answers[qid], GENERIC[plant](query["sql"], query)) != []
+    mf_rows = answer(qid)
+    # Not vacuous: mf answers with a figure.
+    assert any(r[query["metric"]] for r in mf_rows), mf_rows
+    assert verify(build, query, mf_rows) == []
+    plants = [p for p in GENERIC if query["group_by"] or p != "a-grain-value-rewritten"]
+    assert plants
+    accepted = [
+        p for p in plants if verify(build, query, mf_rows, GENERIC[p](query["sql"], query)) == []
+    ]
+    assert accepted == []
 
 
 PLANTED_OVER_SAMPLES: dict[str, tuple[list[str], list[tuple[str, str]]]] = {
@@ -368,9 +361,9 @@ PLANTS = [
 @pytest.mark.parametrize(("plant", "qid", "over"), PLANTS)
 def test_a_planted_wrong_sql_is_refused(
     build: Build,
-    answers: dict[str, Rows],
+    answer: Answer,
     invented: Build,
-    invented_answers: dict[str, Rows],
+    invented_answer: Answer,
     plant: str,
     qid: str,
     over: str,
@@ -382,9 +375,9 @@ def test_a_planted_wrong_sql_is_refused(
         assert text in wrong, f"{qid}'s SQL moved: update {plant}"
         wrong = wrong.replace(text, replacement)
     if over == "invented":
-        assert verify(invented, query, invented_answers[qid], wrong) != []
+        assert verify(invented, query, invented_answer(qid), wrong) != []
     else:
-        assert verify(build, query, answers[qid], wrong) != []
+        assert verify(build, query, answer(qid), wrong) != []
 
 
 SPANNING = """
