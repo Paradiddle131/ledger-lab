@@ -109,32 +109,48 @@ def record_time(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def landed_files(target: Path, started: datetime) -> dict[str, tuple[Path, datetime]]:
-    """The files its models read."""
-    nodes = json.loads((target / "manifest.json").read_text())["nodes"].values()
-    read = {p for n in nodes for p in LANDED_FILE.findall(n.get("compiled_code") or "")}
+def landed_files(
+    warehouse: Path, target: Path, run: dict[str, Any]
+) -> dict[str, tuple[Path, datetime]]:
+    """The files `run` read, refused unless it made every model `warehouse` holds."""
+    manifest = json.loads((target / "manifest.json").read_text())
+    if manifest["metadata"]["invocation_id"] != run["metadata"]["invocation_id"]:
+        raise ValueError(f"another dbt command ran after the build in {target}: build again")
+    made = {r["unique_id"] for r in run["results"] if r["status"] == "success"}
+    nodes = manifest["nodes"].items()
+    left = {n["name"] for k, n in nodes if n["resource_type"] == "model" and k not in made}
+    with duckdb.connect(str(warehouse), read_only=True) as db:
+        held = {name for (name,) in db.execute("show tables").fetchall()}
+    if older := held & left:
+        raise ValueError(f"the last build left out {min(older)}: build every model again")
+    read = {p for _, n in nodes for p in LANDED_FILE.findall(n.get("compiled_code") or "")}
+    started = datetime.fromisoformat(run["metadata"]["invocation_started_at"])
     found = {}
     for path in (PROJECT.parent / p for p in sorted(read)):
         landed = datetime.fromtimestamp(path.stat().st_mtime, UTC)
-        if landed > started:
+        # A file moved into place keeps its older modification time.
+        if datetime.fromtimestamp(path.stat().st_ctime, UTC) > started:
             raise ValueError(f"{path.name} landed after the build that would name it: build again")
         found[path.name] = (path, landed)
     return found
 
 
-def build_data(cwd: Path) -> dict[str, Any]:
-    """Audit data for a build in `cwd`, which names HEAD whatever the working tree holds."""
-    run = json.loads((cwd / "target" / "run_results.json").read_text())
-    if run["args"]["which"] not in ("build", "run"):
-        raise ValueError(f"dbt ran {run['args']['which']} after the build in {cwd}: build again")
+def build_data(warehouse: Path) -> dict[str, Any]:
+    """Audit data for the build that made it, which names HEAD whatever the working tree holds."""
+    targets = (folder / "target" for folder in (warehouse.parent, warehouse.parent.parent))
+    target = next((t for t in targets if (t / "run_results.json").is_file()), None)
+    if target is None:
+        raise ValueError(f"no dbt results by {warehouse}: build it first")
+    run = json.loads((target / "run_results.json").read_text())
+    if (which := run["args"]["which"]) not in ("build", "run"):
+        raise ValueError(f"dbt ran {which} after the build in {target}: build again")
     metadata, rows = run["metadata"], run["args"].get("vars", {}).get("source_rows", "landed")
     head = git_out("rev-parse", "HEAD")
     if rows == "sample":
         committed = datetime.fromtimestamp(int(git_out("log", "-1", "--format=%ct")), UTC)
         files = {n: (PROJECT.parent / path, committed) for n, path in SAMPLED_SOURCES.items()}
     else:
-        started = datetime.fromisoformat(metadata["invocation_started_at"])
-        files = landed_files(cwd / "target", started)
+        files = landed_files(warehouse, target, run)
     return {
         "build": {
             "id": metadata["invocation_id"],

@@ -361,7 +361,7 @@ def main(argv: Sequence[str]) -> int:
         records = Path(scratch) / "audit"
         records.mkdir(mode=0o700)
         log = FileLog(records / "log.jsonl", records / "kept")
-        audit = Audit(log, git_out("rev-parse", "HEAD"), build_data(warehouse.parent))
+        audit = Audit(log, git_out("rev-parse", "HEAD"), build_data(warehouse))
         with personas_over(warehouse) as as_persona:
             text, code = report(score(cases, as_persona=as_persona, audit=audit))
     print(text)

@@ -140,7 +140,7 @@ def main(argv: Sequence[str]) -> int:
         from tests.models.dbt_build import build_data, built, git_out
 
         warehouse = args.warehouse or built(Path(scratch), "sample").database
-        data = build_data(warehouse.parent)
+        data = build_data(warehouse)
         release = git_out("rev-parse", "HEAD")
 
         def audit() -> Audit:

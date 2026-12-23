@@ -119,7 +119,7 @@ def manifest(
         "clean": clean,
         # The commit alone does not name uncommitted changes.
         "uncommitted_sha256": None if clean else digest(_git("diff", "HEAD").encode()),
-        "data": build_data(warehouse.parent),
+        "data": build_data(warehouse),
         # The chain's first model; each verdict names the model that played it.
         "model": {"id": names[0], "settings": described[0].get("settings", {})},
         # Each model's provider, settings, price and listing as the run saw them.
@@ -379,7 +379,7 @@ def play_golden(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
 
     folder = golden_logs(run, item)
     log = FileLog(folder / "log.jsonl", folder / "kept")
-    audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
+    audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse))
     (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
     run.written.pop((GOLDEN, item.case, item.repeat), None)
     with score.personas_over(warehouse) as as_persona:
@@ -408,7 +408,7 @@ def play_held_out(run: RunFolder, warehouse: Path, item: Item) -> score.Scored:
 
     folder = golden_logs(run, item)
     log = FileLog(folder / "log.jsonl", folder / "kept")
-    audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
+    audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse))
     (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
     queries = {k: q for k, q in ask.load_context().items() if k != case.query}
     run.written.pop((HELD_OUT, item.case, item.repeat), None)
@@ -460,7 +460,7 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
 
     folder = golden_logs(run, item)
     log = FileLog(folder / "log.jsonl", folder / "kept")
-    audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse.parent))
+    audit = Audit(log, _git("rev-parse", "HEAD"), build_data(warehouse))
     (case,) = [c for c in score.load_cases(score.GOLDEN) if c.id == item.case]
     run.written.pop((GOLDEN, item.case, item.repeat), None)
     line: dict[str, Any] = {"suite": GOLDEN, "case": item.case, "repeat": item.repeat}

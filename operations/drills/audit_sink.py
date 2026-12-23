@@ -23,7 +23,7 @@ from tests.models.dbt_build import build_data, built, git_out
 def drill(warehouse: Path, folder: Path, say: Callable[[str], None]) -> list[str]:
     """The controls that did not hold; empty when the drill passed."""
     log = FileLog(folder / "log.jsonl", folder / "kept")
-    audit = Audit(log, git_out("rev-parse", "HEAD"), build_data(warehouse.parent))
+    audit = Audit(log, git_out("rev-parse", "HEAD"), build_data(warehouse))
     case = next(c for c in score.load_cases(score.GOLDEN) if c.query is not None)
     fsync = os.fsync
 

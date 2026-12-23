@@ -201,7 +201,7 @@ def as_persona(
 def sample_build_data(build: "Build") -> dict[str, Any]:
     from tests.models.dbt_build import build_data
 
-    return build_data(build.cwd)
+    return build_data(build.database)
 
 
 @pytest.fixture

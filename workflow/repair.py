@@ -67,10 +67,10 @@ def covering(as_persona: AsPersona) -> Covers:
 
 def built(warehouse: Path) -> dict[str, Any]:
     """What the audit log says of the build that made `warehouse`."""
-    for folder in (warehouse.parent, warehouse.parent.parent):
-        if (folder / "target" / "run_results.json").is_file():
-            return build_data(folder)
-    raise SystemExit(f"no dbt results by {warehouse}: build it first")
+    try:
+        return build_data(warehouse)
+    except (ValueError, FileNotFoundError) as why:
+        raise SystemExit(str(why)) from None
 
 
 def show(workflow: Workflow, run: str) -> str:
