@@ -68,8 +68,8 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 - asks the model for a plan, then runs each metric query only if the Cedar tool policy (`agent/policy/`) allows it, as the persona;
 - renders figures from query results: model text holds no digits;
 - withholds an answer holding a link, address or words only untrusted input brought, after one retry;
-- adds data alarms its caller hands it (`agent/feeds.py`);
-- writes a hash-chained audit record.
+- adds its caller's data alarms (`agent/feeds.py`);
+- writes a hash-chained audit record first.
 
 The model is scripted for tests, a chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses others.
 Native mode asks BigQuery's agent.
