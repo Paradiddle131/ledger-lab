@@ -479,7 +479,7 @@ def test_a_decline_with_an_unknown_id_or_words_of_its_own_is_withheld(
 
 
 @pytest.mark.parametrize("planned", [False, True])
-def test_a_turn_stopped_at_the_refusal_cap_shows_its_own_message(
+def test_a_turn_stopped_at_the_cap_shows_its_own_message(
     as_persona: AsPersona, audit: Audit, planned: bool
 ) -> None:
     class Looping:
