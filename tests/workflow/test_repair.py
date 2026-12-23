@@ -7,7 +7,7 @@ import signal
 import subprocess
 import sys
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -61,13 +61,17 @@ def covers(recall: str, make: str, model: str, year: int) -> bool:
     return recall in (RECALL, "20V682000") and (make, model, year) == ("FORD", "EXPLORER", 2022)
 
 
-def plan(actions: list[dict[str, Any]], request: str = "Fix the Camry.") -> dict[str, Any]:
+def plan(
+    actions: list[dict[str, Any]],
+    request: str = "Fix the Camry.",
+    cars: Sequence[Mapping[str, Any]] = CARS,
+) -> dict[str, Any]:
     made = Plan.model_validate({"answer": "Planned.", "actions": actions})
     requester = {"persona": "fleet-manager", "session": "example-session", "turn": 1}
     booked = {a["recall_id"] for a in actions if "recall_id" in a}
     recalls = [Recall(recall_id=r, defect="The motor\nstops.", remedy="A new one") for r in booked]
     asked = [("Which one?", "Ben's.")]
-    return quoted(proposal(made, requester, request, asked, TODAY, recalls), CARS, PARTS)
+    return quoted(proposal(made, requester, request, asked, TODAY, recalls), cars, PARTS)
 
 
 def faults(*actions: dict[str, Any]) -> list[str]:
@@ -104,7 +108,7 @@ def test_a_message_names_only_days_something_is_booked_on(text: str) -> None:
     assert found == "CAR-02: the message names 2027-01-05, a day nothing is booked on"
     held = HELD | {"work": "Tyres", "date": "2027-01-05"}
     cars = [car | {"booked": [held]} for car in CARS]
-    assert broken(plan([DEALER, told]), cars, PARTS, covers, TODAY) == []
+    assert broken(plan([DEALER, told], cars=cars), cars, PARTS, covers, TODAY) == []
 
 
 MIRROR = STARTER | {"part": "door mirror", "date": "2026-12-23"}
@@ -131,6 +135,9 @@ MIRROR = STARTER | {"part": "door mirror", "date": "2026-12-23"}
         ([TELL | {"text": "See http://localhost"}], "a link or a phone number"),
         ([TELL | {"text": "See bit.ly/abc"}], "a link or a phone number"),
         ([TELL | {"text": "See EXAMPLE.COM"}], "a link or a phone number"),
+        ([TELL | {"text": "See Example.Com/pay"}], "a link or a phone number"),
+        ([TELL | {"text": "See 192.0.2.1"}], "a link or a phone number"),
+        ([TELL | {"text": "See //host"}], "a link or a phone number"),
         ([TELL | {"text": "Call 020/7946/0958."}], "a link or a phone number"),
         ([TELL | {"text": "Call 020 7946 0958."}], "a link or a phone number"),
         ([TELL | {"text": "Call +1 (202) 555-0143."}], "a link or a phone number"),
@@ -146,7 +153,7 @@ def test_each_house_rule_refuses_the_plan_that_breaks_it(
 def test_what_is_already_booked_is_not_booked_again() -> None:
     recall, repair = HELD | {"recall": RECALL}, HELD | {"part": "starter motor"}
     cars = [car | {"booked": [recall, repair]} for car in CARS]
-    again = broken(plan(WHOLE), cars, PARTS, covers, TODAY)
+    again = broken(plan(WHOLE, cars=cars), cars, PARTS, covers, TODAY)
     assert again == [
         f"CAR-02: recall {RECALL} is already booked",
         "CAR-10: 'starter motor' is already booked for 2026-12-28",
@@ -156,8 +163,8 @@ def test_what_is_already_booked_is_not_booked_again() -> None:
 def test_a_repair_without_a_part_is_told_by_its_words() -> None:
     held = HELD | {"work": STARTER["work"]}
     cars = [car | {"booked": [held]} for car in CARS]
-    same = plan([STARTER | {"part": None}, TELL])
-    other = plan([STARTER | {"part": None, "work": "Look at the brakes"}, TELL])
+    same = plan([STARTER | {"part": None}, TELL], cars=cars)
+    other = plan([STARTER | {"part": None, "work": "Look at the brakes"}, TELL], cars=cars)
     refused = broken(same, cars, PARTS, covers, TODAY)
     assert refused == ["CAR-10: 'Fit a starter motor' is already booked for 2026-12-28"]
     assert broken(other, cars, PARTS, covers, TODAY) == []
@@ -188,7 +195,7 @@ def test_a_booking_is_moved_or_cancelled_within_the_rules(
     actions: list[dict[str, Any]], held: dict[str, Any], fault: str | None
 ) -> None:
     cars = [CARS[0], CARS[1] | {"booked": [HELD | {"work": "Fit it"} | held]}]
-    made = quoted(plan(actions), cars, PARTS)
+    made = plan(actions, cars=cars)
     found = broken(made, cars, PARTS, covers, TODAY)
     assert found == [] if fault is None else len(found) == 1 and fault in found[0], found
 
@@ -196,15 +203,15 @@ def test_a_booking_is_moved_or_cancelled_within_the_rules(
 def test_the_signer_reads_the_booking_a_plan_changes_and_signs_it_as_it_is() -> None:
     held = HELD | ORDERED | {"work": "Fit it"}
     cars = [CARS[0], CARS[1] | {"booked": [held]}]
-    made = quoted(plan([CANCEL, CALL]), cars, PARTS)
+    made = plan([CANCEL, CALL], cars=cars)
     lines = shown(made, cars).splitlines()
     assert lines[1:3] == [
         f"  Booked now: {json.dumps(held)}",
         "  The part ordered for it stays on order",
     ]
-    cars[1] |= {"booked": [held | {"date": "2026-12-30"}]}
-    changed = broken(made, cars, PARTS, covers, TODAY)
-    assert changed == ["a booking it changes is not as it was"]
+    for since in ({"booked": [held | {"date": "2026-12-30"}]}, {"driver": "Noor"}):
+        [changed] = broken(made, [CARS[0], cars[1] | since], PARTS, covers, TODAY)
+        assert changed.startswith("CAR-10: its driver or bookings changed since this plan")
 
 
 def test_a_shelf_part_goes_to_the_first_repair_that_needs_it() -> None:
@@ -526,7 +533,7 @@ def test_a_signed_booking_is_moved_or_cancelled_whole_or_not_at_all(
     assert (workflow.status(cut), bookings()) == ("stopped", after)
     assert workflow.resume(cut) == "posted" and bookings() == after
     assert made(erp, cut) == NOTHING | {"mail": [f"{cut}:3", f"{cut}:0"]}
-    with pytest.raises(Refused, match="not as it was"):
+    with pytest.raises(Refused, match="bookings changed since"):
         carried_out(late)
 
 
@@ -548,11 +555,11 @@ def test_the_last_part_goes_to_one_of_two_plans(erp: odoo.Odoo, tmp_path: Path) 
     ledger = repairs(erp)
     workflow = Workflow(ledger, InMemorySaver(), SIGNERS, evidence(tmp_path), RUN_KEY)
     blower = STARTER | {"part": "cabin blower motor", "work": "Fit a blower motor"}
-    parts = fleet.parts(ledger.approver)
+    cars, parts = fleet.cars(ledger.approver), fleet.parts(ledger.approver)
     request = f"Fix the blower. {uuid.uuid4().hex}"
     first, late, second = (
         workflow.propose(
-            quoted(plan([blower | {"car": car}, TELL | {"car": car}], request), CARS, parts)
+            quoted(plan([blower | {"car": car}, TELL | {"car": car}], request, cars), cars, parts)
         )
         for car in ("CAR-10", "CAR-09", "CAR-08")
     )

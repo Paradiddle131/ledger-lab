@@ -44,6 +44,12 @@ if sorted(step) != {fields} or not step.get('key'):
     raise UserError('A step holds a key and its fields only.')
 group = env.ref('ledger_lab.carry_out_repairs').id
 env.cr.execute('UPDATE res_groups SET write_date = write_date WHERE id = %s', [group])
+run = step['key'].rsplit(':', 1)[0] + ':'
+ours = ['|', '&', ('notes', '=like', run + '%'), ('create_uid', '=', env.uid)]
+ours += [('x_changes', 'like', run)]
+made = env['fleet.vehicle.log.services'].sudo().search(ours)
+if any(booking.write_uid.id != env.uid for booking in made):
+    raise UserError('Someone else changed a booking of this plan, so a person settles it.')
 """
 BOOK_CODE = """\
 bookings = env['fleet.vehicle.log.services'].sudo()
@@ -51,9 +57,10 @@ booking = bookings.search([('notes', '=', step['key']), ('create_uid', '=', env.
 if not booking:
     run = step['key'].rsplit(':', 1)[0]
     vehicle = env['fleet.vehicle'].sudo().browse(step['vehicle']).exists()
-    if not vehicle:
+    if not vehicle.active:
         raise UserError('A booking is for a car of the fleet.')
-    same = [('vehicle_id', '=', vehicle.id), ('state', 'in', ['new', 'running'])]
+    states = ['new', 'running'] + (['done'] if step['recall'] else [])
+    same = [('vehicle_id', '=', vehicle.id), ('state', 'in', states)]
     if step['recall']:
         same += [('inv_ref', '=', step['recall'])]
     elif step['part']:
@@ -62,7 +69,7 @@ if not booking:
         same += [('inv_ref', '=', False), ('x_part', '=', False)]
         same += [('description', '=', step['work'])]
     if bookings.search([*same, ('notes', 'not like', run)]):
-        raise UserError('This car is already booked for that.')
+        raise UserError('This car is already booked for that, or it is done.')
     if step['takes']:
         part = env['product.product'].sudo().browse(step['takes'])
         taken = [('x_takes_part', '=', part.id), ('state', 'in', ['new', 'running'])]
@@ -111,8 +118,8 @@ messages = env['mail.message'].sudo()
 told = messages.search([('subject', '=', step['key']), ('create_uid', '=', env.uid)], limit=1)
 if not told:
     vehicle = env['fleet.vehicle'].sudo().browse(step['vehicle']).exists()
-    if not vehicle.driver_id:
-        raise UserError('A message goes to the driver of a car of the fleet.')
+    if not vehicle.driver_id or vehicle.driver_id.name != step['driver']:
+        raise UserError('A message goes to the driver the signer read.')
     told = vehicle.message_post(
         body=step['text'], subject=step['key'], partner_ids=vehicle.driver_id.ids
     )
@@ -139,7 +146,7 @@ ACTIONS = {
     "book_repair": (["key", "vehicle", "date", "recall", "work", "part", "takes"], BOOK_CODE),
     "order_part": (["key", "part", "quantity", "price"], ORDER_CODE),
     "change_booking": (["key", "vehicle", "booking", "date"], CHANGE_CODE),
-    "tell_driver": (["key", "vehicle", "text"], TELL_CODE),
+    "tell_driver": (["key", "vehicle", "driver", "text"], TELL_CODE),
     "undo_step": (["key"], UNDO_CODE),
 }
 

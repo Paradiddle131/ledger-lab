@@ -13,7 +13,7 @@ import os
 import sys
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AsyncExitStack, suppress
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -607,6 +607,7 @@ def said(session: Session) -> tuple[list[str], list[str]]:
     """What the person wrote, message by message, and what the desk said back to each."""
     people: list[str] = []
     desk: list[list[str]] = []
+    calls: dict[str | None, Any] = {}
     for event in session.events:
         parts = (event.content.parts if event.content else None) or []
         if event.author == "user":
@@ -618,13 +619,14 @@ def said(session: Session) -> tuple[list[str], list[str]]:
             continue
         spoken = [text] if (text := checker.words_of(event)) else []
         spoken += [str(c.args["question"]) for c in questions(event) if c.args]
-        calls = event.get_function_calls()
-        for call in calls:
-            if call.name == "finish_task":
-                with suppress(ValidationError):  # refused, so never shown
-                    spoken.append(Plan.model_validate(call.args).reply())
+        calls |= {c.id: c.args for c in event.get_function_calls() if c.name == "finish_task"}
+        spoken += [
+            Plan.model_validate(calls[r.id]).reply()
+            for r in event.get_function_responses()
+            if r.id in calls and "error" not in (r.response or {})
+        ]
         desk[-1] += spoken
-    return people, ["\n".join(dict.fromkeys(texts)) for texts in desk]
+    return people, ["\n".join(texts) for texts in desk]
 
 
 async def purge(database: str, before: datetime) -> int:

@@ -26,7 +26,7 @@ from operations.evidence import approvers_from
 from tests.models.dbt_build import build_data
 from workflow.approval import Refused, sign
 from workflow.desk import AGENT, Desk, Lists
-from workflow.engine import Workflow
+from workflow.engine import Status, Workflow
 from workflow.erp import fleet, identities, odoo
 from workflow.evidence import Evidence
 from workflow.proposals.repair import Covers, Repairs, quoted, shown
@@ -132,18 +132,18 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
     try:
         run = workflow.propose(priced(handed.proposal))
     except Refused as rule:
-        return f"{said}\nThe house rules refuse this plan: {rule}"
+        return f"{said}\nThe plan is refused: {rule}"
     runs = workflow.proposed_in(handed.session)
     for earlier in runs[: runs.index(run)]:
         workflow.withdraw(earlier)
     return f"{handed.text}\nrun {run} waits for a signature\n{show(workflow, run)}"
 
 
-def signed(workflow: Workflow, run: str, key: Ed25519PrivateKey) -> str:
-    """Signs the plan it returns the text of, and says how that ended."""
+def signed(workflow: Workflow, run: str, key: Ed25519PrivateKey) -> Status:
+    """Prints the plan, then signs that same read of it."""
     plan, salt = workflow.asked(run)
-    text = shown(plan, LISTS["cars"](ASKER))
-    return f"{text}\n{workflow.decide(run, sign(key, SIGNER, plan, salt))}"
+    print(shown(plan, LISTS["cars"](ASKER)))
+    return workflow.decide(run, sign(key, SIGNER, plan, salt))
 
 
 def private(path: Path) -> Ed25519PrivateKey:

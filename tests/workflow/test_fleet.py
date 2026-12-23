@@ -166,7 +166,7 @@ def test_an_action_refuses_a_step_it_does_not_know(erp: odoo.Odoo, approver: odo
 
 @pytest.mark.stack
 def test_two_runs_of_one_step_at_once_make_one_record(erp: odoo.Odoo, approver: odoo.Odoo) -> None:
-    text = {"key": uuid.uuid4().hex, "vehicle": car(erp), "text": "Tomorrow."}
+    text = {"key": uuid.uuid4().hex, "vehicle": car(erp), "text": "Tomorrow.", "driver": "Mark"}
     for name, step in (
         ("book_repair", booking(erp)),
         ("order_part", order(erp)),
@@ -274,7 +274,7 @@ def test_a_booking_is_changed_once_per_step_and_put_back_only_from_its_last_chan
 @pytest.mark.stack
 def test_a_message_reaches_the_cars_driver_once(erp: odoo.Odoo, approver: odoo.Odoo) -> None:
     text = "Your car goes to the <b>dealer</b> tomorrow."
-    step = {"key": uuid.uuid4().hex, "vehicle": car(erp), "text": text}
+    step = {"key": uuid.uuid4().hex, "vehicle": car(erp), "text": text, "driver": "Mark"}
     sent = [fleet.run(approver, erp, "tell_driver", step) for _ in range(2)]
     assert sent[0] == sent[1]
     [message] = erp.execute("mail.message", "read", [sent[0]], ["body", "partner_ids", "res_id"])
@@ -293,10 +293,56 @@ def test_a_step_stays_done_once_a_driver_was_told_of_its_plan(
     repair = booking(erp, key=f"{run}:0")
     made = fleet.run(approver, erp, "book_repair", repair)
     told = {"key": f"{run}:1", "vehicle": repair["vehicle"], "text": "Your car is booked."}
+    told |= {"driver": "Mark"}
     fleet.run(approver, erp, "tell_driver", told)
     with pytest.raises(RuntimeError, match="was told of this plan"):
         fleet.run(approver, erp, "undo_step", {"key": repair["key"]})
     assert erp.execute(fleet.SERVICES, "read", [made], ["state"])[0]["state"] == "new"
+
+
+@pytest.mark.stack
+@pytest.mark.parametrize("values", [{"date": "2026-12-29"}, {"state": "done"}])
+def test_a_plan_stops_once_someone_else_changed_its_booking(
+    erp: odoo.Odoo, approver: odoo.Odoo, values: dict[str, str]
+) -> None:
+    run, other = uuid.uuid4().hex, uuid.uuid4().hex
+    repair = booking(erp, key=f"{run}:0")
+    made = fleet.run(approver, erp, "book_repair", repair)
+    move = {"key": f"{other}:0", "vehicle": car(erp), "booking": made, "date": "2026-12-28"}
+    fleet.run(approver, erp, "change_booking", move)
+    fleet.run(approver, erp, "order_part", order(erp, key=f"{run}:1"))
+    erp.execute(fleet.SERVICES, "write", [made], values)
+    told = {"key": f"{run}:2", "vehicle": car(erp), "text": "Come.", "driver": "Mark"}
+    for name, step in (
+        ("tell_driver", told),
+        ("undo_step", {"key": repair["key"]}),
+        ("undo_step", {"key": move["key"]}),
+    ):
+        with pytest.raises(RuntimeError, match="Someone else changed a booking"):
+            fleet.run(approver, erp, name, step)
+    [now] = erp.execute(fleet.SERVICES, "read", [made], ["date", "state"])
+    assert now | values == now
+
+
+@pytest.mark.stack
+def test_a_recall_already_done_and_a_car_or_driver_no_longer_there_are_refused(
+    erp: odoo.Odoo, approver: odoo.Odoo
+) -> None:
+    vehicle, done, other = car(erp), booking(erp), booking(erp)
+    made = fleet.run(approver, erp, "book_repair", done)
+    erp.execute(fleet.SERVICES, "write", [made], {"state": "done"})
+    with pytest.raises(RuntimeError, match="or it is done"):
+        fleet.run(approver, erp, "book_repair", done | {"key": uuid.uuid4().hex})
+    told = {"key": uuid.uuid4().hex, "vehicle": vehicle, "text": "Come.", "driver": "Noor"}
+    with pytest.raises(RuntimeError, match="the driver the signer read"):
+        fleet.run(approver, erp, "tell_driver", told)
+    erp.execute(fleet.VEHICLES, "write", [vehicle], {"active": False})
+    try:
+        with pytest.raises(RuntimeError, match="car of the fleet"):
+            fleet.run(approver, erp, "book_repair", other)
+    finally:
+        erp.execute(fleet.VEHICLES, "write", [vehicle], {"active": True})
+        erp.execute(fleet.SERVICES, "write", [made], {"state": "cancelled"})
 
 
 @pytest.mark.stack
@@ -307,15 +353,16 @@ def test_a_repair_takes_its_part_off_the_shelf_until_it_is_undone(
         return {p["part"]: p["in_stock"] for p in fleet.parts(approver)}["cabin blower motor"]
 
     takes = {"takes": identities.action(erp, "part_blower_motor")}
-    first, second = booking(erp, **takes), booking(erp, **takes)
+    first, second, third = (booking(erp, **takes) for _ in range(3))
     made = fleet.run(approver, erp, "book_repair", first)
+    assert left() == 0 and fleet.run(approver, erp, "book_repair", first) == made
+    fleet.run(approver, erp, "undo_step", {"key": first["key"]})
+    assert left() == 1
+    made = fleet.run(approver, erp, "book_repair", second)
     try:
-        assert left() == 0 and fleet.run(approver, erp, "book_repair", first) == made
         erp.execute(fleet.SERVICES, "write", [made], {"state": "running"})
         assert left() == 0
         with pytest.raises(RuntimeError, match="takes the last"):
-            fleet.run(approver, erp, "book_repair", second)
+            fleet.run(approver, erp, "book_repair", third)
     finally:
-        for step in (first, second):
-            fleet.run(approver, erp, "undo_step", {"key": step["key"]})
-    assert left() == 1
+        erp.execute(fleet.SERVICES, "write", [made], {"state": "cancelled"})

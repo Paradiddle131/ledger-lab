@@ -301,9 +301,9 @@ def test_the_checker_objects_beside_the_plan_and_never_changes_it(
     used = Usage(prompt_token_count=30, candidates_token_count=5)
     checks = Script(verdict("The recall is about brakes."), usage=used)
     lists = {"cars": lambda _: [*CARS, done], "parts": lambda _: [{"part": "door mirror"}]}
-    made = make(plan(), checks=checks, lists=lists)
+    made = make(plan(note="No other fault."), checks=checks, lists=lists)
     signed = made.ask(MANAGER, "The 2024 one.", first.session).proposal
-    drafted = plan()[1]
+    drafted = plan(note="No other fault.")[1]
     assert signed is not None and isinstance(drafted, dict)
     assert signed["objections"] == ["CAR-01: The recall is about brakes."]
     assert Plan.model_validate(drafted).model_dump(mode="json") == {
@@ -316,7 +316,16 @@ def test_the_checker_objects_beside_the_plan_and_never_changes_it(
     shown = str(asked.contents[0].parts)
     waits = f"- {RECALL}, {CAR['car']}, received"
     told = drafted["actions"][1]["text"]
-    for text in (WORDS, "Which E300?", "The 2024 one.", waits, "free of", told, "door mirror"):
+    for text in (
+        WORDS,
+        "Which E300?",
+        "The 2024 one.",
+        waits,
+        "free of",
+        told,
+        "door mirror",
+        "No other fault.",
+    ):
         assert text in shown
 
 
@@ -374,6 +383,7 @@ def test_a_question_without_its_text_does_not_hold_back_the_plan(
     [
         (plan("26V999999"), "no recall has the id 26V999999"),
         (plan(text="Confirm at https://example.com now."), "holds an address"),
+        (plan(note="Confirm at https://example.com now."), "holds an address"),
         (("finish_task", {"answer": "Done.", "actions": [{"action": "pay"}]}), "validation"),
     ],
 )
@@ -384,6 +394,11 @@ def test_a_plan_that_cannot_be_handed_in_goes_back_to_the_model(
     handed = made.ask(MANAGER, WORDS)
     assert why in answers(made)[0]
     assert handed.proposal is not None and handed.proposal["recalls"][0]["recall_id"] == RECALL
+
+
+def test_a_question_after_a_refused_plan_is_shown_alone(make: Callable[..., Desk]) -> None:
+    made = make(plan(text="Come at noon."), question(), plans=Waiting())
+    assert made.ask(MANAGER, WORDS).text == "Which E300?"
 
 
 def test_a_plan_a_house_rule_refuses_goes_back_to_the_model(make: Callable[..., Desk]) -> None:
