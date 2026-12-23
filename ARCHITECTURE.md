@@ -49,7 +49,7 @@ Vehicle safety, outside the entities: complaints and recalls from the US road sa
 
 ## Two engines, one model
 
-Every model runs on DuckDB in-process, so the platform builds with nothing to start.
+Every model runs on DuckDB in-process, with nothing to start.
 The same dbt project targets BigQuery in the lab's own environment (`models/profiles.yml`).
 `make warehouse-parity` compares the two builds and fails on a product dataset table its catalogue omits.
 

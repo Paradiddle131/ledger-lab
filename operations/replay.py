@@ -1,8 +1,5 @@
-"""The landed vehicle files as they stood on a past day, whole or with one planted break.
-
-`python -m operations.replay <day> <new folder> [--break <name>]` writes them from the local
-landing; point `LEDGER_LAB_LANDING` at the folder to build and check that day. The breaks are in
-`operations/breaks.yaml`."""
+"""`python -m operations.replay <day> <new folder> [--break <name>]`: the landed vehicle files as of
+a past day, for `LEDGER_LAB_LANDING` to name."""
 
 import argparse
 import sys
@@ -16,7 +13,7 @@ import yaml
 from ingest.quality import QualityError, local_landing
 
 BREAKS = Path(__file__).with_name("breaks.yaml")
-# The publisher adds rows by the day it received them, so a cut on it stands for that day's file.
+# The publisher adds rows by receipt day.
 RECEIVED = {"nhtsa-complaints": "ldate", "nhtsa-recalls": "rcdate"}
 
 
@@ -25,12 +22,12 @@ def breaks() -> dict[str, dict[str, Any]]:
 
 
 def cut(source: Path, out: Path, day: date, broken: dict[str, Any] | None = None) -> None:
-    """Writes the file as of `day`; cut again after the break, which may move a row's day."""
     until = f"where {RECEIVED[source.name]} <= '{day:%Y%m%d}'"
     query = broken["query"] if broken and broken["file"] == source.name else "from landed"
     with duckdb.connect() as con:
         con.read_parquet(str(source)).create_view("whole")
         con.execute(f"create table landed as from whole {until}")  # noqa: S608
+        # A break may move a row's day.
         con.sql(f"from ({query}) {until}").write_parquet(str(out))
 
 
