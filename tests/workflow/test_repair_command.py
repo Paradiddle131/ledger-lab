@@ -178,11 +178,16 @@ def test_a_new_plan_replaces_the_unsigned_ones_past_one_whose_signature_was_cut_
     monkeypatch.setattr(repair, "LISTS", {"cars": lambda _: CARS, "parts": lambda _: PARTS})
     session = ACCRUAL["requester"]["session"]
 
+    # Not today's price: what the desk handed in is what gets signed.
+    dear = {"starter motor": {"unit_cost": 999, "labour_hours": 2}}
+
     def hand_in(day: str) -> str:
-        made = planned([STARTER | {"date": day}, TELL])
+        made = planned([STARTER | {"date": day}, TELL]) | {"quote": dear}
         desk = SimpleNamespace(ask=lambda *_: Handed(session, 1, "answered", "Planned.", made))
         repair.ask(cast(Desk, desk), workflow, "Fix it.", session)
-        return workflow.proposed_in(session)[-1]
+        run = workflow.proposed_in(session)[-1]
+        assert workflow.asked(run)[0] == made
+        return run
 
     cut = hand_in("2026-12-25")
     with monkeypatch.context() as down:

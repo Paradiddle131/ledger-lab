@@ -1,0 +1,282 @@
+"""One conversation from its source files to its booking, as an HTML page.
+
+`python -m operations.trail <audit log> <session> <page>` draws each step the
+audit log records. Texts and rows come from its kept values, and read as deleted once those are
+purged; which file feeds which table comes from the build."""
+
+import argparse
+import json
+import os
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from agent.audit import FileLog, verify_links
+from agent.feeds import files_behind
+from operations.recall import kept_of, tables
+from tests.models.dbt_build import data_beside, results_beside
+
+PAGE = Path(__file__).with_name("trail.html")
+ROWS = 20
+WHY = {
+    "call-cap": "over the number of calls one message may make",
+    "failed": "the call failed",
+    "no-such-query": "no verified query has that name",
+    "no-such-tool": "the agent has no such tool",
+    "not-a-call": "the call was malformed",
+    "not-one-select": "not one SELECT the desk runs",
+    "plan-rule": "the plan broke a rule",
+    "policy": "not allowed for this persona",
+    "small-group": "it would show too small a group",
+    "spending-cap": "over the spending cap",
+    "unplanned": "not planned before data was shown",
+}
+OUTCOMES = {
+    "answered": "Answered",
+    "asked": "Asked back",
+    "abstained": "Declined",
+    "refused": "Refused",
+    "stopped": "Stopped",
+    "failed": "Failed",
+}
+
+Card = dict[str, Any]
+Record = Mapping[str, Any]
+
+
+def words(name: str) -> str:
+    return name.replace("_", " ").replace("-", " ").capitalize()
+
+
+def counted(number: int, what: str) -> str:
+    return f"{number or 'no'} {what}{'' if number == 1 else 's'}"
+
+
+def table(columns: Sequence[str], rows: Sequence[Sequence[Any]]) -> dict[str, Any]:
+    return {"columns": list(columns), "rows": [list(r) for r in rows[:ROWS]], "of": len(rows)}
+
+
+class Trail:
+    """The cards of one turn by column, and the edges between them. A card's `body`, `rows` and
+    `text` hold kept values: None once deleted, absent where the record never had one."""
+
+    def __init__(self) -> None:
+        self.columns: dict[str, dict[str, Card]] = {}
+        self.edges: list[tuple[str, str]] = []
+
+    def add(
+        self, column: str, key: str, name: str, facts: list[tuple[str, str]], **more: Any
+    ) -> None:
+        self.columns.setdefault(column, {})[key] = {"id": key, "name": name, "facts": facts, **more}
+
+    def drawn(self) -> dict[str, Any]:
+        order = ("Source files", "Tables", "Read", "Answer", "Second agent", "Signature", "Booking")
+        columns = [
+            {"name": name, "cards": list(self.columns[name].values())}
+            for name in order
+            if name in self.columns
+        ]
+        return {"columns": columns, "edges": list(dict.fromkeys(self.edges))}
+
+
+class Conversation:
+    """The turns `session` left in `log`; `behind` names the landed files behind each table in the
+    build with id `build`."""
+
+    def __init__(
+        self, log: FileLog, session: str, behind: Mapping[str, frozenset[str]], build: str
+    ) -> None:
+        self.log, self.behind, self.build = log, behind, build
+        self.records = log.records()
+        verify_links(self.records)
+        self.answers = [
+            r for r in self.records if r["kind"] == "answer" and r["asker"]["session"] == session
+        ]
+        if not self.answers:
+            raise ValueError(f"the log holds no conversation {session}")
+
+    def turns(self) -> list[dict[str, Any]]:
+        return [self.turn(answer) for answer in self.answers]
+
+    def turn(self, answer: Record) -> dict[str, Any]:
+        kept = {path: value for path, (_, value) in kept_of(self.log, answer["seq"]).items()}
+        said, plan = kept.get("answer"), None
+        if answer["agent"] == "repair-desk" and answer["outcome"] == "answered" and said:
+            plan = json.loads(said)
+            said = plan["answer"]
+        trail = Trail()
+        self.read(trail, answer, kept)
+        self.answered(trail, answer, plan)
+        return {
+            "at": answer["at"],
+            "persona": answer["asker"].get("persona", "no one"),
+            "question": kept.get("question"),
+            "answer": said,
+            "silent": answer["outcome"] == "failed",
+            "moved": "Tables" in trail.columns and answer["data"]["build"]["id"] != self.build,
+            "trail": trail.drawn(),
+        }
+
+    def read(self, trail: Trail, answer: Record, kept: Mapping[str, Any]) -> None:
+        sources = {s["name"]: s for s in answer["data"]["sources"]}
+        build = answer["data"]["build"]
+        for i, run in enumerate(answer["runs"]):
+            result = kept.get(f"runs/{i}/result")
+            asked = kept.get(f"runs/{i}/query/parameters", {} if result else None)
+            trail.add(
+                "Read",
+                f"run-{i}",
+                f"Query {i + 1}",
+                [("Ran as", run["as"]), ("At", run["at"]), ("Job", run["job"])],
+                sql=run["query"]["text"],
+                body=result and counted(len(result["rows"]), "row"),
+                rows=result and table(result["columns"], result["rows"]),
+                text=None if asked is None else ", ".join(f"{k}: {v}" for k, v in asked.items()),
+            )
+            trail.edges.append((f"run-{i}", "answer"))
+            for name in sorted(tables(run["query"]["text"], run["engine"])):
+                facts = [("Build", build["id"]), ("Built", build["at"]), ("Code", build["commit"])]
+                trail.add("Tables", f"table-{name}", name, facts)
+                trail.edges.append((f"table-{name}", f"run-{i}"))
+                for file in sorted(self.behind.get(name, frozenset()) & set(sources)):
+                    landed = sources[file]
+                    facts = [("Landed", landed["landed_at"]), ("SHA-256", landed["sha256"])]
+                    trail.add("Source files", f"file-{file}", file, facts)
+                    trail.edges.append((f"file-{file}", f"table-{name}"))
+        if "generated" in answer:
+            given = kept.get("generated")
+            trail.add(
+                "Read",
+                "generated",
+                "Google's own agent",
+                [],
+                body=given and counted(len(given["rows"]), "row"),
+                rows=given and table(given["columns"], given["rows"]),
+                text=given and "\n".join(given["sql"]),
+            )
+            trail.edges.append(("generated", "answer"))
+        for i, read in enumerate(answer.get("lists", ())):
+            rows = kept.get(f"lists/{i}/rows")
+            columns = list(rows[0]) if rows else []
+            trail.add(
+                "Read",
+                f"list-{i}",
+                f"{words(read['name'])} in Odoo",
+                [("Read", read["at"])],
+                body=None if rows is None else counted(len(rows), "row"),
+                rows=None
+                if rows is None
+                else table(columns, [[r.get(c) for c in columns] for r in rows]),
+            )
+            trail.edges.append((f"list-{i}", "answer"))
+        for i, call in enumerate(answer.get("refused", ())):
+            named = [(key.capitalize(), call[key]) for key in ("tool", "query") if key in call]
+            why = WHY[call["reason"]]
+            trail.add(
+                "Read", f"refused-{i}", "Refused call", [*named, ("Why", why)], body=why, look="bad"
+            )
+            trail.edges.append((f"refused-{i}", "answer"))
+
+    def answered(self, trail: Trail, answer: Record, plan: Mapping[str, Any] | None) -> None:
+        proposal = next(
+            (
+                r
+                for r in self.records
+                if r["kind"] == "proposal" and r["requester"] == answer["asker"]
+            ),
+            None,
+        )
+        facts = [("Agent", answer["agent"]), ("At", answer["at"])]
+        facts += [("Model", answer["model"]["name"])] if "model" in answer else []
+        facts += [("Metric", f"{m['name']}, version {m['version']}") for m in answer["metrics"]]
+        facts += [("Reason", words(answer["reason"]))] if "reason" in answer else []
+        if not proposal:
+            look = "bad" if answer["outcome"] in ("refused", "stopped", "failed") else ""
+            trail.add("Answer", "answer", OUTCOMES[answer["outcome"]], facts, look=look)
+            return
+        steps = plan and [words(a["action"]) + f", {a['car']}" for a in plan["actions"]]
+        trail.add("Answer", "answer", "Plan", facts, body=steps and "; ".join(steps))
+        found = plan and [*(plan.get("warnings") or ()), *(plan.get("objections") or ())]
+        gave_out = plan is not None and None in (plan.get("warnings"), plan.get("objections"))
+        trail.add(
+            "Second agent",
+            "check",
+            "Checked",
+            [],
+            body=None
+            if found is None
+            else "Gave out"
+            if gave_out
+            else counted(len(found), "objection"),
+            text=None if found is None else "\n".join(found),
+        )
+        trail.edges.append(("answer", "check"))
+        self.signed(trail, proposal)
+
+    def signed(self, trail: Trail, proposal: Record) -> None:
+        def after(kind: str, field: str, seq: int) -> Record | None:
+            return next(
+                (r for r in self.records if r["kind"] == kind and r[field]["seq"] == seq), None
+            )
+
+        trail.edges.append(("check", "signature"))
+        decision = after("approval", "proposal", proposal["seq"])
+        if not decision:
+            trail.add("Signature", "signature", "Waits for a signature", [])
+            return
+        facts = [("By", decision["approver"]), ("At", decision["at"])]
+        approved = decision["decision"] == "approved"
+        name = "Signed" if approved else words(decision["decision"])
+        trail.add("Signature", "signature", name, facts, look="ok" if approved else "bad")
+        posting = after("posting", "approval", decision["seq"])
+        if not approved:
+            return
+        trail.edges.append(("signature", "booking"))
+        if not posting:
+            trail.add("Booking", "booking", "Not booked", [], look="bad")
+            return
+        facts = [("Entry", posting["entry"]), ("At", posting["at"])]
+        undone = "undone" in posting
+        trail.add(
+            "Booking",
+            "booking",
+            "Undone" if undone else "Booked",
+            facts,
+            look="bad" if undone else "ok",
+        )
+
+
+def main(argv: list[str] | None = None) -> int:
+    default = os.environ.get("LEDGER_LAB_DUCKDB_PATH", "models/target/ledger_lab.duckdb")
+    parser = argparse.ArgumentParser(prog="python -m operations.trail")
+    parser.add_argument("log", type=Path, help="the audit log; its kept values sit beside it")
+    parser.add_argument("session", help="the conversation's session, as the agent printed it")
+    parser.add_argument("page", type=Path, help="the HTML page to write")
+    parser.add_argument(
+        "--warehouse",
+        type=Path,
+        default=Path(default),
+        help="the build that names each table's files",
+    )
+    given = parser.parse_args(argv)
+    if not given.log.is_file():
+        raise SystemExit(f"no audit log at {given.log}")
+    manifest = json.loads(
+        (results_beside(given.warehouse) / "target" / "manifest.json").read_text()
+    )
+    build = data_beside(given.warehouse)["build"]["id"]
+    log = FileLog(given.log, given.log.with_name("kept"))
+    try:
+        found = Conversation(log, given.session, files_behind(manifest), build)
+    except ValueError as why:
+        raise SystemExit(str(why)) from None
+    data = {"turns": found.turns()}
+    page = PAGE.read_text(encoding="utf-8")
+    page = page.replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
+    given.page.write_text(page, encoding="utf-8")
+    print(f"{len(found.answers)} turns, drawn on {given.page}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

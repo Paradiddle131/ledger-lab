@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How this conversation got its answers</title>
+<style>
+:root{--paper:#f4f6fa;--ink:#0d1b3e;--panel:#fff;--bad:#cf2a1f;--ok:#1b7f4b;--line:#1f5fd6;--hair:#0d1b3e29;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--paper:#0a1430;--ink:#edf1f8;--panel:#1c2640;--bad:#ff6a5c;--ok:#5fd39a;--line:#7fb0ff;--hair:#edf1f82e;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:84rem;margin:auto;padding:32px 16px 48px}
+h1{font-size:2rem;line-height:1.15;margin:0 0 24px}
+#chat{display:grid;gap:16px}#chat>*{min-width:0}
+.msg{max-width:46rem;border-radius:10px;padding:10px 16px;overflow-wrap:anywhere;white-space:pre-line}.msg b{display:block}
+.q{justify-self:end;background:var(--panel)}
+button{appearance:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.a{justify-self:start;background:none;border:2px solid var(--hair)}.a:hover,.a[aria-expanded=true]{border-color:var(--line)}
+.a u{display:block;margin-top:6px;font-weight:700;text-decoration-color:var(--line);text-underline-offset:4px}
+.trail{border-radius:10px;background:var(--panel);padding:16px}.scroll{overflow:auto}.record .scroll{max-height:26rem}
+.map{position:relative;display:flex;gap:32px;width:max-content;min-width:100%;justify-content:space-between;padding:4px}
+.map svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+path{fill:none;stroke:var(--ink);stroke-opacity:.38;stroke-width:1.5}path.on{stroke:var(--line);stroke-opacity:1;stroke-width:2.5}
+.col{position:relative;display:flex;flex-direction:column;gap:12px;width:9rem;justify-content:center}
+.col h2{font-size:1rem;margin:0 0 auto}.col::after{content:"";margin-bottom:auto}
+.card{background:var(--paper);border:1.5px solid var(--ink);border-radius:6px;padding:7px 10px;min-height:44px;font-size:.9375rem;line-height:1.3;overflow-wrap:anywhere}
+.card b,.card span{display:block}.card.on{border-color:var(--line);box-shadow:0 0 0 1px var(--line)}
+.card.bad{border-color:var(--bad)}.card.ok{border-color:var(--ok)}.card[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.record{margin-top:16px;border-top:1px solid var(--hair);padding-top:16px}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 18px;margin:0}dt{font-weight:700}dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:.875rem/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:15rem;overflow:auto}
+table{border-collapse:collapse;font-size:.9375rem}th,td{text-align:left;vertical-align:top;padding:6px 14px 6px 0;border-bottom:1px solid var(--hair);min-width:6rem;max-width:24rem}
+.gone{font-style:italic}:focus-visible{outline:3px solid var(--line);outline-offset:2px}
+@media(max-width:40rem){dl{grid-template-columns:1fr}dd{margin-bottom:6px}}
+</style></head><body><main><h1>How this conversation got its answers</h1><div id="chat"></div></main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const {turns} = JSON.parse(document.getElementById("data").textContent);
+const el = (tag, text, name) => Object.assign(document.createElement(tag), {textContent: text ?? "", className: name ?? ""});
+const put = (parent, ...children) => { parent.append(...children); return parent; };
+const kept = (tag, text) => text === null ? el(tag, "Text deleted", "gone") : el(tag, text);
+const time = (at) => `${at.slice(0, 10)} ${at.slice(11, 19)} UTC`;
+const svg = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
+const region = (name, child) => {
+  const box = put(el("div", "", "scroll"), child);
+  box.tabIndex = 0;
+  box.setAttribute("role", "region");
+  box.setAttribute("aria-label", name);
+  return box;
+};
+const record = (card) => {
+  const list = el("dl");
+  for (const [name, value] of card.facts) put(list, el("dt", name), el("dd", /^\d{4}-\d\d-\d\dT/.test(value) ? time(value) : value));
+  if (card.text !== "" && "text" in card) put(list, el("dt", card.sql ? "Values" : card.id === "generated" ? "Its SQL" : "Objections"), kept("dd", card.text));
+  const shown = [list];
+  if (card.sql) shown.push(el("pre", card.sql));
+  if (card.rows === null) shown.push(el("p", "Rows deleted. Only their seal is left.", "gone"));
+  if (card.rows?.of) {
+    const {columns, rows, of} = card.rows;
+    const line = (cells, tag) => put(el("tr"), ...cells.map((c) => el(tag, c === null ? "" : typeof c === "object" ? JSON.stringify(c) : c)));
+    shown.push(region("Rows", put(el("table"), put(el("thead"), line(columns, "th")), put(el("tbody"), ...rows.map((r) => line(r, "td"))))));
+    if (of > rows.length) shown.push(el("p", `First ${rows.length} of ${of} rows.`));
+  }
+  return shown;
+};
+const draw = (box, turn) => {
+  const {columns, edges} = turn.trail;
+  const [map, lines, detail, cards] = [el("div", "", "map"), svg("svg"), el("div", "", "record"), {}];
+  let open = null;
+  lines.setAttribute("aria-hidden", "true");
+  const reach = (id, from, to, seen = new Set([id])) => {
+    for (const edge of edges) if (edge[from] === id && !seen.has(edge[to])) reach(edge[to], from, to, seen.add(edge[to]));
+    return seen;
+  };
+  const light = () => {
+    const lit = open ? new Set([...reach(open.id, 0, 1), ...reach(open.id, 1, 0)]) : new Set();
+    for (const [id, card] of Object.entries(cards)) {
+      card.classList.toggle("on", lit.has(id));
+      card.setAttribute("aria-pressed", id === open?.id);
+    }
+    [...lines.children].forEach((path, i) => path.classList.toggle("on", edges[i].every((id) => lit.has(id))));
+    detail.replaceChildren(...open ? record(open) : [el("span", "Press a step to see its record.")]);
+  };
+  put(map, lines);
+  for (const {name, cards: held} of columns) {
+    const column = put(el("div", "", "col"), el("h2", name));
+    for (const card of held) {
+      const button = put(el("button", "", `card ${card.look ?? ""}`), el("b", card.name.replaceAll("_", "_\u200b")));
+      if ("body" in card) put(button, kept("span", card.body));
+      button.type = "button";
+      button.onclick = () => { open = open === card ? null : card; light(); };
+      cards[card.id] = button;
+      put(column, button);
+    }
+    put(map, column);
+  }
+  const link = () => {
+    const at = map.getBoundingClientRect();
+    lines.replaceChildren(...edges.map(([from, to]) => {
+      const [a, b, path] = [cards[from].getBoundingClientRect(), cards[to].getBoundingClientRect(), svg("path")];
+      const [x1, y1, x2, y2] = [a.right - at.left, a.top + a.height / 2 - at.top, b.left - at.left, b.top + b.height / 2 - at.top];
+      path.setAttribute("d", `M${x1} ${y1}C${x1 + 18} ${y1} ${x2 - 18} ${y2} ${x2} ${y2}`);
+      return path;
+    }));
+    light();
+  };
+  put(box, region("Trail", map), ...turn.moved ? [el("p", "This answer came from an earlier build. Which file feeds which table is read from the current one.")] : [], detail);
+  new ResizeObserver(link).observe(map);
+};
+const last = turns.findLastIndex((turn) => turn.trail.edges.length);
+turns.forEach((turn, i) => {
+  const asked = put(el("div", "", "msg q"), el("b", turn.persona), kept("span", turn.question));
+  const said = put(el("button", "", "msg a"), el("b", `Agent, ${time(turn.at)}`), turn.silent ? el("span", "No answer was shown.") : kept("span", turn.answer), el("u"));
+  const trail = el("div", "", "trail");
+  const show = (on) => {
+    trail.hidden = !on;
+    said.setAttribute("aria-expanded", on);
+    said.lastChild.textContent = on ? "Hide the trail" : "Show the trail";
+  };
+  said.type = "button";
+  said.onclick = () => show(trail.hidden);
+  put(document.getElementById("chat"), asked, said, trail);
+  draw(trail, turn);
+  show(i === last);
+});
+</script></body></html>
