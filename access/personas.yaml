@@ -123,6 +123,7 @@ grants:
   - {persona: payroll-officer, entity: chicago, product: payroll, access: read}
   - {persona: safety-analyst, product: vehicle-safety, access: read}
   - {persona: fleet-manager, product: fleet, access: read}
+  - {persona: fleet-manager, product: vehicle-safety, access: read}
   - {persona: fleet-approver, product: fleet, access: post}
   - {persona: approver, entity: chicago, product: payments, access: read}
   - {persona: approver, entity: chicago, product: ledger, access: post}

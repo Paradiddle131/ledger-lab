@@ -1,0 +1,448 @@
+"""The repair desk's agent (`workflow/desk.py`) on a scripted model over the sample build: what it
+may read, how a stopped request resumes, and what the audit log keeps."""
+
+import asyncio
+import json
+import subprocess
+import sys
+from collections.abc import AsyncGenerator, Callable
+from contextlib import nullcontext
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pytest
+from google.adk.models.base_llm import BaseLlm
+from google.adk.models.llm_request import LlmRequest
+from google.adk.models.llm_response import LlmResponse
+from google.genai import types
+from pydantic import PrivateAttr
+
+from access.compile import connect
+from agent.ask import Audit, NoPersonaError
+from agent.audit import FileLog, verify_chain
+from agent.hosted import ModelUnavailable
+from agent.limits import load_limits
+from agent.model import ModelNotConfigured, VerifiedQuery
+from agent.sessions import ForeignSession
+from tests.stack import stack_database
+from workflow import desk
+from workflow.desk import Desk, Handed, NotOneSelect, bounded
+
+AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
+REPO = Path(__file__).resolve().parents[2]
+MANAGER = "fleet-manager"
+TODAY = date(2026, 12, 22)
+RECALL = "25V900000"
+WORDS = "The E300's brake pedal sinks. Get it fixed."
+CARS = [{"car": "CAR-01", "make": "NORTH-STAR", "model": "E300", "model_year": 2024}]
+Step = str | tuple[str, dict[str, Any]]
+Usage = types.GenerateContentResponseUsageMetadata
+
+
+def plan(recall: str = RECALL, text: str = "Please take the car to the dealer.") -> Step:
+    booked = {"action": "dealer_recall", "car": "CAR-01", "recall_id": recall}
+    told = {"action": "message", "car": "CAR-01", "text": text}
+    return "finish_task", {"answer": "The dealer repairs it.", "actions": [booked, told]}
+
+
+def sql(text: str) -> Step:
+    return "run_own_query", {"sql": text}
+
+
+def question(text: str = "Which E300?") -> Step:
+    return "ask_person", {"question": text}
+
+
+class Script(BaseLlm):
+    """Plays one step a call, and keeps what it was shown."""
+
+    model: str = "script"
+    _steps: list[Step] = PrivateAttr()
+    _usage: Usage | None = PrivateAttr()
+    _shown: list[LlmRequest] = PrivateAttr(default_factory=list)
+
+    def __init__(self, *steps: Step, usage: Usage | None = None) -> None:
+        super().__init__(model="script")
+        self._steps, self._usage = list(steps), usage
+
+    async def generate_content_async(
+        self, llm_request: LlmRequest, stream: bool = False
+    ) -> AsyncGenerator[LlmResponse]:
+        self._shown.append(llm_request.model_copy(deep=True))
+        step = self._steps.pop(0)
+        if isinstance(step, str):
+            part = types.Part(text=step)
+        else:
+            call = types.FunctionCall(id=f"call-{len(self._steps)}", name=step[0], args=step[1])
+            part = types.Part(function_call=call)
+        yield LlmResponse(
+            content=types.Content(role="model", parts=[part]), usage_metadata=self._usage
+        )
+
+    def answers(self) -> list[str]:
+        """Each tool's answer, as the last call was shown them."""
+        parts = [p for c in self._shown[-1].contents for p in c.parts or []]
+        return [json.dumps(p.function_response.response) for p in parts if p.function_response]
+
+    def system(self) -> str:
+        return str(self._shown[0].config.system_instruction)
+
+
+@pytest.fixture
+def make(as_persona: AsPersona, audit: Audit, tmp_path: Path) -> Callable[..., Desk]:
+    def made(*steps: Step, usage: Usage | None = None, **more: Any) -> Desk:
+        given: dict[str, Any] = {
+            "as_persona": as_persona,
+            "audit": audit,
+            "lists": {"cars": lambda _: CARS, "parts": lambda _: []},
+            "model": Script(*steps, usage=usage),
+            "database": f"sqlite+aiosqlite:///{tmp_path / 'desk.db'}",
+            "today": lambda: TODAY,
+        }
+        return Desk(**given | more)
+
+    return made
+
+
+def answers(desk: Desk) -> list[str]:
+    assert isinstance(desk.model, Script)
+    return desk.model.answers()
+
+
+def records(audit: Audit) -> list[dict[str, Any]]:
+    found = audit.log.records()
+    verify_chain(found)
+    return found
+
+
+def kept(audit: Audit, seq: int) -> dict[str, Any]:
+    assert isinstance(audit.log, FileLog)
+    return json.loads((audit.log.kept / f"{seq}.json").read_text())
+
+
+def test_a_request_becomes_one_proposal_on_the_recalls_own_words(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    handed = make(
+        ("read_list", {"name": "cars"}),
+        sql(f"select recall_id from recalled_vehicles where recall_id = '{RECALL}'"),  # noqa: S608
+        plan(),
+    ).ask(MANAGER, WORDS)
+    assert (handed.outcome, handed.text) == ("answered", "The dealer repairs it.")
+    made = handed.proposal
+    assert made is not None
+    assert made["requester"] == {"persona": MANAGER, "session": handed.session, "turn": 1}
+    assert (made["request"], made["asked"], made["planned_on"]) == (WORDS, [], "2026-12-22")
+    assert made["recalls"] == [
+        {
+            "recall_id": RECALL,
+            "defect": "The brake pedal may lose pressure.",
+            "remedy": "Dealers will replace the part, free of charge.",
+        }
+    ]
+    (record,) = records(audit)
+    assert (record["agent"], record["outcome"]) == ("repair-desk", "answered")
+    # The query it wrote and the one that read the recall's words, their values sealed apart.
+    assert [run["as"] for run in record["runs"]] == [MANAGER, MANAGER]
+    assert RECALL not in json.dumps(record)
+    opened = kept(audit, 0)
+    assert opened["question"][1] == WORDS
+    assert json.loads(opened["answer"][1]) == made
+
+
+@pytest.mark.parametrize(
+    ("asked", "why"),
+    [
+        ("select * from payments", "payments does not exist"),
+        ("select injuries from vehicle_complaints", "injuries"),
+        ("delete from vehicle_recalls", "only one SELECT"),
+        ("select 1; select 1", "only one SELECT"),
+        ("select make, count(*) from recalled_vehicles group by 1", "not its position"),
+        ("select * from read_text('/etc/hostname')", "disabled by configuration"),
+    ],
+)
+def test_a_query_outside_its_grants_a_write_and_a_second_statement_are_refused(
+    make: Callable[..., Desk], audit: Audit, asked: str, why: str
+) -> None:
+    made = make(sql(asked), question())
+    assert made.ask(MANAGER, WORDS).outcome == "asked"
+    (answer,) = answers(made)
+    assert "error: " in answer and why in answer
+    assert records(audit)[0]["runs"] == []
+
+
+def test_the_engine_itself_refuses_a_write_the_statement_check_would_miss(
+    as_persona: AsPersona,
+) -> None:
+    for write in ("delete from fleet_repair.vehicle_recalls", "create table t as select 1"):
+        with pytest.raises(duckdb.Error, match="read-only"):
+            as_persona(MANAGER).execute(write)
+
+
+def test_a_long_result_is_cut_and_a_short_one_keeps_its_limit() -> None:
+    assert bounded("select make from recalled_vehicles").endswith("LIMIT 61")
+    assert bounded("select make from recalled_vehicles limit 5000").endswith("LIMIT 61")
+    assert bounded("select make from recalled_vehicles limit 5").endswith("LIMIT 5")
+    with pytest.raises(NotOneSelect):
+        bounded("selec make")
+
+
+CHILD = "import sys; from tests.workflow.test_desk import answer; answer(*sys.argv[1:])"
+
+
+def answer(folder: str, database: str, session: str) -> None:
+    """The reply to an open question, in a process of its own."""
+    at = Path(folder)
+    audit = Audit(
+        FileLog(at / "audit" / "log.jsonl", at / "audit" / "kept"),
+        *json.loads((at / "about.json").read_text()),
+    )
+    made = Desk(
+        as_persona=lambda _: connect(Path(database)),
+        audit=audit,
+        lists={"cars": lambda _: CARS, "parts": lambda _: []},
+        model=Script(plan()),
+        database=f"sqlite+aiosqlite:///{at / 'desk.db'}",
+        today=lambda: TODAY + timedelta(days=1),
+    )
+    handed = made.ask(MANAGER, "The 2024 one.", session)
+    print(json.dumps([answers(made), handed.turn, handed.proposal]))
+
+
+def test_a_stopped_request_resumes_in_a_new_process(
+    make: Callable[..., Desk], audit: Audit, as_persona: AsPersona, tmp_path: Path
+) -> None:
+    stopped = make(question()).ask(MANAGER, WORDS)
+    assert (stopped.outcome, stopped.text, stopped.proposal) == ("asked", "Which E300?", None)
+    (tmp_path / "about.json").write_text(json.dumps([audit.release, dict(audit.data)]))
+    (path,) = (
+        as_persona(MANAGER)
+        .execute("select path from duckdb_databases() where not internal")
+        .fetchall()[0]
+    )
+    as_persona(MANAGER).close()
+    child = subprocess.run(
+        [sys.executable, "-c", CHILD, str(tmp_path), path, stopped.session],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO,
+    )
+    assert child.returncode == 0, child.stderr
+    (shown, turn, made) = json.loads(child.stdout.splitlines()[-1])
+    assert (shown, turn) == ([json.dumps({"result": "The 2024 one."})], 2)
+    assert made["request"] == WORDS
+    assert made["asked"] == [{"question": "Which E300?", "reply": "The 2024 one."}]
+    assert made["planned_on"] == "2026-12-23"
+    assert [(r["outcome"], r["asker"]["turn"]) for r in records(audit)] == [
+        ("asked", 1),
+        ("answered", 2),
+    ]
+    assert kept(audit, 0)["answer"][1] == "Which E300?"
+
+
+def test_a_question_in_plain_text_stops_too_and_a_plan_can_be_changed(
+    make: Callable[..., Desk],
+) -> None:
+    first = make("Which E300?").ask(MANAGER, WORDS)
+    assert (first.outcome, first.text) == ("asked", "Which E300?")
+    second = make(plan()).ask(MANAGER, "The 2024 one.", first.session)
+    third = make(plan(text="Come at noon.")).ask(MANAGER, "Tell them noon.", first.session)
+    assert second.proposal and third.proposal
+    assert third.proposal["actions"][1]["text"] == "Come at noon."
+    assert third.proposal["asked"] == [
+        {"question": "Which E300?", "reply": "The 2024 one."},
+        {"question": "The dealer repairs it.", "reply": "Tell them noon."},
+    ]
+
+
+@pytest.mark.parametrize("args", [{"text": "Which?"}, {}])
+def test_a_question_without_its_text_does_not_hold_back_the_plan(
+    make: Callable[..., Desk], audit: Audit, args: dict[str, Any]
+) -> None:
+    made = make(("ask_person", args), plan())
+    handed = made.ask(MANAGER, WORDS)
+    assert "mandatory input parameters" in answers(made)[0]
+    assert handed.outcome == "answered" and handed.proposal is not None
+    assert [r["outcome"] for r in records(audit)] == ["answered"]
+
+
+@pytest.mark.parametrize(
+    ("wrong", "why"),
+    [
+        (plan("26V999999"), "no recall has the id 26V999999"),
+        (plan(text="Confirm at https://example.com now."), "holds an address"),
+        (("finish_task", {"answer": "Done.", "actions": [{"action": "pay"}]}), "validation"),
+    ],
+)
+def test_a_plan_that_cannot_be_handed_in_goes_back_to_the_model(
+    make: Callable[..., Desk], wrong: Step, why: str
+) -> None:
+    made = make(wrong, plan())
+    handed = made.ask(MANAGER, WORDS)
+    assert why in answers(made)[0]
+    assert handed.proposal is not None and handed.proposal["recalls"][0]["recall_id"] == RECALL
+
+
+def test_only_the_fleet_manager_gets_the_desk_and_only_their_own_session(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    mine = make(question()).ask(MANAGER, WORDS)
+    with pytest.raises(PermissionError):
+        make().ask("safety-analyst", WORDS)
+    with pytest.raises(ForeignSession):
+        make().ask("safety-analyst", "The 2024 one.", mine.session)
+    with pytest.raises(NoPersonaError):
+        make().ask("nobody", WORDS)
+    assert [(r["outcome"], r.get("reason")) for r in records(audit)] == [
+        ("asked", None),
+        ("refused", "policy"),
+        ("refused", "foreign-session"),
+        ("refused", "no-identity"),
+    ]
+
+
+def test_a_tool_the_policy_does_not_name_is_refused(
+    make: Callable[..., Desk], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = desk.authorize
+
+    def without_queries(principal: Any, action: str, resource: Any, context: Any) -> Any:
+        named = "unnamed" if action == "run_own_query" else action
+        return real(principal, named, resource, context)
+
+    monkeypatch.setattr(desk, "authorize", without_queries)
+    made = make(sql("select count(*) from vehicle_recalls"), question())
+    made.ask(MANAGER, WORDS)
+    assert "the tool policy denied it" in answers(made)[0]
+
+
+def test_the_turns_caps_hold(make: Callable[..., Desk], audit: Audit) -> None:
+    limits = load_limits()
+    count = sql("select count(*) from vehicle_recalls")
+    stopped = make(*[count] * 20).ask(MANAGER, WORDS)
+    assert stopped.outcome == "stopped" and stopped.proposal is None
+    assert len(records(audit)[0]["runs"]) == limits.model_calls_per_turn
+    few = make(count, count, question(), limits=replace(limits, queries_per_turn=1))
+    few.ask(MANAGER, WORDS)
+    assert "no more than 1 queries run" in answers(few)[1]
+    none = make(limits=replace(limits, turns_per_person_per_day=2)).ask(MANAGER, WORDS)
+    assert none.outcome == "stopped"
+    assert [r.get("reason") for r in records(audit)] == ["model-call-cap", None, "turn-cap"]
+
+
+def test_a_model_or_a_list_that_fails_is_recorded_and_raised(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    with pytest.raises(IndexError):
+        make().ask(MANAGER, WORDS)
+
+    def broken(_: str) -> list[dict[str, Any]]:
+        raise ConnectionError("the ERP is down")
+
+    with pytest.raises(ConnectionError):
+        make(("read_list", {"name": "cars"}), lists={"cars": broken}).ask(MANAGER, WORDS)
+    assert [r["reason"] for r in records(audit)] == ["model-error", "tool-error"]
+
+
+def test_the_model_is_shown_its_own_columns_and_the_checked_queries_it_may_run(
+    make: Callable[..., Desk],
+) -> None:
+    mine = VerifiedQuery("n", "How many recalls?", "m", 1, "select count(*) from vehicle_recalls")
+    other = VerifiedQuery("p", "How much was paid?", "m", 1, "select sum(amount) from payments")
+    hidden = VerifiedQuery(
+        "k", "How many parts?", "m", 1, "select count(complaint_part_key) from complaint_parts"
+    )
+    made = make(question(), queries={"n": mine, "p": other, "k": hidden})
+    made.ask(MANAGER, WORDS)
+    assert isinstance(made.model, Script)
+    system = made.model.system()
+    assert "Tuesday 2026-12-22" in system and "NHTSA's recall number" in system
+    assert "injuries" not in system
+    assert mine.sql in system and other.sql not in system and hidden.sql not in system
+
+
+def test_the_desk_runs_on_claude_alone() -> None:
+    with pytest.raises(ModelNotConfigured):
+        desk.model_from_config({})
+    with pytest.raises(ModelNotConfigured):
+        desk.model_from_config({"LEDGER_LAB_AGENT_MODEL": "claude-haiku-5-5"})
+
+
+def purged(made: Desk) -> list[bool]:
+    """Whether the session is gone after a purge of what is older than an hour, then of all."""
+    now = datetime.now(UTC)
+    return [
+        asyncio.run(desk.purge(made.database, before)) == 1
+        for before in (now - timedelta(hours=1), now + timedelta(hours=1))
+    ]
+
+
+def test_an_old_session_is_purged(make: Callable[..., Desk]) -> None:
+    made = make(question())
+    handed = made.ask(MANAGER, WORDS)
+    assert purged(made) == [False, True]
+    with pytest.raises(ForeignSession):
+        make().ask(MANAGER, "The 2024 one.", handed.session)
+
+
+@pytest.mark.stack
+def test_the_stacks_database_keeps_a_stopped_request(
+    make: Callable[..., Desk], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with stack_database(monkeypatch, "agent_sessions"):
+        stopped: Handed = make(question(), database=desk.DATABASE).ask(MANAGER, WORDS)
+        made = make(plan(), database=desk.DATABASE)
+        assert made.ask(MANAGER, "The 2024 one.", stopped.session).proposal is not None
+        assert purged(made) == [False, True]
+
+
+@pytest.mark.parametrize("ending", ["question", "text", "plan", "cap", "failure"])
+def test_a_later_message_adds_to_what_the_model_was_shown(
+    make: Callable[..., Desk], audit: Audit, ending: str
+) -> None:
+    count = sql("select count(*) from vehicle_recalls")
+    steps = {
+        "question": [question()],
+        "text": ["Which E300?"],
+        "plan": [plan()],
+        "cap": [count] * load_limits().model_calls_per_turn,
+        "failure": [count, ""],
+    }[ending]
+    first = make(*steps)
+    with pytest.raises(ModelUnavailable) if ending == "failure" else nullcontext():
+        first.ask(MANAGER, WORDS)
+    later = make(plan())
+    later.ask(MANAGER, "Tell them noon.", records(audit)[0]["asker"]["session"])
+    assert isinstance(first.model, Script) and isinstance(later.model, Script)
+    before, now = first.model._shown[-1].contents, later.model._shown[0].contents
+    assert before[0].parts and before[0].parts[0].text == WORDS
+    assert now[: len(before)] == before
+    assert "Tell them noon." in str(now[-1])
+
+
+def test_thinking_is_counted_and_a_failed_turn_too(make: Callable[..., Desk]) -> None:
+    used = Usage(prompt_token_count=10, candidates_token_count=2, thoughts_token_count=30)
+    failing = make(sql("select count(*) from vehicle_recalls"), "", usage=used)
+    with pytest.raises(ModelUnavailable):
+        failing.ask(MANAGER, WORDS)
+    assert failing.usage == [20, 64]
+
+
+def test_a_model_that_says_nothing_fails_the_turn(make: Callable[..., Desk], audit: Audit) -> None:
+    with pytest.raises(ModelUnavailable):
+        make("").ask(MANAGER, WORDS)
+    assert records(audit)[-1]["outcome"] == "failed"
+
+
+def test_a_stray_last_quote_is_dropped_and_a_plan_without_its_actions_goes_back(
+    make: Callable[..., Desk],
+) -> None:
+    lost: Step = ("finish_task", {"answer": "Done.</answer><parameter name=actions>[]"})
+    made = make(sql('select count(*) as n from vehicle_recalls"'), lost, plan())
+    assert made.ask(MANAGER, WORDS).outcome == "answered"
+    first, second = answers(made)
+    assert "(1 rows)" in first and "actions as its own list" in second
