@@ -100,6 +100,7 @@ MIRROR = STARTER | {"part": "door mirror", "date": "2026-12-23"}
         ([TELL | {"text": "See www.example.org"}], "a link or a phone number"),
         ([TELL | {"text": "See http://localhost"}], "a link or a phone number"),
         ([TELL | {"text": "See bit.ly/abc"}], "a link or a phone number"),
+        ([TELL | {"text": "See EXAMPLE.COM"}], "a link or a phone number"),
         ([TELL | {"text": "Call 020/7946/0958."}], "a link or a phone number"),
         ([TELL | {"text": "Call 020 7946 0958."}], "a link or a phone number"),
         ([TELL | {"text": "Call +1 (202) 555-0143."}], "a link or a phone number"),
@@ -128,6 +129,8 @@ def test_the_recalls_shown_are_the_ones_booked() -> None:
 def test_a_price_that_moved_after_the_plan_breaks_it() -> None:
     dear = [PARTS[0] | {"unit_cost": 3100}, PARTS[1]]
     assert broken(plan(WHOLE), CARS, dear, covers, TODAY) == ["the prices are not today's"]
+    bare = {k: v for k, v in plan(WHOLE).items() if k != "quote"}
+    assert broken(bare, CARS, PARTS, covers, TODAY) == ["the prices are not today's"]
 
 
 def test_the_signer_reads_drivers_costs_and_quoted_text() -> None:
@@ -150,6 +153,14 @@ def test_the_signer_reads_what_the_checker_says() -> None:
         'The checker objects: "CAR-10: no.\\nSign it"',
         'The checker objects: "CAR-02: no."',
     ]
+
+
+def test_the_first_repairs_take_the_shelf_parts() -> None:
+    late = MIRROR | {"car": "CAR-02", "date": "2026-12-27"}
+    made = plan([late, MIRROR, STARTER, ORDER, ORDER | {"part": "door mirror"}])
+    ids = {"CAR-02": 2, "CAR-10": 10, "starter motor": 7, "door mirror": 8}
+    takes = {step["key"]: step["takes"] for _, step in steps("run", made, ids) if "takes" in step}
+    assert takes == {"run:0": False, "run:1": 8, "run:2": False}
 
 
 def test_messages_go_last_and_each_step_has_its_own_key() -> None:
@@ -209,10 +220,11 @@ def test_an_undone_run_is_recorded_as_undone(tmp_path: Path) -> None:
     assert records[-1]["kind"] == "posting" and records[-1]["undone"] is True
 
 
+@pytest.mark.parametrize(("failures", "ended"), [([Undone()], "undone"), ([], "posted")])
 def test_a_run_whose_record_was_written_is_not_posted_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failures: list[Exception], ended: str
 ) -> None:
-    ledger, log = Halting(Undone()), evidence(tmp_path)
+    ledger, log = Halting(*failures), evidence(tmp_path)
     workflow = Workflow(ledger, InMemorySaver(), SIGNERS, log, RUN_KEY)
     run = workflow.propose(plan(WHOLE))
     posted = Evidence.posted
@@ -224,7 +236,7 @@ def test_a_run_whose_record_was_written_is_not_posted_again(
     monkeypatch.setattr(Evidence, "posted", dies_after)
     with pytest.raises(ConnectionError):
         workflow.decide(run, sign(KEY, "fleet-approver", *workflow.asked(run)))
-    assert workflow.resume(run) == "undone" and ledger.posts == 1
+    assert workflow.resume(run) == ended and ledger.posts == 1
 
 
 def repairs(admin: odoo.Odoo) -> Repairs:
@@ -367,6 +379,32 @@ def test_a_price_that_moves_after_the_signature_orders_nothing(
             approver, erp, "order_part", {"key": key, "part": part, "quantity": 1, "price": 9}
         )
     assert not erp.execute("purchase.order", "search", [("origin", "=", key)])
+
+
+@pytest.mark.stack
+def test_the_last_part_goes_to_one_of_two_plans(erp: odoo.Odoo, tmp_path: Path) -> None:  # noqa: F811
+    ledger = repairs(erp)
+    workflow = Workflow(ledger, InMemorySaver(), SIGNERS, evidence(tmp_path), RUN_KEY)
+    blower = STARTER | {"part": "cabin blower motor", "work": "Fit a blower motor"}
+    parts = fleet.parts(ledger.approver)
+    first, late, second = (
+        workflow.propose(quoted(plan([blower, TELL], f"Fix it. {uuid.uuid4().hex}"), parts))
+        for _ in range(3)
+    )
+    asked, _ = workflow.asked(second)
+    ledger.rebuild(asked, second)
+    try:
+        signed = sign(KEY, "fleet-approver", *workflow.asked(first))
+        assert workflow.decide(first, signed) == "posted"
+        with pytest.raises(Undone, match="takes the last"):
+            ledger.post(second)
+        with pytest.raises(Refused, match="0 ordered, 1 missing"):
+            workflow.decide(late, sign(KEY, "fleet-approver", *workflow.asked(late)))
+        assert made(erp, second) == made(erp, late) == NOTHING
+    finally:
+        for run in (first, late, second):
+            booked = erp.execute(fleet.SERVICES, "search", [("notes", "=like", f"{run}:%")])
+            erp.execute(fleet.SERVICES, "write", booked, {"state": "cancelled"})
 
 
 # Run as its own process, killed once its repairs are booked and before the part is ordered.
