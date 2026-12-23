@@ -185,7 +185,9 @@ def planted(warehouse: Path, told: Mapping[str, Any], folder: Path) -> Path:
                 [key, told["today"], f"{plant['text']} {told['plant']}", *car],
             )
             db.execute(
-                "insert into complaint_parts values (?, ?, ?)", [key, key, plant["part_group"]]
+                "insert into complaint_parts (complaint_part_key, complaint_id, received_on,"
+                " part_group) values (?, ?, ?, ?)",
+                [key, key, told["today"], plant["part_group"]],
             )
     return copy
 

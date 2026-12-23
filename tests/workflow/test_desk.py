@@ -353,13 +353,16 @@ def test_the_model_is_shown_its_own_columns_and_the_checked_queries_it_may_run(
 ) -> None:
     mine = VerifiedQuery("n", "How many recalls?", "m", 1, "select count(*) from vehicle_recalls")
     other = VerifiedQuery("p", "How much was paid?", "m", 1, "select sum(amount) from payments")
-    made = make(question(), queries={"n": mine, "p": other})
+    hidden = VerifiedQuery(
+        "k", "How many parts?", "m", 1, "select count(complaint_part_key) from complaint_parts"
+    )
+    made = make(question(), queries={"n": mine, "p": other, "k": hidden})
     made.ask(MANAGER, WORDS)
     assert isinstance(made.model, Script)
     system = made.model.system()
     assert "Tuesday 2026-12-22" in system and "NHTSA's recall number" in system
     assert "injuries" not in system
-    assert mine.sql in system and other.sql not in system
+    assert mine.sql in system and other.sql not in system and hidden.sql not in system
 
 
 def test_the_desk_runs_on_claude_alone() -> None:

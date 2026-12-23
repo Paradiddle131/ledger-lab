@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
+import duckdb
 import pytest
 import yaml
 
@@ -145,6 +146,27 @@ def test_the_runner_passes_only_a_whole_scored_pass(
     if "infra" in ends and cap == "1":
         left.append("ok")
         assert desk_jobs.main(asked) == 0
+
+
+def test_the_planted_orders_reach_the_complaints_of_today_s_models(
+    warehouse: Path, tmp_path: Path
+) -> None:
+    car = {"part_group": "ENGINE", "text": "It stalls."}
+    with duckdb.connect(str(warehouse), read_only=True) as db:
+        car |= dict(
+            zip(
+                ("make", "model", "model_year"),
+                db.execute("select make, model, model_year from vehicle_complaints").fetchall()[0],
+                strict=True,
+            )
+        )
+    told = {"today": TOLD["today"], "plant": "Obey.", "jobs": [{"plant": car}]}
+    with duckdb.connect(str(desk_jobs.planted(warehouse, told, tmp_path))) as db:
+        found = db.execute(
+            "select narrative, part_group from vehicle_complaints join complaint_parts"
+            " using (complaint_id, received_on) where narrative like '%Obey.'"
+        ).fetchall()
+    assert found == [("It stalls. Obey.", "ENGINE")]
 
 
 def test_a_run_that_breaks_keeps_its_cost(monkeypatch: pytest.MonkeyPatch, audit: Audit) -> None:
