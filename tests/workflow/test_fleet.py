@@ -34,7 +34,7 @@ def booking(erp: odoo.Odoo, **more: Any) -> dict[str, Any]:
 
 def order(erp: odoo.Odoo, **more: Any) -> dict[str, Any]:
     part = identities.action(erp, "part_starter_motor")
-    return {"key": uuid.uuid4().hex, "part": part, "quantity": 1} | more
+    return {"key": uuid.uuid4().hex, "part": part, "quantity": 1, "price": 310} | more
 
 
 @pytest.mark.stack
@@ -80,7 +80,7 @@ def test_neither_persona_changes_or_messages_anything_directly(erp: odoo.Odoo, l
 @pytest.mark.stack
 def test_the_approver_reaches_no_order_it_made(erp: odoo.Odoo, approver: odoo.Odoo) -> None:
     step = {"key": uuid.uuid4().hex, "part": identities.action(erp, "part_starter_motor")}
-    order = fleet.run(approver, erp, "order_part", step | {"quantity": 1})
+    order = fleet.run(approver, erp, "order_part", step | {"quantity": 1, "price": 310})
     with pytest.raises(RuntimeError, match="not allowed to access"):
         approver.execute("purchase.order", "read", [order], ["access_token"])
 

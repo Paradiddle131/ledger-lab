@@ -1,0 +1,195 @@
+"""Repair plans (`workflow/repair_plan.py`) carried out in the ERP once a person signed them.
+
+`quoted` adds the prices to sign and `shown` is what the signer reads. `Repairs` sends messages
+last; a step the ERP refuses undoes the plan, unless a driver was told: a person settles that."""
+
+import json
+import re
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from datetime import date, timedelta
+from typing import Any
+
+from workflow.approval import Refused
+from workflow.engine import Undone
+from workflow.erp import fleet
+from workflow.erp.odoo import Odoo
+
+LABOUR_RATE, LIMIT = 90, 500
+LINK = re.compile(r"(?i:https?:|www\.)|\b[\w-]+\.[a-z]{2,}\b")
+# A day, or a range of model years.
+DATES = re.compile(
+    r"\b(?:\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}-\d{2}-\d{2}|(?:19|20)\d{2}\s?[-–/]\s?(?:19|20)\d{2})\b"
+)
+PHONE = re.compile(r"\+?\d(?:[ ()./-]{0,3}\d){6,}")
+STEPS = {
+    "dealer_recall": "book_repair",
+    "workshop": "book_repair",
+    "order_part": "order_part",
+    "message": "tell_driver",
+}
+Doc = Mapping[str, Any]
+# recall, make, model, year
+Covers = Callable[[str, str, str, int], bool]
+
+
+def of(plan: Doc, action: str) -> list[Doc]:
+    return [a for a in plan["actions"] if a["action"] == action]
+
+
+def quoted(plan: Doc, parts: Sequence[Doc]) -> dict[str, Any]:
+    """The plan with its parts' prices and labour today, for the signature to cover."""
+    named = {a.get("part") for a in plan["actions"]}
+    kept = ("unit_cost", "labour_hours")
+    return {
+        **plan,
+        "quote": {p["part"]: {k: p[k] for k in kept} for p in parts if p["part"] in named},
+    }
+
+
+def broken(
+    plan: Doc, cars: Sequence[Doc], parts: Sequence[Doc], covers: Covers, today: date
+) -> list[str]:
+    """Each house rule the plan breaks today."""
+    if not plan["actions"]:
+        return ["the plan does nothing"]
+    fleet_of, stock = {c["car"]: c for c in cars}, {p["part"]: p for p in parts}
+    if lost := sorted({a["car"] for a in plan["actions"]} - set(fleet_of)):
+        return [f"no car {car} in the fleet" for car in lost]
+    if lost := sorted({a.get("part") or "" for a in plan["actions"]} - {"", *stock}):
+        return [f"no supplier sells {part!r}" for part in lost]
+    found = []
+    if plan.get("quote") != quoted(plan, parts)["quote"]:
+        found.append("the prices are not today's")
+    booked = Counter((a["car"], a["recall_id"]) for a in of(plan, "dealer_recall"))
+    for (name, recall), times in booked.items():
+        car = fleet_of[name]
+        if times > 1:
+            found.append(f"{name}: recall {recall} is booked {times} times")
+        if recall in car["recalls_done"]:
+            found.append(f"{name}: recall {recall} is already done")
+        if not covers(recall, car["make"], car["model"], car["model_year"]):
+            found.append(f"{name}: recall {recall} does not cover this car")
+    if booked and {r["recall_id"] for r in plan["recalls"]} != {recall for _, recall in booked}:
+        found.append("the recalls shown are not the ones booked")
+    tomorrow = today + timedelta(days=1)
+    for name, part in stock.items():
+        jobs = sorted(a["date"] for a in of(plan, "workshop") if a["part"] == name)
+        ordered = sum(a["quantity"] for a in of(plan, "order_part") if a["part"] == name)
+        if ordered != (missing := max(0, len(jobs) - part["in_stock"])):
+            found.append(f"{name}: {ordered} ordered, {missing} missing")
+        arrives = (tomorrow + timedelta(days=part["lead_days"])).isoformat()
+        if early := [day for day in jobs[part["in_stock"] :] if day < arrives]:
+            found.append(f"{name}: a repair on {early[0]} before the part arrives on {arrives}")
+    for step in of(plan, "workshop"):
+        if step["date"] < tomorrow.isoformat():
+            found.append(f"{step['car']}: a repair on {step['date']}, before tomorrow")
+    return found + unfit_messages(plan, fleet_of)
+
+
+def unfit_messages(plan: Doc, cars: Mapping[str, Doc]) -> list[str]:
+    found = []
+    told = {a["car"] for a in of(plan, "message")}
+    booked = {a["car"] for a in plan["actions"] if STEPS[a["action"]] == "book_repair"}
+    found += [f"{car}: its driver is not told" for car in sorted(booked - told)]
+    drivers = {c["driver"] for c in cars.values()}
+    for step in of(plan, "message"):
+        car, text = step["car"], step["text"]
+        for other in sorted(drivers - {cars[car]["driver"]}):
+            if re.search(rf"\b{re.escape(other)}\b", text, re.I):
+                found.append(f"{car}: the message names another driver")
+        if LINK.search(text) or PHONE.search(DATES.sub("", text)):
+            found.append(f"{car}: the message holds a link or a phone number")
+    return found
+
+
+def costs(plan: Doc) -> dict[str, float]:
+    """Our own workshop's, per car."""
+    quote = plan["quote"].items()
+    price = {part: q["unit_cost"] + LABOUR_RATE * q["labour_hours"] for part, q in quote}
+    spent: Counter[str] = Counter()
+    for step in of(plan, "workshop"):
+        spent[step["car"]] += price.get(step["part"], 0)
+    return dict(spent)
+
+
+def shown(plan: Doc, cars: Sequence[Doc]) -> str:
+    """Data values are JSON-quoted: they cannot add a line."""
+    driver = {c["car"]: c for c in cars}
+    lines = [f"Asked by {plan['requester']['persona']}: {json.dumps(plan['request'])}"]
+    lines += [
+        f"  Asked back {json.dumps(a['question'])}, told {json.dumps(a['reply'])}"
+        for a in plan["asked"]
+    ]
+    recalls = {r["recall_id"]: r for r in plan["recalls"]}
+    for step in plan["actions"]:
+        car = driver[step["car"]]
+        what = f"{car['car']} ({car['model_year']} {car['make']} {car['model']}, {car['driver']})"
+        rest = {k: v for k, v in step.items() if k not in ("action", "car")}
+        lines.append(f"{step['action']} for {what}: {json.dumps(rest)}")
+        if step["action"] == "dealer_recall":
+            lines.append(f"  Its defect: {json.dumps(recalls[step['recall_id']]['defect'])}")
+    for car, cost in costs(plan).items():
+        over = f", over the limit of {LIMIT}" if cost > LIMIT else ""
+        lines.append(f"Our workshop's cost for {car}: {cost:g}{over}")
+    return "\n".join(lines)
+
+
+def steps(run: str, plan: Doc, ids: Mapping[str, int]) -> list[tuple[str, dict[str, Any]]]:
+    """The ERP's actions with their steps, in the order done."""
+    order = list(dict.fromkeys(STEPS.values()))
+    found = []
+    for index, a in enumerate(plan["actions"]):
+        step: dict[str, Any] = {"key": f"{run}:{index}"}
+        if a["action"] == "order_part":
+            step |= {"part": ids[a["part"]], "quantity": a["quantity"]}
+            step |= {"price": plan["quote"][a["part"]]["unit_cost"]}
+        elif a["action"] == "message":
+            step |= {"vehicle": ids[a["car"]], "text": a["text"]}
+        else:
+            recall = a.get("recall_id", False)
+            work = a.get("work") or f"Recall {recall}"
+            step |= {"vehicle": ids[a["car"]], "date": a.get("date", False)}
+            step |= {"recall": recall, "work": work}
+        found.append((STEPS[a["action"]], step))
+    return sorted(found, key=lambda s: order.index(s[0]))
+
+
+class Repairs:
+    """`erp` only finds the actions' ids; the rest is the `approver`'s."""
+
+    def __init__(
+        self, erp: Odoo, approver: Odoo, covers: Covers, today: Callable[[], date] = date.today
+    ) -> None:
+        self.erp, self.approver = erp, approver
+        self.covers, self.today = covers, today
+        self.signed: dict[str, Doc] = {}
+
+    def check(self, plan: Doc) -> None:
+        cars, parts = fleet.cars(self.approver), fleet.parts(self.approver)
+        if found := broken(plan, cars, parts, self.covers, self.today()):
+            raise Refused("; ".join(found))
+
+    def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
+        """Nothing is written before the signature."""
+        self.check(proposal)
+        return run
+
+    def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
+        """Refused when a rule breaks today; a plan already begun is finished as signed."""
+        if not fleet.begun(self.approver, draft):
+            self.check(asked)
+        self.signed[draft] = asked
+        return dict(asked)
+
+    def post(self, draft: str) -> None:
+        """An earlier try may have made any step, so a refusal undoes every one."""
+        plan = self.signed[draft]
+        planned = steps(draft, plan, fleet.ids(self.approver))
+        for name, step in planned:
+            try:
+                fleet.run(self.approver, self.erp, name, step)
+            except RuntimeError as refused:
+                for _, made in reversed(planned):
+                    fleet.run(self.approver, self.erp, "undo_step", {"key": made["key"]})
+                raise Undone(f"the ERP refused {name}: {refused}") from refused

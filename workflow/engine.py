@@ -23,12 +23,16 @@ from workflow.approval import Decision, Refused, seen, verify
 from workflow.evidence import Evidence
 from workflow.outcome import Outcome
 
-Status = Literal["waiting", "rejected", "posted", "stopped"]
+Status = Literal["waiting", "rejected", "posted", "undone", "stopped"]
+
+
+class Undone(RuntimeError):
+    """The ERP refused part of an entry; the rest is taken back."""
 
 
 class Ledger(Protocol):
     def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
-        """Drafts the entry in the ERP and returns its reference; the same `run` gets one draft."""
+        """Drafts the entry, one per `run`, and returns its reference."""
         ...
 
     def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
@@ -45,6 +49,7 @@ class Run(TypedDict):
     evidence: dict[str, Any]
     decision: NotRequired[dict[str, Any]]
     posted: NotRequired[bool]
+    undone: NotRequired[bool]
 
 
 class Workflow:
@@ -68,10 +73,16 @@ class Workflow:
             return {"decision": interrupt(state["proposal"])}
 
         def post(state: Run) -> dict[str, Any]:
+            if (undone := evidence.undone(state["evidence"])) is not None:
+                return {"undone" if undone else "posted": True}
             signed = state.get("decision", {}).get("seen")
             if seen(ledger.rebuild(state["proposal"], state["draft"])) != signed:
                 raise Refused("the books or the draft changed after the approval")
-            ledger.post(state["draft"])
+            try:
+                ledger.post(state["draft"])
+            except Undone:
+                evidence.posted(state["evidence"], state["draft"], undone=True)
+                return {"undone": True}
             evidence.posted(state["evidence"], state["draft"])
             return {"posted": True}
 
@@ -105,7 +116,7 @@ class Workflow:
     def propose(self, proposal: Mapping[str, Any]) -> str:
         """Starts the run for these inputs, or continues theirs if it stopped before its approval.
 
-        A run that stopped after its approval is left for a person: its post may have landed."""
+        A run that stopped after its approval waits: its post may have landed."""
         run = hmac.new(self.key, b"\xffrun" + rfc8785.dumps(dict(proposal)), "sha256").hexdigest()
         snapshot = self.graph.get_state(self._config(run))
         if not snapshot.values:
@@ -126,6 +137,15 @@ class Workflow:
             self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
         return self.status(run)
 
+    def resume(self, run: str) -> Status:
+        """Posts a stopped run again: only for a ledger that repeats no step."""
+        with self.evidence.log.turn(f"run {run}"):
+            approved = self.graph.get_state(self._config(run)).values.get("decision", {})
+            if self.status(run) != "stopped" or not approved.get("approved"):
+                raise ValueError(f"run {run} did not stop after its approval")
+            self.graph.invoke(None, self._config(run))
+        return self.status(run)
+
     def asked(self, run: str) -> tuple[dict[str, Any], str]:
         state = self.graph.get_state(self._config(run)).values
         return state["proposal"], state["evidence"]["salt"]
@@ -142,6 +162,8 @@ class Workflow:
             return "waiting"
         if snapshot.values.get("posted"):
             return "posted"
+        if snapshot.values.get("undone"):
+            return "undone"
         if snapshot.values.get("decision", {}).get("approved") is False:
             return "rejected"
         return "stopped"

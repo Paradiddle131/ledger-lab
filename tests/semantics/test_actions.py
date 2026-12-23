@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from semantics import actions, bundle
-from workflow import close
+from workflow import close, repair_plan
 from workflow.proposals import accrual, duplicates, over_award, vendor_merge
 
 Doc = dict[str, Any]
@@ -141,7 +141,7 @@ def test_each_one_line_edit_fails_only_its_check(check_id: str) -> None:
 
 
 def test_each_bound_action_names_the_ledger_class_it_runs_through_and_no_hold_is_bound() -> None:
-    assert set(actions.bound("odoo")) == {"accrual", "merge_vendors"}
+    assert set(actions.bound("odoo")) == {"accrual", "merge_vendors", "repair_plan"}
     for name, target in actions.bound("odoo").items():
         module, _, attribute = target.partition(":")
         ledger = getattr(importlib.import_module(module), attribute)
@@ -156,6 +156,7 @@ def test_the_close_builds_a_ledger_only_for_a_bound_action(monkeypatch: pytest.M
 
 
 KINDS = {"accrual": accrual, "merge_vendors": vendor_merge}
+KINDS |= {"repair_plan": repair_plan}
 KINDS |= {"hold_duplicate_payment": duplicates, "hold_over_award_payment": over_award}
 
 

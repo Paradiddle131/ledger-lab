@@ -37,6 +37,7 @@ from google.genai import types
 from pydantic import ValidationError
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
+from sqlglot.optimizer.qualify import qualify
 
 from access.descriptions import dbt_texts
 from access.identities import UnknownPersonaError, identity
@@ -135,6 +136,19 @@ def readable(persona: str, purposes: Mapping[str, Any]) -> dict[str, list[str]]:
     return {table: columns for tables in mine for table, columns in tables.items()}
 
 
+def runs_on(sql: str, tables: Mapping[str, Sequence[str]]) -> bool:
+    """Whether `sql` reads only these tables and columns."""
+    tree = sqlglot.parse_one(sql, read="duckdb")
+    if not {t.name for t in tree.find_all(exp.Table)} <= set(tables):
+        return False
+    schema: dict[str, object] = {t: dict.fromkeys(columns, "text") for t, columns in tables.items()}
+    try:
+        qualify(tree, dialect="duckdb", schema=schema)
+    except SqlglotError:
+        return False
+    return True
+
+
 def instruction(
     today: date, tables: Mapping[str, Sequence[str]], queries: Mapping[str, VerifiedQuery]
 ) -> str:
@@ -144,12 +158,7 @@ def instruction(
         + "\n".join(f"  {column}: {texts[table].columns[column]}" for column in columns)
         for table, columns in tables.items()
     )
-    checked = [
-        f"- {q.question}\n  {q.sql}"
-        for q in queries.values()
-        if {t.name for t in sqlglot.parse_one(q.sql, read="duckdb").find_all(exp.Table)}
-        <= set(tables)
-    ]
+    checked = [f"- {q.question}\n  {q.sql}" for q in queries.values() if runs_on(q.sql, tables)]
     parts = [
         f"You run the repair desk for a company's cars. Today is {today:%A} {today}. Read what you"
         " need, each recall you book in full, then hand in one plan with finish_task, also for an"

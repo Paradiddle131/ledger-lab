@@ -62,8 +62,8 @@ order = orders.search([('origin', '=', step['key']), ('create_uid', '=', env.uid
 if not order:
     part = env['product.product'].sudo().browse(step['part']).exists()
     seller = part.seller_ids[:1]
-    if not seller or step['quantity'] not in range(1, 11):
-        raise UserError('An order is for one to ten of a part a supplier sells.')
+    if not seller or step['quantity'] not in range(1, 11) or step['price'] != seller.price:
+        raise UserError('An order is for one to ten of a part a supplier sells at that price.')
     line = {'product_id': part.id, 'product_qty': step['quantity'], 'price_unit': seller.price}
     order = orders.create({
         'partner_id': seller.partner_id.id, 'origin': step['key'], 'order_line': [(0, 0, line)],
@@ -85,8 +85,11 @@ if not told:
     )
 action = {'type': 'ir.actions.act_window_close', 'res_id': told.id}
 """
-# A message cannot be taken back, so a plan sends it last.
+# A message cannot be taken back, so a plan sends it last and is not undone after it.
 UNDO_CODE = """\
+told = [('subject', '=like', step['key'].rsplit(':', 1)[0] + ':%'), ('create_uid', '=', env.uid)]
+if env['mail.message'].sudo().search(told, limit=1):
+    raise UserError('A driver was told of this plan, so a person settles it.')
 mine = [('create_uid', '=', env.uid)]
 bookings = env['fleet.vehicle.log.services'].sudo().search([('notes', '=', step['key'])] + mine)
 bookings.write({'state': 'cancelled'})
@@ -95,7 +98,7 @@ env['purchase.order'].sudo().search([('origin', '=', step['key'])] + mine).butto
 # action: (its step's fields, its code)
 ACTIONS = {
     "book_repair": (["key", "vehicle", "date", "recall", "work"], BOOK_CODE),
-    "order_part": (["key", "part", "quantity"], ORDER_CODE),
+    "order_part": (["key", "part", "quantity", "price"], ORDER_CODE),
     "tell_driver": (["key", "vehicle", "text"], TELL_CODE),
     "undo_step": (["key"], UNDO_CODE),
 }
@@ -240,6 +243,18 @@ def parts(reader: Odoo) -> list[dict[str, Any]]:
         }
         for p in products
     ]
+
+
+def ids(reader: Odoo) -> dict[str, int]:
+    vehicles = reader.execute(VEHICLES, "search_read", [], ["license_plate"])
+    products = reader.execute("product.product", "search_read", [(HOURS, ">", 0)], ["name"])
+    found = {v["license_plate"]: v["id"] for v in vehicles}
+    return found | {p["name"]: p["id"] for p in products}
+
+
+def begun(reader: Odoo, run: str) -> bool:
+    """Whether the run booked a repair."""
+    return bool(reader.execute(SERVICES, "search", [("notes", "=like", f"{run}:%")], limit=1))
 
 
 def run(approver: Odoo, erp: Odoo, name: str, step: Mapping[str, Any]) -> Any:
