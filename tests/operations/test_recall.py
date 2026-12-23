@@ -19,7 +19,7 @@ from operations import recall
 from operations.recall import CHANGED, OPEN, SAME, Finding, Persona, Recall
 from tests.models.dbt_build import Build
 from tests.models.test_figure_lineage import stand_ins
-from tests.workflow.test_desk import MANAGER, RECALL, WORDS, plan, sql
+from tests.workflow.test_desk import MANAGER, RECALL, WORDS, plan, question, sql
 from tests.workflow.test_desk import make as make  # noqa: PLC0414
 from tests.workflow.test_engine import KEY
 from workflow.approval import sign
@@ -153,10 +153,83 @@ def test_a_plan_is_followed_to_its_signed_booking(
     assert told.count("(books a changed recall)") == 1
 
 
-def test_a_limit_that_cut_a_result_leaves_it_open() -> None:
+def test_a_plan_made_a_turn_after_the_query_still_belongs_to_it(
+    found: Callable[..., list[Finding]], make: Callable[..., Desk], audit: Audit
+) -> None:
+    desk = make(sql("select count(*) as n from vehicle_complaints"), question(), plan())
+    desk.ask(MANAGER, "The blue one", session=desk.ask(MANAGER, WORDS).session)
+    assert isinstance(audit.log, FileLog)
+    *_, answer = (r for r in audit.log.records() if r["kind"] == "answer")
+    Evidence(audit.log, audit.release, "repair-desk").proposed({"requester": answer["asker"]})
+    first, second = found("nhtsa-complaints", "delete from vehicle_complaints")
+    assert (first.state, first.plan) == (CHANGED, "waits for a signature")
+    assert (second.state, second.plan) == (SAME, "waits for a signature")
+
+
+@pytest.mark.parametrize(
+    ("query", "edit", "state", "why"),
+    [
+        (
+            "with vehicle_recalls as (select * from vehicle_recalls) select remedy"
+            " from vehicle_recalls",
+            "update vehicle_recalls set remedy = 'Stop'",
+            CHANGED,
+            "its result changed",
+        ),
+        (
+            "select remedy from vehicle_recalls limit 1",
+            "update vehicle_recalls set remedy = 'Stop'",
+            OPEN,
+            "a query cut its rows at a limit, so chance may have changed them",
+        ),
+        (
+            "select remedy from vehicle_recalls",
+            "alter table vehicle_recalls rename remedy to cure",
+            OPEN,
+            "a query no longer runs (CompileError)",
+        ),
+    ],
+)
+def test_each_query_is_settled_or_says_why_not(
+    found: Callable[..., list[Finding]],
+    make: Callable[..., Desk],
+    query: str,
+    edit: str,
+    state: str,
+    why: str,
+) -> None:
+    done = ("finish_task", {"answer": "Here.", "actions": [], "note": ""})
+    make(sql(query), done).ask(MANAGER, WORDS)
+    (answer,) = found(RECALLS, edit)
+    assert (answer.state, answer.why) == (state, why)
+
+
+@pytest.mark.usefixtures("asked")
+@pytest.mark.parametrize(
+    ("field", "value", "why"),
+    [
+        ("engine", "bigquery", "ran on BigQuery; only local answers are run again"),
+        ("as", "left", "a query no longer runs (UnknownPersonaError)"),
+    ],
+)
+def test_an_answer_that_cannot_be_run_here_is_undecided(
+    manifest: dict[str, Any], audit: Audit, build: Build, field: str, value: str, why: str
+) -> None:
+    assert isinstance(audit.log, FileLog)
+    with personas_over(build.database) as act:
+        recalled = Recall(audit.log, PAYMENTS, audit.data, manifest, act)
+        recalled.sha[PAYMENTS] = NEW
+        answer = next(r for r in recalled.records if r["kind"] == "answer")
+        for run in answer["runs"]:
+            run[field] = value
+        assert (recalled.finding(answer).state, recalled.finding(answer).why) == (OPEN, why)
+
+
+def test_a_limit_counts_only_where_it_may_have_cut_rows() -> None:
     limited = "select a from t limit $v1"
     assert recall.cut(limited, "duckdb", {"v1": 3}, 3)
     assert not recall.cut(limited, "duckdb", {"v1": 3}, 2)
+    assert not recall.cut("select a from t limit 3", "duckdb", {}, 2)
     assert not recall.cut("select a from t", "duckdb", {}, 9)
     assert recall.cut("select a from (select a from t limit 1)", "duckdb", {}, 1)
 

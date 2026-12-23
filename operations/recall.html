@@ -40,9 +40,12 @@ const figure = (text) => /^-?\d+(\.\d+)?$/.test(text) ? Number(text).toLocaleStr
 const gap = (f) => {
   if (!f.was) return f.why;
   const one = (r) => r.rows.length === 1 && r.rows[0].length === 1;
-  if (one(f.was) && one(f.now)) return `${figure(f.was.rows[0][0])}, now ${figure(f.now.rows[0][0])}`;
-  const now = new Set(f.now.rows.map((r) => JSON.stringify(r)));
-  return `${f.was.rows.filter((r) => !now.has(JSON.stringify(r))).length} of ${f.was.rows.length} rows differ`;
+  if (one(f.was) && one(f.now)) {
+    const [was, now] = [f.was.rows[0][0], f.now.rows[0][0]];
+    return figure(was) === figure(now) ? `${was}, now ${now}` : `${figure(was)}, now ${figure(now)}`;
+  }
+  const beyond = (a, b) => { const held = new Set(b.rows.map((r) => JSON.stringify(r))); return a.rows.filter((r) => !held.has(JSON.stringify(r))).length; };
+  return `${beyond(f.was, f.now)} of ${f.was.rows.length} rows gone, ${beyond(f.now, f.was)} new`;
 };
 const list = (title, rows, last) => {
   if (!rows.length) return;

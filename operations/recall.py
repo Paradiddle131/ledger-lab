@@ -19,6 +19,9 @@ import duckdb
 import sqlglot
 from sqlglot import exp
 
+from access.compile import CompileError
+from access.identities import UnknownPersonaError
+from agent.aggregates import in_cte_scope
 from agent.audit import FileLog, cell_text, seal, sealed_result, verify_links
 from agent.evals.score import personas_over
 from agent.feeds import file_of, files_behind
@@ -51,7 +54,7 @@ class Finding:
 
 def tables(sql: str, engine: str) -> set[str]:
     tree = sqlglot.parse_one(sql, read=engine)
-    return {t.name for t in tree.find_all(exp.Table)} - {c.alias for c in tree.find_all(exp.CTE)}
+    return {t.name for t in tree.find_all(exp.Table) if not in_cte_scope(t)}
 
 
 def cut(sql: str, engine: str, parameters: Mapping[str, Any], rows: int) -> bool:
@@ -60,7 +63,10 @@ def cut(sql: str, engine: str, parameters: Mapping[str, Any], rows: int) -> bool
     own = tree.args.get("limit")
     if any(limit is not own for limit in tree.find_all(exp.Limit)):
         return True
-    return own is not None and rows >= int(parameters.get(own.expression.name, 1))
+    if own is None:
+        return False
+    given = own.expression.name
+    return rows >= int(given if given.isdigit() else parameters.get(given, 1))
 
 
 def rerun(run: Mapping[str, Any], parameters: Mapping[str, Any], act: Persona) -> Result:
@@ -77,10 +83,19 @@ def rerun(run: Mapping[str, Any], parameters: Mapping[str, Any], act: Persona) -
 def bookings(
     records: list[dict[str, Any]], answer: Mapping[str, Any]
 ) -> tuple[list[int], str | None]:
-    """The answer's plans, and where the last one stands."""
-    plans = [r for r in records if r["kind"] == "proposal" and r["requester"] == answer["asker"]]
-    stands = None
-    for plan in plans:
+    """The plans its conversation made from that turn on, as a question may be asked back before a
+    plan, and where they stand."""
+    asker = answer["asker"]
+    plans, stand = [], []
+    for plan in records:
+        if plan["kind"] != "proposal":
+            continue
+        by = plan["requester"]
+        if any(by.get(k) != asker.get(k) for k in ("persona", "session")):
+            continue
+        if by["turn"] < asker["turn"]:
+            continue
+        plans.append(plan["seq"])
         stands = "waits for a signature"
         for decision in records:
             if decision["kind"] != "approval" or decision["proposal"]["seq"] != plan["seq"]:
@@ -90,7 +105,8 @@ def bookings(
                 if posting["kind"] == "posting" and posting["approval"]["seq"] == decision["seq"]:
                     done = "undone" if "undone" in posting else "booked"
                     stands = f"signed by {decision['approver']} and {done}: {posting['entry'][:12]}"
-    return [plan["seq"] for plan in plans], stands
+        stand.append(stands)
+    return plans, "; ".join(stand) or None
 
 
 def same_models(then: str, now: str) -> bool:
@@ -140,7 +156,7 @@ class Recall:
         drafts = [self.kept(seq).get("draft", (None, {}))[1] for seq in plans]
         actions = [action for draft in drafts for action in draft.get("actions", ())]
         booked = {action["recall_id"] for action in actions if "recall_id" in action}
-        # A plan holds the whole request; the last turn may only say "the blue one".
+        # A plan holds the whole request; one turn may only say "the blue one".
         asked = [draft["request"] for draft in drafts if "request" in draft]
         changed = [
             row
@@ -154,7 +170,7 @@ class Recall:
             answer["seq"],
             answer["at"],
             answer["asker"].get("persona", "no one"),
-            asked[-1] if asked else kept.get("question", (None, None))[1],
+            asked[0] if asked else kept.get("question", (None, None))[1],
             state,
             why,
             was,
@@ -184,7 +200,7 @@ class Recall:
             )
             try:
                 now = rerun(run, parameters, self.act)
-            except duckdb.Error as error:
+            except (duckdb.Error, UnknownPersonaError, CompileError) as error:
                 unsure = f"a query no longer runs ({type(error).__name__})"
                 continue
             if seal(salt, now) == run["result"]:
