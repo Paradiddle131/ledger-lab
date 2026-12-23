@@ -41,7 +41,7 @@ for (const [name, count, look] of [["Answers on record", findings.length], ["Rea
 }
 const figure = (text) => /^-?\d+(\.\d+)?$/.test(text) ? Number(text).toLocaleString("en", {maximumSignificantDigits: 9}) : text;
 const gap = (f) => {
-  if (!f.was) return "Not compared";
+  if (!f.was) return "";
   const one = (r) => r.rows.length === 1 && r.rows[0].length === 1;
   if (one(f.was) && one(f.now)) {
     const [was, now] = [f.was.rows[0][0], f.now.rows[0][0]];
