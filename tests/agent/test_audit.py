@@ -379,11 +379,11 @@ class DeniedThenUnplanned:
 
 class ShownThenFails:
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return (ToolCall("duplicate-payment-rate"),)
+        return (ToolCall("duplicate-payment-rate"), ToolCall("no-such-query"))
 
     def step(self, turn: Turn) -> ToolCall | Reply:
-        if not turn.results:
-            return ToolCall("duplicate-payment-rate")
+        if len(turn.results) < 2:
+            return ToolCall("no-such-query" if turn.results else "duplicate-payment-rate")
         raise TimeoutError("the model's endpoint timed out")
 
 
@@ -424,7 +424,7 @@ def test_each_turn_writes_one_record_with_its_outcome(as_persona: AsPersona, aud
         ["unplanned"],
         ["unplanned"] * MAX_REFUSALS,
         ["policy", "unplanned"],
-        [],
+        ["no-such-query"],
     ]
     # "chicago" is no query's id: the model's own text stays out.
     assert records[7]["refused"][0] == {"tool": "propose_entry", "reason": "policy"}

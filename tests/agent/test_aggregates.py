@@ -139,6 +139,7 @@ def test_one_turn_reads_one_aggregate_table(as_persona: AsPersona, audit: Audit)
     assert ran(both) == [TOTALS.id]
     assert [r.query for r in both.refusals] == [LEFT_OUT.id]
     assert "already read group_totals" in both.refusals[0].reason
+    assert both.refusals[0].code == "small-group"
 
 
 @pytest.mark.parametrize("first_in", ["a-session", "no-conversation"])

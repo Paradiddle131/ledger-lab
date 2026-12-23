@@ -443,6 +443,7 @@ def test_a_tool_the_policy_allows_but_ask_does_not_run_is_refused(
     assert answer.refusals == (
         Refusal("chicago", "ask runs no tool named propose_entry", WRITE.tool),
     )
+    assert answer.refusals[0].code == "no-such-tool"
 
 
 def test_the_model_is_shown_the_glossary_of_the_metric_context(

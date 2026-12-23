@@ -10,7 +10,7 @@ import json
 import logging
 import os
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -41,7 +41,7 @@ from ingest.individuals import NoHashKeyError, hash_key
 from operations.evidence import approvers_from
 from tests.models.dbt_build import data_beside
 from workflow.approval import Refused, sign
-from workflow.desk import AGENT, Desk, Lists
+from workflow.desk import AGENT, Desk, Lists, Name, Rows
 from workflow.engine import Status, Workflow
 from workflow.erp import fleet, identities, odoo
 from workflow.evidence import Evidence
@@ -116,8 +116,8 @@ class Kept:
     def __init__(self, workflow: Workflow, ledger: Repairs) -> None:
         self.workflow, self.ledger = workflow, ledger
 
-    def check(self, plan: Mapping[str, Any]) -> None:
-        self.ledger.check(priced(plan))
+    def check(self, plan: Mapping[str, Any], read: Callable[[Name], Rows]) -> None:
+        self.ledger.check(quoted(plan, read("cars"), read("parts")))
 
     def told(self, session: str) -> list[str]:
         return [

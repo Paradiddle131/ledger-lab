@@ -201,7 +201,7 @@
           }
         },
         "lists": {
-          "description": "A repair-desk turn only: the company's lists it or its checker read in the ERP, in order; absent when none.",
+          "description": "A repair-desk turn only: the ERP lists read as the asker, for the desk, its checker or a plan's prices, in order; absent when none. The house rules read them again as the signer.",
           "type": "array",
           "minItems": 1,
           "items": {
@@ -241,10 +241,6 @@
         {
           "if": {"properties": {"agent": {"enum": ["own-agent", "repair-desk"]}}},
           "then": {"not": {"anyOf": [{"required": ["generated"]}, {"required": ["aggregate_tables"]}]}}
-        },
-        {
-          "if": {"required": ["lists"]},
-          "then": {"properties": {"agent": {"const": "repair-desk"}}}
         },
         {
           "if": {"properties": {"outcome": {"const": "refused"}}},

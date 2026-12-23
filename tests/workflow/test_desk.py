@@ -127,7 +127,8 @@ class Waiting:
     def __init__(self) -> None:
         self.stands = "waits for a signature"
 
-    def check(self, plan: Mapping[str, Any]) -> None:
+    def check(self, plan: Mapping[str, Any], read: Callable[..., Any]) -> None:
+        assert read("cars") == CARS
         assert plan["recalls"][0]["recall_id"] == RECALL
         if "noon" in plan["actions"][1]["text"]:
             raise Refused("no repair at noon")
@@ -213,6 +214,42 @@ def test_a_query_outside_its_grants_a_write_and_a_second_statement_are_refused(
         [],
         ["run_own_query"],
     )
+
+
+@pytest.mark.parametrize(
+    ("step", "refused"),
+    [
+        (("finish_task", {"answer": "x"}), {"tool": "finish_task", "reason": "not-a-call"}),
+        (
+            ("finish_task", {"answer": "x", "actions": [{"action": "nope"}]}),
+            {"tool": "finish_task", "reason": "not-a-call"},
+        ),
+        (("run_own_query", {}), {"tool": "run_own_query", "reason": "not-a-call"}),
+        (("read_list", {"name": "vans"}), {"tool": "read_list", "reason": "not-a-call"}),
+        (("ask_person", {}), {"tool": "ask_person", "reason": "not-a-call"}),
+        (sql("delete from vehicle_recalls"), {"tool": "run_own_query", "reason": "not-one-select"}),
+        (sql("select * from payments"), {"tool": "run_own_query", "reason": "failed"}),
+        # A name the model made up is its own text.
+        (("book the car", {}), {"reason": "policy"}),
+        (("jane-doe-0142", {}), {"reason": "policy"}),
+    ],
+)
+def test_the_record_names_each_call_the_desk_refused(
+    make: Callable[..., Desk], audit: Audit, step: Step, refused: dict[str, str]
+) -> None:
+    make(step, question()).ask(MANAGER, WORDS)
+    assert records(audit)[0]["refused"] == [refused]
+
+
+def test_a_query_the_model_did_not_write_is_not_recorded_as_its_call(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    # The recall's own words take the one query, so the checker's is refused.
+    limits = replace(load_limits(), queries_per_turn=1)
+    make(plan(), limits=limits).ask(MANAGER, WORDS)
+    make(plan(), question(), limits=replace(limits, queries_per_turn=0)).ask(MANAGER, WORDS)
+    capped = [{"tool": "finish_task", "reason": "call-cap"}]
+    assert [r.get("refused") for r in records(audit)] == [None, capped]
 
 
 def test_the_engine_itself_refuses_a_write_the_statement_check_would_miss(
@@ -416,7 +453,10 @@ def test_a_plan_a_house_rule_refuses_goes_back_to_the_model(
     handed = made.ask(MANAGER, WORDS)
     assert "the house rules refuse it: no repair at noon" in answers(made)[0]
     assert handed.proposal is not None and "noon" not in str(handed.proposal["actions"])
-    assert records(audit)[0]["refused"] == [{"tool": "finish_task", "reason": "plan-rule"}]
+    (record,) = records(audit)
+    assert record["refused"] == [{"tool": "finish_task", "reason": "plan-rule"}]
+    # Each plan's prices, then the checker.
+    assert [read["name"] for read in record["lists"]] == ["cars"] * 3 + ["parts"]
 
 
 def test_the_desk_is_told_where_its_plans_stand_and_can_take_one_back(
