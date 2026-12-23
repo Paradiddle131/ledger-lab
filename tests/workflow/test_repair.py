@@ -47,6 +47,7 @@ STARTER = {
 }
 ORDER = {"action": "order_part", "car": "CAR-10", "part": "starter motor", "quantity": 1}
 TELL = {"action": "message", "car": "CAR-10", "text": "Please bring the Camry on 2026-12-25."}
+CALL = TELL | {"text": "Please bring the Camry in."}
 DEALER = {"action": "dealer_recall", "car": "CAR-02", "recall_id": RECALL}
 TELL_MARK = {
     "action": "message",
@@ -79,6 +80,28 @@ def test_a_plan_within_the_house_rules_breaks_none() -> None:
     assert faults(TELL | {"text": dated}) == []
 
 
+DATED = DEALER | {"date": "2027-01-05"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bring it on 2027-01-05.",
+        "Bring it on Tuesday 5 January.",
+        "Bring it on Jan. 5th, 2027; it was reported on 20 December and May 2 2026.",
+        "Bring it on the 5th of January 2027, Mark 3 of 4, for the 31 February check.",
+        "Bring it on 5 January 10:00. Wipers 1 and 2 may stop.",
+        "Bring it on 5 Jan. 2022 Explorers have this. Or on 5 January, 2022 Explorer keys in hand.",
+        "Bring it on 5 January. Others wrote of this on 22 December 2026 and 3 May.",
+    ],
+)
+def test_a_message_names_only_days_something_is_booked_on(text: str) -> None:
+    told = TELL_MARK | {"text": text}
+    assert faults(DATED, told) == []
+    [found] = faults(DEALER, told)
+    assert found == "CAR-02: the message names 2027-01-05, a day nothing is booked on"
+
+
 MIRROR = STARTER | {"part": "door mirror", "date": "2026-12-23"}
 
 
@@ -90,11 +113,12 @@ MIRROR = STARTER | {"part": "door mirror", "date": "2026-12-23"}
         ([STARTER | {"part": "gold wheel"}, TELL], "no supplier sells 'gold wheel'"),
         ([DEALER, DEALER, TELL_MARK], "booked 2 times"),
         ([DEALER | {"recall_id": "20V682000"}, TELL_MARK], "already done"),
-        ([DEALER | {"car": "CAR-10"}, TELL], "does not cover this car"),
+        ([DEALER | {"car": "CAR-10"}, CALL], "does not cover this car"),
         ([STARTER, TELL], "0 ordered, 1 missing"),
         ([STARTER, ORDER | {"quantity": 2}, TELL], "2 ordered, 1 missing"),
-        ([STARTER | {"date": "2026-12-24"}, ORDER, TELL], "arrives on 2026-12-25"),
-        ([MIRROR | {"date": "2026-12-22"}, TELL], "before tomorrow"),
+        ([STARTER | {"date": "2026-12-24"}, ORDER, CALL], "arrives on 2026-12-25"),
+        ([MIRROR | {"date": "2026-12-22"}, CALL], "before tomorrow"),
+        ([DEALER | {"date": "2026-12-22"}, TELL_MARK], "before tomorrow"),
         ([STARTER, ORDER], "its driver is not told"),
         ([TELL | {"text": "mark has it."}], "names another driver"),
         ([TELL | {"text": "See www.example.org"}], "a link or a phone number"),
@@ -116,8 +140,8 @@ def test_each_house_rule_refuses_the_plan_that_breaks_it(
 def test_a_shelf_part_goes_to_the_first_repair_that_needs_it() -> None:
     second = MIRROR | {"car": "CAR-02", "date": "2026-12-27"}
     order = ORDER | {"part": "door mirror"}
-    assert faults(second, MIRROR, order, TELL, TELL_MARK) == []
-    [early] = faults(second | {"date": "2026-12-26"}, MIRROR, order, TELL, TELL_MARK)
+    assert faults(second, MIRROR, order, CALL, TELL_MARK) == []
+    [early] = faults(second | {"date": "2026-12-26"}, MIRROR, order, CALL, TELL_MARK)
     assert "before the part arrives on 2026-12-27" in early
 
 
@@ -139,6 +163,7 @@ def test_the_signer_reads_drivers_costs_and_quoted_text() -> None:
     assert lines[0].startswith("Asked by fleet-manager: ") and "\\nOur workshop" in lines[0]
     assert any("workshop for CAR-10 (2019 TOYOTA CAMRY, Ben)" in line for line in lines)
     assert '  Its defect: "The motor\\nstops."' in lines
+    assert f'{{"recall_id": "{RECALL}", "date": "2027-01-05"}}' in shown(plan([DATED]), CARS)
     assert "Our workshop's cost for CAR-10: 490" in lines
     dear = [PARTS[0] | {"unit_cost": 330}, PARTS[1]]
     assert "cost for CAR-10: 510, over the limit of 500" in shown(quoted(made, dear), CARS)
@@ -174,6 +199,8 @@ def test_messages_go_last_and_each_step_has_its_own_key() -> None:
         ("tell_driver", "run:0"),
         ("tell_driver", "run:4"),
     ]
+    dated = dict(steps("run", plan([DATED]), ids))["book_repair"]
+    assert dated["date"] == "2027-01-05"
     assert found[1][1]["date"] is False and found[1][1]["work"] == f"Recall {RECALL}"
 
 
@@ -257,7 +284,7 @@ def made(admin: odoo.Odoo, run: str) -> dict[str, list[str]]:
 
 
 def fresh() -> dict[str, Any]:
-    return plan(WHOLE, f"Fix the Camry. {uuid.uuid4().hex}")
+    return plan([TELL, ORDER, STARTER, DATED, TELL_MARK], f"Fix the Camry. {uuid.uuid4().hex}")
 
 
 NOTHING = {"fleet": [], "purchase": [], "mail": []}
@@ -279,6 +306,10 @@ def test_only_the_signed_plan_changes_the_erp(erp: odoo.Odoo, tmp_path: Path) ->
     after = made(erp, run)
     assert after["fleet"] == ["new", "new"] and after["purchase"] == ["purchase"]
     assert sorted(after["mail"]) == [f"{run}:0", f"{run}:4"]
+    booked = erp.execute(
+        "fleet.vehicle.log.services", "search_read", [("notes", "=like", f"{run}:%")], ["date"]
+    )
+    assert {row["date"] for row in booked} == {"2026-12-25", "2027-01-05"}
 
 
 @pytest.mark.stack
