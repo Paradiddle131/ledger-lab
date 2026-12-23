@@ -283,12 +283,19 @@ def test_a_plan_that_may_rest_on_a_result_cut_at_a_limit_says_so(
 
 
 def test_answers_of_a_persona_that_does_not_open_are_undecided(
-    found: Callable[..., list[Finding]], as_persona: AsPersona, audit: Audit
+    found: Callable[..., list[Finding]],
+    as_persona: AsPersona,
+    audit: Audit,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for _ in range(2):
         ask("auditor", load_context()[BY_VALUE].question, as_persona=as_persona, audit=audit)
-    findings = found(PAYMENTS, "alter table payments drop column amount")
-    assert [f.state for f in findings] == [OPEN, OPEN]
+
+    def broken(*_: object) -> None:
+        raise duckdb.IOException
+
+    monkeypatch.setattr("access.compile.open_persona", broken)
+    assert [f.state for f in found(PAYMENTS, NOTHING)] == [OPEN, OPEN]
 
 
 def test_a_file_posted_from_the_corrected_one_changes_with_it(
