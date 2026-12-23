@@ -150,7 +150,7 @@ class Conversation:
         checked = second_agents(answer, proposal is not None)
         self.read(trail, answer, kept, checked)
         if checked or proposal:
-            self.planned(trail, answer, plan)
+            self.planned(trail, answer, plan, any(c.startswith("run-") for c in checked))
             self.signed(trail, proposal)
         else:
             look = "bad" if answer["outcome"] in ("refused", "stopped", "failed") else ""
@@ -235,7 +235,9 @@ class Conversation:
             )
             feeds(f"refused-{i}")
 
-    def planned(self, trail: Trail, answer: Record, plan: Mapping[str, Any] | None) -> None:
+    def planned(
+        self, trail: Trail, answer: Record, plan: Mapping[str, Any] | None, ran: bool
+    ) -> None:
         steps = plan and [words(a["action"]) + f", {a['car']}" for a in plan["actions"]]
         trail.add(
             "Answer",
@@ -245,12 +247,17 @@ class Conversation:
             body=steps and "; ".join(steps),
             text=("Its own words, which the person was not shown", plan and plan["answer"]),
         )
+        trail.edges.append(("answer", "check"))
+        if not ran:
+            why = [("Why", "its query of the open recalls did not run")]
+            trail.add("Second agent", "check", "Gave out", why, look="bad")
+            return
         found = plan and [*(plan.get("warnings") or ()), *(plan.get("objections") or ())]
         gave_out = plan is not None and None in (plan.get("warnings"), plan.get("objections"))
         trail.add(
             "Second agent",
             "check",
-            "Checked",
+            "Check",
             [],
             body=None
             if found is None
@@ -259,7 +266,6 @@ class Conversation:
             else counted(len(found), "objection"),
             text=("Objections", None if found is None else "\n".join(found)),
         )
-        trail.edges.append(("answer", "check"))
 
     def signed(self, trail: Trail, proposal: Record | None) -> None:
         def after(kind: str, field: str, seq: int) -> Record | None:

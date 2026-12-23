@@ -95,7 +95,7 @@ def test_a_booking_is_followed_from_its_source_file_through_every_turn(
     steps = cards(second)
     assert [steps[key]["name"] for key in ("answer", "check", "signature", "booking")] == [
         "Plan",
-        "Checked",
+        "Check",
         "Signed",
         "Booked",
     ]
@@ -189,7 +189,11 @@ def test_the_second_agents_lists_are_its_own_even_when_its_query_was_refused(
     planned(audit, RECALL, "waiting")
     (turn,) = drawn(audit, session)
     assert dict(turn["trail"]["edges"])["list-1"] == "check"
-    assert cards(turn)["check"]["body"] == "Gave out"
+    assert isinstance(audit.log, FileLog)
+    audit.log.purge(datetime.now(UTC))
+    (after,) = drawn(audit, session)
+    assert cards(turn)["check"] == cards(after)["check"]
+    assert cards(after)["check"]["name"] == "Gave out"
 
 
 def test_the_trail_stands_once_the_kept_values_are_purged(
@@ -198,6 +202,9 @@ def test_the_trail_stands_once_the_kept_values_are_purged(
     session = make(sql(READ), ("read_list", {"name": "cars"}), plan()).ask(MANAGER, WORDS).session
     planned(audit, RECALL, "booked")
     (before,) = drawn(audit, session)
+    # The desk read the cars first; the second agent then read both lists.
+    ends = dict(before["trail"]["edges"])
+    assert [ends[f"list-{i}"] for i in range(3)] == ["answer", "check", "check"]
     assert isinstance(audit.log, FileLog)
     audit.log.purge(datetime.now(UTC))
     (after,) = drawn(audit, session)
