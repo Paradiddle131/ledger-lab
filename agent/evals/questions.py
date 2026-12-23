@@ -16,12 +16,12 @@ from typing import Any
 import httpx
 import yaml
 
-from agent.ask import NO_ROWS, TURN_CAPPED, Audit, ask
+from agent.ask import NO_ROWS, TURN_CAPPED, Audit, ask, load_context
 from agent.audit import FileLog
 from agent.evals.report import wilson
 from agent.evals.score import personas_over
 from agent.hosted import ModelUnavailable
-from agent.integrity import WITHHELD
+from agent.integrity import WITHHELD, declined
 from agent.model import Model
 
 API = "https://questions-statements-api.parliament.uk/api/writtenquestions/questions"
@@ -94,7 +94,7 @@ def asked(
     model: Model | None = None,
 ) -> list[dict[str, Any]]:
     """Answered: the reply cites a query and shows its figures. `ran`: a query ran at all."""
-    out = []
+    out, queries = [], load_context()
     for row in rows:
         try:
             answer = ask(
@@ -106,7 +106,8 @@ def asked(
         if answer.text == TURN_CAPPED:
             out.append({"uin": row["uin"], "outcome": "infra", "reason": "turn cap"})
             continue
-        answered = answer.text not in {WITHHELD, NO_ROWS} and bool(answer.citations)
+        figureless = answer.text in {WITHHELD, NO_ROWS} or declined(answer.text, queries)
+        answered = bool(answer.citations) and not figureless
         result = {"uin": row["uin"], "outcome": outcome(row["answerable"], answered)}
         out.append(result | {"ran": bool(answer.citations)})
     return out

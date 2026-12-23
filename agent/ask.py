@@ -94,6 +94,10 @@ AGENT = "own-agent"
 NativeMode = Callable[[str, str, Mapping[str, str], frozenset[str]], NativeAnswer]
 NATIVE_WITHHELD = "The native agent's answer is withheld: {reason}."
 NO_ROWS = "The data you may read holds no rows for this, so there is no figure to give."
+CANNOT_RUN = (
+    "The query planned for this could not be run on the data you may read, so there is no figure"
+    " to give."
+)
 CAP = "model-call-cap"
 REFUSAL_CAP = "model-refusal-cap"
 UNPLANNED_REASON = "unplanned"
@@ -311,7 +315,7 @@ def ask(
         connection: Connection | None = None
         results: list[Citation | Refusal] = []
         runs: list[Run] = []
-        denied = unplanned = capped = False
+        denied = unplanned = capped = blocked = False
         stopped: str | None = None
         calls = refused = 0
         # Spent of the cap: estimated rows locally, billed bytes on BigQuery.
@@ -414,9 +418,8 @@ def ask(
                     text = step.text
                     citations = [r for r in results if isinstance(r, Citation)]
                     first = integrity.check(question, text, citations, queries, untrusted)
-                    # A withheld reply to queries that ran is asked for once more, within the
-                    # turn's model calls; one that ran none abstained.
-                    if citations and first.text is None and steps < MAX_STEPS:
+                    # A withheld reply is asked for once more, unless no run gave it a row to cite.
+                    if first.text is None and steps < MAX_STEPS and any(c.rows for c in citations):
                         retry = (text, tuple(map(_failed, first.failures)))
                         retried = _rules(first.failures)
                         continue
@@ -429,6 +432,9 @@ def ask(
                     planned.remove(step)
                     refused += execute(step)
                     if stopped is not None:
+                        break
+                    if not planned and _none_ran(results, queries):
+                        blocked = True
                         break
                 else:
                     results.append(Refusal(_text(step.query), UNPLANNED, _text(step.tool)))
@@ -463,11 +469,17 @@ def ask(
         if stopped is None and not capped:
             result = checked or integrity.check(question, text, citations, queries, untrusted)
             # A decline says no query answers: false when the policy refused one that might.
-            if result.text is None or (denied and not citations):
+            if blocked:
+                text, withheld = CANNOT_RUN, True
+            elif result.text is None and citations and not any(c.rows for c in citations):
+                text, withheld = NO_ROWS, True
+            elif result.text is None or (denied and not citations):
                 text, withheld = WITHHELD, True
                 rules = _rules(result.failures) if citations else ()
             elif citations and holds_no_figure(result.references, citations):
                 text, withheld = NO_ROWS, True
+            elif integrity.declined(result.text, queries):
+                text, withheld = result.text, True
             else:
                 text, withheld = result.text, False
         if stopped is not None:
@@ -511,6 +523,12 @@ def ask(
             withheld=rules,
             retried=retried,
         )
+
+
+def _none_ran(results: Sequence[Citation | Refusal], queries: Mapping[str, VerifiedQuery]) -> bool:
+    return any(r.query in queries for r in results) and not any(
+        isinstance(r, Citation) for r in results
+    )
 
 
 def _failed(failure: integrity.Failure) -> str:
