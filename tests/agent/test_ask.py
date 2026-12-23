@@ -286,22 +286,6 @@ def test_a_table_the_persona_lacks_is_refused_not_read_elsewhere(
     assert "chicago_contract_reconciliation" in refusal.reason
 
 
-def test_a_model_that_keeps_calling_tools_is_stopped(as_persona: AsPersona, audit: Audit) -> None:
-    class Looping:
-        def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-            return (ToolCall(QUERY),) * (LIMIT + 1)
-
-        def step(self, turn: Turn) -> ToolCall | Reply:
-            return ToolCall(QUERY)
-
-    recorder = Recorder(as_persona, Looping(), audit)
-    answer = asked(recorder, CHICAGO)
-    assert len(answer.citations) == LIMIT
-    assert len(recorder.turns) == 1
-    (refusal,) = answer.refusals
-    assert refusal.reason.startswith("the model made no reply")
-
-
 def test_one_ask_opens_one_connection_for_two_tool_calls(
     as_persona: AsPersona, audit: Audit
 ) -> None:
@@ -539,21 +523,7 @@ def test_the_planned_calls_run_first_through_every_check_whatever_the_model_asks
     assert asked_for == ["propose_entry", "run_metric_query"]
     assert answer.text == CAPPED
     assert recorder.opened == [CHICAGO]
-    assert records(audit) == [("answered", None, 1)]
-
-
-def test_the_call_past_the_tool_call_limit_holds_the_repr_of_a_query_that_is_no_string(
-    as_persona: AsPersona, audit: Audit
-) -> None:
-    model = Bounded(
-        (ToolCall(QUERY),) * LIMIT,
-        lambda _: ToolCall(["a"]),  # type: ignore[arg-type]
-    )
-    answer = asked(Recorder(as_persona, model, audit), CHICAGO)
-    assert len(answer.citations) == LIMIT
-    (refusal,) = answer.refusals
-    assert (refusal.query, refusal.tool) == ("['a']", "run_metric_query")
-    assert refusal.reason == f"the model made no reply within {LIMIT} tool calls"
+    assert records(audit) == [("stopped", "model-refusal-cap", 1)]
 
 
 def test_the_plan_is_made_on_the_question_and_the_verified_queries_alone(
@@ -611,9 +581,13 @@ def test_a_plan_past_the_tool_call_limit_runs_up_to_it_and_the_model_still_answe
 ) -> None:
     text = f"The rate is {{{QUERY}:1:duplicate_payment_rate}}."
     plan = [QUERY, "duplicate-payment-amount-rate", "duplicate-payment-rate-by-month", BY_CLASS]
-    model = Bounded(tuple(map(ToolCall, plan)), lambda _: Reply(text))
-    answer = asked(Recorder(as_persona, model, audit), CHICAGO)
-    assert (len(answer.citations), answer.refusals, model.steps) == (LIMIT, (), 1)
+    said = [ToolCall(BY_CLASS), Reply(text)]
+    model = Bounded(tuple(map(ToolCall, plan)), lambda n: said[n - 1])
+    recorder = Recorder(as_persona, model, audit)
+    answer = asked(recorder, CHICAGO)
+    past = Refusal(BY_CLASS, ask_module.PAST_THE_CAP)
+    assert answer.refusals == (past, Refusal(BY_CLASS, UNPLANNED))
+    assert len(answer.citations) == LIMIT and past in recorder.turns[0].results
     assert answer.figure and records(audit) == [("answered", None, LIMIT)]
 
 

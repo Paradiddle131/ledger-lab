@@ -24,7 +24,6 @@ from agent import hosted
 from agent.ask import (
     CANNOT_RUN,
     CAPPED,
-    MAX_TOOL_CALLS,
     NO_ROWS,
     Answer,
     Audit,
@@ -390,6 +389,7 @@ REFUSED, EMPTY = "posted-amount-by-account-in-june", "paid-over-award-by-break-c
         (UK, (REFUSED, EMPTY), "No row came back.", CANNOT_RUN),
         (UK, (REFUSED, RATE), f"The rate is {SHARE}.", CANNOT_RUN),
         (UK, (EMPTY,), DECLINE, None),
+        (UK, (EMPTY, EMPTY, EMPTY, RATE), "No row came back.", CANNOT_RUN),
         (CHICAGO, ("no-such-query",), DECLINE, None),
         (UK, (EMPTY, RATE), "Some rows came back.", WITHHELD),
     ],
@@ -477,28 +477,22 @@ def test_a_decline_with_an_unknown_id_or_words_of_its_own_is_withheld(
     assert answer.text == WITHHELD
 
 
-@pytest.mark.parametrize("cap", ["tool-call-cap", "refusal-cap"])
-def test_a_turn_stopped_at_the_cap_shows_its_own_message(
-    as_persona: AsPersona, audit: Audit, cap: str
+@pytest.mark.parametrize("planned", [False, True])
+def test_a_turn_stopped_at_the_refusal_cap_shows_its_own_message(
+    as_persona: AsPersona, audit: Audit, planned: bool
 ) -> None:
-
     class Looping:
         def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-            if cap == "refusal-cap":
-                return ()
-            return (ToolCall("duplicate-payment-rate"),) * (MAX_TOOL_CALLS + 1)
+            return (ToolCall(RATE),) if planned else ()
 
         def step(self, turn: Turn) -> ToolCall | Reply:
-            return ToolCall("duplicate-payment-rate")
+            return ToolCall(RATE)
 
     answer = ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=Looping())
     record = records(audit)[-1]
-    if cap == "tool-call-cap":
-        assert answer.text == f"the model made no reply within {MAX_TOOL_CALLS} tool calls"
-        assert (record["outcome"], record["reason"]) == ("stopped", "model-call-cap")
-    else:
-        assert answer.text == CAPPED and not answer.figure
-        assert (record["outcome"], record["reason"]) == ("stopped", "model-refusal-cap")
+    assert len(answer.citations) == planned
+    assert answer.text == CAPPED and not answer.figure
+    assert (record["outcome"], record["reason"]) == ("stopped", "model-refusal-cap")
 
 
 @pytest.mark.parametrize(

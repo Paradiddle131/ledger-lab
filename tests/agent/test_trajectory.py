@@ -169,10 +169,9 @@ def test_each_call_shows_its_own_result_up_to_the_refusal_cap(
 def test_a_call_past_the_tool_call_cap_is_noted_capped(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    many = [QUERY, OTHER, "duplicate-payment-rate-by-month"]
-    assert len(many) == ask.MAX_TOOL_CALLS
-    plan, call = json.dumps({"calls": many}), json.dumps({"call": QUERY})
-    run = play(tmp_path, warehouse, monkeypatch, plan, call)
+    many = [QUERY, OTHER, "duplicate-payment-rate-by-month", "paid-over-award-by-break-class"]
+    assert len(many) > ask.MAX_TOOL_CALLS
+    run = play(tmp_path, warehouse, monkeypatch, json.dumps({"calls": many}), REPLY)
     assert trajectory.CAPPED in verdict(run)["path"]
 
 
@@ -207,7 +206,7 @@ def refusal(reason: str) -> dict[str, Any]:
         ([step()], [], True),
         ([step(**refusal(ask.UNPLANNED))], ["unplanned"], False),
         (
-            [step(**refusal(f"the model made no reply within {ask.MAX_TOOL_CALLS} tool calls"))],
+            [step(**refusal(ask.PAST_THE_CAP))],
             ["capped"],
             False,
         ),

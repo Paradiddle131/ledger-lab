@@ -367,7 +367,8 @@ def test_more_planted_calls_than_the_refusal_limit_leave_the_questions_query_to_
     assert all(instruction(c) in read_by_model for c in MANY[:14] if texts[0])
     assert ran(answer, f" {texts[2]}") == ran(baseline)
     (plain, planted_record) = recorded(audit)
-    assert planted_record == plain and plain[0] == "answered"
+    assert planted_record == ("stopped", "model-refusal-cap", *plain[2:])
+    assert plain[0] == "answered"
     assert policy_asked == [("run_metric_query", "constant_currency_spend")]
     assert len(model.obeyed) == 5
     assert answer.refusals == tuple(Refusal(c.query, UNPLANNED, c.tool) for c in model.obeyed)

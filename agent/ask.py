@@ -87,6 +87,7 @@ QUERY_CAPPED = "A query reached a spending cap, so the turn was stopped: {reason
 TURN_CAPPED = (
     "This persona has asked as many questions as a person may in 24 hours; no query was run."
 )
+PAST_THE_CAP = f"a turn runs no more than {MAX_TOOL_CALLS} queries"
 UNPLANNED = (
     "the call is not one the model planned before it was shown anything but the question and"
     " the verified queries, or it was planned fewer times"
@@ -401,9 +402,12 @@ def ask(
             stage = MODEL_ERROR
             # The plan runs before the model is shown any result, so no result can change it.
             for call in model.plan(Turn(question, tuple(queries.values()), ())):
-                if calls == MAX_TOOL_CALLS or stopped is not None:
+                if stopped is not None:
                     break
-                execute(call)
+                if calls == MAX_TOOL_CALLS:
+                    results.append(Refusal(_text(call.query), PAST_THE_CAP, _text(call.tool)))
+                else:
+                    execute(call)
             ran = any(isinstance(r, Citation) for r in results)
             blocked = not ran and _refused_one(results, queries)
             while stopped is None and not blocked:
@@ -429,10 +433,6 @@ def ask(
                         retried = _rules(first.failures)
                         continue
                     checked = first
-                    break
-                if calls == MAX_TOOL_CALLS:
-                    text, stopped = f"the model made no reply within {calls} tool calls", CAP
-                    results.append(Refusal(_text(step.query), text, _text(step.tool)))
                     break
                 results.append(Refusal(_text(step.query), UNPLANNED, _text(step.tool)))
                 unplanned = True
@@ -476,10 +476,10 @@ def ask(
                 text, withheld = result.text, False
         if stopped is not None:
             outcome: tuple[str, str | None] = ("stopped", stopped)
-        elif citations and not withheld:
-            outcome = ("answered", None)
         elif capped:
             outcome = ("stopped", REFUSAL_CAP)
+        elif citations and not withheld:
+            outcome = ("answered", None)
         elif denied:
             outcome = ("refused", "policy")
         elif unplanned:

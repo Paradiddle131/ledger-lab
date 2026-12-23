@@ -399,7 +399,7 @@ def test_each_turn_writes_one_record_with_its_outcome(as_persona: AsPersona, aud
         ("answered", None, 1),
         ("abstained", None, 0),
         ("refused", "policy", 0),
-        ("stopped", "model-call-cap", MAX_TOOL_CALLS),
+        ("stopped", "model-refusal-cap", MAX_TOOL_CALLS),
         ("refused", "unplanned", 0),
         ("stopped", "model-refusal-cap", 0),
         ("refused", "policy", 0),
