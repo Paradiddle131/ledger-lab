@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
@@ -22,7 +23,9 @@ from cryptography.hazmat.primitives.serialization import (
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog, verify_links
+from agent.bigquery import WrongIdentity
 from agent.limits import load_limits
+from tests.agent.test_bigquery_mode import Fake
 from tests.ingest.test_quality import FIXTURES
 from tests.models.dbt_build import Build, built, dbt, query
 from tests.stack import stack_database
@@ -62,6 +65,46 @@ def test_recalls_that_cannot_be_read_or_span_too_many_kinds_of_car_are_refused(
     monkeypatch.setattr(repair, "ASKER", "auditor")
     with pytest.raises(Refused, match="could not be read"):
         repair.covering(as_persona)("25V900000", "NORTH-STAR", "E300", 2024)
+
+
+def test_the_house_rules_read_bigquery_on_one_connection_checked_to_be_the_askers() -> None:
+    fake = Fake(identity="someone-else")
+    covers = repair.covering(fake.connect())
+    for _ in range(2):
+        with pytest.raises(WrongIdentity):
+            covers("25V900000", "NORTH-STAR", "E300", 2024)
+    assert not fake.queries
+    fake = Fake()
+    covers = repair.covering(fake.connect())
+    for year in (2023, 2024):
+        assert not covers("25V900000", "NORTH-STAR", "E300", year)
+    assert len(fake.mints) == 1 and len(fake.queries) == 2
+    assert "fleet_repair.recalled_vehicles" in fake.queries[0]["query"]
+    assert {body["labels"]["agent"] for body in fake.bodies} == {AGENT}
+
+
+@pytest.mark.parametrize("flags", [[], ["--bigquery"]])
+def test_the_recalls_are_read_on_bigquery_only_when_asked(
+    flags: list[str], warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, read = Fake(), []
+    monkeypatch.setenv("LEDGER_LAB_HASH_KEY", RUN_KEY.decode())
+    monkeypatch.setattr(repair.load, "lab", lambda _: ("the-lab", "EU"))
+    live = {"the-lab": fake.connect()}
+    monkeypatch.setattr(repair.bigquery, "connector", lambda project, _: live[project])
+    monkeypatch.setattr(repair.identities, "as_persona", lambda _: None)
+    monkeypatch.setattr(repair, "approvers_from", lambda _: APPROVERS)
+    monkeypatch.setattr(repair, "built", lambda _: {})
+    monkeypatch.setattr(repair, "Desk", lambda as_persona, **_: as_persona)
+    monkeypatch.setattr(repair, "ask", lambda desk, *_: read.append(desk is live["the-lab"]))
+
+    def connect(ledger: Repairs, *_: object) -> nullcontext[None]:
+        read.append(ledger.covers("25V900000", "NORTH-STAR", "E300", 2024))
+        return nullcontext()
+
+    monkeypatch.setattr(repair.Workflow, "connect", connect)
+    repair.main([str(tmp_path), str(warehouse), *flags, "ask", "Fix it."])
+    assert (read, len(fake.queries)) == (([False, True], 1) if flags else ([True, False], 0))
 
 
 def test_a_landed_build_is_recorded_only_with_every_file_it_read(tmp_path: Path) -> None:
