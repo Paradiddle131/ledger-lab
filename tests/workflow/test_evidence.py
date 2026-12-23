@@ -132,6 +132,11 @@ def test_a_log_without_the_runs_proposal_is_refused_at_every_step(
     approval = sign(KEY, "approver", *own.asked(run))
     with pytest.raises(Refused, match="audit log"):
         other.decide(run, approval)
+    with pytest.raises(Refused, match="audit log"):
+        other.withdraw(run)
+    with pytest.raises(Refused, match="audit log"):  # it would leave both plans open to signing
+        other.propose(ACCRUAL | {"amount": "7.77"})
+    assert own.proposed_in(ACCRUAL["requester"]["session"]) == [run]
     assert (own.status(run), ledger.posted) == ("waiting", [])
     with pytest.raises(TimeoutError):
         own.decide(run, approval)

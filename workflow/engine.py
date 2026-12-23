@@ -120,7 +120,10 @@ class Workflow:
         A run that stopped after its approval waits: its post may have landed."""
         run = hmac.new(self.key, b"\xffrun" + rfc8785.dumps(dict(proposal)), "sha256").hexdigest()
         snapshot = self.graph.get_state(self._config(run))
-        config = self._config(run) | {"metadata": {"session": proposal["requester"]["session"]}}
+        session = proposal["requester"]["session"]
+        for earlier in self.proposed_in(session):  # one conversation, one log
+            self._holds(earlier)
+        config = self._config(run) | {"metadata": {"session": session}}
         if not snapshot.values:
             self.graph.invoke(cast(Run, {"run": run, "proposal": dict(proposal)}), config)
         elif not snapshot.interrupts and "decision" not in snapshot.values:
@@ -144,10 +147,14 @@ class Workflow:
         """By its requester; a recorded decision stands."""
         with self.evidence.log.turn(f"run {run}"):
             if self.status(run) == "waiting":
+                self._holds(run)
                 requester = self.asked(run)[0]["requester"]["persona"]
                 with suppress(Refused):
                     self._decided(run, Decision(requester, False))
         return self.status(run)
+
+    def _holds(self, run: str) -> None:
+        self.evidence.records(self.graph.get_state(self._config(run)).values["evidence"])
 
     def _unchanged(self, state: Mapping[str, Any], signed: str | None) -> None:
         if seen(self.ledger.rebuild(state["proposal"], state["draft"])) != signed:
