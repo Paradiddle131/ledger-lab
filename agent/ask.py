@@ -100,10 +100,7 @@ AGENT = "own-agent"
 NativeMode = Callable[[str, str, Mapping[str, str], frozenset[str]], NativeAnswer]
 NATIVE_WITHHELD = "The native agent's answer is withheld: {reason}."
 NO_ROWS = "The data you may read holds no rows for this, so there is no figure to give."
-CANNOT_RUN = (
-    "The query planned for this could not be run on the data you may read, so there is no figure"
-    " to give."
-)
+CANNOT_RUN = "The query planned for this could not be run for you, so there is no figure to give."
 CAP = "model-call-cap"
 REFUSAL_CAP = "model-refusal-cap"
 UNPLANNED_REASON = "unplanned"

@@ -398,6 +398,7 @@ REFUSED, EMPTY = "posted-amount-by-account-in-june", "paid-over-award-by-break-c
         "refused-and-empty",
         "refused-and-null",
         "empty",
+        "past-the-cap",
         "unlisted",
         "empty-and-rows",
     ],
