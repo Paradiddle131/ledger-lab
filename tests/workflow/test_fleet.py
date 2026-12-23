@@ -29,7 +29,7 @@ def car(erp: odoo.Odoo, name: str = "car_02") -> int:
 
 def booking(erp: odoo.Odoo, **more: Any) -> dict[str, Any]:
     step = {"key": uuid.uuid4().hex, "vehicle": car(erp), "date": "2026-12-23"}
-    return step | {"recall": "26V117000", "work": "Wiper motor recall"} | more
+    return step | {"recall": "26V117000", "work": "Wiper motor recall", "takes": False} | more
 
 
 def order(erp: odoo.Odoo, **more: Any) -> dict[str, Any]:
@@ -215,3 +215,36 @@ def test_a_message_reaches_the_cars_driver_once(erp: odoo.Odoo, approver: odoo.O
         [identities.action(erp, "driver_mark")],
     )
     assert "<b>" not in message["body"]
+
+
+@pytest.mark.stack
+def test_a_step_stays_done_once_a_driver_was_told_of_its_plan(
+    erp: odoo.Odoo, approver: odoo.Odoo
+) -> None:
+    run = uuid.uuid4().hex
+    repair = booking(erp, key=f"{run}:0")
+    made = fleet.run(approver, erp, "book_repair", repair)
+    told = {"key": f"{run}:1", "vehicle": repair["vehicle"], "text": "Your car is booked."}
+    fleet.run(approver, erp, "tell_driver", told)
+    with pytest.raises(RuntimeError, match="was told of this plan"):
+        fleet.run(approver, erp, "undo_step", {"key": repair["key"]})
+    assert erp.execute(fleet.SERVICES, "read", [made], ["state"])[0]["state"] == "new"
+
+
+@pytest.mark.stack
+def test_a_repair_takes_its_part_off_the_shelf_until_it_is_undone(
+    erp: odoo.Odoo, approver: odoo.Odoo
+) -> None:
+    def left() -> int:
+        return {p["part"]: p["in_stock"] for p in fleet.parts(approver)}["cabin blower motor"]
+
+    takes = {"takes": identities.action(erp, "part_blower_motor")}
+    first, second = booking(erp, **takes), booking(erp, **takes)
+    made = fleet.run(approver, erp, "book_repair", first)
+    try:
+        assert left() == 0 and fleet.run(approver, erp, "book_repair", first) == made
+        with pytest.raises(RuntimeError, match="takes the last"):
+            fleet.run(approver, erp, "book_repair", second)
+    finally:
+        fleet.run(approver, erp, "undo_step", {"key": first["key"]})
+    assert left() == 1
