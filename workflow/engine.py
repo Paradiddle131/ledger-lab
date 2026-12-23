@@ -2,12 +2,13 @@
 
 `propose` drafts and waits; `decide` verifies and records the decision, then posts only if the
 ledger rebuilds the signed proposal from today's books and draft. A run is a LangGraph thread
-kept in PostgreSQL by `Workflow.connect`, named by its inputs' HMAC: no guess is confirmable."""
+kept in PostgreSQL by `runs`, named by its inputs' HMAC: no guess is confirmable."""
 
 import hmac
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import asdict
+from datetime import datetime
 from operator import itemgetter
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast
 
@@ -53,6 +54,28 @@ class Run(TypedDict):
     undone: NotRequired[bool]
 
 
+@contextmanager
+def runs() -> Iterator[PostgresSaver]:
+    """The runs kept in the PostgreSQL database libpq's environment variables name."""
+    with psycopg.Connection[DictRow].connect(autocommit=True, row_factory=dict_row) as db:
+        saver = PostgresSaver(db)
+        saver.setup()
+        yield saver
+
+
+def purge(saver: BaseCheckpointSaver, before: datetime) -> int:
+    """Delete the runs last changed before `before`, whatever their status."""
+    last: dict[str, datetime] = {}
+    for kept in saver.list(None):
+        run = kept.config.get("configurable", {})["thread_id"]
+        at = datetime.fromisoformat(kept.checkpoint["ts"])
+        last[run] = max(at, last.get(run, at))
+    old = [run for run, at in last.items() if at < before]
+    for run in old:
+        saver.delete_thread(run)
+    return len(old)
+
+
 class Workflow:
     def __init__(
         self,
@@ -76,15 +99,18 @@ class Workflow:
             return {"decision": interrupt(state["proposal"])}
 
         def post(state: Run) -> dict[str, Any]:
-            if (undone := evidence.undone(state["evidence"])) is not None:
+            entry = state["evidence"], state["proposal"], state["draft"]
+            if (undone := evidence.undone(*entry)) is not None:
                 return {"undone" if undone else "posted": True}
-            self._unchanged(state, state.get("decision", {}).get("seen"))
+            decision = Decision(**state.get("decision", {}))
+            verify(approvers, decision, state["proposal"], state["evidence"]["salt"])
+            self._unchanged(state, decision.seen)
             try:
                 ledger.post(state["draft"])
             except Undone:
-                evidence.posted(state["evidence"], state["draft"], undone=True)
+                evidence.posted(*entry, undone=True)
                 return {"undone": True}
-            evidence.posted(state["evidence"], state["draft"])
+            evidence.posted(*entry)
             return {"posted": True}
 
         graph = StateGraph(Run)
@@ -108,21 +134,18 @@ class Workflow:
         evidence: Evidence,
         key: bytes,
     ) -> Iterator["Workflow"]:
-        """Runs kept in the PostgreSQL database libpq's environment variables name."""
-        with psycopg.Connection[DictRow].connect(autocommit=True, row_factory=dict_row) as db:
-            saver = PostgresSaver(db)
-            saver.setup()
+        with runs() as saver:
             yield cls(ledger, saver, approvers, evidence, key)
 
     def propose(self, proposal: Mapping[str, Any]) -> str:
         """Starts the run for these inputs, or continues theirs if it stopped before its approval.
 
         A run that stopped after its approval waits: its post may have landed."""
-        run = hmac.new(self.key, b"\xffrun" + rfc8785.dumps(dict(proposal)), "sha256").hexdigest()
+        run = self._name(proposal)
         snapshot = self.graph.get_state(self._config(run))
         session = proposal["requester"]["session"]
-        for earlier in self.proposed_in(session):  # one conversation, one log
-            self._holds(earlier)
+        for last in self.proposed_in(session)[-1:]:  # one conversation, one log
+            self._holds(last)
         config = self._config(run) | {"metadata": {"session": session}}
         if not snapshot.values:
             self.graph.invoke(cast(Run, {"run": run, "proposal": dict(proposal)}), config)
@@ -136,7 +159,7 @@ class Workflow:
         with self.evidence.log.turn(f"run {run}"):
             if self.status(run) != "waiting":
                 raise ValueError(f"run {run} is not waiting for a decision")
-            state = self.graph.get_state(self._config(run)).values
+            state = self._kept(run)
             verify(self.approvers, decision, state["proposal"], state["evidence"]["salt"])
             if decision.approved:
                 self._unchanged(state, decision.seen)
@@ -156,26 +179,35 @@ class Workflow:
     def _holds(self, run: str) -> None:
         self.evidence.records(self.graph.get_state(self._config(run)).values["evidence"])
 
+    def _name(self, proposal: Mapping[str, Any]) -> str:
+        return hmac.new(self.key, b"\xffrun" + rfc8785.dumps(dict(proposal)), "sha256").hexdigest()
+
+    def _kept(self, run: str) -> dict[str, Any]:
+        state = self.graph.get_state(self._config(run)).values
+        if self._name(state["proposal"]) != run:
+            raise Refused("the kept proposal is not the one this run was named after")
+        return state
+
     def _unchanged(self, state: Mapping[str, Any], signed: str | None) -> None:
         if seen(self.ledger.rebuild(state["proposal"], state["draft"])) != signed:
             raise Refused("the books or the draft changed after the proposal")
 
     def _decided(self, run: str, decision: Decision) -> None:
-        state = self.graph.get_state(self._config(run)).values
+        state = self._kept(run)
         self.evidence.decided(state["evidence"], state["proposal"], decision, state["draft"])
         self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
 
     def resume(self, run: str) -> Status:
         """Posts a stopped run again: only for a ledger that repeats no step."""
         with self.evidence.log.turn(f"run {run}"):
-            approved = self.graph.get_state(self._config(run)).values.get("decision", {})
+            approved = self._kept(run).get("decision", {})
             if self.status(run) != "stopped" or not approved.get("approved"):
                 raise ValueError(f"run {run} did not stop after its approval")
             self.graph.invoke(None, self._config(run))
         return self.status(run)
 
     def asked(self, run: str) -> tuple[dict[str, Any], str]:
-        state = self.graph.get_state(self._config(run)).values
+        state = self._kept(run)
         return state["proposal"], state["evidence"]["salt"]
 
     def proposed_in(self, session: str) -> list[str]:

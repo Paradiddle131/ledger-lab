@@ -99,6 +99,8 @@ pythonVersion = "3.13"
 typeCheckingMode = "standard"
 
 [tool.pytest.ini_options]
+# A full run writes over 4 GB of temporary files: a passing run keeps none.
+tmp_path_retention_policy = "failed"
 # A plain run leaves out every test that needs a live service; `-m <marker>` selects them, and
 # the GCP ones also need LEDGER_LAB_LIVE_GCP_TESTS=1, which the live make targets set.
 addopts = [

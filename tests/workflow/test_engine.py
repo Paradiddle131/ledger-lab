@@ -2,11 +2,13 @@
 is keyed by its inputs. The kill tests run on the stack (`make stack-test`)."""
 
 import hashlib
+import json
 import os
 import signal
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -16,9 +18,10 @@ import rfc8785
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent.audit import FileLog
+from agent.audit import FileLog, LinkBroken, verify_links
 from ingest.individuals import KEY_VARIABLE, person_hasher
 from tests.stack import stack_database
+from workflow import desk
 from workflow.approval import Decision, Refused, seen, sign
 from workflow.engine import Workflow
 from workflow.evidence import Evidence
@@ -160,6 +163,116 @@ def test_books_that_move_between_the_signature_and_the_posting_stop_the_run(
     assert (workflow.status(run), ledger.posted) == ("stopped", [])
 
 
+def test_a_forged_approval_kept_in_a_stopped_run_does_not_post(tmp_path: Path) -> None:
+    class Down(Ledger):
+        def post(self, draft: str) -> None:
+            raise ConnectionError("the ERP is down")
+
+    saver, log, ledger = InMemorySaver(), evidence(tmp_path), Ledger()
+    down = Workflow(Down(), saver, APPROVERS, log, RUN_KEY)
+    run = down.propose(ACCRUAL)
+    other = Ed25519PrivateKey.generate()
+    forger = Workflow(Down(), saver, {"approver": other.public_key()}, log, RUN_KEY)
+    with pytest.raises(ConnectionError):
+        forger.decide(run, sign(other, "approver", *forger.asked(run)))
+    workflow = Workflow(ledger, saver, APPROVERS, log, RUN_KEY)
+    with pytest.raises(Refused, match="signature"):
+        workflow.resume(run)
+    assert (workflow.status(run), ledger.posted) == ("stopped", [])
+
+
+def test_a_proposal_swapped_after_it_was_shown_is_neither_shown_nor_signed(
+    ledger: Ledger, tmp_path: Path
+) -> None:
+    saver = InMemorySaver()
+    workflow = Workflow(ledger, saver, APPROVERS, evidence(tmp_path), RUN_KEY)
+    run = workflow.propose(ACCRUAL)
+    _, salt = workflow.asked(run)
+    swapped = ACCRUAL | {"amount": "999999.00"}
+    for blob in saver.blobs:
+        if blob[2] == "proposal":
+            saver.blobs[blob] = saver.serde.dumps_typed(swapped)
+    with pytest.raises(Refused, match="named after"):
+        workflow.asked(run)
+    with pytest.raises(Refused, match="named after"):
+        workflow.decide(run, sign(KEY, "approver", swapped, salt))
+    assert (workflow.status(run), ledger.posted) == ("waiting", [])
+
+
+def test_an_approval_copied_to_another_run_does_not_post_again(tmp_path: Path) -> None:
+    ledger, saver = Ledger(fail_posts=1), InMemorySaver()
+    workflow = Workflow(ledger, saver, APPROVERS, evidence(tmp_path), RUN_KEY)
+    run = workflow.propose(ACCRUAL)
+    with pytest.raises(TimeoutError):
+        workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
+    copy = "b" * 64
+    saver.storage[copy] = saver.storage[run]
+    tables: list[dict[Any, Any]] = [saver.blobs, saver.writes]
+    for kept in tables:
+        kept.update({(copy, *key[1:]): value for key, value in kept.items() if key[0] == run})
+    assert workflow.status(copy) == "stopped"
+    with pytest.raises(Refused, match="named after"):
+        workflow.resume(copy)
+    assert ledger.posted == [run]
+    assert workflow.resume(run) == "posted"
+
+
+@pytest.mark.parametrize(
+    "to", ["entry", "copied-proposal", "copied-approval", "signed", "taken-back"]
+)
+def test_a_stopped_run_pointed_elsewhere_does_not_post(tmp_path: Path, to: str) -> None:
+    """At another entry, a copy of its proposal and approval or of the approval alone, or another
+    run, signed or withdrawn; its genuine signature still verifies."""
+    ledger, saver, log = Ledger(fail_posts=2), InMemorySaver(), evidence(tmp_path)
+    workflow = Workflow(ledger, saver, APPROVERS, log, RUN_KEY)
+    run, other = (workflow.propose(ACCRUAL | {"amount": n}) for n in ("1.00", "2.00"))
+    proposal, salt = workflow.asked(run)
+    approval = sign(KEY, "approver", proposal, salt)
+    with pytest.raises(TimeoutError):
+        workflow.decide(run, approval)
+    named = workflow.graph.get_state(workflow._config(run)).values["evidence"]
+    draft: str | None = "another-entry"
+    if to == "copied-proposal":
+        kept = json.loads((log.log.kept / "0.json").read_text())
+        body = {k: v for k, v in log.log.records()[0].items() if k not in ("seq", "prev", "digest")}
+        again = log.log.append(body, {path: tuple(sealed) for path, sealed in kept.items()})
+        named |= {"seq": again["seq"], "digest": again["digest"]}
+        with pytest.raises(LinkBroken, match="copy of an earlier proposal"):
+            verify_links(log.log.records())
+    if to == "copied-approval":
+        named |= {"seq": 1}
+    if to.startswith("copied"):
+        log.decided(named, proposal, approval, draft)
+    if to in ("signed", "taken-back"):
+        named = workflow.graph.get_state(workflow._config(other)).values["evidence"]
+        named, draft = named | {"salt": salt}, other
+    if to == "signed":
+        with pytest.raises(TimeoutError):
+            workflow.decide(other, sign(KEY, "approver", *workflow.asked(other)))
+    if to == "taken-back":
+        workflow.withdraw(other)
+        draft = None
+    for blob in saver.blobs:
+        if blob[0] == run and blob[2] in ("evidence", "draft"):
+            value = named if blob[2] == "evidence" else draft
+            saver.blobs[blob] = saver.serde.dumps_typed(value)
+    before = list(ledger.posted)
+    with pytest.raises(Refused, match="one approval of this proposal"):
+        workflow.resume(run)
+    assert ledger.posted == before
+
+
+def test_a_long_conversation_reads_its_log_once_for_each_proposal(
+    workflow: Workflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = workflow.evidence.log
+    reads, read = [], log.records
+    monkeypatch.setattr(log, "records", lambda: reads.append(1) or read())
+    for n in range(5):
+        workflow.propose(ACCRUAL | {"amount": f"{n}.00"})
+    assert len(reads) == 4  # the first has no earlier run to check
+
+
 def test_a_run_taken_back_can_no_longer_be_signed(tmp_path: Path) -> None:
     ledger, log = Ledger(), evidence(tmp_path)
     workflow = Workflow(ledger, InMemorySaver(), APPROVERS, log, RUN_KEY)
@@ -285,3 +398,28 @@ def test_a_killed_run_resumes_at_the_approval_with_one_draft(
         workflow.propose(ACCRUAL)
         assert (workflow.status(run), stack_ledger.drafted) == ("posted", redrafts)
     assert stack_ledger.rows() == [(run, True)]
+
+
+@pytest.mark.stack
+def test_the_purge_command_deletes_every_word_of_an_old_run_and_keeps_a_young_one(
+    stack_ledger: StackLedger,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with Workflow.connect(stack_ledger, APPROVERS, evidence(tmp_path), RUN_KEY) as workflow:
+        _, signed, young = (workflow.propose(ACCRUAL | {"amount": f"{n}.00"}) for n in range(3))
+        workflow.decide(signed, sign(KEY, "approver", *workflow.asked(signed)))
+        db = stack_ledger.connection
+        ago = [(datetime.now(UTC) - timedelta(days=days)).isoformat() for days in (29, 31)]
+        db.execute(
+            "update checkpoints set checkpoint = jsonb_set(checkpoint, '{ts}', to_jsonb(case"
+            " when checkpoint_id = (select max(checkpoint_id) from checkpoints where thread_id=%s)"
+            " then %s else %s end::text))",
+            (young, *ago),
+        )
+        assert desk.main(["purge"]) == 0
+        assert "0 repair desk sessions and 2 runs" in capsys.readouterr().out
+        for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+            rows = db.execute(f"select distinct thread_id from {table}").fetchall()  # noqa: S608
+            assert rows == [(young,)]
+        assert workflow.status(young) == "waiting"

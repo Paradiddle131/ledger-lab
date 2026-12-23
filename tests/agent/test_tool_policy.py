@@ -26,7 +26,7 @@ METRIC = Entity("Metric", "spend_against_award")
 LEDGER = Entity("Ledger", "chicago")
 CONTEXT = {"session": "session-1"}
 # Data products that hold figures.
-FIGURES = {"payments", "ledger", "group-totals", "vehicle-safety"}
+FIGURES = {"payments", "ledger", "group-totals", "payroll", "vehicle-safety"}
 # Asks the repair desk: its purpose lacks columns the vehicle metrics read.
 DESK_ONLY = {"fleet-manager"}
 

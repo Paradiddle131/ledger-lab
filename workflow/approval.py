@@ -85,3 +85,11 @@ def verify(
             raise Refused(f"the approval's signature does not match: {e}") from None
     if payload not in ((salted, old) if bare else (salted,)):
         raise Refused("the approval's signature does not match its approver, time or proposal")
+
+
+def signed(approvers: Mapping[str, Ed25519PublicKey], record: Mapping[str, Any]) -> bool:
+    try:
+        payload = opened(approvers[record["approver"]], record["signature"], PAYLOAD_TYPE)
+    except Unopened:
+        return False
+    return payload == _signed(record["approver"], record["at"], record["seen"])
