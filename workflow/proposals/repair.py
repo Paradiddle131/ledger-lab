@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, timedelta
+from operator import itemgetter
 from typing import Any
 
 from workflow.approval import Refused
@@ -16,7 +17,7 @@ from workflow.erp import fleet
 from workflow.erp.odoo import Odoo
 
 LABOUR_RATE, LIMIT = 90, 500
-LINK = re.compile(r"(?i:https?:|www\.)|\b[\w-]+\.[a-z]{2,}\b")
+LINK = re.compile(r"(?i:https?:|www\.)|\b[\w-]+\.(?:[a-z]{2,}|[A-Z]{2,})\b")
 # A day, or a range of model years.
 DATES = re.compile(
     r"\b(?:\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}-\d{2}-\d{2}|(?:19|20)\d{2}\s?[-–/]\s?(?:19|20)\d{2})\b"
@@ -135,10 +136,22 @@ def shown(plan: Doc, cars: Sequence[Doc]) -> str:
     return "\n".join(lines)
 
 
+def shelved(plan: Doc) -> list[Doc]:
+    """The repairs that take a part from the shelf: the first ones, before the ordered parts."""
+    found = []
+    for part in {a["part"] for a in of(plan, "workshop")} - {None}:
+        jobs = sorted(
+            (a for a in of(plan, "workshop") if a["part"] == part), key=itemgetter("date")
+        )
+        ordered = sum(a["quantity"] for a in of(plan, "order_part") if a["part"] == part)
+        found += jobs[: len(jobs) - ordered]
+    return found
+
+
 def steps(run: str, plan: Doc, ids: Mapping[str, int]) -> list[tuple[str, dict[str, Any]]]:
     """The ERP's actions with their steps, in the order done."""
     order = list(dict.fromkeys(STEPS.values()))
-    found = []
+    found, taking = [], shelved(plan)
     for index, a in enumerate(plan["actions"]):
         step: dict[str, Any] = {"key": f"{run}:{index}"}
         if a["action"] == "order_part":
@@ -150,7 +163,8 @@ def steps(run: str, plan: Doc, ids: Mapping[str, int]) -> list[tuple[str, dict[s
             recall = a.get("recall_id", False)
             work = a.get("work") or f"Recall {recall}"
             step |= {"vehicle": ids[a["car"]], "date": a.get("date", False)}
-            step |= {"recall": recall, "work": work}
+            takes = any(a is job for job in taking) and ids[a["part"]]
+            step |= {"recall": recall, "work": work, "takes": takes}
         found.append((STEPS[a["action"]], step))
     return sorted(found, key=lambda s: order.index(s[0]))
 
