@@ -160,6 +160,42 @@ def test_books_that_move_between_the_signature_and_the_posting_stop_the_run(
     assert (workflow.status(run), ledger.posted) == ("stopped", [])
 
 
+def test_a_forged_approval_kept_in_a_stopped_run_does_not_post(tmp_path: Path) -> None:
+    class Down(Ledger):
+        def post(self, draft: str) -> None:
+            raise ConnectionError("the ERP is down")
+
+    saver, log, ledger = InMemorySaver(), evidence(tmp_path), Ledger()
+    down = Workflow(Down(), saver, APPROVERS, log, RUN_KEY)
+    run = down.propose(ACCRUAL)
+    other = Ed25519PrivateKey.generate()
+    forger = Workflow(Down(), saver, {"approver": other.public_key()}, log, RUN_KEY)
+    with pytest.raises(ConnectionError):
+        forger.decide(run, sign(other, "approver", *forger.asked(run)))
+    workflow = Workflow(ledger, saver, APPROVERS, log, RUN_KEY)
+    with pytest.raises(Refused, match="signature"):
+        workflow.resume(run)
+    assert (workflow.status(run), ledger.posted) == ("stopped", [])
+
+
+def test_a_proposal_swapped_after_it_was_shown_is_neither_shown_nor_signed(
+    ledger: Ledger, tmp_path: Path
+) -> None:
+    saver = InMemorySaver()
+    workflow = Workflow(ledger, saver, APPROVERS, evidence(tmp_path), RUN_KEY)
+    run = workflow.propose(ACCRUAL)
+    _, salt = workflow.asked(run)
+    swapped = ACCRUAL | {"amount": "999999.00"}
+    for blob in saver.blobs:
+        if blob[2] == "proposal":
+            saver.blobs[blob] = saver.serde.dumps_typed(swapped)
+    with pytest.raises(Refused, match="named after"):
+        workflow.asked(run)
+    with pytest.raises(Refused, match="named after"):
+        workflow.decide(run, sign(KEY, "approver", swapped, salt))
+    assert (workflow.status(run), ledger.posted) == ("waiting", [])
+
+
 def test_a_run_taken_back_can_no_longer_be_signed(tmp_path: Path) -> None:
     ledger, log = Ledger(), evidence(tmp_path)
     workflow = Workflow(ledger, InMemorySaver(), APPROVERS, log, RUN_KEY)

@@ -2,9 +2,11 @@
 approval rebuilt from the pack alone."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.ask import AsPersona, Audit, ask
@@ -12,7 +14,7 @@ from agent.audit import ChainBroken, FileLog, LinkBroken
 from operations import evidence
 from tests.models.dbt_build import git_out
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RELEASE, RUN_KEY, Ledger
-from workflow.approval import Decision, sign
+from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.evidence import Evidence, rebuild
 
@@ -59,6 +61,29 @@ def test_a_log_whose_chain_does_not_verify_makes_no_pack(audit: Audit, tmp_path:
     with pytest.raises(ChainBroken):
         evidence.pack(audit.log, tmp_path / "pack", APPROVERS)
     assert not (tmp_path / "pack").exists()
+
+
+@pytest.mark.parametrize("purged", [False, True], ids=["kept", "purged"])
+def test_an_approval_is_packed_only_with_its_approvers_signature(
+    audit: Audit, tmp_path: Path, purged: bool
+) -> None:
+    """A purged log still packs: the signature covers the seal, not the kept value."""
+    assert isinstance(audit.log, FileLog)
+    kept = audit.log
+    log = Evidence(kept, RELEASE)
+
+    def approve(key: Ed25519PrivateKey) -> None:
+        proposed = log.proposed(ACCRUAL)
+        log.decided(proposed, ACCRUAL, sign(key, "approver", ACCRUAL, proposed["salt"]), "draft")
+        if purged:
+            kept.purge(datetime.now(UTC))
+
+    approve(KEY)
+    assert evidence.pack(audit.log, tmp_path / "honest", APPROVERS)["records"] == 2
+    approve(Ed25519PrivateKey.generate())
+    with pytest.raises((Refused, FileNotFoundError)):
+        evidence.pack(audit.log, tmp_path / "forged", APPROVERS)
+    assert not (tmp_path / "forged").exists()
 
 
 def test_a_withdrawal_by_another_than_the_requester_makes_no_pack(

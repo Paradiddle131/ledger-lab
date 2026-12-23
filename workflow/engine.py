@@ -78,7 +78,9 @@ class Workflow:
         def post(state: Run) -> dict[str, Any]:
             if (undone := evidence.undone(state["evidence"])) is not None:
                 return {"undone" if undone else "posted": True}
-            self._unchanged(state, state.get("decision", {}).get("seen"))
+            decision = Decision(**state.get("decision", {}))
+            verify(approvers, decision, state["proposal"], state["evidence"]["salt"])
+            self._unchanged(state, decision.seen)
             try:
                 ledger.post(state["draft"])
             except Undone:
@@ -118,7 +120,7 @@ class Workflow:
         """Starts the run for these inputs, or continues theirs if it stopped before its approval.
 
         A run that stopped after its approval waits: its post may have landed."""
-        run = hmac.new(self.key, b"\xffrun" + rfc8785.dumps(dict(proposal)), "sha256").hexdigest()
+        run = self._name(proposal)
         snapshot = self.graph.get_state(self._config(run))
         session = proposal["requester"]["session"]
         for earlier in self.proposed_in(session):  # one conversation, one log
@@ -136,7 +138,7 @@ class Workflow:
         with self.evidence.log.turn(f"run {run}"):
             if self.status(run) != "waiting":
                 raise ValueError(f"run {run} is not waiting for a decision")
-            state = self.graph.get_state(self._config(run)).values
+            state = self._kept(run)
             verify(self.approvers, decision, state["proposal"], state["evidence"]["salt"])
             if decision.approved:
                 self._unchanged(state, decision.seen)
@@ -156,12 +158,21 @@ class Workflow:
     def _holds(self, run: str) -> None:
         self.evidence.records(self.graph.get_state(self._config(run)).values["evidence"])
 
+    def _name(self, proposal: Mapping[str, Any]) -> str:
+        return hmac.new(self.key, b"\xffrun" + rfc8785.dumps(dict(proposal)), "sha256").hexdigest()
+
+    def _kept(self, run: str) -> dict[str, Any]:
+        state = self.graph.get_state(self._config(run)).values
+        if self._name(state["proposal"]) != run:
+            raise Refused("the kept proposal is not the one this run was named after")
+        return state
+
     def _unchanged(self, state: Mapping[str, Any], signed: str | None) -> None:
         if seen(self.ledger.rebuild(state["proposal"], state["draft"])) != signed:
             raise Refused("the books or the draft changed after the proposal")
 
     def _decided(self, run: str, decision: Decision) -> None:
-        state = self.graph.get_state(self._config(run)).values
+        state = self._kept(run)
         self.evidence.decided(state["evidence"], state["proposal"], decision, state["draft"])
         self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
 
@@ -175,7 +186,7 @@ class Workflow:
         return self.status(run)
 
     def asked(self, run: str) -> tuple[dict[str, Any], str]:
-        state = self.graph.get_state(self._config(run)).values
+        state = self._kept(run)
         return state["proposal"], state["evidence"]["salt"]
 
     def proposed_in(self, session: str) -> list[str]:

@@ -1,7 +1,7 @@
 """The auditor's evidence pack: one audit log whole, its population, the release, the access review.
 
 `uv run python -m operations.evidence <log file> <pack folder> [--approvers <keys json>]` refuses a
-log whose chain or links do not verify."""
+log whose chain, links or signatures do not verify."""
 
 import argparse
 import json
@@ -17,6 +17,8 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from access.review import report
 from agent.audit import FileLog, verify_links
 from operations.release import git
+from workflow.approval import signed
+from workflow.evidence import rebuild
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -30,12 +32,16 @@ def pack(log: FileLog, out: Path, approvers: Mapping[str, Ed25519PublicKey]) -> 
         shutil.copyfile(log.path, out / "log.jsonl")
         shutil.copytree(log.kept, out / "kept")
         # Counted from the copy, so a record appended meanwhile is in neither or both.
-        records = FileLog(out / "log.jsonl", out / "kept").records()
+        packed = FileLog(out / "log.jsonl", out / "kept")
+        records = packed.records()
         verify_links(records)
         decided = [r for r in records if r["kind"] == "approval" and r["decision"] != "withdrawn"]
         unknown = {r["approver"] for r in decided} - set(approvers)
         if unknown:
             raise ValueError(f"no public key for approvers {sorted(unknown)}")
+        for r in decided:
+            if r["decision"] == "approved" and not signed(approvers, r):
+                rebuild(packed, approvers, r["seq"])  # older logs sign the kept proposal's hash
         population = {
             "records": len(records),
             "by_kind": dict(sorted(Counter(r["kind"] for r in records).items())),
