@@ -5,6 +5,7 @@ The two tests that prove queries run as the asker also run on BigQuery, under th
 `bigquery_persona` marker."""
 
 import os
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,6 +40,7 @@ from agent.model import (
     model_from_config,
 )
 from agent.policy.tools import Decision, Entity
+from tests.models.dbt_build import Build
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 OnEngine = Callable[[str], Connection]
@@ -629,3 +631,21 @@ def test_the_plan_run_without_the_model_stops_at_the_tool_call_limit(
     )
     assert answer.text == CAPPED
     assert records(audit) == [("stopped", "model-call-cap", LIMIT)]
+
+
+def test_the_command_answers_with_its_source_or_lists_the_questions_it_knows(
+    build: Build,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("LEDGER_LAB_DUCKDB_PATH", str(build.database))
+    monkeypatch.setattr(ask_module, "REPO", tmp_path)
+    question = load_context()["spend-against-award"].question
+    assert ask_module.main(["auditor", question]) == 0
+    said = capsys.readouterr().out
+    assert re.search(r"= 0\.\d+", said) and "Source: verified query spend-against-award" in said
+    [kept] = FileLog(tmp_path / "logs/ask/audit.log", tmp_path / "logs/ask/kept").records()
+    assert kept["outcome"] == "answered"
+    with pytest.raises(SystemExit, match=re.escape(f"- {question}")):
+        ask_module.main(["auditor", "How much is left to pay?"])

@@ -23,7 +23,7 @@ from agent.limits import load_limits
 from agent.model import Citation, VerifiedQuery
 from ingest.individuals import hash_key
 from operations.evidence import approvers_from
-from tests.models.dbt_build import build_data
+from tests.models.dbt_build import data_beside
 from workflow.approval import Decision, Refused, sign
 from workflow.desk import AGENT, Desk, Lists
 from workflow.engine import Status, Workflow
@@ -68,17 +68,6 @@ def covering(as_persona: AsPersona) -> Covers:
         return recall in known[kind]
 
     return covers
-
-
-def built(warehouse: Path) -> dict[str, Any]:
-    """What the audit log says of the build that made `warehouse`."""
-    for folder in (warehouse.parent, warehouse.parent.parent):
-        if (folder / "target" / "run_results.json").is_file():
-            try:
-                return build_data(folder, warehouse)
-            except (ValueError, FileNotFoundError) as why:
-                raise SystemExit(str(why)) from None
-    raise SystemExit(f"no dbt results by {warehouse}: build it first")
 
 
 def show(workflow: Workflow, run: str) -> str:
@@ -168,7 +157,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         evidence = Evidence(log, release(), AGENT)
         with Workflow.connect(ledger, approvers, evidence, key) as workflow:
             if given.do == "ask":
-                audit = Audit(log, release(), built(given.warehouse))
+                audit = Audit(log, release(), data_beside(given.warehouse))
                 plans = Kept(workflow, ledger)
                 desk = Desk(as_persona=as_persona, audit=audit, lists=LISTS, plans=plans)
                 print(ask(desk, workflow, given.words, given.session))

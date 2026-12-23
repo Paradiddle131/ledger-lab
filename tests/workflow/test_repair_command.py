@@ -24,7 +24,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent.audit import FileLog, verify_links
 from agent.limits import load_limits
 from tests.ingest.test_quality import FIXTURES
-from tests.models.dbt_build import Build, built, dbt, query
+from tests.models.dbt_build import Build, built, data_beside, dbt, query
 from tests.stack import stack_database
 from tests.workflow.test_desk import Script, verdict
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, Ledger, evidence
@@ -70,7 +70,7 @@ def test_a_landed_build_is_recorded_only_with_every_file_it_read(tmp_path: Path)
     recalls = FIXTURES["nhtsa-recalls"](landing)
     FIXTURES["nhtsa-complaints"](landing)
     build = built(tmp_path, "landed", landing, "--select", "+recalled_vehicles", *UNTESTED)
-    record = repair.built(build.database)
+    record = data_beside(build.database)
     assert record["build"]["vars"] == {"source_rows": "landed"}
     assert [s["name"] for s in record["sources"]] == ["nhtsa-complaints", "nhtsa-recalls"]
     landed_at = datetime.fromtimestamp(recalls.stat().st_mtime, UTC)
@@ -80,11 +80,11 @@ def test_a_landed_build_is_recorded_only_with_every_file_it_read(tmp_path: Path)
         "landed_at": landed_at.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
     }
     assert dbt(build.env, tmp_path, "compile").returncode == 0
-    assert repair.built(build.database) == record
+    assert data_beside(build.database) == record
 
     def refusal() -> str:
         with pytest.raises(SystemExit) as refused:
-            repair.built(build.database)
+            data_beside(build.database)
         return str(refused.value)
 
     older = tmp_path / "older"
@@ -231,5 +231,5 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
     assert [r["decision"] for r in records if "decision" in r] == ["withdrawn", "approved"]
     assert {r["agent"] for r in records if "agent" in r} == {AGENT}
     [data] = {json.dumps(r["data"]) for r in records if "data" in r}
-    assert json.loads(data) == repair.built(target / "ledger_lab.duckdb")
+    assert json.loads(data) == data_beside(target / "ledger_lab.duckdb")
     assert "nhtsa-recalls" in data and '"landed"' in data
