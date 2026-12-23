@@ -338,7 +338,7 @@ def personas_over(warehouse: Path) -> Iterator[Callable[[str], duckdb.DuckDBPyCo
     def act(persona: str) -> duckdb.DuckDBPyConnection:
         if persona not in opened:
             directory = folder / persona
-            directory.mkdir(exist_ok=True)
+            directory.mkdir()
             opened[persona] = open_persona(
                 catalogue, columns, aggregates, purposes, persona, warehouse, directory
             )

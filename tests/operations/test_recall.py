@@ -204,19 +204,19 @@ def test_a_plan_made_a_turn_after_the_query_still_belongs_to_it(
             "select remedy from vehicle_recalls limit 1",
             "update vehicle_recalls set remedy = 'Stop'",
             OPEN,
-            "its result changed, perhaps by chance: a query cut its rows at a limit",
+            "a query cut its rows at a limit, so its result may have moved by chance",
         ),
         (
             "select remedy from vehicle_recalls",
             "alter table vehicle_recalls rename remedy to cure",
             OPEN,
-            "a query no longer runs (CompileError)",
+            "its persona cannot be opened (CompileError)",
         ),
         (
             "select max(now() - received_on) as oldest from vehicle_recalls",
             NOTHING,
             OPEN,
-            "its result changed, perhaps by chance: a query reads the clock or a random sample",
+            "a query reads the clock or a random sample, so its result may have moved by chance",
         ),
     ],
 )
@@ -238,7 +238,7 @@ def test_each_query_is_settled_or_says_why_not(
     ("field", "value", "why"),
     [
         ("engine", "bigquery", "ran on BigQuery; only local answers are run again"),
-        ("as", "left", "a query no longer runs (UnknownPersonaError)"),
+        ("as", "left", "its persona cannot be opened (UnknownPersonaError)"),
     ],
 )
 def test_an_answer_that_cannot_be_run_here_is_undecided(
@@ -254,16 +254,31 @@ def test_an_answer_that_cannot_be_run_here_is_undecided(
         assert (recalled.finding(answer).state, recalled.finding(answer).why) == (OPEN, why)
 
 
-@pytest.mark.parametrize(
-    ("read", "state"), [(["payments"], OPEN), (None, OPEN), (["vehicle_recalls"], SAME)]
-)
-def test_an_answer_of_googles_own_agent_is_judged_by_the_tables_it_names(
-    found: Callable[..., list[Finding]], audit: Audit, read: list[str] | None, state: str
+def test_an_answer_of_googles_own_agent_is_undecided(
+    found: Callable[..., list[Finding]], audit: Audit
 ) -> None:
     given = {"sql": ["select 1"], "columns": ["a"], "rows": [["5"]]}
     turn = ("auditor", "native", "Paid?", ("answered", None), [], [], "5", 1)
-    record(audit, *turn, agent="native-agent", generated=given, aggregate_tables=read)
-    assert [f.state for f in found(PAYMENTS, TENFOLD)] == [state]
+    record(audit, *turn, agent="native-agent", generated=given, aggregate_tables=[])
+    assert [f.state for f in found(PAYMENTS, TENFOLD)] == [OPEN]
+
+
+def test_a_file_whose_source_has_a_shorter_name_can_be_recalled(
+    found: Callable[..., list[Finding]],
+) -> None:
+    assert found("ecb-rates", NOTHING) == []
+
+
+def test_a_plan_can_rest_on_a_result_cut_at_a_limit(
+    found: Callable[..., list[Finding]], make: Callable[..., Desk], audit: Audit
+) -> None:
+    count = sql("select count(*) as n from vehicle_recalls where remedy = 'Stop'")
+    one = sql(f"select remedy from vehicle_recalls where recall_id = '{RECALL}' limit 1")  # noqa: S608
+    make(count, one, DONE).ask(MANAGER, WORDS)
+    planned(audit, RECALL, "booked")
+    (answer,) = found(RECALLS, REWORDED)
+    assert (answer.state, answer.plans) == (CHANGED, [(BOOKED, True)])
+    assert "cut its rows at a limit" in answer.why
 
 
 def test_a_file_posted_from_the_corrected_one_changes_with_it(

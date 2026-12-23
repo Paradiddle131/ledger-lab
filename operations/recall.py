@@ -10,7 +10,7 @@ import os
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -21,7 +21,7 @@ from sqlglot import exp
 
 from access.compile import CompileError
 from access.identities import UnknownPersonaError
-from agent.aggregates import NATIVE_READS, in_cte_scope
+from agent.aggregates import in_cte_scope
 from agent.audit import FileLog, cell_text, seal, sealed_result, verify_links
 from agent.evals.score import personas_over
 from agent.feeds import file_of, files_behind
@@ -44,7 +44,7 @@ PAGE = Path(__file__).with_name("recall.html")
 
 Result = dict[str, Any]
 Persona = Callable[[str], duckdb.DuckDBPyConnection]
-Moved = list[tuple[Result, Result, set[str]]]
+Moved = list[tuple[Result, Result, set[str], bool]]
 
 
 @dataclass(frozen=True)
@@ -129,12 +129,13 @@ def plans_from(records: list[dict[str, Any]], answer: Mapping[str, Any]) -> list
 
 
 def named(moved: Moved) -> set[str]:
-    """What the changed results are about: the cells of their changed rows, and the values a query
-    asked for that its rows do not show."""
+    """What the changed results are about: the cells of their changed rows, only those on both
+    sides where chance may have swapped rows, and the values asked for that no row shows."""
     about: set[str] = set()
-    for was, now, asked in moved:
-        for one, other in ((was, now), (now, was)):
-            about |= {cell for row in one["rows"] if row not in other["rows"] for cell in row}
+    for was, now, asked, sure in moved:
+        gone = {cell for row in was["rows"] if row not in now["rows"] for cell in row}
+        new = {cell for row in now["rows"] if row not in was["rows"] for cell in row}
+        about |= gone | new if sure else gone & new
         about |= asked - {cell for row in (*was["rows"], *now["rows"]) for cell in row}
     return about
 
@@ -169,6 +170,7 @@ class Recall:
             for s in manifest["sources"].values()
             if source in s["config"].get("meta", {}).get("posted_from", ())
         }
+        self.gone: dict[str, str] = {}  # personas that did not open, and why
         self.records = log.records()
         verify_links(self.records)
 
@@ -190,7 +192,7 @@ class Recall:
             plans.append((stands(self.records, plan), bool(books & about)))
             # A plan holds the whole request; one turn may only say "the blue one".
             asked += [draft["request"]] if "request" in draft else []
-        was, now, _ = moved[0] if moved else (None, None, None)
+        was, now = moved[0][:2] if moved else (None, None)
         return Finding(
             answer["seq"],
             answer["at"],
@@ -209,9 +211,6 @@ class Recall:
         if all(then.get(file) == self.sha.get(file) for file in mine):
             return SAME, "given on this same file", []
         if "generated" in answer:
-            read = answer.get(NATIVE_READS)
-            if read is not None and not mine & self.behind_all(read):
-                return SAME, "read no table built from the file", []
             return OPEN, "Google's own agent ran it; its queries are not run again", []
         reading = [(i, r) for i, r in enumerate(answer["runs"]) if mine & self.files(r)]
         if not reading:
@@ -221,40 +220,49 @@ class Recall:
         if any(f"runs/{i}/result" not in kept for i, _ in reading):
             return OPEN, "its results are no longer kept", []
         moved: Moved = []
+        maybe: Moved = []
         unsure = None
         for i, run in reading:
             (salt, was), (_, parameters) = (
                 kept[f"runs/{i}/result"],
                 kept.get(f"runs/{i}/query/parameters", (None, {})),
             )
+            if run["as"] in self.gone:
+                unsure = f"its persona cannot be opened ({self.gone[run['as']]})"
+                continue
             try:
                 now = rerun(run, parameters, self.act)
-            except (duckdb.Error, UnknownPersonaError, CompileError) as error:
+            except (UnknownPersonaError, CompileError) as error:
+                self.gone[run["as"]] = type(error).__name__
+                unsure = f"its persona cannot be opened ({type(error).__name__})"
+                continue
+            except duckdb.Error as error:
                 unsure = f"a query no longer runs ({type(error).__name__})"
                 continue
             if seal(salt, now) == run["result"]:
                 continue
-            text = run["query"]["text"]
-            if chance := chancy(text, run["engine"], parameters, len(was["rows"])):
-                unsure = f"its result changed, perhaps by chance: a query {chance}"
+            asked = {str(value) for value in parameters.values()}
+            chance = chancy(run["query"]["text"], run["engine"], parameters, len(was["rows"]))
+            if chance:
+                unsure = f"a query {chance}, so its result may have moved by chance"
+                maybe.append((was, now, asked, False))
             else:
-                moved.append((was, now, {str(value) for value in parameters.values()}))
+                moved.append((was, now, asked, True))
         if not moved:
-            return (OPEN, unsure, []) if unsure else (SAME, "run again, same results", [])
+            return (OPEN, unsure, maybe) if unsure else (SAME, "run again, same results", [])
         read = {file for _, run in reading for file in self.files(run)}
         others = sorted(f for f in read - mine if then.get(f) != self.sha.get(f))
         if not same_models(answer["data"]["build"]["commit"], self.commit):
             others.append("the models")
         if others:
-            return OPEN, f"its result changed, but so did {' and '.join(others)}", moved
-        return CHANGED, "its result changed", moved
+            return OPEN, f"its result changed, but so did {' and '.join(others)}", moved + maybe
+        why = "its result changed"
+        return CHANGED, f"{why}; also, {unsure}" if unsure else why, moved + maybe
 
     def files(self, run: Mapping[str, Any]) -> set[str]:
-        return self.behind_all(tables(run["query"]["text"], run["engine"]))
-
-    def behind_all(self, read: Iterable[str]) -> set[str]:
-        """The files behind tables; one the build does not name counts as reading them all."""
-        return {file for table in read for file in self.behind.get(table, self.sha)}
+        """The files behind a query; a table the build does not name counts as reading them all."""
+        found = tables(run["query"]["text"], run["engine"])
+        return {file for table in found for file in self.behind.get(table, self.sha)}
 
 
 def told(source: str, findings: list[Finding]) -> str:

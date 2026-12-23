@@ -60,6 +60,6 @@ const list = (title, rows, last) => {
   document.getElementById("lists").append(el("h2", title), put(el("div", "", "scroll"), put(el("table"), put(el("thead"), head), put(el("tbody"), ...body))));
 };
 const followed = (rows) => rows.some((f) => f.plans.length) ? ["What followed"] : [];
-list("Look at these again", changed, followed(changed));
+list("Look at these again", changed, [...(changed.some((f) => f.why.includes(";")) ? ["Why"] : []), ...followed(changed)]);
 list("Undecided: a person decides", open, ["Why", ...followed(open)]);
 </script></body></html>
