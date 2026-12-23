@@ -158,6 +158,10 @@ class Run:
     engine: str = ENGINE
 
 
+# What a query gave, its log entry, what it read and the cap it reached.
+Attempt = tuple[Citation | Refusal, Run | None, int, CapReached | None]
+
+
 def load_personas(path: Path = PERSONAS) -> dict[str, Any]:
     """The personas catalogue as YAML holds it; its schema is not checked here."""
     return yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -659,7 +663,6 @@ def _records(audit: Audit) -> list[dict[str, Any]]:
 
 
 def _text(value: object) -> str:
-    """A model's value as a refusal holds it: a string as it is, anything else as its `repr`."""
     return value if isinstance(value, str) else repr(value)
 
 
@@ -765,7 +768,7 @@ def run_as(
     limits: Limits,
     spent: int,
     labels: Mapping[str, str],
-) -> tuple[Citation | Refusal, Run | None, int, CapReached | None]:
+) -> Attempt:
     """Run one query on `persona`'s connection, whichever engine it is, under the turn's caps."""
     if isinstance(connection, bigquery.BigQueryConnection):
         return _run_on_bigquery(connection, query, persona, limits, spent, labels)
@@ -779,8 +782,8 @@ def _run_on_bigquery(
     limits: Limits,
     spent: int,
     labels: Mapping[str, str],
-) -> tuple[Citation | Refusal, Run | None, int, CapReached | None]:
-    """Run one verified query on BigQuery, returning the bytes it billed and any cap it reached."""
+) -> Attempt:
+    """Run one verified query on BigQuery; it read the bytes billed."""
     result, ran, billed, cap = bigquery.run(connection, query, limits, spent, labels, now)
     if ran is None:
         return result, None, billed, cap
@@ -796,8 +799,8 @@ def _run(
     persona: str,
     limits: Limits,
     spent: int,
-) -> tuple[Citation | Refusal, Run | None, int, CapReached | None]:
-    """Run one verified query, returning its estimated rows and any cap reached."""
+) -> Attempt:
+    """Run one verified query on DuckDB; it read its plan's estimated rows."""
     try:
         text, parameters = bind(query.sql, ENGINE)
     except UnboundValue as error:
