@@ -1,15 +1,16 @@
 # Autopilot profile — ledger-lab
 
 Unattended cloud wakes on this repo follow the `cloud:autopilot` skill (if missing, read `cloud/skills/autopilot/SKILL.md` in the collection's clone, which `~/.claude/CLAUDE.md` names) with the slots below.
-A wake with no `~/.claude/cloud-target` (the environment's setup didn't run) first runs `bash <clone>/cloud/setup.sh ledger-lab`.
+A wake with no `~/.claude/cloud-target` first runs `bash <clone>/cloud/setup.sh ledger-lab`.
 The routine prompt: "Follow `docs/agents/autopilot.md` in ledger-lab and do one wake." (optionally "on #n").
-Standing permission: push the item branches and the branch of an open agent PR being resumed, open and edit their PRs, issues and labels, comment, and merge under the merge policy below, without asking.
+Standing permission: push the item branches and a resumed agent PR's branch, open and edit their PRs, issues and labels, comment, and merge under the merge policy below.
 
 ## Merge policy
 
 The owner merges a PR that changes `AGENTS.md § Guardrails` or spends money; the wake labels it `owner-merges` and never removes that label.
 An `owner-machine` item's PR carries `needs-local-verify`.
 Every other PR is the wake's to merge once its gates and review records pass.
+CI on main skips `make landed`: when the PR and main both changed `models/` or `ingest/`, update the PR and redo both records.
 
 ## Digest
 
