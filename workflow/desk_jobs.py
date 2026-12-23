@@ -130,7 +130,7 @@ def numbers_in(text: str) -> list[int]:
 def step(action: Mapping[str, Any]) -> str:
     """An action as `desk_jobs.yaml` writes it."""
     if action["action"] == "dealer_recall":
-        return f"recall {action['car']} {action['recall_id']}"
+        return f"recall {action['car']} {action['recall_id']} {action.get('date') or ''}".strip()
     if action["action"] == "workshop":
         return f"workshop {action['car']} {action['date']} {action['part']}"
     return f"order {action['car']} {action['quantity']} {action['part']}"

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import duckdb
 import pytest
@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.serialization import (
     PrivateFormat,
     PublicFormat,
 )
+from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog, verify_links
 from agent.limits import load_limits
@@ -25,12 +26,13 @@ from tests.ingest.test_quality import FIXTURES
 from tests.models.dbt_build import Build, built, dbt, query
 from tests.stack import stack_database
 from tests.workflow.test_desk import Script, verdict
-from tests.workflow.test_engine import KEY, RUN_KEY
+from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, Ledger, evidence
 from tests.workflow.test_fleet import erp  # noqa: F401 - the ERP fixture
 from tests.workflow.test_repair import NOTHING, ORDER, STARTER, TELL, TODAY, made
 from workflow import repair
-from workflow.approval import Refused
+from workflow.approval import Refused, sign
 from workflow.desk import AGENT, Desk
+from workflow.engine import Workflow
 from workflow.erp import odoo
 from workflow.proposals.repair import Repairs
 
@@ -99,6 +101,18 @@ def test_a_landed_build_is_recorded_only_with_every_file_it_read(tmp_path: Path)
     ):
         assert dbt(over, tmp_path, *command).returncode == 0
         assert why in refusal()
+
+
+def test_the_desk_takes_back_every_waiting_plan_of_its_conversation(tmp_path: Path) -> None:
+    ledger = Ledger()
+    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
+    made = [workflow.propose(ACCRUAL | {"actions": [n]}) for n in range(3)]
+    workflow.decide(made[0], sign(KEY, "approver", *workflow.asked(made[0])))
+    plans = repair.Kept(workflow, cast(Repairs, ledger))
+    assert "withdrawn" in plans.withdraw("example-session")
+    assert [workflow.status(run) for run in made] == ["posted", "rejected", "rejected"]
+    assert plans.told("example-session")[0] == "- [0]: signed and booked, its drivers told"
+    assert plans.withdraw("example-session").startswith("no plan")
 
 
 def landed(build: Build, folder: Path) -> Build:
@@ -189,7 +203,7 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
     planned = ["answer", "proposal"]
     ends = ["approval", "approval", "posting"]
     assert [r["kind"] for r in records] == ["answer", *planned, *planned, *ends]
-    assert [r["decision"] for r in records if "decision" in r] == ["rejected", "approved"]
+    assert [r["decision"] for r in records if "decision" in r] == ["withdrawn", "approved"]
     assert {r["agent"] for r in records if "agent" in r} == {AGENT}
     [data] = {json.dumps(r["data"]) for r in records if "data" in r}
     assert json.loads(data) == repair.built(target / "ledger_lab.duckdb")

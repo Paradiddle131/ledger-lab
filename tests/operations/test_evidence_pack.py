@@ -29,22 +29,23 @@ def test_the_pack_holds_every_record_and_rebuilds_an_approval(
     run = workflow.propose(ACCRUAL)
     approval = sign(KEY, "approver", *workflow.asked(run))
     assert workflow.decide(run, approval) == "posted"
+    workflow.withdraw(workflow.propose(ACCRUAL | {"amount": "9.00"}))
 
     population = evidence.pack(audit.log, tmp_path / "pack", APPROVERS)
 
     assert population["by_kind"] == {
         "answer": len(QUESTIONS),
-        "approval": 1,
+        "approval": 2,
         "posting": 1,
-        "proposal": 1,
+        "proposal": 2,
     }
     assert population["commit"] == git_out("rev-parse", "HEAD")
     packed = FileLog(tmp_path / "pack" / "log.jsonl", tmp_path / "pack" / "kept")
     records = packed.records()
-    assert population["records"] == len(records) == len(QUESTIONS) + 3
+    assert population["records"] == len(records) == len(QUESTIONS) + 5
     assert json.loads((tmp_path / "pack" / "population.json").read_text()) == population
     approvers = evidence.approvers_from(tmp_path / "pack" / "approvers.json")
-    assert rebuild(packed, approvers, len(records) - 2) == (ACCRUAL, approval)
+    assert rebuild(packed, approvers, len(records) - 4) == (ACCRUAL, approval)
     for name in ("release.yaml", "access-review.md"):
         assert (tmp_path / "pack" / name).read_text()
 

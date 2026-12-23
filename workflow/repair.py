@@ -110,10 +110,12 @@ class Kept:
         ]
 
     def withdraw(self, session: str) -> str:
-        for run in self.workflow.proposed_in(session):
-            if self.workflow.status(run) == "waiting":
-                return f"the plan is now {self.STANDS[self.workflow.withdraw(run)]}"
-        return "no plan of this conversation waits for a signature"
+        runs = self.workflow.proposed_in(session)
+        waiting = [run for run in runs if self.workflow.status(run) == "waiting"]
+        if not waiting:
+            return "no plan of this conversation waits for a signature"
+        *_, now = [self.workflow.withdraw(run) for run in waiting]
+        return f"the plan is now {self.STANDS[now]}"
 
 
 def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) -> str:
@@ -127,9 +129,9 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
         run = workflow.propose(quoted(handed.proposal, LISTS["parts"](ASKER)))
     except Refused as rule:
         return f"{said}\nThe house rules refuse this plan: {rule}"
-    for earlier in workflow.proposed_in(handed.session):
-        if earlier != run:
-            workflow.withdraw(earlier)
+    runs = workflow.proposed_in(handed.session)
+    for earlier in runs[: runs.index(run)]:
+        workflow.withdraw(earlier)
     return f"{handed.text}\nrun {run} waits for a signature\n{show(workflow, run)}"
 
 

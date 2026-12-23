@@ -144,6 +144,22 @@ def test_an_approval_whose_books_moved_is_refused_and_the_run_waits_on(
     assert workflow.decide(run, Decision("approver", False)) == "rejected"
 
 
+def test_books_that_move_between_the_signature_and_the_posting_stop_the_run(
+    ledger: Ledger, tmp_path: Path
+) -> None:
+    class Moving(Evidence):
+        def decided(self, *args: Any, **named: Any) -> None:
+            super().decided(*args, **named)
+            ledger.restated = {"amount": "1300.00"}
+
+    log = Moving(evidence(tmp_path).log, RELEASE)
+    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, log, RUN_KEY)
+    run = workflow.propose(ACCRUAL)
+    with pytest.raises(Refused, match="changed after the proposal"):
+        workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
+    assert (workflow.status(run), ledger.posted) == ("stopped", [])
+
+
 def test_a_run_taken_back_can_no_longer_be_signed(tmp_path: Path) -> None:
     ledger, log = Ledger(), evidence(tmp_path)
     workflow = Workflow(ledger, InMemorySaver(), APPROVERS, log, RUN_KEY)
@@ -154,7 +170,7 @@ def test_a_run_taken_back_can_no_longer_be_signed(tmp_path: Path) -> None:
     assert ledger.posted == []
     records = log.log.records()
     assert [r["kind"] for r in records] == ["proposal", "approval"]
-    assert (records[1]["decision"], records[1]["approver"]) == ("rejected", "accountant-chicago")
+    assert (records[1]["decision"], records[1]["approver"]) == ("withdrawn", "accountant-chicago")
     paid = workflow.propose(ACCRUAL | {"amount": "9.00"})
     workflow.decide(paid, sign(KEY, "approver", *workflow.asked(paid)))
     assert workflow.withdraw(paid) == "posted"
@@ -167,6 +183,20 @@ def test_a_conversations_runs_are_found_in_their_order(workflow: Workflow) -> No
     workflow.withdraw(runs[0])
     assert workflow.proposed_in("example-session") == runs
     assert workflow.proposed_in("no-session") == []
+
+
+def test_a_conversation_goes_on_after_a_draft_that_failed(tmp_path: Path) -> None:
+    class Down(Ledger):
+        def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
+            raise TimeoutError("the ERP did not answer")
+
+    saver, log = InMemorySaver(), evidence(tmp_path)
+    with pytest.raises(TimeoutError):
+        Workflow(Down(), saver, APPROVERS, log, RUN_KEY).propose(ACCRUAL)
+    workflow = Workflow(Ledger(), saver, APPROVERS, log, RUN_KEY)
+    assert workflow.proposed_in("example-session") == []
+    run = workflow.propose(ACCRUAL | {"amount": "9.00"})
+    assert workflow.proposed_in("example-session") == [run]
 
 
 def test_an_unknown_run_has_no_status(workflow: Workflow) -> None:

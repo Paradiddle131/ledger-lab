@@ -8,6 +8,7 @@ import hmac
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
+from operator import itemgetter
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast
 
 import psycopg
@@ -171,10 +172,12 @@ class Workflow:
         return state["proposal"], state["evidence"]["salt"]
 
     def proposed_in(self, session: str) -> list[str]:
-        """Oldest first."""
+        """The drafted ones, oldest first."""
         kept = self.checkpointer.list(None, filter={"session": session})
-        made = sorted((k.checkpoint["ts"], k.checkpoint["channel_values"].get("run")) for k in kept)
-        return list(dict.fromkeys(run for _, run in made if run))
+        made = [(k.checkpoint["ts"], k.checkpoint["channel_values"]) for k in kept]
+        return list(
+            dict.fromkeys(v["run"] for _, v in sorted(made, key=itemgetter(0)) if "evidence" in v)
+        )
 
     def checked(self, run: str, outcome: Outcome) -> None:
         state = self.graph.get_state(self._config(run)).values

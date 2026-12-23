@@ -213,7 +213,8 @@ def test_each_step_happens_once_per_key_and_a_repair_or_order_can_be_undone(
 def test_a_car_is_booked_once_for_one_recall_or_part(erp: odoo.Odoo, approver: odoo.Odoo) -> None:
     part = identities.action(erp, "part_wiper_motor")
     recall, repair = booking(erp), booking(erp, recall=False, part=part)
-    for step in (recall, repair):
+    nameless = booking(erp, recall=False, work="Look at the brakes")
+    for step in (recall, repair, nameless):
         again = step | {"key": uuid.uuid4().hex}
         fleet.run(approver, erp, "book_repair", step)
         with pytest.raises(RuntimeError, match="already booked for that"):
@@ -228,10 +229,13 @@ def test_a_car_is_booked_once_for_one_recall_or_part(erp: odoo.Odoo, approver: o
         == [
             named | {"recall": recall["recall"], "part": None},
             named | {"recall": None, "part": "wiper motor"},
+            named | {"recall": None, "part": None, "work": "Look at the brakes"},
         ]
     )
     fleet.run(approver, erp, "undo_step", {"key": recall["key"]})
     fleet.run(approver, erp, "book_repair", recall | {"key": uuid.uuid4().hex})
+    more = nameless | {"key": uuid.uuid4().hex, "work": "Listen to the engine"}
+    fleet.run(approver, erp, "book_repair", more)
 
 
 @pytest.mark.stack

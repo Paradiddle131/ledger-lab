@@ -11,7 +11,7 @@ from conftest import landed_file
 from operations.replay import replay
 from tests.models.dbt_build import built, query
 
-ALARM = "file, week_start, field, measure, watched, usual, amount, score"
+ALARM = "file, week_start, closed_because, field, measure, watched, usual, amount, score"
 # Invented: days alike but for their number of rows.
 COMPLAINTS = """
     select
@@ -67,7 +67,7 @@ def test_a_stopped_file_raises_one_in_its_first_complete_week_and_the_same_on_a_
     assert {(file, week) for file, week, *_ in runs[0]} == {
         ("nhtsa-complaints", date(2026, 11, 30))
     }
-    moved = {measure: (usual, amount) for _, _, _, measure, _, usual, amount, _ in runs[0]}
+    moved = {measure: (usual, amount) for *_, measure, _, usual, amount, _ in runs[0]}
     assert moved["days since the last row"] == (0, 6)
     assert moved["rows"][1] < moved["rows"][0] / 5
 
@@ -80,6 +80,7 @@ def test_a_part_lost_from_every_complaint_raises_one_naming_what_moved(
     assert now < 1.5 < before == 2
 
 
+# The week of a recalls alarm the seed of closed alarms explains.
 CHANGED = {
     "nhtsa-complaints": """
         select * replace (
@@ -100,17 +101,21 @@ def test_each_way_a_week_can_change_raises_its_own_measure(landing: Path, tmp_pa
             db.read_parquet(str(landing / file)).create_view("landed")
             db.sql(change).write_parquet(str(tmp_path / "changed" / file))
     found = alarms(tmp_path / "changed", tmp_path, date(2026, 10, 18))
-    assert {(field, measure, watched) for _, _, field, measure, watched, *_ in found} >= {
+    assert {(field, measure, watched) for *_, field, measure, watched, _, _, _ in found} >= {
         ("", "share received on one day", ""),
         ("cdescr", "share left blank", ""),
         ("yeartxt", "average length", ""),
         ("compdesc", "share of values not seen in the 12 weeks before", ""),
         ("crash", "share of one value", "Y"),
     }
+    assert {(file, closed is None) for file, _, closed, *_ in found} == {
+        ("nhtsa-complaints", True),
+        ("nhtsa-recalls", False),
+    }
 
 
 @pytest.mark.landed
-def test_the_landed_files_honest_weeks_raise_few_and_their_day_is_the_newest_row(
+def test_the_landed_files_honest_weeks_raise_few_all_closed_and_their_day_is_the_newest_row(
     tmp_path: Path,
 ) -> None:
     complaints, recalls = (landed_file(f"nhtsa-{n}") for n in ("complaints", "recalls"))
@@ -118,6 +123,7 @@ def test_the_landed_files_honest_weeks_raise_few_and_their_day_is_the_newest_row
     weeks = "select count(distinct file || week_start) from feed_alarms where week_start "
     [(late,)] = query(build, weeks + "between '2026-07-06' and '2026-12-14'")
     [(calm,)] = query(build, weeks + "< '2026-01-01'")
+    assert query(build, "select * from feed_alarms where closed_because is null") == []
     print(f"{late} of 48 file-weeks since July 2026 raise an alarm, {calm} of 88 in 2025")
     assert late <= 11
     assert calm < 88 / 4

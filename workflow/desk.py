@@ -441,24 +441,28 @@ class Desk:
             turn.recalls,
         )
         if turn.plan.actions:
-            signed["objections"] = await self._objections(turn, signed)
+            signed["warnings"], signed["objections"] = await self._checked(turn, signed)
         self._written(turn, words, ("answered", None), canonical(signed).decode())
         return Handed(turn.session, turn.number, "answered", turn.plan.answer, signed)
 
-    async def _objections(self, turn: _Turn, plan: Mapping[str, Any]) -> list[str] | None:
-        """The checker's, or None when its evidence or its model gave out."""
+    async def _checked(
+        self, turn: _Turn, plan: Mapping[str, Any]
+    ) -> tuple[list[str] | None, list[str] | None]:
+        """The warnings code finds and the checker's objections; None for what gave out."""
+        warnings = None
         try:
             cars, parts = self.lists["cars"](turn.persona), self.lists["parts"](turn.persona)
             found = turn.run(checker.recalls_query(cars))
             if isinstance(found, str):
-                return None
+                return None, None
+            warnings = checker.undriveable(plan, cars, found.rows)
             shown = checker.evidence(plan, cars, parts, found.rows)
             held = await checker.objections(self.checks, RULES, plan, shown, self.usage)
-            return checker.undriveable(plan, cars, found.rows) + held
+            return warnings, held
         except Exception as error:  # the signer is told, and keeps the plan
             # Its message can quote the model's words.
             logging.getLogger(__name__).error("plan not checked: %s", type(error).__name__)
-            return None
+            return warnings, None
 
     def _agent(self, turn: _Turn) -> LlmAgent:
         def run_own_query(sql: str) -> str:

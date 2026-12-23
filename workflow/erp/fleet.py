@@ -52,9 +52,15 @@ if not booking:
     if not vehicle:
         raise UserError('A booking is for a car of the fleet.')
     same = [('vehicle_id', '=', vehicle.id), ('state', 'in', ['new', 'running'])]
-    for field, value in (('inv_ref', step['recall']), ('x_part', step['part'])):
-        if value and bookings.search([*same, (field, '=', value), ('notes', 'not like', run)]):
-            raise UserError('This car is already booked for that.')
+    if step['recall']:
+        same += [('inv_ref', '=', step['recall'])]
+    elif step['part']:
+        same += [('x_part', '=', step['part'])]
+    else:
+        same += [('inv_ref', '=', False), ('x_part', '=', False)]
+        same += [('description', '=', step['work'])]
+    if bookings.search([*same, ('notes', 'not like', run)]):
+        raise UserError('This car is already booked for that.')
     if step['takes']:
         part = env['product.product'].sudo().browse(step['takes'])
         taken = [('x_takes_part', '=', part.id), ('state', 'in', ['new', 'running'])]

@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+Day = date
 Car = Annotated[str, Field(pattern=r"^CAR-[0-9]{2}$", description="The car's fleet reference")]
 
 
@@ -17,6 +18,7 @@ class Step(BaseModel):
 class DealerRecall(Step):
     action: Literal["dealer_recall"]
     recall_id: str = Field(pattern=r"^[0-9]{2}[A-Z][0-9]{6}$")
+    date: Day | None = Field(None, description="Only a day the person asked for, else null")
 
 
 class Workshop(Step):

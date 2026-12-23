@@ -31,7 +31,8 @@ def pack(log: FileLog, out: Path, approvers: Mapping[str, Ed25519PublicKey]) -> 
         shutil.copytree(log.kept, out / "kept")
         # Counted from the copy, so a record appended meanwhile is in neither or both.
         records = FileLog(out / "log.jsonl", out / "kept").records()
-        unknown = {r["approver"] for r in records if r["kind"] == "approval"} - set(approvers)
+        decided = [r for r in records if r["kind"] == "approval" and r["decision"] != "withdrawn"]
+        unknown = {r["approver"] for r in decided} - set(approvers)
         if unknown:
             raise ValueError(f"no public key for approvers {sorted(unknown)}")
         population = {

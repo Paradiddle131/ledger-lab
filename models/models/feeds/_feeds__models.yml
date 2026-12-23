@@ -13,7 +13,8 @@ models:
   - name: feed_alarms
     description: >
       Weeks of a landed vehicle file that look unlike the 12 before: one row per measure that moved.
-      An alarm is a question, not a verdict: a large recall raises one too.
+      An alarm is a question, not a verdict: a large recall raises one too. It stays open until a
+      person adds its week and the reason to the seed `feed_alarms_closed`.
     data_tests:
       - unique:
           arguments:
@@ -25,3 +26,17 @@ models:
         description: The measure in the week.
       - name: score
         description: How many standard deviations of the 12 weeks before lie between them.
+      - name: closed_because
+        description: What a person found behind the week; null while the alarm is open.
+
+seeds:
+  - name: feed_alarms_closed
+    description: The weeks of a landed vehicle file whose alarms a person explained, and how.
+    config:
+      column_types:
+        file: string
+        week_start: date
+        reason: string
+    columns:
+      - name: reason
+        data_tests: [not_null]

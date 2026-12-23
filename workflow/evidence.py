@@ -47,7 +47,8 @@ class Evidence:
         draft: str,
     ) -> None:
         """Records the decision, once: a run stopped after its record keeps that decision."""
-        outcome = "approved" if decision.approved else "rejected"
+        own = decision.approver == proposal["requester"]["persona"]
+        outcome = "approved" if decision.approved else "withdrawn" if own else "rejected"
         recorded = [
             (r["decision"], r["approver"])
             for r in self.log.records()

@@ -334,6 +334,7 @@ def test_a_plan_that_could_not_be_checked_says_so_and_logs_no_words(
     lists = {"cars": cars, "parts": lambda _: []}
     signed = make(plan(), checks=checks, limits=limits, lists=lists).ask(MANAGER, WORDS).proposal
     assert signed is not None and signed["objections"] is None and signed["actions"]
+    assert signed["warnings"] == (None if why in ("query", "list") else [])
     assert "Planted" not in caplog.text and ("not checked" in caplog.text) == (why != "query")
 
 
@@ -407,9 +408,12 @@ def test_the_signer_reads_that_a_planned_car_must_not_be_driven(make: Callable[.
     mirror = ("finish_task", {"answer": "Tomorrow.", "actions": [job | {"part": None}, told]})
     signed = make(mirror).ask(MANAGER, "Fix the mirror.").proposal
     says = f"CAR-01: open recall {RECALL} says not to drive it, and this plan does not book it"
-    assert signed is not None and signed["objections"] == [says]
+    assert signed is not None and signed["warnings"] == [says]
+    assert signed["objections"] == []
+    lost = make(mirror, checks=Script()).ask(MANAGER, "Fix the mirror.").proposal
+    assert lost is not None and (lost["warnings"], lost["objections"]) == ([says], None)
     booked = make(plan()).ask(MANAGER, WORDS).proposal
-    assert booked is not None and booked["objections"] == []
+    assert booked is not None and booked["warnings"] == [] == booked["objections"]
 
 
 def test_only_this_messages_thinking_goes_back_to_the_model(make: Callable[..., Desk]) -> None:
