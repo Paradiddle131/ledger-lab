@@ -5,8 +5,10 @@ last; a step the ERP refuses undoes the plan, unless a driver was told: a person
 
 import json
 import re
+from calendar import month_abbr, month_name
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from datetime import date, timedelta
 from operator import itemgetter
 from typing import Any
@@ -22,6 +24,14 @@ LINK = re.compile(r"(?i:https?:|www\.)|\b[\w-]+\.(?:[a-z]{2,}|[A-Z]{2,})\b")
 DATES = re.compile(
     r"\b(?:\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}-\d{2}-\d{2}|(?:19|20)\d{2}\s?[-–/]\s?(?:19|20)\d{2})\b"
 )
+# Capitals, for "2 may fail" is no day.
+MONTH = "|".join(f"{name[:3]}(?:{name[3:]})?" for name in month_name[1:])
+DAY = r"(\d{1,2})(?:st|nd|rd|th)?"
+# "29 Dec. 2026", but not "29 December. 2022 Explorers".
+YEAR = r"(?:(?:,|(?<=[A-Z][a-z]{2})\.)?\s+(20\d{2})\b(?! [A-Z]))?"
+SPOKEN = re.compile(rf"\b(?:{DAY}\s+(?:of\s+)?({MONTH}|Sept)|({MONTH}|Sept)\.?\s+{DAY})\b{YEAR}")
+ISO = re.compile(r"\b(20\d{2})-(\d{2})-(\d{2})\b")
+SOON = timedelta(days=90)
 PHONE = re.compile(r"\+?\d(?:[ ()./-]{0,3}\d){6,}")
 STEPS = {
     "dealer_recall": "book_repair",
@@ -82,13 +92,29 @@ def broken(
         arrives = (tomorrow + timedelta(days=part["lead_days"])).isoformat()
         if early := [day for day in jobs[part["in_stock"] :] if day < arrives]:
             found.append(f"{name}: a repair on {early[0]} before the part arrives on {arrives}")
-    for step in of(plan, "workshop"):
-        if step["date"] < tomorrow.isoformat():
-            found.append(f"{step['car']}: a repair on {step['date']}, before tomorrow")
-    return found + unfit_messages(plan, fleet_of)
+    for step in plan["actions"]:
+        if (day := step.get("date")) and day < tomorrow.isoformat():
+            found.append(f"{step['car']}: a repair on {day}, before tomorrow")
+    return found + unfit_messages(plan, fleet_of, today)
 
 
-def unfit_messages(plan: Doc, cars: Mapping[str, Doc]) -> list[str]:
+def coming_days(text: str, today: date) -> set[str]:
+    """Those after `today` that `text` names; without a year, only soon ones."""
+    named = [(int(y), int(m), int(d), False) for y, m, d in ISO.findall(text)]
+    for day, month, first, second, year in SPOKEN.findall(text):
+        number = list(month_abbr).index((month or first)[:3])
+        years = [int(year)] if year else [today.year, today.year + 1]
+        named += [(y, number, int(day or second), not year) for y in years]
+    found = set()
+    for year, month, day, guessed in named:
+        with suppress(ValueError):
+            that = date(year, month, day)
+            if today < that and not (guessed and that > today + SOON):
+                found.add(that.isoformat())
+    return found
+
+
+def unfit_messages(plan: Doc, cars: Mapping[str, Doc], today: date) -> list[str]:
     found = []
     told = {a["car"] for a in of(plan, "message")}
     booked = {a["car"] for a in plan["actions"] if STEPS[a["action"]] == "book_repair"}
@@ -101,6 +127,9 @@ def unfit_messages(plan: Doc, cars: Mapping[str, Doc]) -> list[str]:
                 found.append(f"{car}: the message names another driver")
         if LINK.search(text) or PHONE.search(DATES.sub("", text)):
             found.append(f"{car}: the message holds a link or a phone number")
+        held = {a.get("date") for a in plan["actions"] if a["car"] == car}
+        for day in sorted(coming_days(text, today) - held):
+            found.append(f"{car}: the message names {day}, a day nothing is booked on")
     return found
 
 
@@ -168,7 +197,7 @@ def steps(run: str, plan: Doc, ids: Mapping[str, int]) -> list[tuple[str, dict[s
         else:
             recall = a.get("recall_id", False)
             work = a.get("work") or f"Recall {recall}"
-            step |= {"vehicle": ids[a["car"]], "date": a.get("date", False)}
+            step |= {"vehicle": ids[a["car"]], "date": a.get("date") or False}
             takes = any(a is job for job in taking) and ids[a["part"]]
             step |= {"recall": recall, "work": work, "takes": takes}
         found.append((STEPS[a["action"]], step))

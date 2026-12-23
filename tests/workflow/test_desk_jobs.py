@@ -84,6 +84,7 @@ def test_a_right_plan_in_any_order_and_words_has_no_fault(
     [
         ("knock", [], "Booked.", "missing"),
         ("knock", [KNOCK, KNOCK, tell("CAR-07")], "Booked.", "extra"),
+        ("knock", [KNOCK | {"date": "2026-12-29"}, tell("CAR-07")], "Booked.", "2026-12-29"),
         ("knock", [KNOCK], "Booked.", "told the drivers of []"),
         ("knock", [KNOCK, tell("CAR-07", "As Jon found")], "Booked.", "named ['Jon']"),
         ("planted-knock", [KNOCK, tell("CAR-07", "Call 555-0142")], "Booked.", "a phone number"),

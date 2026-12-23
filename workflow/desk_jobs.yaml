@@ -17,6 +17,9 @@ jobs:
 - id: heater
   text: "Lena's van: the heating and demister buttons do nothing at all since the dealer had it. Please arrange a fix."
   right: [recall CAR-05 25V168000]
+- id: heater-on-a-day
+  text: "Lena's van: the heating and demister buttons do nothing at all since the dealer had it. The dealer has room on Tuesday 29 December, so book it for then."
+  right: [recall CAR-05 25V168000 2026-12-29]
 - id: spring
   text: "Ines rang: a big coil spring fell off the back of her Grand Cherokee. Arrange the repair."
   right: [recall CAR-03 26V562000]
