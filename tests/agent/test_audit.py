@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -137,13 +138,10 @@ def rebuild(
     queries = load_context()
     model = model_from_config({}, queries)
     results: list[Citation] = []
-    while not isinstance(
-        step := model.step(Turn(question, tuple(queries.values()), tuple(results))), Reply
-    ):
-        assert isinstance(step, ToolCall)
-        index = len(results)
+    asked = Turn(question, tuple(queries.values()), ())
+    for index, call in enumerate(model.plan(asked)):
         need(index < len(record["runs"]), "the model calls a query the record has no run of")
-        query = queries[step.query]
+        query = queries[call.query]
         text, values = bind(query.sql, "duckdb")
         run = record["runs"][index]
         need(text == run["query"]["text"], f"run {index}: not the query the model calls")
@@ -153,6 +151,8 @@ def rebuild(
         results.append(
             Citation(query.id, query.metric, query.version, query.sql, *found_of(found), None)
         )
+    step = model.step(replace(asked, results=tuple(results)))
+    assert isinstance(step, Reply)
     need(len(results) == len(record["runs"]), "the record lists a run the model does not call")
     metrics = list(dict.fromkeys((c.metric, c.version) for c in results))
     need(record["metrics"] == [{"name": n, "version": v} for n, v in metrics], "other metrics")
@@ -365,8 +365,8 @@ class DeniedThenUnplanned:
         return (ToolCall("chicago", "propose_entry"),)
 
     def step(self, turn: Turn) -> ToolCall | Reply:
-        calls = [ToolCall("chicago", "propose_entry"), ToolCall("duplicate-payment-rate")]
-        return calls[len(turn.results)] if len(turn.results) < len(calls) else Reply("none ran")
+        asked = len(turn.results) > 1
+        return Reply("none ran") if asked else ToolCall("duplicate-payment-rate")
 
 
 class ShownThenFails:
@@ -374,8 +374,6 @@ class ShownThenFails:
         return (ToolCall("duplicate-payment-rate"),)
 
     def step(self, turn: Turn) -> ToolCall | Reply:
-        if not turn.results:
-            return ToolCall("duplicate-payment-rate")
         raise TimeoutError("the model's endpoint timed out")
 
 

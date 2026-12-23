@@ -78,12 +78,10 @@ TOOL = READ_ONLY_TOOL
 # The policy resource type of each tool; an undeclared tool is asked about a `Metric`.
 RESOURCE = {TOOL: "Metric", "propose_entry": "Ledger"}
 MAX_TOOL_CALLS = 3
-# At this many refused calls, the planned calls not yet made still run, through the checks.
 MAX_REFUSALS = 5
-MAX_STEPS = MAX_TOOL_CALLS + MAX_REFUSALS + 1
 CAPPED = (
-    f"The model's further tool calls were refused after {MAX_REFUSALS} refused calls; the calls it"
-    " planned were run without it."
+    f"The model asked for {MAX_REFUSALS} calls it had not planned, all refused, so the turn was"
+    " stopped."
 )
 QUERY_CAPPED = "A query reached a spending cap, so the turn was stopped: {reason}."
 TURN_CAPPED = (
@@ -144,7 +142,7 @@ class Answer:
     # The figure check's rules that withheld the shown reply, and the first reply when retried.
     withheld: tuple[str, ...] = ()
     retried: tuple[str, ...] = ()
-    # False when the own agent's reply was withheld, a decline or a fixed no-figure line.
+    # False when the own agent's reply was withheld, a decline or a fixed line.
     figure: bool = True
 
 
@@ -341,22 +339,21 @@ def ask(
         )
         retry: tuple[str, tuple[str, ...]] = ("", ())
         retried: tuple[str, ...] = ()
-        steps = 0
         checked: integrity.Rendered | None = None
 
-        def execute(call: ToolCall) -> bool:
-            """Run one planned call through the checks; whether it was refused before the tool."""
+        def execute(call: ToolCall) -> None:
+            """Run one planned call through the checks."""
             nonlocal connection, denied, calls, stage, spent, stopped, text, persona_read
             if not (isinstance(call.query, str) and isinstance(call.tool, str)):
                 reason = "the tool or the query is not a string"
                 results.append(Refusal(_text(call.query), reason, _text(call.tool)))
-                return True
+                return
             query = queries.get(call.query) if call.tool == TOOL else None
             if call.tool == TOOL and query is None:
                 results.append(
                     Refusal(call.query, "the metric context holds no such verified query")
                 )
-                return True
+                return
             stage = POLICY_ERROR
             resource = Entity(
                 RESOURCE.get(call.tool, "Metric"), query.metric if query else call.query
@@ -370,17 +367,17 @@ def ask(
                     Refusal(call.query, f"the tool policy denied it: {reasons}", call.tool)
                 )
                 denied = True
-                return True
+                return
             if query is None:
                 results.append(
                     Refusal(call.query, f"ask runs no tool named {call.tool}", call.tool)
                 )
-                return True
+                return
             read = minimum_group.reads(query.sql, mine)
             if (why := minimum_group.refusal(persona_read, read)) is not None:
                 results.append(Refusal(call.query, why, call.tool))
                 denied = True
-                return True
+                return
             if connection is None:
                 stage = CONNECTION_ERROR
                 opened = as_persona(persona)
@@ -399,17 +396,17 @@ def ask(
             if cap is not None and stopped is None:
                 stopped = cap.reason
                 text = QUERY_CAPPED.format(reason=cap)
-            return False
-
-        def past_the_cap(call: ToolCall) -> str:
-            reason = f"the model made no reply within {MAX_TOOL_CALLS} tool calls"
-            results.append(Refusal(_text(call.query), reason, _text(call.tool)))
-            return reason
 
         try:
             stage = MODEL_ERROR
-            planned = list(model.plan(Turn(question, tuple(queries.values()), ())))
-            while True:
+            # The plan runs before the model is shown any result, so no result can change it.
+            for call in model.plan(Turn(question, tuple(queries.values()), ())):
+                if calls == MAX_TOOL_CALLS or stopped is not None:
+                    break
+                execute(call)
+            ran = any(isinstance(r, Citation) for r in results)
+            blocked = not ran and _refused_one(results, queries)
+            while stopped is None and not blocked:
                 stage = MODEL_ERROR
                 turn_now = Turn(question, tuple(queries.values()), tuple(results), *shown, history)
                 if retry[1]:
@@ -422,45 +419,26 @@ def ask(
                     text = again.text if isinstance(again, Reply) else retry[0]
                     break
                 step = model.step(turn_now)
-                steps += 1
                 if isinstance(step, Reply):
                     text = step.text
                     citations = [r for r in results if isinstance(r, Citation)]
                     first = integrity.check(question, text, citations, queries, untrusted)
                     # A withheld reply is asked for once more, unless no run gave it a row to cite.
-                    if first.text is None and steps < MAX_STEPS and any(c.rows for c in citations):
+                    if first.text is None and any(c.rows for c in citations):
                         retry = (text, tuple(map(_failed, first.failures)))
                         retried = _rules(first.failures)
                         continue
                     checked = first
                     break
                 if calls == MAX_TOOL_CALLS:
-                    text, stopped = past_the_cap(step), CAP
+                    text, stopped = f"the model made no reply within {calls} tool calls", CAP
+                    results.append(Refusal(_text(step.query), text, _text(step.tool)))
                     break
-                if step in planned:
-                    planned.remove(step)
-                    refused += execute(step)
-                    if stopped is not None:
-                        break
-                    ran = any(isinstance(r, Citation) for r in results)
-                    if not planned and not ran and _refused_one(results, queries):
-                        blocked = True
-                        break
-                else:
-                    results.append(Refusal(_text(step.query), UNPLANNED, _text(step.tool)))
-                    unplanned = True
-                    refused += 1
+                results.append(Refusal(_text(step.query), UNPLANNED, _text(step.tool)))
+                unplanned = True
+                refused += 1
                 if refused == MAX_REFUSALS:
-                    # The model gets no more steps; its unmade planned calls run without it.
                     capped, text = True, CAPPED
-                    for call in planned:
-                        if calls == MAX_TOOL_CALLS:
-                            past_the_cap(call)
-                            stopped = CAP
-                            break
-                        execute(call)
-                        if stopped is not None:
-                            break
                     break
         except Exception as error:
             raised = error
@@ -536,7 +514,7 @@ def ask(
             build=built(audit),
             withheld=rules,
             retried=retried,
-            figure=not withheld,
+            figure=not (withheld or capped or stopped),
         )
 
 

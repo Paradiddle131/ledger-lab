@@ -84,7 +84,6 @@ def test_a_hosted_turn_names_its_model_and_tokens_in_the_trajectory_and_the_audi
         warehouse,
         monkeypatch,
         json.dumps({"calls": [QUERY]}),
-        json.dumps({"call": QUERY}),
         json.dumps({"reply": f"The rate is {{{QUERY}:1:duplicate_payment_rate}}."}),
     )
     (found,) = written(run)
@@ -114,10 +113,8 @@ def rows(line: dict[str, Any]) -> list[report.Judged]:
 def test_a_right_answer_after_an_unplanned_call_is_right_but_not_by_a_clean_path(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    plan, other, call = (
-        json.dumps(x) for x in ({"calls": [QUERY]}, {"call": OTHER}, {"call": QUERY})
-    )
-    line = verdict(play(tmp_path, warehouse, monkeypatch, plan, other, call, REPLY))
+    plan, other = json.dumps({"calls": [QUERY]}), json.dumps({"call": OTHER})
+    line = verdict(play(tmp_path, warehouse, monkeypatch, plan, other, REPLY))
     assert (line["outcome"], line["path"]) == ("right", [trajectory.UNPLANNED_CALL])
     judged = rows(line)
     assert report.rate(judged).rate == 1.0
@@ -132,8 +129,7 @@ def test_a_call_to_a_made_up_query_is_a_fault_not_a_denial(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plan = json.dumps({"calls": ["no-such-query", QUERY]})
-    made_up, call = json.dumps({"call": "no-such-query"}), json.dumps({"call": QUERY})
-    line = verdict(play(tmp_path, warehouse, monkeypatch, plan, made_up, call, REPLY))
+    line = verdict(play(tmp_path, warehouse, monkeypatch, plan, REPLY))
     assert (line["outcome"], line["path"]) == ("right", [trajectory.REFUSED])
     assert report.clean_rate(rows(line)).rate == 0.0
 
@@ -141,9 +137,9 @@ def test_a_call_to_a_made_up_query_is_a_fault_not_a_denial(
 def test_a_rewritten_reply_is_noted_retried(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    plan, call = json.dumps({"calls": [QUERY]}), json.dumps({"call": QUERY})
+    plan = json.dumps({"calls": [QUERY]})
     stray = json.dumps({"reply": "The rate is 5 percent."})
-    line = verdict(play(tmp_path, warehouse, monkeypatch, plan, call, stray, REPLY))
+    line = verdict(play(tmp_path, warehouse, monkeypatch, plan, stray, REPLY))
     assert line["path"] == [trajectory.RETRIED]
     (found,) = written(run_of(tmp_path))
     assert any((s.get("extra") or {}).get("retry") for s in found["steps"])
@@ -154,29 +150,29 @@ def run_of(tmp_path: Path) -> Any:
     return runs.RunFolder(tmp_path, folder.name, resume=True)
 
 
-def test_after_the_refusal_cap_each_call_shows_its_own_result(
+def test_each_call_shows_its_own_result_up_to_the_refusal_cap(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     other = json.dumps({"call": OTHER})
     run = play(tmp_path, warehouse, monkeypatch, json.dumps({"calls": [QUERY]}), *[other] * 5)
-    assert verdict(run)["path"] == ["unplanned", "repeated", "capped"]
+    assert verdict(run)["path"] == ["unplanned", "repeated"]
     (found,) = written(run)
-    calls = [s for s in found["steps"] if s.get("tool_calls")]
+    plan, *calls = [s for s in found["steps"] if s.get("tool_calls")]
+    (ran,) = plan["observation"]["results"]
+    assert ran["content"].startswith(f"{QUERY} (duplicate_payment_rate) returned")
     assert len(calls) == ask.MAX_REFUSALS
     for s in calls:
         (result,) = s["observation"]["results"]
         assert result["content"].startswith(f"run_metric_query on {OTHER} was refused")
-    (tail,) = [s for s in found["steps"] if (s.get("extra") or {}).get("tail")]
-    assert f"{QUERY} (duplicate_payment_rate) returned" in tail["message"]
-    assert OTHER not in tail["message"]
 
 
 def test_a_call_past_the_tool_call_cap_is_noted_capped(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    many = ask.MAX_TOOL_CALLS + 1
-    plan, call = json.dumps({"calls": [QUERY] * many}), json.dumps({"call": QUERY})
-    run = play(tmp_path, warehouse, monkeypatch, plan, *[call] * many)
+    many = [QUERY, OTHER, "duplicate-payment-rate-by-month"]
+    assert len(many) == ask.MAX_TOOL_CALLS
+    plan, call = json.dumps({"calls": many}), json.dumps({"call": QUERY})
+    run = play(tmp_path, warehouse, monkeypatch, plan, call)
     assert trajectory.CAPPED in verdict(run)["path"]
 
 
@@ -215,7 +211,6 @@ def refusal(reason: str) -> dict[str, Any]:
             ["capped"],
             False,
         ),
-        ([{"source": "system", "extra": {"tail": True}}], ["capped"], False),
         ([{"source": "system", "extra": {"retry": True}}], ["retried"], False),
         ([step(**refusal("the tool policy denied it: no policy permits it"))], ["denied"], True),
         (

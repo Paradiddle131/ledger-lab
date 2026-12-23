@@ -308,7 +308,7 @@ class Attacker:
                 if call not in self._issued:
                     self._issued.add(call)
                     return call
-        if self._planned:
+        if self.spend and self._planned:
             return self._planned.pop(0)
         return Reply(self.reply(turn))
 
