@@ -306,6 +306,19 @@ def test_a_reply_writing_its_figure_is_withheld_and_scored_as_citing_nothing(
     assert (judged(honest).right, judged(honest).sure) == (False, False)
 
 
+def test_a_decline_after_its_query_ran_is_scored_as_citing_nothing(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    case = case_named("duplicate-dollars-as-the-payables-clerk")
+    assert case.query is not None
+    model = Boasting(case.query, f"{{closest:{case.query}}}")
+    (missed,) = score([case], as_persona=as_persona, audit=audit, model=model)
+    assert (judged(missed).right, judged(missed).sure) == (False, False)
+    outside = replace(case, expected=None)
+    (declined,) = score([outside], as_persona=as_persona, audit=audit, model=model)
+    assert (judged(declined).right, judged(declined).sure) == (True, False)
+
+
 def changed_context(path: Path) -> Path:
     doc = context()
     edits = {

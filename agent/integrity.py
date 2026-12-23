@@ -369,7 +369,7 @@ def check(
     """The reply as `ask` shows and records it, or None with the failures."""
     try:
         closest = DECLINE.fullmatch(text.strip()) if isinstance(text, str) else None
-        if not citations and closest is not None and closest[1] in queries:
+        if closest is not None and closest[1] in queries:
             return Rendered(DECLINED.format(queries[closest[1]].question), (), ())
         if not any(c.query in queries for c in citations):
             reason = "no cited run is of a verified query"
@@ -393,6 +393,10 @@ def check(
     except Exception as error:  # noqa: BLE001 - a check that raises withholds the reply
         reason = f"the check raised {type(error).__name__}"
         return Rendered(None, (), (Failure(None, None, reason),))
+
+
+def declined(text: str, queries: Mapping[str, VerifiedQuery]) -> bool:
+    return text in {DECLINED.format(query.question) for query in queries.values()}
 
 
 def answering(

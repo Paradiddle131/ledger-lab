@@ -28,7 +28,7 @@ from agent.ask import Answer, Audit, ask, load_context, run_metric_query
 from agent.audit import FileLog
 from agent.evals import trajectory
 from agent.hosted import ModelUnavailable
-from agent.integrity import WITHHELD
+from agent.integrity import WITHHELD, declined
 from agent.model import Citation, Model, VerifiedQuery, model_from_config
 
 REPO = Path(__file__).resolve().parents[2]
@@ -275,8 +275,10 @@ def score(
             chosen=[known[q].metric if q in known else None for q, _ in citations],
         )
         verdict = query
-        if answer.text == WITHHELD:
-            verdict = classify(case.expected, [], may_decline=case.may_decline, ran=bool(citations))
+        # A withheld reply or a decline shows no figure, whatever ran before it.
+        if (held := answer.text == WITHHELD) or declined(answer.text, known):
+            ran = held and bool(citations)
+            verdict = classify(case.expected, [], may_decline=case.may_decline, ran=ran)
         scored.append(Scored(case, verdict, "", query, answer.withheld, answer.retried))
     return scored
 
