@@ -1,6 +1,6 @@
 # Autopilot profile — ledger-lab
 
-Unattended cloud wakes on this repo follow the `cloud:autopilot` skill (if missing, read `cloud/skills/autopilot/SKILL.md` in the collection's clone, which `~/.claude/CLAUDE.md` names) with the slots below.
+Unattended cloud wakes follow the `cloud:autopilot` skill (if missing, read `cloud/skills/autopilot/SKILL.md` in the collection's clone, which `~/.claude/CLAUDE.md` names) with the slots below.
 A wake with no `~/.claude/cloud-target` first runs `bash <clone>/cloud/setup.sh ledger-lab`.
 The routine prompt: "Follow `docs/agents/autopilot.md` in ledger-lab and do one wake." (optionally "on #n").
 Standing permission: push the item branches and a resumed agent PR's branch, open and edit their PRs, issues and labels, comment, and merge under the merge policy below.
