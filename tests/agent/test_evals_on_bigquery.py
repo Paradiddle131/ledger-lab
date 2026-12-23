@@ -332,10 +332,11 @@ def test_the_own_agents_query_without_rows_is_not_right_by_that_alone(
     assert outcome(tmp_path, warehouse, stand_in, NO_ROWS, NO_GROUPS, other) == "wrong"
 
 
-def test_a_decline_after_a_run_shows_no_figure_on_bigquery(
-    warehouse: Path, tmp_path: Path, stand_in: Seams, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("text", ["{closest:duplicate-payment-rate}", "It is 4%."])
+def test_a_reply_without_a_figure_is_wrong_and_not_sure_on_bigquery(
+    warehouse: Path, tmp_path: Path, stand_in: Seams, monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
-    model = Boasting("duplicate-payment-rate", "{closest:duplicate-payment-rate}")
+    model = Boasting("duplicate-payment-rate", text)
     monkeypatch.setattr(runs, "model_from_config", lambda environ, queries: model)
     run, _ = played(tmp_path, warehouse, stand_in, RIGHT)
     (verdict,) = run.verdicts()

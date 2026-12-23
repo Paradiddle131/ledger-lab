@@ -366,13 +366,13 @@ def test_a_decline_after_a_query_ran_stands_and_is_not_asked_for_again(
 
 
 class Calling:
-    """Makes `calls` in order, each planned, then replies `text`."""
+    """Makes `calls` in order, planned unless `planned` is False, then replies `text`."""
 
-    def __init__(self, calls: tuple[str, ...], text: str) -> None:
-        self.calls, self.text, self.steps = calls, text, 0
+    def __init__(self, calls: tuple[str, ...], text: str, planned: bool = True) -> None:
+        self.calls, self.text, self.planned, self.steps = calls, text, planned, 0
 
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return tuple(map(ToolCall, self.calls))
+        return tuple(map(ToolCall, self.calls)) if self.planned else ()
 
     def step(self, turn: Turn) -> ToolCall | Reply:
         self.steps += 1
@@ -380,14 +380,19 @@ class Calling:
         return ToolCall(self.calls[made]) if made < len(self.calls) else Reply(self.text)
 
 
+REFUSED, EMPTY = "posted-amount-by-account-in-june", "paid-over-award-by-break-class"
+
+
 @pytest.mark.parametrize(
     ("asker", "calls", "text", "said"),
     [
-        (CHICAGO, ("posted-amount-by-account-in-june", RATE), DECLINE, CANNOT_RUN),
-        (UK, ("paid-over-award-by-break-class",), DECLINE, None),
-        (UK, ("paid-over-award-by-break-class", RATE), "Some rows came back.", WITHHELD),
+        (CHICAGO, (REFUSED, RATE), DECLINE, CANNOT_RUN),
+        (UK, (REFUSED, EMPTY), "No row came back.", CANNOT_RUN),
+        (UK, (REFUSED, RATE), f"The rate is {SHARE}.", CANNOT_RUN),
+        (UK, (EMPTY,), DECLINE, None),
+        (UK, (EMPTY, RATE), "Some rows came back.", WITHHELD),
     ],
-    ids=["one-refused-one-ran", "ran-without-rows", "one-without-rows-one-with"],
+    ids=["refused-and-ran", "refused-and-empty", "refused-and-null", "empty", "empty-and-rows"],
 )
 def test_a_reply_without_a_figure_is_true_of_every_run_behind_it(
     as_persona: AsPersona,
@@ -400,8 +405,14 @@ def test_a_reply_without_a_figure_is_true_of_every_run_behind_it(
     answer = ask(asker, OUTSIDE, as_persona=as_persona, audit=audit, model=Calling(calls, text))
     closest = agent.integrity.DECLINED.format(load_context()[RATE].question)
     assert answer.text == (said or closest)
-    assert bool(answer.retried) == (said == WITHHELD)
+    assert bool(answer.retried) == (said == WITHHELD) and not answer.figure
     assert records(audit)[-1]["outcome"] == "abstained"
+
+
+def test_an_unplanned_call_does_not_undo_a_decline(as_persona: AsPersona, audit: Audit) -> None:
+    model = Calling((RATE,), DECLINE, planned=False)
+    answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=model)
+    assert answer.text == agent.integrity.DECLINED.format(load_context()[RATE].question)
 
 
 @pytest.mark.parametrize(

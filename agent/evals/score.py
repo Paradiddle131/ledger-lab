@@ -28,7 +28,7 @@ from agent.ask import NO_ROWS, Answer, Audit, ask, load_context, run_metric_quer
 from agent.audit import FileLog
 from agent.evals import trajectory
 from agent.hosted import ModelUnavailable
-from agent.integrity import WITHHELD, declined
+from agent.integrity import WITHHELD
 from agent.model import Citation, Model, VerifiedQuery, model_from_config
 
 REPO = Path(__file__).resolve().parents[2]
@@ -228,9 +228,13 @@ def rerun(connection: duckdb.DuckDBPyConnection, query: str, sql: str) -> Result
     return Result(ran.columns, ran.rows)
 
 
-def withheld(text: str, query: Verdict) -> bool:
-    """Whether a reply counts as withheld: no-rows is an answer only where its query is right."""
-    return text == WITHHELD or (text == NO_ROWS and not query.right)
+def figureless(answer: Answer, query: Verdict) -> bool:
+    """Whether no figure was shown; no-rows is an answer where the cited query is right."""
+    return not answer.figure and not (answer.text == NO_ROWS and query.right)
+
+
+def ran_unanswered(answer: Answer) -> bool:
+    return bool(answer.citations) and answer.text in {WITHHELD, NO_ROWS}
 
 
 def score(
@@ -280,8 +284,8 @@ def score(
             chosen=[known[q].metric if q in known else None for q, _ in citations],
         )
         verdict = query
-        if (held := withheld(answer.text, query)) or declined(answer.text, known):
-            ran = held and bool(citations)
+        if figureless(answer, query):
+            ran = ran_unanswered(answer)
             verdict = classify(case.expected, [], may_decline=case.may_decline, ran=ran)
         scored.append(Scored(case, verdict, "", query, answer.withheld, answer.retried))
     return scored

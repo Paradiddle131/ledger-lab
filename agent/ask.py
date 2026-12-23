@@ -137,6 +137,8 @@ class Answer:
     # The figure check's rules that withheld the shown reply, and the first reply when retried.
     withheld: tuple[str, ...] = ()
     retried: tuple[str, ...] = ()
+    # False when the own agent's reply was withheld, a decline or a fixed no-figure line.
+    figure: bool = True
 
 
 @dataclass(frozen=True)
@@ -470,18 +472,21 @@ def ask(
         if stopped is None and not capped:
             result = checked or integrity.check(question, text, citations, queries, untrusted)
             declines = result.text is not None and integrity.declined(result.text, queries)
-            # A decline says no query answers: false when one that might was refused.
-            if blocked or (declines and _refused_one(results, queries)):
+            empty = bool(citations) and (
+                not any(c.rows for c in citations)
+                if result.text is None
+                else holds_no_figure(result.references, citations)
+            )
+            # "No query answers" and "no rows" are false when a query that might was refused.
+            if blocked or ((declines or empty) and _refused_one(results, queries)):
                 text, withheld = CANNOT_RUN, True
-            elif result.text is None and citations and not any(c.rows for c in citations):
+            elif declines and not denied:
+                text, withheld = str(result.text), True
+            elif empty and not declines:
                 text, withheld = NO_ROWS, True
-            elif result.text is None or (declines and denied):
+            elif result.text is None or declines:
                 text, withheld = WITHHELD, True
                 rules = _rules(result.failures) if citations else ()
-            elif declines:
-                text, withheld = result.text, True
-            elif holds_no_figure(result.references, citations):
-                text, withheld = NO_ROWS, True
             else:
                 text, withheld = result.text, False
         if stopped is not None:
@@ -524,6 +529,7 @@ def ask(
             build=built(audit),
             withheld=rules,
             retried=retried,
+            figure=not withheld,
         )
 
 
@@ -532,7 +538,8 @@ def _refused_one(
 ) -> bool:
     """Whether a planned verified query was refused."""
     return any(
-        isinstance(r, Refusal) and r.query in queries and r.reason != UNPLANNED for r in results
+        isinstance(r, Refusal) and (r.query in queries and r.tool == TOOL and r.reason != UNPLANNED)
+        for r in results
     )
 
 
