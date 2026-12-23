@@ -2,10 +2,11 @@
 # LOADOUT is the rules collection's clone: the clone ~/.claude/CLAUDE.md names, else ../loadout.
 LOADOUT ?= $(or $(shell sed -n 's/^The collection .* is cloned at `\([^`]*\)`.*/\1/p' $(HOME)/.claude/CLAUDE.md 2>/dev/null),../loadout)
 GUARDS := $(LOADOUT)/cloud/githooks
+no_rules = echo "$(1): no rules collection at $(LOADOUT); pass LOADOUT=<clone>, or run: git clone $$(git remote get-url origin | sed 's|[^/]*$$|loadout|') ../loadout" >&2
 
 .PHONY: check sync audit evals eval-report lint typecheck test ids portable words scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live heads-live catalog-publish fresh-clone landed reconcile-accept tofu fences-validate
 
-check: lint typecheck test ids portable words scan contract metric-versions
+check: ids portable words lint typecheck test scan contract metric-versions
 	@echo "make check: all passed"
 
 # Also builds the contract lock-group environment (platform/group_env.py).
@@ -35,16 +36,16 @@ test: sync
 	esac
 
 ids:
-	@test -f $(GUARDS)/check-process-ids.py || { echo "ids: no rules collection at $(LOADOUT); pass LOADOUT=<clone>" >&2; exit 1; }
+	@test -f $(GUARDS)/check-process-ids.py || { $(call no_rules,ids); exit 1; }
 	python3 $(GUARDS)/check-process-ids.py --all .
 
 portable:
-	@test -f $(GUARDS)/check-portable.sh || { echo "portable: no rules collection at $(LOADOUT); pass LOADOUT=<clone>" >&2; exit 1; }
+	@test -f $(GUARDS)/check-portable.sh || { $(call no_rules,portable); exit 1; }
 	bash $(GUARDS)/check-portable.sh --all .
 
 # Each document in .word-budgets stays under its budget, and no budget goes up.
 words:
-	@test -f $(LOADOUT)/bin/check-word-budgets || { echo "words: no rules collection at $(LOADOUT); pass LOADOUT=<clone>" >&2; exit 1; }
+	@test -f $(LOADOUT)/bin/check-word-budgets || { $(call no_rules,words); exit 1; }
 	python3 $(LOADOUT)/bin/check-word-budgets
 
 # Fails on any known vulnerability in uv.lock (OSV), except those listed while they have no fix.
