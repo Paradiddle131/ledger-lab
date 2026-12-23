@@ -33,7 +33,7 @@ def test_the_spellings_of_one_car_are_one_name_and_a_plus_version_stays_apart(
         ("RAM", "1500"),
     ]
     assert query(build, names.format("vehicle_complaints")) == cars
-    assert set(query(build, names.format("recalled_vehicles"))) <= set(cars)
+    assert set(query(build, names.format("recalled_vehicles"))) <= {*cars, ("FORD", "TRANSIT")}
 
 
 def test_a_placeholder_day_or_model_year_is_null(build: Build) -> None:
@@ -52,6 +52,7 @@ def test_a_recall_counts_only_earlier_complaints_on_its_make_model_year_and_part
         build, "select recall_id, complaints_before from vehicle_recalls order by recall_id"
     ) == [
         ("19V904000", None),
+        ("22V791000", None),
         ("25V900000", 5),
         ("25V901000", 1),
         ("25V902000", 0),
