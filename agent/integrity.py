@@ -240,6 +240,7 @@ def render(text: Any, citations: Sequence[Citation]) -> Rendered:
             failures.append(Failure(char, None, reason))
     failures += _look_alike_words(text)
     references: list[Reference] = []
+    labels: set[int] = set()
     for number, match in enumerate(matches):
         start, end = match.span()
         written = match.group()
@@ -253,8 +254,6 @@ def render(text: Any, citations: Sequence[Citation]) -> Rendered:
         )
         if not closed:
             failures.append(Failure(written, None, "a character touches the reference after it"))
-        if number and not set(text[matches[number - 1].end() : start]) & LETTERS:
-            failures.append(Failure(written, None, "no letter parts it from the reference before"))
         query, row, column = match.group(1), int(match.group(2) or 0), match.group(3) or ""
         runs = [c for c in citations if c.query == query]
         if len(runs) != 1:
@@ -286,7 +285,19 @@ def render(text: Any, citations: Sequence[Citation]) -> Rendered:
         except Unrendered as error:
             failures.append(Failure(written, query, f"the cell is not rendered: {error}"))
             continue
+        if (
+            isinstance(cell, str)
+            and {cell[0], cell[-1]} <= LETTERS
+            and not set(cell) <= DIGIT_SHAPED
+        ):
+            labels.add(number)
         references.append(Reference(written, query, row, column, shown))
+    for number in range(1, len(matches)):
+        # A label's letters part it from its figure.
+        gap = text[matches[number - 1].end() : matches[number].start()]
+        if not set(gap) & LETTERS and not labels & {number - 1, number}:
+            reason = "no letter parts it from the reference before"
+            failures.append(Failure(matches[number].group(), None, reason))
     if failures:
         return Rendered(None, tuple(references), tuple(failures))
     parts, at = [], 0
