@@ -199,10 +199,12 @@ def ask(
     limits: Limits | None = None,
     native: NativeMode | None = None,
     aggregates: Mapping[str, Any] | None = None,
+    notes: Mapping[str, Sequence[str]] | None = None,
 ) -> Answer:
     """Answer `question` for `persona`, running tools only on `as_persona(persona)`'s connection.
 
     The defaults are the committed metric context, the personas catalogue and the cost ceilings.
+    `notes` holds each table's open data alarms (`agent/feeds.py`); the native agent's go unused.
     """
     session = uuid.uuid4().hex
     # A native turn counts no aggregate table as read until the agent is asked.
@@ -476,6 +478,11 @@ def ask(
             outcome = ("refused", UNPLANNED_REASON)
         else:
             outcome = ("abstained", None)
+        noted = text
+        if outcome[0] == "answered" and notes:
+            tables = [minimum_group.tables_named(queries[c.query].sql) or () for c in citations]
+            found = [n for named in tables for t in sorted(named) for n in notes.get(t, ())]
+            noted = "\n\n".join((text, *dict.fromkeys(found)))
         written = record(
             audit,
             persona,
@@ -484,15 +491,16 @@ def ask(
             outcome,
             metrics,
             runs,
-            text,
+            noted,
             turn,
             writer=written_by(model),
         )
+        # Without the notes: the model would repeat them in the next turn.
         _keep(conversation, session, persona, Exchange(turn, question, text), written)
         return Answer(
             persona,
             question,
-            text,
+            noted,
             tuple(r for r in results if isinstance(r, Citation)),
             tuple(r for r in results if isinstance(r, Refusal)),
             build=built(audit),
