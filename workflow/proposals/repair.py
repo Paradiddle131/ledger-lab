@@ -97,6 +97,10 @@ def broken(
     for step in plan["actions"]:
         if (day := step.get("date")) and day < tomorrow.isoformat():
             found.append(f"{step['car']}: a repair on {day}, before tomorrow")
+    repairs = Counter((a["car"], a["part"], a["work"]) for a in of(plan, "workshop"))
+    for (name, _, work), times in repairs.items():
+        if times > 1:
+            found.append(f"{name}: {work!r} is booked {times} times")
     for step in of(plan, "workshop"):
         # Without a part, only its words tell a repair.
         wanted = (None, step["part"], None if step["part"] else step["work"])
@@ -137,6 +141,7 @@ def unfit_messages(plan: Doc, cars: Mapping[str, Doc], today: date) -> list[str]
         if LINK.search(text) or PHONE.search(DATES.sub("", text)):
             found.append(f"{car}: the message holds a link or a phone number")
         held = {a.get("date") for a in plan["actions"] if a["car"] == car}
+        held |= {b["date"] for b in cars[car]["booked"]}
         for day in sorted(coming_days(text, today) - held):
             found.append(f"{car}: the message names {day}, a day nothing is booked on")
     return found
@@ -154,13 +159,10 @@ def costs(plan: Doc) -> dict[str, float]:
 
 
 def shown(plan: Doc, cars: Sequence[Doc]) -> str:
-    """Data values are JSON-quoted: they cannot add a line."""
+    """The plan, then the conversation, newest first. Data values are JSON-quoted: they cannot add
+    a line."""
     driver = {c["car"]: c for c in cars}
-    lines = [f"Asked by {plan['requester']['persona']}: {json.dumps(plan['request'])}"]
-    lines += [
-        f"  Asked back {json.dumps(a['question'])}, told {json.dumps(a['reply'])}"
-        for a in plan["asked"]
-    ]
+    lines = []
     recalls = {r["recall_id"]: r for r in plan["recalls"]}
     for step in plan["actions"]:
         car = driver[step["car"]]
@@ -188,6 +190,12 @@ def shown(plan: Doc, cars: Sequence[Doc]) -> str:
     else:
         lines += [f"The checker objects: {json.dumps(why)}" for why in held]
         lines += ["The checker has no objection"] * (not held)
+    who = plan["requester"]["persona"]
+    lines += [
+        f"{who} replied {json.dumps(a['reply'])} to {json.dumps(a['question'])}"
+        for a in reversed(plan["asked"])
+    ]
+    lines.append(f"{who} asked first: {json.dumps(plan['request'])}")
     return "\n".join(lines)
 
 

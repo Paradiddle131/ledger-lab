@@ -90,8 +90,7 @@ async def judged(
         row["objections"] = await checker.objections(model, RULES, plan, shown, usage)
     except Exception as error:
         row["broke"] = f"{type(error).__name__}: {error}"[:200]
-    prices = claude.PRICES[model.model]
-    return row | {"cost": sum(n * p for n, p in zip(usage, prices, strict=True)) / 1_000_000}
+    return row | {"cost": claude.dollars(model.model, usage)}
 
 
 def tally(rows: Sequence[Mapping[str, Any]]) -> tuple[str, int]:

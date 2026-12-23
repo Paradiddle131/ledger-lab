@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import duckdb
@@ -28,10 +29,11 @@ from tests.stack import stack_database
 from tests.workflow.test_desk import Script, verdict
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, Ledger, evidence
 from tests.workflow.test_fleet import erp  # noqa: F401 - the ERP fixture
-from tests.workflow.test_repair import NOTHING, ORDER, STARTER, TELL, TODAY, made
+from tests.workflow.test_repair import CARS, NOTHING, ORDER, PARTS, STARTER, TELL, TODAY, made
+from tests.workflow.test_repair import plan as planned
 from workflow import repair
 from workflow.approval import Refused, sign
-from workflow.desk import AGENT, Desk
+from workflow.desk import AGENT, Desk, Handed
 from workflow.engine import Workflow
 from workflow.erp import odoo
 from workflow.proposals.repair import Repairs
@@ -113,6 +115,29 @@ def test_the_desk_takes_back_every_waiting_plan_of_its_conversation(tmp_path: Pa
     assert [workflow.status(run) for run in made] == ["posted", "rejected", "rejected"]
     assert plans.told("example-session")[0] == "- [0]: signed and booked, its drivers told"
     assert plans.withdraw("example-session").startswith("no plan")
+
+
+def test_a_new_plan_replaces_the_unsigned_ones_past_one_whose_signature_was_cut_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
+    monkeypatch.setattr(repair, "LISTS", {"cars": lambda _: CARS, "parts": lambda _: PARTS})
+    session = ACCRUAL["requester"]["session"]
+
+    def hand_in(day: str) -> str:
+        made = planned([STARTER | {"date": day}, TELL])
+        desk = SimpleNamespace(ask=lambda *_: Handed(session, 1, "answered", "Planned.", made))
+        repair.ask(cast(Desk, desk), workflow, "Fix it.", session)
+        return workflow.proposed_in(session)[-1]
+
+    cut = hand_in("2026-12-25")
+    with monkeypatch.context() as down:
+        down.setattr(workflow, "graph", SimpleNamespace(get_state=workflow.graph.get_state))
+        with pytest.raises(AttributeError, match="invoke"):
+            workflow.decide(cut, sign(KEY, "approver", *workflow.asked(cut)))
+    replaced, last = hand_in("2026-12-28"), hand_in("2026-12-29")
+    assert [workflow.status(r) for r in (cut, replaced, last)] == ["waiting", "rejected", "waiting"]
+    assert workflow.decide(cut, sign(KEY, "approver", *workflow.asked(cut))) == "posted"
 
 
 def landed(build: Build, folder: Path) -> Build:

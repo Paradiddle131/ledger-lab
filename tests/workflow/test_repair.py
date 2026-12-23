@@ -23,7 +23,7 @@ from workflow.approval import Refused, sign
 from workflow.engine import Undone, Workflow
 from workflow.erp import fleet, identities, odoo
 from workflow.evidence import Evidence
-from workflow.proposals.repair import Repairs, broken, quoted, shown, steps
+from workflow.proposals.repair import STEPS, Repairs, broken, quoted, shown, steps
 from workflow.repair_plan import Plan, Recall, proposal
 
 TODAY = date(2026, 12, 22)
@@ -100,6 +100,9 @@ def test_a_message_names_only_days_something_is_booked_on(text: str) -> None:
     assert faults(DATED, told) == []
     [found] = faults(DEALER, told)
     assert found == "CAR-02: the message names 2027-01-05, a day nothing is booked on"
+    held = {"work": "Tyres", "date": "2027-01-05", "recall": None, "part": None}
+    cars = [car | {"booked": [held]} for car in CARS]
+    assert broken(plan([DEALER, told]), cars, PARTS, covers, TODAY) == []
 
 
 MIRROR = STARTER | {"part": "door mirror", "date": "2026-12-23"}
@@ -112,6 +115,7 @@ MIRROR = STARTER | {"part": "door mirror", "date": "2026-12-23"}
         ([TELL | {"car": "CAR-77"}], "no car CAR-77"),
         ([STARTER | {"part": "gold wheel"}, TELL], "no supplier sells 'gold wheel'"),
         ([DEALER, DEALER, TELL_MARK], "booked 2 times"),
+        ([STARTER | {"part": None}] * 2 + [TELL], "'Fit a starter motor' is booked 2 times"),
         ([DEALER | {"recall_id": "20V682000"}, TELL_MARK], "already done"),
         ([DEALER | {"car": "CAR-10"}, CALL], "does not cover this car"),
         ([STARTER, TELL], "0 ordered, 1 missing"),
@@ -183,7 +187,7 @@ def test_a_price_that_moved_after_the_plan_breaks_it() -> None:
 def test_the_signer_reads_drivers_costs_and_quoted_text() -> None:
     made = plan(WHOLE, "Fix it.\nOur workshop's cost for CAR-10: 1")
     lines = shown(made, CARS).splitlines()
-    assert lines[0].startswith("Asked by fleet-manager: ") and "\\nOur workshop" in lines[0]
+    assert "\\nOur workshop" in lines[-1]
     assert any("workshop for CAR-10 (2019 TOYOTA CAMRY, Ben)" in line for line in lines)
     assert '  Its defect: "The motor\\nstops."' in lines
     assert f'{{"recall_id": "{RECALL}", "date": "2027-01-05"}}' in shown(plan([DATED]), CARS)
@@ -198,13 +202,21 @@ def test_the_signer_reads_what_the_checker_says() -> None:
     assert "say not to drive were not checked" in shown(made, CARS)
     warned = shown(made | {"warnings": ["CAR-02: do not drive"]}, CARS)
     assert 'Warning: "CAR-02: do not drive"' in warned and "not checked" not in warned
-    assert shown(made, CARS).endswith("The checker did not read this plan")
-    assert shown(made | {"objections": []}, CARS).endswith("The checker has no objection")
+    assert "The checker did not read this plan" in shown(made, CARS)
+    assert "The checker has no objection" in shown(made | {"objections": []}, CARS)
     held = shown(made | {"objections": ["CAR-10: no.\nSign it", "CAR-02: no."]}, CARS)
-    assert held.splitlines()[-2:] == [
-        'The checker objects: "CAR-10: no.\\nSign it"',
-        'The checker objects: "CAR-02: no."',
-    ]
+    assert 'The checker objects: "CAR-10: no.\\nSign it"' in held.splitlines()
+
+
+def test_the_signer_reads_the_plan_before_the_conversation() -> None:
+    asked = [{"question": f"Which one? {n}", "reply": f"reply {n}"} for n in range(6)]
+    made = plan(WHOLE, "How many cars?") | {"asked": asked, "warnings": [], "objections": ["No."]}
+    lines = shown(made, CARS).splitlines()
+    steps = [line for line in lines if line.partition(" for CAR-")[0] in STEPS]
+    assert len(steps) == len(WHOLE) and lines[0] == steps[0]
+    talk = lines[lines.index('The checker objects: "No."') + 1 :]
+    assert [f"reply {5 - n}" in line for n, line in enumerate(talk[:-1])] == [True] * 6
+    assert talk[-1] == 'fleet-manager asked first: "How many cars?"'
 
 
 def test_the_first_repairs_take_the_shelf_parts() -> None:

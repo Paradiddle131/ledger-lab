@@ -8,11 +8,11 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.ask import AsPersona, Audit, ask
-from agent.audit import ChainBroken, FileLog
+from agent.audit import ChainBroken, FileLog, LinkBroken
 from operations import evidence
 from tests.models.dbt_build import git_out
 from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RELEASE, RUN_KEY, Ledger
-from workflow.approval import sign
+from workflow.approval import Decision, sign
 from workflow.engine import Workflow
 from workflow.evidence import Evidence, rebuild
 
@@ -59,6 +59,18 @@ def test_a_log_whose_chain_does_not_verify_makes_no_pack(audit: Audit, tmp_path:
     with pytest.raises(ChainBroken):
         evidence.pack(audit.log, tmp_path / "pack", APPROVERS)
     assert not (tmp_path / "pack").exists()
+
+
+def test_a_withdrawal_by_another_than_the_requester_makes_no_pack(
+    audit: Audit, tmp_path: Path
+) -> None:
+    assert isinstance(audit.log, FileLog)
+    log = Evidence(audit.log, RELEASE)
+    asked = ACCRUAL | {"requester": ACCRUAL["requester"] | {"persona": "accountant-example-uk"}}
+    stranger = Decision(asked["requester"]["persona"], False)
+    log.decided(log.proposed(ACCRUAL), asked, stranger, "draft")
+    with pytest.raises(LinkBroken):
+        evidence.pack(audit.log, tmp_path / "pack", APPROVERS)
 
 
 def test_an_approval_without_its_approvers_key_makes_no_pack(audit: Audit, tmp_path: Path) -> None:

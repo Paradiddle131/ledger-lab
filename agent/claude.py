@@ -1,7 +1,7 @@
 """A Claude model on `agent/hosted.py`'s prompts, paid from the owner's credits under the
 Console's spend limit. Its key and base URL are its own: Claude Code reads `ANTHROPIC_*`."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import anthropic
@@ -76,14 +76,18 @@ def _kind(error: anthropic.APIStatusError) -> str:
     return "unavailable" if error.status_code == 404 else "provider-error"
 
 
+def dollars(model_id: str, tokens: Sequence[int]) -> float:
+    """The price of tokens read and written."""
+    return sum(n * price for n, price in zip(tokens, PRICES[model_id], strict=True)) / 1_000_000
+
+
 def _usage(model_id: str, usage: Any) -> dict[str, Any]:
     read = sum(
         getattr(usage, f, None) or 0
         for f in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
     )
     wrote = usage.output_tokens
-    price = PRICES.get(model_id)
-    cost = None if price is None else (read * price[0] + wrote * price[1]) / 1_000_000
+    cost = dollars(model_id, (read, wrote)) if model_id in PRICES else None
     return {"prompt_tokens": read, "completion_tokens": wrote, "cost": cost}
 
 

@@ -115,7 +115,7 @@ class Kept:
         if not waiting:
             return "no plan of this conversation waits for a signature"
         *_, now = [self.workflow.withdraw(run) for run in waiting]
-        return f"the plan is now {self.STANDS[now]}"
+        return f"that plan: {self.STANDS[now]}"
 
 
 def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) -> str:
