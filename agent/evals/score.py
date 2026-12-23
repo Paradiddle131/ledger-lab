@@ -24,7 +24,7 @@ import duckdb
 import yaml
 from jsonschema import Draft202012Validator
 
-from agent.ask import Answer, Audit, ask, load_context, run_metric_query
+from agent.ask import NO_ROWS, Answer, Audit, ask, load_context, run_metric_query
 from agent.audit import FileLog
 from agent.evals import trajectory
 from agent.hosted import ModelUnavailable
@@ -228,6 +228,15 @@ def rerun(connection: duckdb.DuckDBPyConnection, query: str, sql: str) -> Result
     return Result(ran.columns, ran.rows)
 
 
+def figureless(answer: Answer, query: Verdict) -> bool:
+    """Whether no figure was shown; no-rows is an answer where the cited query is right."""
+    return not answer.figure and not (answer.text == NO_ROWS and query.right)
+
+
+def ran_unanswered(answer: Answer) -> bool:
+    return bool(answer.citations) and answer.text in {WITHHELD, NO_ROWS}
+
+
 def score(
     cases: Sequence[Case],
     *,
@@ -275,8 +284,9 @@ def score(
             chosen=[known[q].metric if q in known else None for q, _ in citations],
         )
         verdict = query
-        if answer.text == WITHHELD:
-            verdict = classify(case.expected, [], may_decline=case.may_decline, ran=bool(citations))
+        if figureless(answer, query):
+            ran = ran_unanswered(answer)
+            verdict = classify(case.expected, [], may_decline=case.may_decline, ran=ran)
         scored.append(Scored(case, verdict, "", query, answer.withheld, answer.retried))
     return scored
 

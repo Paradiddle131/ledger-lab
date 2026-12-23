@@ -287,6 +287,17 @@ class Boasting:
         return (ToolCall(self._query),)
 
 
+class TwoCalls(Boasting):
+    """Calls its query, then the duplicate-payment rate's."""
+
+    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
+        return (ToolCall(self._query), ToolCall("duplicate-payment-rate"))
+
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        made = len(turn.results)
+        return self.plan(turn)[made] if made < 2 else Reply(self._text)
+
+
 def test_a_reply_writing_its_figure_is_withheld_and_scored_as_citing_nothing(
     as_persona: AsPersona, audit: Audit
 ) -> None:
@@ -304,6 +315,40 @@ def test_a_reply_writing_its_figure_is_withheld_and_scored_as_citing_nothing(
     assert (judged(scored).right, judged(scored).sure) == (False, False)
     (honest,) = score([case], as_persona=as_persona, audit=audit, model=model, queries=queries)
     assert (judged(honest).right, judged(honest).sure) == (False, False)
+
+
+def test_a_decline_after_its_query_ran_is_scored_as_citing_nothing(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    case = case_named("duplicate-dollars-as-the-payables-clerk")
+    assert case.query is not None
+    model = Boasting(case.query, f"{{closest:{case.query}}}")
+    (missed,) = score([case], as_persona=as_persona, audit=audit, model=model)
+    assert (judged(missed).right, judged(missed).sure) == (False, False)
+    outside = replace(case, expected=None)
+    (declined,) = score([outside], as_persona=as_persona, audit=audit, model=model)
+    assert (judged(declined).right, judged(declined).sure) == (True, False)
+
+
+def test_a_run_beside_a_refused_query_is_scored_as_no_figure(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    case = replace(case_named("duplicate-dollars-as-the-payables-clerk"), expected=None)
+    model = TwoCalls("posted-amount-by-account-in-june", "{closest:duplicate-payment-rate}")
+    (scored,) = score([case], as_persona=as_persona, audit=audit, model=model)
+    assert (judged(scored).right, judged(scored).sure) == (True, False)
+
+
+@pytest.mark.parametrize("text", ["No row came back.", "{closest:duplicate-payment-rate}"])
+def test_no_rows_from_another_query_are_scored_as_no_figure(
+    as_persona: AsPersona, audit: Audit, text: str
+) -> None:
+    case = replace(
+        case_named("duplicate-dollars-as-the-payables-clerk"), persona="accountant-uk-transport"
+    )
+    model = Boasting("paid-over-award-by-break-class", text)
+    (scored,) = score([case], as_persona=as_persona, audit=audit, model=model)
+    assert (judged(scored).right, judged(scored).sure) == (False, False)
 
 
 def changed_context(path: Path) -> Path:

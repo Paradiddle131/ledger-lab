@@ -119,6 +119,12 @@ class CitesNothing:
         return ToolCall("constant-currency-spend-by-entity")
 
 
+class DeclinesAfterARun(CitesNothing):
+    def step(self, turn: Turn) -> ToolCall | Reply:
+        found = super().step(turn)
+        return Reply("{closest:duplicate-payment-rate}") if isinstance(found, Reply) else found
+
+
 class Refuses:
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         return ()
@@ -144,6 +150,7 @@ class CitesSpend:
     [
         (Refuses, "rightly refused"),
         (CitesNothing, "rightly refused"),
+        (DeclinesAfterARun, "rightly refused"),
         (CitesSpend, "wrongly answered"),
     ],
 )

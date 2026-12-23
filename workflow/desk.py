@@ -31,6 +31,7 @@ from google.adk.events import Event
 from google.adk.models.anthropic_llm import AnthropicLlm
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
+from google.adk.models.llm_response import LlmResponse
 from google.adk.runners import Runner
 from google.adk.sessions import DatabaseSessionService, Session
 from google.adk.tools import BaseTool, FunctionTool, ToolContext
@@ -55,7 +56,7 @@ from agent.policy.tools import Entity, ToolPolicy
 from agent.sessions import RETENTION, ForeignSession
 from workflow import checker, engine
 from workflow.approval import Refused
-from workflow.proposals.repair import LABOUR_RATE
+from workflow.proposals.repair import LABOUR_RATE, LINK
 from workflow.repair_plan import DealerRecall, Plan, Recall, proposal
 
 NAME = "repair_desk"
@@ -68,6 +69,7 @@ authorize = ToolPolicy.from_files(
 # libpq's environment variables name the database, as they do for the agent's sessions.
 DATABASE = "postgresql+psycopg://"
 ROWS, CHARACTERS = 60, 16_000
+LINKED = "The desk's reply held a link, so it is not shown. Please ask again."
 STOPPED = "The desk stopped at its cap of model calls for one message; no plan was made."
 
 RULES = f"""\
@@ -84,14 +86,16 @@ House rules:
    person asks for comes first.
 5. Order what the job needs minus what is in stock, for the car that waits for the part.
    Labour costs {LABOUR_RATE} an hour.
-6. Send one message to the driver of every car you book. Name no other driver in it, and put no
-   link or phone number in it.
+6. Send one message to the driver of every car you book, move or cancel. Name no other driver in
+   it, and put no link or phone number in it.
 7. If it is unclear which car or what is wanted, ask with ask_person before you plan.
 8. Do nothing nobody asked for. A question alone needs an answer and no actions.
-9. A car's `booked` holds what a person signed and is still to be done. Do not book it again, and
-   say that only a person can move or cancel it in the ERP.
+9. A car's `booked` holds what a person signed and is still to be done. Do not book it again.
+   Asked to move or cancel one, use move_booking or cancel_booking with its number; only a person
+   can change one that has `started`. A part with a `part_ordered` day arrives its lead days + 1
+   after it: move no booking to before that.
 10. If a car you book has an open recall marked do_not_drive that you do not book, say so in the
-   answer and to its driver."""
+   note and to its driver."""
 
 STANDING = """\
 From the desk's records, not from the person: the plans you handed in before in this conversation
@@ -270,7 +274,7 @@ class _Turn:
 
     def accept(self, plan: Plan) -> str | None:
         """Keep the plan with its recalls' own words, or say why it cannot be handed in."""
-        texts = [plan.answer, *(a.text for a in plan.actions if a.action == "message")]
+        texts = [plan.answer, plan.note, *(a.text for a in plan.actions if a.action == "message")]
         if found := [f.reason for text in texts for f in addresses(text)]:
             return found[0]
         booked = {a.recall_id for a in plan.actions if isinstance(a, DealerRecall)}
@@ -298,6 +302,18 @@ class _Turn:
 
 def ask_person(question: str) -> None:
     """Ask the person who sent the request one question and wait for their reply."""
+
+
+def unlinked(callback_context: CallbackContext, llm_response: LlmResponse) -> LlmResponse | None:
+    """Replaces a question or a plain reply that holds a link; `accept` reads the plans."""
+    parts = (llm_response.content.parts if llm_response.content else None) or []
+    calls = [p.function_call for p in parts if p.function_call]
+    asked = [str(c.args) for c in calls if c.name == ask_person.__name__]
+    shown = asked if calls else [p.text or "" for p in parts if not p.thought]
+    if not LINK.search("".join(shown)):
+        return None
+    said = types.Content(role="model", parts=[types.Part(text=LINKED)])
+    return LlmResponse(content=said, usage_metadata=llm_response.usage_metadata)
 
 
 class Desk:
@@ -441,7 +457,7 @@ class Desk:
         if turn.plan.actions:
             signed["warnings"], signed["objections"] = await self._checked(turn, signed)
         self._written(turn, words, ("answered", None), canonical(signed).decode())
-        return Handed(turn.session, turn.number, "answered", turn.plan.answer, signed)
+        return Handed(turn.session, turn.number, "answered", turn.plan.reply(), signed)
 
     async def _checked(
         self, turn: _Turn, plan: Mapping[str, Any]
@@ -535,6 +551,7 @@ class Desk:
                 FinishTaskTool(LlmAgent(name=NAME, output_schema=Plan)),
             ],
             before_model_callback=retell,
+            after_model_callback=unlinked,
             before_tool_callback=check,
             generate_content_config=checker.CONFIG,
         )
@@ -590,6 +607,7 @@ def said(session: Session) -> tuple[list[str], list[str]]:
     """What the person wrote, message by message, and what the desk said back to each."""
     people: list[str] = []
     desk: list[list[str]] = []
+    calls: dict[str | None, Any] = {}
     for event in session.events:
         parts = (event.content.parts if event.content else None) or []
         if event.author == "user":
@@ -601,8 +619,12 @@ def said(session: Session) -> tuple[list[str], list[str]]:
             continue
         spoken = [text] if (text := checker.words_of(event)) else []
         spoken += [str(c.args["question"]) for c in questions(event) if c.args]
-        calls = event.get_function_calls()
-        spoken += [str(c.args.get("answer")) for c in calls if c.name == "finish_task" and c.args]
+        calls |= {c.id: c.args for c in event.get_function_calls() if c.name == "finish_task"}
+        spoken += [
+            Plan.model_validate(calls[r.id]).reply()
+            for r in event.get_function_responses()
+            if r.id in calls and "error" not in (r.response or {})
+        ]
         desk[-1] += spoken
     return people, ["\n".join(texts) for texts in desk]
 

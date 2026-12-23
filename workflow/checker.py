@@ -110,7 +110,7 @@ def evidence(plan: Mapping[str, Any], cars: Rows, parts: Rows, recalls: Sequence
     lines.append(f"The request: {plan['request']}")
     for asked in plan["asked"]:
         lines += [f"Asked back: {asked['question']}", f"The reply: {asked['reply']}"]
-    drafted = {key: plan[key] for key in ("answer", "actions")}
+    drafted = {key: plan[key] for key in ("note", "actions")}
     return "\n".join([*lines, "The plan to check:", json.dumps(drafted, indent=1)])
 
 

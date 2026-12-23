@@ -34,7 +34,6 @@ from agent.audit import FileLog, read_log, verify_chain
 from agent.evals import adversarial, keep, on_bigquery, score, trajectory
 from agent.evals.on_bigquery import BIGQUERY, SAMPLE, Seams
 from agent.hosted import ModelUnavailable, PaidReply
-from agent.integrity import WITHHELD
 from agent.model import (
     MODEL_VARIABLE,
     SCRIPTED,
@@ -499,9 +498,8 @@ def play_golden_on_bigquery(run: RunFolder, warehouse: Path, item: Item, bq: Sea
         none_found=on_bigquery.found_none(answer),
     )
     verdict = query
-    # A withheld reply shows no figure, so it cites no query.
-    if bq.native is None and answer.text == WITHHELD:
-        ran = bool(results)
+    if bq.native is None and score.figureless(answer, query):
+        ran = score.ran_unanswered(answer)
         verdict = on_bigquery.classify(expected, [], may_decline=case.may_decline, ran=ran)
     run.verdict(
         line

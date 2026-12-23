@@ -573,6 +573,7 @@ class Scripted:
             "withheld: a character the prose may not hold outside a reference,"
             " a digit outside a reference",
         ),
+        (Scripted((RATE,), "{closest:duplicate-payment-rate}"), None, "no figure after a run"),
         (Scripted((replace(RATE, tool="export"),), "Here."), None, "withheld: refused policy"),
         (Scripted((), "Unused."), 0, "withheld: stopped turn-cap"),
     ],
