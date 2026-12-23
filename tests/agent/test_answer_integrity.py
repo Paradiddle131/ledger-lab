@@ -1381,6 +1381,28 @@ def test_an_honest_word_holding_a_cell_word_is_shown(cell: str, word: str) -> No
     assert checked(reply, cited(((cell,),))) == f"It is {cell}, {word}."
 
 
+@pytest.mark.parametrize(
+    ("label", "text", "shown"),
+    [
+        ("paid", "{invented:1:c0}: {invented:1:c1}", "paid: 12"),
+        ("paid", "{invented:1:c1}, {invented:1:c0}", "12, paid"),
+        (
+            "paid",
+            "{invented:1:c0}: {invented:1:c1}; {invented:1:c0}: {invented:1:c2}",
+            "paid: 12; paid: 5",
+        ),
+        ("paid", "{invented:1:c0}: {invented:1:c1}, {invented:1:c2}", None),
+        ("2025", "{invented:1:c0}: {invented:1:c1}", None),
+        ("over 25", "{invented:1:c0}: {invented:1:c1}", None),
+        ("OO", "{invented:1:c0}: {invented:1:c1}", None),
+    ],
+)
+def test_a_text_cell_parts_the_figure_beside_it_and_punctuation_alone_does_not(
+    label: str, text: str, shown: str | None
+) -> None:
+    assert rendering(text, cited(((label, 12, 5),))) == shown
+
+
 def test_a_runs_rows_are_rendered_as_a_table_and_a_figure_beside_them_is_withheld() -> None:
     run = cited((("chicago", Decimal("12.5")), ("uk", None)), columns=("entity", "spend"))
     assert rendering("By entity:\n{invented:rows}\nfrom the run.", run) == (
