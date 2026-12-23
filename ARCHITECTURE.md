@@ -74,7 +74,7 @@ The model is scripted for tests, a chain of free hosted models ending in Claude 
 Native mode asks BigQuery's data agent.
 Evals in `agent/evals/` are one Inspect AI task (`agent/evals/task.py`) of golden, held-out (own query hidden) and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`); runs are kept, anchored where the agent only creates (`agent/anchor.py`), and copied to `audit_log` (`agent/audit_load.py`).
 
-The repair desk (`workflow/desk.py`, on ADK) turns a request about company cars into one plan to sign, querying read-only as the asker and asking back when unclear. It can withdraw an unsigned plan. A second agent (`workflow/checker.py`) may only object. `workflow/desk_jobs.py` and `workflow/checker_cases.py` score them.
+The repair desk (`workflow/desk.py`, on ADK) turns a request about company cars into one plan to sign, querying read-only as the asker and asking back when unclear. A second agent (`workflow/checker.py`) may only object. `workflow/desk_jobs.py` and `workflow/checker_cases.py` score them.
 
 ## Rules that shape the design
 

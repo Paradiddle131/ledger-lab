@@ -128,8 +128,8 @@ class Workflow:
         return run
 
     def decide(self, run: str, decision: Decision) -> Status:
-        """One decision at a time per run: a second waits, then finds the run decided. An approval
-        of what no longer holds is refused, and the run waits on."""
+        """One at a time per run: a second waits, then finds the run decided. An approval of what
+        no longer holds is refused, and the run waits on."""
         with self.evidence.log.turn(f"run {run}"):
             if self.status(run) != "waiting":
                 raise ValueError(f"run {run} is not waiting for a decision")
@@ -141,7 +141,7 @@ class Workflow:
         return self.status(run)
 
     def withdraw(self, run: str) -> Status:
-        """Takes a waiting run back, recorded as its requester's own rejection."""
+        """Its requester's own rejection."""
         with self.evidence.log.turn(f"run {run}"):
             if self.status(run) == "waiting":
                 requester = self.asked(run)[0]["requester"]["persona"]
@@ -171,7 +171,7 @@ class Workflow:
         return state["proposal"], state["evidence"]["salt"]
 
     def proposed_in(self, session: str) -> list[str]:
-        """The runs one conversation proposed, oldest first."""
+        """Oldest first."""
         kept = self.checkpointer.list(None, filter={"session": session})
         made = sorted((k.checkpoint["ts"], k.checkpoint["channel_values"].get("run")) for k in kept)
         return list(dict.fromkeys(run for _, run in made if run))
