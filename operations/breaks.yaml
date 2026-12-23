@@ -1,0 +1,263 @@
+# Ways the landed vehicle files can break, each as SQL giving the broken file from `landed`.
+# `start` is the first receipt day it changes. Replayed by `operations/replay.py`.
+
+- name: stalled
+  file: nhtsa-complaints
+  column: ldate
+  start: 2026-12-01
+  says: Nothing received after 30 November
+  query: |
+    select * from landed where ldate <= '20261130'
+
+- name: week-missing
+  file: nhtsa-complaints
+  column: ldate
+  start: 2026-10-12
+  says: One week never arrived
+  query: |
+    select * from landed where ldate not between '20261012' and '20261018'
+
+- name: part-loaded
+  file: nhtsa-complaints
+  column: odino
+  start: 2026-12-01
+  says: 40% of December's complaints lost
+  query: |
+    select * from landed where ldate < '20261201' or hash(odino) % 10 < 6
+
+- name: make-dropped
+  file: nhtsa-complaints
+  column: maketxt
+  start: 2026-10-01
+  says: No Honda complaint since October
+  query: |
+    select * from landed where not (maketxt = 'HONDA' and ldate >= '20261001')
+
+- name: make-renamed
+  file: nhtsa-complaints
+  column: maketxt
+  start: 2026-11-01
+  says: Ford renamed from November
+  query: |
+    select * replace (case when maketxt = 'FORD' and ldate >= '20261101' then
+    'FORD MOTOR COMPANY' else maketxt end as maketxt) from landed
+
+- name: part-renamed
+  file: nhtsa-complaints
+  column: compdesc
+  start: 2026-11-01
+  says: A part group renamed from November
+  query: |
+    select * replace (case when ldate >= '20261101' then replace(compdesc, 'ELECTRICAL SYSTEM',
+    'ELECTRICAL') else compdesc end as compdesc) from landed
+
+- name: crash-defaulted
+  file: nhtsa-complaints
+  column: crash
+  start: 2026-10-01
+  says: The crash flag always N since October
+  query: |
+    select * replace (case when ldate >= '20261001' then 'N' else crash end as crash) from
+    landed
+
+- name: served-twice
+  file: nhtsa-complaints
+  column: odino
+  start: 2026-11-02
+  says: One week sent again under new numbers
+  query: |
+    select * from landed
+    union all
+    select * replace (cast(cast(odino as bigint) + 50000000 as varchar) as odino) from landed
+    where ldate between '20261102' and '20261108'
+
+- name: dates-squashed
+  file: nhtsa-complaints
+  column: ldate
+  start: 2026-11-01
+  says: November dated on the day it was loaded
+  query: |
+    select * replace (case when ldate between '20261101' and '20261130' then '20261130' else
+    ldate end as ldate) from landed
+
+- name: kind-defaulted
+  file: nhtsa-complaints
+  column: prod_type
+  start: 2026-10-01
+  says: Tyres, seats and gear marked as vehicles since October
+  query: |
+    select * replace (case when ldate >= '20261001' then 'V' else prod_type end as prod_type)
+    from landed
+
+- name: text-blanked
+  file: nhtsa-complaints
+  column: cdescr
+  start: 2026-11-01
+  says: The driver's words replaced since November
+  query: |
+    select * replace (case when ldate >= '20261101' then 'SEE ATTACHMENT' else cdescr end as
+    cdescr) from landed
+
+- name: first-part-only
+  file: nhtsa-complaints
+  column: compdesc
+  start: 2026-10-01
+  says: Only one part kept per complaint since October
+  query: |
+    select * from landed where ldate < '20261001'
+    union all
+    select * from landed where ldate >= '20261001' qualify row_number() over (partition by odino
+    order by compdesc) = 1
+
+- name: recalls-stalled
+  file: nhtsa-recalls
+  column: rcdate
+  start: 2026-10-01
+  says: No recall after September
+  query: |
+    select * from landed where rcdate <= '20260930'
+
+- name: units-in-thousands
+  file: nhtsa-recalls
+  column: potaff
+  start: 2026-06-01
+  says: Vehicles affected given in thousands since June
+  query: |
+    select * replace (case when rcdate >= '20260601' then cast(ceil(cast(potaff as bigint) /
+    1000.0) as bigint)::varchar else potaff end as potaff) from landed
+
+- name: injured-as-deaths
+  file: nhtsa-complaints
+  column: deaths
+  start: 2026-07-06
+  says: The injured and deaths columns changed places since 6 July
+  query: |
+    select * replace (case when ldate >= '20260706' then deaths else injured end as injured,
+    case when ldate >= '20260706' then injured else deaths end as deaths) from landed
+
+- name: day-early
+  file: nhtsa-complaints
+  column: ldate
+  start: 2026-07-20
+  says: Midnight read in the wrong time zone, so every complaint is dated one day early since 20 July
+  query: |
+    select * replace (case when ldate >= '20260720' then strftime(strptime(ldate, '%Y%m%d') -
+    interval 1 day, '%Y%m%d') else ldate end as ldate) from landed
+
+- name: ghost-part
+  file: nhtsa-complaints
+  column: compdesc
+  start: 2026-08-10
+  says: A doubled lookup entry gives every steering complaint a second part since 10 August
+  query: |
+    select * from landed
+    union all
+    select * replace ('STEERING:RACK AND PINION' as compdesc) from landed where ldate >=
+    '20260810' and compdesc = 'STEERING'
+
+- name: phone-line-lost
+  file: nhtsa-complaints
+  column: odino
+  start: 2026-08-24
+  says: Complaints taken by phone no longer included since 24 August
+  query: |
+    select * from landed where not (ldate >= '20260824' and cdescr ilike 'the contact %')
+
+- name: text-cut
+  file: nhtsa-complaints
+  column: cdescr
+  start: 2026-09-14
+  says: The driver's words cut at 255 characters since 14 September
+  query: |
+    select * replace (case when ldate >= '20260914' then left(cdescr, 255) else cdescr end as
+    cdescr) from landed
+
+- name: parts-merged
+  file: nhtsa-complaints
+  column: compdesc
+  start: 2026-09-28
+  says: Collision-avoidance complaints counted under brakes since 28 September
+  query: |
+    select * replace (case when ldate >= '20260928' and starts_with(compdesc,
+    'FORWARD COLLISION AVOIDANCE') then 'SERVICE BRAKES' else compdesc end as compdesc) from
+    landed
+
+- name: quotes-garbled
+  file: nhtsa-complaints
+  column: cdescr
+  start: 2026-10-26
+  says: Curly quotes read in the wrong character set since 26 October
+  query: |
+    select * replace (case when ldate >= '20261026' then replace(replace(replace(cdescr, '’',
+    'â€™'), '“', 'â€œ'), '”', 'â€' || chr(157)) else cdescr end as cdescr) from landed
+
+- name: last-year-resent
+  file: nhtsa-complaints
+  column: odino
+  start: 2026-11-09
+  says: Since 9 November last year's complaints served again under this year's dates
+  query: |
+    select * from landed where ldate < '20261109' union all
+    select * replace ('2026' || ldate[5:] as ldate) from landed where ldate between '20251109'
+    and '20251220'
+
+- name: test-batch
+  file: nhtsa-complaints
+  column: maketxt
+  start: 2026-11-16
+  says: Load-test records left in since 16 November
+  query: |
+    select * from landed union all
+    select * replace (cast(99000000 + row_number() over (order by odino) as varchar) as odino,
+    'TEST MAKE' as maketxt, 'TEST MODEL' as modeltxt, '2026' as yeartxt,
+    'N' as crash, 'N' as fire, '0' as injured, '0' as deaths, ldate as faildate,
+    'UNKNOWN OR OTHER' as compdesc, 'LOAD TEST RECORD - PLEASE IGNORE' as cdescr, 'V' as
+    prod_type)
+    from (select * from landed where ldate >= '20261116' and hash(odino) % 100 < 9 qualify
+    row_number() over (partition by odino order by compdesc) = 1)
+
+- name: small-letters
+  file: nhtsa-complaints
+  column: maketxt
+  start: 2026-12-07
+  says: Makes and models in small letters since 7 December
+  query: |
+    select * replace (case when ldate >= '20261207' then lower(maketxt) else maketxt end as
+    maketxt, case when ldate >= '20261207' then lower(modeltxt) else modeltxt end as modeltxt)
+    from landed
+
+- name: no-year-dropped
+  file: nhtsa-recalls
+  column: yeartxt
+  start: 2026-08-03
+  says: Recalls with no model year lost in a join since 3 August
+  query: |
+    select * from landed where not (rcdate >= '20260803' and yeartxt = '9999')
+
+- name: big-counts-zeroed
+  file: nhtsa-recalls
+  column: potaff
+  start: 2026-09-01
+  says: Counts of 100,000 vehicles or more no longer fit and are stored as 0 since September
+  query: |
+    select * replace (case when rcdate >= '20260901' and length(potaff) > 5 then '0' else potaff
+    end as potaff) from landed
+
+- name: two-digit-year
+  file: nhtsa-recalls
+  column: yeartxt
+  start: 2026-10-19
+  says: Model years given with two digits since 19 October
+  query: |
+    select * replace (case when rcdate >= '20261019' then right(yeartxt, 2) else yeartxt end as
+    yeartxt) from landed
+
+- name: remedy-swapped
+  file: nhtsa-recalls
+  column: corrective_action
+  start: 2026-11-23
+  says: The danger and the repair changed places since 23 November
+  query: |
+    select * replace (case when rcdate >= '20261123' then corrective_action else
+    conequence_defect end as conequence_defect, case when rcdate >= '20261123' then
+    conequence_defect else corrective_action end as corrective_action) from landed
