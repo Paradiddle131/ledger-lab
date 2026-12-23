@@ -77,8 +77,9 @@
   start: 2026-11-01
   says: November dated on the day it was loaded
   query: |
-    select * replace (case when ldate between '20261101' and '20261130' then '20261130' else
-    ldate end as ldate) from landed
+    select * replace (case when ldate between '20261101' and '20261130'
+    then (select max(ldate) from landed where ldate <= '20261130') else ldate end as ldate)
+    from landed
 
 - name: kind-defaulted
   file: nhtsa-complaints

@@ -59,6 +59,16 @@ def test_a_break_changes_nothing_on_a_day_before_it_starts(
         assert rows(tmp_path / "broken" / file) == rows(tmp_path / "whole" / file)
 
 
+def test_a_row_received_after_the_day_never_arrives_under_an_earlier_one(
+    landing: Path, tmp_path: Path
+) -> None:
+    day = date(2026, 11, 8)
+    replay(landing, tmp_path / "late", day + timedelta(days=1), "day-early")
+    assert rows(tmp_path / "late" / "nhtsa-complaints", "ldate = '20261108'")
+    replay(landing, tmp_path / "day", day, "day-early")
+    assert not rows(tmp_path / "day" / "nhtsa-complaints", "ldate = '20261108'")
+
+
 def test_the_command_writes_a_new_folder_and_never_over_one(
     landing: Path,
     tmp_path: Path,

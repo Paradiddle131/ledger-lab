@@ -33,6 +33,9 @@ def cut(source: Path, out: Path, day: date, broken: dict[str, Any] | None = None
 
 def replay(landing: Path, out: Path, day: date, name: str | None = None) -> None:
     broken = breaks()[name] if name else None
+    for file in RECEIVED:
+        if not (landing / file).is_file():
+            raise QualityError(f"{file} not landed in the local landing")
     out.mkdir(parents=True)
     for file in RECEIVED:
         cut(landing / file, out / file, day, broken)
@@ -46,7 +49,7 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     try:
         replay(local_landing(), args.folder, args.day, args.name)
-    except (QualityError, FileExistsError, duckdb.IOException) as error:
+    except (QualityError, FileExistsError) as error:
         print(f"replay: {error}", file=sys.stderr)
         return 1
     return 0
