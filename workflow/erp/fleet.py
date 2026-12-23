@@ -29,8 +29,10 @@ READABLE = (
     "stock.location",
 )
 RECALL, WORKSHOP = "service_recall", "service_workshop"
-# A field of our own on the ERP's parts; Odoo wants the prefix.
-HOURS = "x_labour_hours"
+# Fields of our own, on a part and on a booking; Odoo wants the prefix.
+HOURS, TAKES = "x_labour_hours", "x_takes_part"
+# The bookings whose part is still on the shelf.
+WAITING = [(TAKES, "!=", False), ("state", "in", ["new", "running"])]
 # Every action runs this first. A step's key names the record it made, so a repeat returns that
 # one. The write makes an overlapping run fail to serialize, and Odoo then repeats it.
 STEP_CODE = """\
@@ -47,10 +49,16 @@ if not booking:
     vehicle = env['fleet.vehicle'].sudo().browse(step['vehicle']).exists()
     if not vehicle:
         raise UserError('A booking is for a car of the fleet.')
+    if step['takes']:
+        part = env['product.product'].sudo().browse(step['takes'])
+        taken = [('x_takes_part', '=', part.id), ('state', 'in', ['new', 'running'])]
+        if part.qty_available <= bookings.search_count(taken):
+            raise UserError('Another repair takes the last of this part.')
     kind = 'ledger_lab.service_recall' if step['recall'] else 'ledger_lab.service_workshop'
     booking = bookings.create({
         'vehicle_id': vehicle.id, 'date': step['date'], 'description': step['work'],
         'inv_ref': step['recall'], 'notes': step['key'], 'service_type_id': env.ref(kind).id,
+        'x_takes_part': step['takes'],
     })
 if booking.state == 'cancelled':
     raise UserError('This step was undone.')
@@ -97,7 +105,7 @@ env['purchase.order'].sudo().search([('origin', '=', step['key'])] + mine).butto
 """
 # action: (its step's fields, its code)
 ACTIONS = {
-    "book_repair": (["key", "vehicle", "date", "recall", "work"], BOOK_CODE),
+    "book_repair": (["key", "vehicle", "date", "recall", "work", "takes"], BOOK_CODE),
     "order_part": (["key", "part", "quantity", "price"], ORDER_CODE),
     "tell_driver": (["key", "vehicle", "text"], TELL_CODE),
     "undo_step": (["key"], UNDO_CODE),
@@ -165,10 +173,13 @@ def seed(erp: Odoo) -> None:
     supplier = put("parts_supplier", "res.partner", {"name": fleet["supplier"]})
     warehouse = erp.execute("stock.warehouse", "search_read", [], ["lot_stock_id"], limit=1)
     shelf = warehouse[0]["lot_stock_id"][0]
-    if not erp.execute("ir.model.fields", "search", [("name", "=", HOURS)]):
-        products = model(erp, "product.template")
-        field = {"name": HOURS, "field_description": "Labour hours", "ttype": "float"}
-        erp.execute("ir.model.fields", "create", field | {"model_id": products})
+    hours = {"name": HOURS, "field_description": "Labour hours", "ttype": "float"}
+    takes = {"name": TAKES, "field_description": "Shelf part it takes", "ttype": "many2one"}
+    takes |= {"relation": "product.product"}
+    for holder, field in (("product.template", hours), (SERVICES, takes)):
+        if not erp.execute("ir.model.fields", "search", [("name", "=", field["name"])]):
+            held_by = {"model_id": model(erp, holder)}
+            erp.execute("ir.model.fields", "create", field | held_by)
     for part in fleet["parts"]:
         values = {"name": part["name"], "is_storable": True, "standard_price": part["price"]}
         values |= {HOURS: part["labour_hours"]}
@@ -217,7 +228,7 @@ def cars(reader: Odoo) -> list[dict[str, Any]]:
 
 
 def parts(reader: Odoo) -> list[dict[str, Any]]:
-    """The parts a supplier sells: price, stock on the shelf, days to arrive, hours to fit."""
+    """The parts a supplier sells: price, stock no repair takes, days to arrive, hours to fit."""
     offers = reader.execute(
         "product.supplierinfo", "search_read", [], ["product_tmpl_id", "price", "delay"]
     )
@@ -233,11 +244,13 @@ def parts(reader: Odoo) -> list[dict[str, Any]]:
     for quant in reader.execute("stock.quant", "search_read", shelf, ["product_id", "quantity"]):
         held = quant["product_id"][0]
         stock[held] = stock.get(held, 0) + int(quant["quantity"])
+    for booking in reader.execute(SERVICES, "search_read", WAITING, [TAKES]):
+        stock[booking[TAKES][0]] = stock.get(booking[TAKES][0], 0) - 1
     return [
         {
             "part": p["name"],
             "unit_cost": offer[p["product_tmpl_id"][0]]["price"],
-            "in_stock": stock.get(p["id"], 0),
+            "in_stock": max(0, stock.get(p["id"], 0)),
             "lead_days": offer[p["product_tmpl_id"][0]]["delay"],
             "labour_hours": p[HOURS],
         }
