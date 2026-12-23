@@ -1,9 +1,11 @@
 """The repair desk from a request to the ERP (`workflow/repair.py`)."""
 
+import hashlib
 import json
+import os
 import shutil
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -19,7 +21,8 @@ from cryptography.hazmat.primitives.serialization import (
 
 from agent.audit import FileLog, verify_links
 from agent.limits import load_limits
-from tests.models.dbt_build import Build
+from tests.ingest.test_quality import FIXTURES
+from tests.models.dbt_build import Build, built, dbt, query
 from tests.stack import stack_database
 from tests.workflow.test_desk import Script, verdict
 from tests.workflow.test_engine import KEY, RUN_KEY
@@ -31,6 +34,7 @@ from workflow.desk import AGENT, Desk
 from workflow.erp import odoo
 from workflow.proposals.repair import Repairs
 
+UNTESTED = ("--exclude-resource-type", "test", "unit_test")
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 
 
@@ -55,14 +59,58 @@ def test_recalls_that_cannot_be_read_or_take_too_many_queries_are_refused(
         repair.covering(as_persona)("25V900000", "NORTH-STAR", "E300", 2024)
 
 
-def test_a_build_of_other_rows_than_the_samples_is_refused(build: Build, tmp_path: Path) -> None:
-    assert repair.sampled(build.database)["build"]["vars"] == {"source_rows": "sample"}
-    results = json.loads((build.cwd / "target/run_results.json").read_text())
-    results["args"]["vars"] = {"source_rows": "landed"}
-    (tmp_path / "target").mkdir()
-    (tmp_path / "target/run_results.json").write_text(json.dumps(results))
-    with pytest.raises(SystemExit, match="not a build with source_rows: sample"):
-        repair.sampled(tmp_path / "target/ledger_lab.duckdb")
+def test_a_landed_build_is_recorded_only_with_every_file_it_read(tmp_path: Path) -> None:
+    landing = tmp_path / "landing"
+    landing.mkdir()
+    recalls = FIXTURES["nhtsa-recalls"](landing)
+    FIXTURES["nhtsa-complaints"](landing)
+    build = built(tmp_path, "landed", landing, "--select", "+recalled_vehicles", *UNTESTED)
+    record = repair.built(build.database)
+    assert record["build"]["vars"] == {"source_rows": "landed"}
+    assert [s["name"] for s in record["sources"]] == ["nhtsa-complaints", "nhtsa-recalls"]
+    landed_at = datetime.fromtimestamp(recalls.stat().st_mtime, UTC)
+    assert record["sources"][1] == {
+        "name": "nhtsa-recalls",
+        "sha256": hashlib.sha256(recalls.read_bytes()).hexdigest(),
+        "landed_at": landed_at.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+    }
+    assert dbt(build.env, tmp_path, "compile").returncode == 0
+    assert repair.built(build.database) == record
+
+    def refusal() -> str:
+        with pytest.raises(SystemExit) as refused:
+            repair.built(build.database)
+        return str(refused.value)
+
+    older = tmp_path / "older"
+    shutil.copy(recalls, older)
+    os.utime(older, (0, 0))
+    older.replace(recalls)
+    assert "nhtsa-recalls landed after the build" in refusal()
+    over = build.env | {"DBT_TARGET_PATH": str(tmp_path / "target")}
+    for command, why in (
+        (
+            ["run", "--select", "recalled_vehicles"],
+            "the last build left out int_nhtsa__vehicle_names",
+        ),
+        (["parse"], "another dbt command ran"),
+        (["compile"], "dbt ran compile"),
+    ):
+        assert dbt(over, tmp_path, *command).returncode == 0
+        assert why in refusal()
+
+
+def landed(build: Build, folder: Path) -> Build:
+    """A build of files landed as the real ones are, with the rows of the samples."""
+    landing = folder / "landing"
+    landing.mkdir()
+    for fixture in FIXTURES.values():
+        fixture(landing)
+    query(
+        build,
+        f"copy erp_journal_lines_sample to '{landing / 'erp-journal-lines'}' (format parquet)",
+    )
+    return built(folder, "landed", landing, *UNTESTED)
 
 
 @pytest.mark.stack
@@ -75,9 +123,8 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
 ) -> None:
     folder, target = tmp_path / "desk", tmp_path / "models/target"
     folder.mkdir()
-    target.mkdir(parents=True)
-    shutil.copy(build.database, target / "ledger_lab.duckdb")
-    shutil.copy(build.cwd / "target/run_results.json", target)
+    shutil.copytree(landed(build, tmp_path).cwd / "target", target)
+    shutil.copy(tmp_path / "ledger_lab.duckdb", target)
     public = KEY.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
     (folder / "approvers.json").write_text(json.dumps({repair.SIGNER: public}))
     pem = KEY.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
@@ -103,6 +150,15 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
     monkeypatch.setattr(repair, "Repairs", partial(Repairs, today=day))
     monkeypatch.setenv("LEDGER_LAB_HASH_KEY", RUN_KEY.decode())
 
+    logins: list[str] = []
+    logged_in = odoo.Odoo.__init__
+
+    def login(self: odoo.Odoo, name: str, *rest: str) -> None:
+        logins.append(name)
+        logged_in(self, name, *rest)
+
+    monkeypatch.setattr(odoo.Odoo, "__init__", login)
+
     def command(*words: str) -> str:
         repair.main([str(folder), str(target / "ledger_lab.duckdb"), *words])
         return capsys.readouterr().out
@@ -118,6 +174,7 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         assert "cost for CAR-10: 490" in waits and made(erp, run) == NOTHING
         assert 'The checker objects: "CAR-01: It may be the battery."' in waits
         assert command("show", run) in waits
+        assert set(logins) == {repair.ASKER}
         assert command("sign", run, str(folder / "key.pem")) == "posted\n"
     after = made(erp, run)
     assert (after["fleet"], after["purchase"], len(after["mail"])) == (["new"], ["purchase"], 1)
@@ -125,3 +182,6 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
     verify_links(records)
     assert [r["kind"] for r in records] == ["answer"] * 3 + ["proposal", "approval", "posting"]
     assert {r["agent"] for r in records if "agent" in r} == {AGENT}
+    [data] = {json.dumps(r["data"]) for r in records if "data" in r}
+    assert json.loads(data) == repair.built(target / "ledger_lab.duckdb")
+    assert "nhtsa-recalls" in data and '"landed"' in data

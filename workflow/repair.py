@@ -6,7 +6,6 @@
 the database of the sessions and runs, `LEDGER_LAB_ERP_*` the ERP."""
 
 import argparse
-import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -66,15 +65,15 @@ def covering(as_persona: AsPersona) -> Covers:
     return covers
 
 
-def sampled(warehouse: Path) -> dict[str, Any]:
-    """What the audit log says of a build of the samples, the only kind read."""
+def built(warehouse: Path) -> dict[str, Any]:
+    """What the audit log says of the build that made `warehouse`."""
     for folder in (warehouse.parent, warehouse.parent.parent):
-        results = folder / "target" / "run_results.json"
-        if results.is_file():
-            given = json.loads(results.read_text())["args"].get("vars", {})
-            if given.get("source_rows") == "sample":
-                return build_data(folder)
-    raise SystemExit(f"{warehouse} is not a build with source_rows: sample, the only one read here")
+        if (folder / "target" / "run_results.json").is_file():
+            try:
+                return build_data(folder, warehouse)
+            except (ValueError, FileNotFoundError) as why:
+                raise SystemExit(str(why)) from None
+    raise SystemExit(f"no dbt results by {warehouse}: build it first")
 
 
 def show(workflow: Workflow, run: str) -> str:
@@ -118,15 +117,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     does.choices["sign"].add_argument("key", type=Path)
     given = parser.parse_args(argv)
     log = FileLog(given.folder / "audit.log", given.folder / "kept")
-    key, approver = hash_key(), identities.as_persona(SIGNER)
+    key, signs = hash_key(), given.do in ("sign", "resume")
+    approver = identities.as_persona(SIGNER if signs else ASKER)
     with personas_over(given.warehouse) as as_persona:
-        erp = odoo.admin(odoo.FLEET) if given.do in ("sign", "resume") else approver
+        erp = odoo.admin(odoo.FLEET) if signs else approver
         ledger = Repairs(erp, approver, covering(as_persona))
         approvers = approvers_from(given.folder / "approvers.json")
         evidence = Evidence(log, release(), AGENT)
         with Workflow.connect(ledger, approvers, evidence, key) as workflow:
             if given.do == "ask":
-                audit = Audit(log, release(), sampled(given.warehouse))
+                audit = Audit(log, release(), built(given.warehouse))
                 desk = Desk(as_persona=as_persona, audit=audit, lists=LISTS)
                 print(ask(desk, workflow, given.words, given.session))
             elif given.do == "show":
