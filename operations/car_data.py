@@ -1,8 +1,7 @@
-"""`python -m operations.car_data <kept> [--accept]`: today's NHTSA files, checked alone and against
-the last good ones in `kept`, which each good one replaces.
+"""`python -m operations.car_data <kept> [--accept]`: checks today's NHTSA files against the last
+good ones in `kept`, and keeps each that looks right, or both with `--accept`.
 
-Exits 0 when both look right, 3 when one looks broken; `--accept` keeps it all the same. The disk
-gets each row's number, day and a hash of the rest. No answer reads these files.
+Exits 3 when one looks broken. No answer reads these files.
 """
 
 import argparse
@@ -11,6 +10,7 @@ import io
 import re
 import shutil
 import sys
+from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -33,38 +33,17 @@ RECORD = {
 SETTLED = timedelta(days=7)
 # Honest silences last up to 2 and 6 days, and a file runs two days behind.
 SILENT = {"nhtsa-complaints": 5, "nhtsa-recalls": 10}
-# An honest day changes under 0.2% of older records and removes none.
+# An honest day changes under 0.2% of records.
 CHANGED, GONE = 0.01, 0.001
-# Numbers run in one series; an honest week nearly always lacks under 1 in 100.
+# Numbers run in one series; honest weeks lack under 1%.
 MISSING = 0.03
 TWICE = 0.02
 
-# The worst week ending after $1 and by $2. A missing number counts on the day of the one before it,
-# unless the accepted file lacked it too.
-GAPS = """
-with own as (select record::bigint as number, min(day) as day from today group by 1),
-past as (select distinct record::bigint as number from accepted),
-placed as (
-    select number, last_value(own.day ignore nulls) over (order by number) as day,
-        own.day is null and (
-            past.number is not null or number > (select coalesce(max(number), 0) from past)
-        ) as missing
-    from (select unnest(range(min(number), max(number) + 1)) as number from own)
-    left join own using (number) left join past using (number)
-),
-days as (select day, count(*) as numbers, sum(missing::int) as missing from placed group by day),
-weeks as (
-    select day, sum(missing) over last_week / sum(numbers) over last_week as share
-    from days window last_week as (order by day range interval 6 days preceding)
+NUMBERS = "select record::bigint, min(day) from {file} group by 1"
+REPEATED = (
+    "select coalesce(1 - count(distinct r) / count(*), 0) from today as r"
+    " where day > $1 and record not in (select record from accepted)"
 )
-select coalesce(max(share), 0) from weeks where day > $1 and day <= $2
-"""
-
-REPEATED = """
-select coalesce(1 - count(distinct r) / count(*), 0) from today as r
-where day > $1 and record not in (select record from accepted)
-"""
-
 COMPARED = """
 with was as (select record, sum(hash(r)) as said from kept as r group by 1),
 now as (select record, sum(hash(r)) as said from today as r group by 1)
@@ -75,14 +54,14 @@ from was left join now using (record)
 
 
 def landed(raw: bytes, file: str) -> bytes:
-    """The served rows as Parquet; `StepError` when their layout is not the publisher's."""
+    """Each row's number, day and a hash of it all: drivers' words never reach the disk."""
     fields, columns = FILES[file]
     record, day, form = RECORD[file]
     try:
         rows = safety._rows(raw, fields, columns)
         for value in {row[day] for row in rows}:
             datetime.strptime(value, "%Y%m%d")
-    except Exception:  # whatever a garbled file raises may quote a cell
+    except Exception:  # its message may quote a cell
         raise StepError("the file does not hold the publisher's layout") from None
     if not rows:
         raise StepError("the file is empty")
@@ -99,10 +78,26 @@ def landed(raw: bytes, file: str) -> bytes:
     return safety._parquet(cut, dict.fromkeys(("record", "day", "said"), 0))
 
 
+def missing(own: dict[int, date], past: dict[int, date], since: date, until: date) -> float:
+    """The share missing in the worst week ending in the period, each on the day before its gap."""
+    numbers, lacking = Counter[date](), Counter[date]()
+    newest, day = max(past, default=0), since
+    for number in range(min(own), max(own) + 1):
+        day = own.get(number, day)
+        numbers[day] += 1
+        lacking[day] += number not in own and (number in past or number > newest)
+    worst = 0.0
+    for day in numbers:
+        if since < day <= until:
+            week = [day - timedelta(days=back) for back in range(7)]
+            worst = max(worst, sum(lacking[d] for d in week) / sum(numbers[d] for d in week))
+    return worst
+
+
 def findings(
     file: str, today: Path, on: date, kept: Path | None = None, accepted: Path | None = None
 ) -> list[str]:
-    """What looks broken in day `on`'s file, less what the last one a person accepted shows too."""
+    """What looks broken, less what the last file a person accepted shows too."""
     found = []
     with duckdb.connect() as con:
         for name, path in (("today", today), ("kept", kept), ("accepted", accepted)):
@@ -120,7 +115,11 @@ def findings(
         if quiet > SILENT[file] and one("select max(day) from accepted") != (last,):
             found.append(f"nothing received in the last {quiet} days")
         if file == "nhtsa-complaints":
-            [gap] = one(GAPS, since, last - SETTLED)
+            own, past = (
+                dict(con.execute(NUMBERS.format(file=name)).fetchall())
+                for name in ("today", "accepted")
+            )
+            gap = missing(own, past, since, last - SETTLED)
             if gap > MISSING:
                 found.append(f"{gap:.1%} of a settled week's numbers are missing")
             [repeated] = one(REPEATED, since)

@@ -12,12 +12,12 @@ The owner decides these; when evidence conflicts with one, post a conflict packe
 - **Public from the first commit:** no data, secret, key, project id, account name, email or owner login in any file; configuration comes from the environment; a fresh clone holds no secret, no identifier and no data.
 - **Real data by script:** sources are fetched by a script that verifies a recorded checksum (the daily car data check excepted: no answer reads it); downloads stay outside git (`.gitignore`).
 - **Individuals hashed:** a vendor or payee who is a person is replaced by a keyed hash (key from the environment) before anything is written, landing included.
-- **Licences first:** a source's licence is confirmed, its link on the source's issue, before any sample of it is committed.
+- **Licences first:** a source's licence is confirmed, with its link on the source's issue, before any sample of it is committed.
 - **The repo says what it does:** README and docs describe the system and how to run it, never why the owner built it.
 
 ## Decisions while the owner is away
 - A choice that costs money or changes a guardrail waits: post a decision packet on its issue, label it `needs-owner`, take the next item.
-- Any other choice is yours, reversible or not: put the options and your recommendation on its issue, take it, state the outcome in the PR body.
+- Any other choice is yours, reversible or not: put the options and your recommendation on its issue, take it, state the outcome in the PR.
 
 ## Docs
 - `ARCHITECTURE.md` is the map: changed only with a component, data flow or design rule.
