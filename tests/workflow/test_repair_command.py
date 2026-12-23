@@ -1,5 +1,6 @@
 """The repair desk from a request to the ERP (`workflow/repair.py`)."""
 
+import hashlib
 import json
 import shutil
 from collections.abc import Callable
@@ -19,7 +20,8 @@ from cryptography.hazmat.primitives.serialization import (
 
 from agent.audit import FileLog, verify_links
 from agent.limits import load_limits
-from tests.models.dbt_build import Build
+from tests.ingest.test_quality import FIXTURES
+from tests.models.dbt_build import Build, built
 from tests.stack import stack_database
 from tests.workflow.test_desk import Script
 from tests.workflow.test_engine import KEY, RUN_KEY
@@ -55,14 +57,20 @@ def test_recalls_that_cannot_be_read_or_take_too_many_queries_are_refused(
         repair.covering(as_persona)("25V900000", "NORTH-STAR", "E300", 2024)
 
 
-def test_a_build_of_other_rows_than_the_samples_is_refused(build: Build, tmp_path: Path) -> None:
-    assert repair.sampled(build.database)["build"]["vars"] == {"source_rows": "sample"}
-    results = json.loads((build.cwd / "target/run_results.json").read_text())
-    results["args"]["vars"] = {"source_rows": "landed"}
-    (tmp_path / "target").mkdir()
-    (tmp_path / "target/run_results.json").write_text(json.dumps(results))
-    with pytest.raises(SystemExit, match="not a build with source_rows: sample"):
-        repair.sampled(tmp_path / "target/ledger_lab.duckdb")
+def test_the_record_of_a_landed_build_names_the_files_it_read(tmp_path: Path) -> None:
+    landing = tmp_path / "landing"
+    landing.mkdir()
+    recalls = FIXTURES["nhtsa-recalls"](landing)
+    FIXTURES["nhtsa-complaints"](landing)
+    build = built(tmp_path, "landed", landing, "--select", "+stg_nhtsa__recalls")
+    record = repair.built(build.database)
+    assert record["build"]["vars"] == {"source_rows": "landed"}
+    [source] = record["sources"]
+    digest = hashlib.sha256(recalls.read_bytes()).hexdigest()
+    assert (source["name"], source["sha256"]) == ("nhtsa-recalls", digest)
+    recalls.touch()
+    with pytest.raises(ValueError, match="nhtsa-recalls landed after the build"):
+        repair.built(build.database)
 
 
 @pytest.mark.stack
@@ -101,6 +109,15 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
     monkeypatch.setattr(repair, "Repairs", partial(Repairs, today=day))
     monkeypatch.setenv("LEDGER_LAB_HASH_KEY", RUN_KEY.decode())
 
+    logins: list[str] = []
+    logged_in = odoo.Odoo.__init__
+
+    def login(self: odoo.Odoo, name: str, *rest: str) -> None:
+        logins.append(name)
+        logged_in(self, name, *rest)
+
+    monkeypatch.setattr(odoo.Odoo, "__init__", login)
+
     def command(*words: str) -> str:
         repair.main([str(folder), str(target / "ledger_lab.duckdb"), *words])
         return capsys.readouterr().out
@@ -115,6 +132,7 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         run = waits.partition("run ")[2].split()[0]
         assert "cost for CAR-10: 490" in waits and made(erp, run) == NOTHING
         assert command("show", run) in waits
+        assert set(logins) == {repair.ASKER}
         assert command("sign", run, str(folder / "key.pem")) == "posted\n"
     after = made(erp, run)
     assert (after["fleet"], after["purchase"], len(after["mail"])) == (["new"], ["purchase"], 1)

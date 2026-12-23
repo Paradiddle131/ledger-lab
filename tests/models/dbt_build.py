@@ -6,6 +6,7 @@ The lab project variable is removed, so the build never reaches BigQuery.
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -88,6 +89,7 @@ def query(build: Build, sql: str, *params: object) -> list[tuple[Any, ...]]:
         return db.execute(sql, list(params)).fetchall()
 
 
+LANDED_FILE = re.compile(r"read_parquet\('([^']+)'\)")
 SAMPLED_SOURCES = {
     "chicago-contracts": "models/seeds/staging/chicago/chicago_contracts_sample.csv",
     "chicago-payments": "models/seeds/staging/chicago/chicago_payments_sample.csv",
@@ -106,27 +108,44 @@ def record_time(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def landed_files(target: Path, started: datetime) -> dict[str, tuple[Path, datetime]]:
+    """The files its models read."""
+    nodes = json.loads((target / "manifest.json").read_text())["nodes"].values()
+    read = {p for n in nodes for p in LANDED_FILE.findall(n.get("compiled_code") or "")}
+    found = {}
+    for path in (PROJECT.parent / p for p in sorted(read)):
+        landed = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+        if landed > started:
+            raise ValueError(f"{path.name} landed after the build that would name it: build again")
+        found[path.name] = (path, landed)
+    return found
+
+
 def build_data(cwd: Path) -> dict[str, Any]:
-    """Audit data for a sample build in `cwd`. The commit named is HEAD, whatever the working tree
-    holds.
-    """
-    metadata = json.loads((cwd / "target" / "run_results.json").read_text())["metadata"]
+    """Audit data for a build in `cwd`, which names HEAD whatever the working tree holds."""
+    run = json.loads((cwd / "target" / "run_results.json").read_text())
+    metadata, rows = run["metadata"], run["args"].get("vars", {}).get("source_rows", "landed")
     head = git_out("rev-parse", "HEAD")
-    committed = record_time(datetime.fromtimestamp(int(git_out("log", "-1", "--format=%ct")), UTC))
+    if rows == "sample":
+        committed = datetime.fromtimestamp(int(git_out("log", "-1", "--format=%ct")), UTC)
+        files = {n: (PROJECT.parent / path, committed) for n, path in SAMPLED_SOURCES.items()}
+    else:
+        started = datetime.fromisoformat(metadata["invocation_started_at"])
+        files = landed_files(cwd / "target", started)
     return {
         "build": {
             "id": metadata["invocation_id"],
             "at": record_time(datetime.fromisoformat(metadata["generated_at"])),
             "commit": head,
             "target": "local",
-            "vars": {"source_rows": "sample"},
+            "vars": {"source_rows": rows},
         },
         "sources": [
             {
                 "name": name,
-                "sha256": hashlib.sha256((PROJECT.parent / path).read_bytes()).hexdigest(),
-                "landed_at": committed,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "landed_at": record_time(landed),
             }
-            for name, path in SAMPLED_SOURCES.items()
+            for name, (path, landed) in files.items()
         ],
     }
