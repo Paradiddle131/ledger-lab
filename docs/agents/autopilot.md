@@ -30,7 +30,7 @@ A wake where it prints `own` and the mode is `full` gives such an item back to `
 
 ## Gates
 
-`cloud`: the review skill's `ci_wait.py` (CI runs `make check`); where `platform/gcp_project.py` prints `own`, also `make landed`; where Docker runs (start `dockerd` if needed), also `make stack-test`, then `make stack-down`.
+`cloud`: the review skill's `ci_wait.py` (CI runs `make check`); where `platform/gcp_project.py` prints `own`, also `make landed`, started with CI, not after it; where Docker runs (start `dockerd` if needed), also `make stack-test`, then `make stack-down`.
 
 ## Never
 
