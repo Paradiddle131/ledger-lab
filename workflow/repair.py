@@ -2,26 +2,37 @@
 
 `python -m workflow.repair <folder> <warehouse> ask <words> [--session S]`, then `show <run>`,
 `sign <run> <private key pem>`, `reject <run>` or `resume <run>` (a stopped one).
-`<folder>` keeps the audit log and `approvers.json` (public keys in hex); libpq's variables name
-the database of the sessions and runs, `LEDGER_LAB_ERP_*` the ERP."""
+`<folder>` keeps the audit log, `approvers.json` (public keys in hex) and the `key.pem` that `keys`
+makes once. `make desk` readies them and the settings."""
 
 import argparse
 import json
+import logging
+import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import anthropic
+import httpx
+import psycopg
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import load_pem_private_key
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    NoEncryption,
+    PrivateFormat,
+    load_pem_private_key,
+)
 
 from agent import ask as own
 from agent.ask import AsPersona, Audit
 from agent.audit import FileLog
 from agent.evals.score import personas_over
 from agent.limits import load_limits
-from agent.model import Citation, VerifiedQuery
-from ingest.individuals import hash_key
+from agent.model import Citation, ModelNotConfigured, VerifiedQuery
+from ingest.individuals import NoHashKeyError, hash_key
 from operations.evidence import approvers_from
 from tests.models.dbt_build import data_beside
 from workflow.approval import Decision, Refused, sign
@@ -135,6 +146,47 @@ def private(path: Path) -> Ed25519PrivateKey:
     return key
 
 
+def keys(folder: Path) -> str:
+    """Makes the signer's key and names it as the approver, unless the folder names approvers."""
+    named, pem = folder / "approvers.json", folder / "key.pem"
+    if named.exists():
+        return f"{named} already names the approvers"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    key = Ed25519PrivateKey.generate()
+    with open(os.open(pem, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as kept:
+        kept.write(key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
+    named.write_text(json.dumps({SIGNER: key.public_key().public_bytes_raw().hex()}))
+    return f"{SIGNER} signs with {pem}"
+
+
+def ready(workflow: Workflow, run: str, do: str) -> None:
+    try:
+        now = workflow.status(run)
+    except KeyError:
+        raise SystemExit(f"no run {run} in this database") from None
+    if now != {"sign": "waiting", "reject": "waiting", "resume": "stopped"}.get(do, now):
+        raise SystemExit(f"cannot {do} run {run}: it is {now}")
+
+
+@contextmanager
+def plainly() -> Iterator[None]:
+    """Ends the command in one line on what its user can fix."""
+    try:
+        yield
+    except (httpx.ConnectError, psycopg.OperationalError) as why:
+        first = str(why).splitlines()[0]
+        raise SystemExit(f"the stack does not answer, run `make desk` again: {first}") from None
+    except NoHashKeyError as why:
+        raise SystemExit(f"{why}; {odoo.START.replace('stack-up PROFILE=erp', 'desk')}") from None
+    except (
+        anthropic.AuthenticationError,
+        ModelNotConfigured,
+        PermissionError,
+        FileNotFoundError,
+    ) as why:
+        raise SystemExit(str(why)) from None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m workflow.repair")
     parser.add_argument("folder", type=Path)
@@ -143,10 +195,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     asking = does.add_parser("ask")
     asking.add_argument("words")
     asking.add_argument("--session")
+    does.add_parser("keys")
     for name in ("show", "sign", "reject", "resume"):
         does.add_parser(name).add_argument("run")
     does.choices["sign"].add_argument("key", type=Path)
     given = parser.parse_args(argv)
+    if given.do == "keys":
+        print(keys(given.folder))
+        return 0
     log = FileLog(given.folder / "audit.log", given.folder / "kept")
     key, signs = hash_key(), given.do in ("sign", "resume")
     approver = identities.as_persona(SIGNER if signs else ASKER)
@@ -156,6 +212,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         approvers = approvers_from(given.folder / "approvers.json")
         evidence = Evidence(log, release(), AGENT)
         with Workflow.connect(ledger, approvers, evidence, key) as workflow:
+            if given.do != "ask":
+                ready(workflow, given.run, given.do)
             if given.do == "ask":
                 audit = Audit(log, release(), data_beside(given.warehouse))
                 plans = Kept(workflow, ledger)
@@ -173,4 +231,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    logging.getLogger("google_adk").setLevel(logging.CRITICAL)  # it logs what it also raises
+    with plainly():
+        sys.exit(main())

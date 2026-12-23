@@ -12,13 +12,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import duckdb
+import httpx
 import pytest
-from cryptography.hazmat.primitives.serialization import (
-    Encoding,
-    NoEncryption,
-    PrivateFormat,
-    PublicFormat,
-)
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog, verify_links
@@ -153,6 +148,29 @@ def landed(build: Build, folder: Path) -> Build:
     return built(folder, "landed", landing, *UNTESTED)
 
 
+def test_a_missing_setting_or_stack_ends_the_command_in_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def said() -> str:
+        with pytest.raises(SystemExit) as ended, repair.plainly():
+            repair.main([str(tmp_path), str(tmp_path / "lab.duckdb"), "show", "abc"])
+        return str(ended.value)
+
+    for name in ("LEDGER_LAB_HASH_KEY", "LEDGER_LAB_ERP_ADMIN_PASSWORD", "LEDGER_LAB_ERP_URL"):
+        monkeypatch.delenv(name, raising=False)
+    assert said().startswith("LEDGER_LAB_HASH_KEY is unset") and "make desk" in said()
+    monkeypatch.setenv("LEDGER_LAB_HASH_KEY", RUN_KEY.decode())
+    assert said().startswith("LEDGER_LAB_ERP_ADMIN_PASSWORD is unset")
+    monkeypatch.setenv("LEDGER_LAB_ERP_ADMIN_PASSWORD", "example")
+    monkeypatch.setenv("LEDGER_LAB_ERP_URL", "http://127.0.0.1:9")
+
+    def down(*_: Any, **__: Any) -> None:
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(odoo.httpx, "post", down)
+    assert said() == "the stack does not answer, run `make desk` again: connection refused"
+
+
 @pytest.mark.stack
 def test_a_request_is_asked_back_planned_signed_and_carried_out(
     erp: odoo.Odoo,  # noqa: F811
@@ -162,13 +180,8 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     folder, target = tmp_path / "desk", tmp_path / "models/target"
-    folder.mkdir()
     shutil.copytree(landed(build, tmp_path).cwd / "target", target)
     shutil.copy(tmp_path / "ledger_lab.duckdb", target)
-    public = KEY.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
-    (folder / "approvers.json").write_text(json.dumps({repair.SIGNER: public}))
-    pem = KEY.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
-    (folder / "key.pem").write_bytes(pem)
 
     def plan(*actions: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         return "finish_task", {"answer": "A new starter motor.", "actions": list(actions)}
@@ -204,6 +217,9 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         repair.main([str(folder), str(target / "ledger_lab.duckdb"), *words])
         return capsys.readouterr().out
 
+    made_once = command("keys"), (folder / "key.pem").read_bytes()
+    assert command("keys") != made_once[0] and (folder / "key.pem").read_bytes() == made_once[1]
+    assert (folder / "key.pem").stat().st_mode & 0o777 == 0o600
     with stack_database(monkeypatch, "workflow_checkpoints"):
         asked = command("ask", f"The Camry won't start. {tmp_path.name}")
         assert asked.startswith("Which Camry?")
@@ -217,9 +233,10 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         assert 'The checker objects: "CAR-01: It may be the battery."' in waits
         assert command("show", run) in waits
         assert set(logins) == {repair.ASKER}
-        with pytest.raises(ValueError, match="not waiting"):
-            command("sign", dropped, str(folder / "key.pem"))
         assert command("sign", run, str(folder / "key.pem")) == "posted\n"
+        for name, why in ((dropped, "is rejected"), (run, "is posted"), ("abc", "no run abc")):
+            with pytest.raises(SystemExit, match=why):
+                command("sign", name, str(folder / "key.pem"))
     assert made(erp, dropped) == NOTHING
     after = made(erp, run)
     assert (after["fleet"], after["purchase"], len(after["mail"])) == (["new"], ["purchase"], 1)

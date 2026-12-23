@@ -877,9 +877,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         model = model_from_config(os.environ, queries)
         if isinstance(model, ScriptedModel) and given.question not in known:
-            raise SystemExit(
-                "\n- ".join(("The scripted model answers only these questions:", *known))
-            )
+            said = "The scripted model knows only these questions, some refused to some personas:"
+            raise SystemExit("\n- ".join((said, *known)))
         folder.mkdir(parents=True, exist_ok=True)
         log = FileLog(folder / "audit.log", folder / "kept")
         audit = Audit(log, git_out("rev-parse", "HEAD"), data_beside(warehouse))
@@ -887,14 +886,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             answer = ask(
                 given.persona, given.question, as_persona=as_persona, audit=audit, model=model
             )
-    except (ModelNotConfigured, ModelUnavailable, AuditWriteFailed) as why:
+    except (ModelNotConfigured, ModelUnavailable, AuditWriteFailed, duckdb.IOException) as why:
         raise SystemExit(str(why)) from None
     print(answer.text)
     for ran in answer.citations:
         print(f"Source: verified query {ran.query}, metric {ran.metric} version {ran.version}")
     for refused in answer.refusals:
         print(f"Refused: {refused.query}: {refused.reason}")
-    return 0
+    return 0 if answer.citations and not answer.withheld else 1
 
 
 if __name__ == "__main__":
