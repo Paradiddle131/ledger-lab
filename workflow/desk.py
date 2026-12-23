@@ -111,8 +111,9 @@ TOOLS = {"ask_person", "finish_task", "read_list", "run_own_query", "withdraw_pl
 class Plans(Protocol):
     """What became of the plans a conversation handed in, and the house rules in code."""
 
-    def check(self, plan: Mapping[str, Any], read: Callable[[Name], Rows]) -> None:
-        """Refuses a plan that breaks a rule; `read` gives the company's lists."""
+    def check(self, plan: Mapping[str, Any], read: Callable[[Name], Rows]) -> dict[str, Any]:
+        """Refuses a plan that breaks a rule, else gives what of the lists, got by `read`, the
+        signature covers too."""
         ...
 
     def told(self, session: str) -> list[str]:
@@ -250,6 +251,7 @@ class _Turn:
     stage: str = own.MODEL_ERROR
     plan: Plan | None = None
     recalls: list[Recall] = field(default_factory=list)
+    quote: dict[str, Any] = field(default_factory=dict)
     refused: list[dict[str, str]] = field(default_factory=list)
     read: list[tuple[str, str, Rows]] = field(default_factory=list)
     # Why code refused a call, by the call's id; `why` is why the last query or plan was.
@@ -327,7 +329,7 @@ class _Turn:
         if self.plans and plan.actions:
             drafted = plan.model_dump(mode="json") | {"recalls": [r.model_dump() for r in recalls]}
             try:
-                self.plans.check(drafted, self.listed)
+                self.quote = self.plans.check(drafted, self.listed)
             except Refused as rule:
                 return f"the house rules refuse it: {rule}"
         self.plan, self.recalls = plan, recalls
@@ -492,6 +494,7 @@ class Desk:
         )
         if turn.plan.actions:
             signed["warnings"], signed["objections"] = await self._checked(turn, signed)
+            signed |= turn.quote
         self._written(turn, words, ("answered", None), canonical(signed).decode())
         return Handed(turn.session, turn.number, "answered", turn.plan.reply(), signed)
 

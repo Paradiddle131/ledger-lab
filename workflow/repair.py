@@ -98,10 +98,6 @@ def show(workflow: Workflow, run: str) -> str:
     return shown(workflow.asked(run)[0], LISTS["cars"](ASKER))
 
 
-def priced(plan: Mapping[str, Any]) -> dict[str, Any]:
-    return quoted(plan, LISTS["cars"](ASKER), LISTS["parts"](ASKER))
-
-
 class Kept:
     """The plans of a conversation, for the desk."""
 
@@ -116,8 +112,10 @@ class Kept:
     def __init__(self, workflow: Workflow, ledger: Repairs) -> None:
         self.workflow, self.ledger = workflow, ledger
 
-    def check(self, plan: Mapping[str, Any], read: Callable[[Name], Rows]) -> None:
-        self.ledger.check(quoted(plan, read("cars"), read("parts")))
+    def check(self, plan: Mapping[str, Any], read: Callable[[Name], Rows]) -> dict[str, Any]:
+        priced = quoted(plan, read("cars"), read("parts"))
+        self.ledger.check(priced)
+        return {key: priced[key] for key in ("quote", "read")}
 
     def told(self, session: str) -> list[str]:
         return [
@@ -143,7 +141,7 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
     if not handed.proposal or not handed.proposal["actions"]:
         return said
     try:
-        run = workflow.propose(priced(handed.proposal))
+        run = workflow.propose(handed.proposal)
     except Refused as rule:
         return f"{said}\nThe plan is refused: {rule}"
     runs = workflow.proposed_in(handed.session)

@@ -201,7 +201,7 @@
           }
         },
         "lists": {
-          "description": "A repair-desk turn only: the ERP lists read as the asker, for the desk, its checker or a plan's prices, in order; absent when none. The house rules read them again as the signer.",
+          "description": "A repair-desk turn's reads of the ERP lists as the asker: for the desk, for its checker and for the prices a plan is signed with, in order; absent when none. The house rules read them again as the signer.",
           "type": "array",
           "minItems": 1,
           "items": {

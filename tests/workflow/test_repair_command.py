@@ -159,6 +159,18 @@ def test_the_desk_takes_back_every_waiting_plan_of_its_conversation(tmp_path: Pa
     assert plans.withdraw("example-session").startswith("no plan")
 
 
+def test_a_plan_is_signed_with_the_prices_its_check_read() -> None:
+    checked: list[Any] = []
+    plans = repair.Kept(cast(Workflow, None), cast(Repairs, SimpleNamespace(check=checked.append)))
+    lists = {"cars": CARS, "parts": [part | {"unit_cost": 77} for part in PARTS]}
+    drafted = {
+        key: v for key, v in planned([STARTER, TELL]).items() if key not in ("quote", "read")
+    }
+    quote = plans.check(drafted, lists.__getitem__)
+    assert checked == [drafted | quote]
+    assert quote["quote"] == {"starter motor": {"unit_cost": 77, "labour_hours": 2}}
+
+
 def test_a_new_plan_replaces_the_unsigned_ones_past_one_whose_signature_was_cut_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

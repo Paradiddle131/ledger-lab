@@ -127,11 +127,12 @@ class Waiting:
     def __init__(self) -> None:
         self.stands = "waits for a signature"
 
-    def check(self, plan: Mapping[str, Any], read: Callable[..., Any]) -> None:
+    def check(self, plan: Mapping[str, Any], read: Callable[..., Any]) -> dict[str, Any]:
         assert read("cars") == CARS
         assert plan["recalls"][0]["recall_id"] == RECALL
         if "noon" in plan["actions"][1]["text"]:
             raise Refused("no repair at noon")
+        return {"quote": {"starter motor": {"unit_cost": 310}}}
 
     def told(self, session: str) -> list[str]:
         return [f"- the first plan: {self.stands}"]
@@ -229,6 +230,11 @@ def test_a_query_outside_its_grants_a_write_and_a_second_statement_are_refused(
         (("ask_person", {}), {"tool": "ask_person", "reason": "not-a-call"}),
         (sql("delete from vehicle_recalls"), {"tool": "run_own_query", "reason": "not-one-select"}),
         (sql("select * from payments"), {"tool": "run_own_query", "reason": "failed"}),
+        (
+            sql("select count(*) from range(10000000) a, range(1000000) b, vehicle_recalls"),
+            {"tool": "run_own_query", "reason": "spending-cap"},
+        ),
+        (("withdraw_plan", {}), {"tool": "withdraw_plan", "reason": "not-a-call"}),
         # A name the model made up is its own text.
         (("book the car", {}), {"reason": "policy"}),
         (("jane-doe-0142", {}), {"reason": "policy"}),
@@ -453,6 +459,7 @@ def test_a_plan_a_house_rule_refuses_goes_back_to_the_model(
     handed = made.ask(MANAGER, WORDS)
     assert "the house rules refuse it: no repair at noon" in answers(made)[0]
     assert handed.proposal is not None and "noon" not in str(handed.proposal["actions"])
+    assert handed.proposal["quote"] == {"starter motor": {"unit_cost": 310}}
     (record,) = records(audit)
     assert record["refused"] == [{"tool": "finish_task", "reason": "plan-rule"}]
     # Each plan's prices, then the checker.
