@@ -11,10 +11,15 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import sqlglot
+from sqlglot import exp
+
 from agent.audit import FileLog, verify_links
 from agent.feeds import files_behind
 from operations.recall import kept_of, tables
 from tests.models.dbt_build import data_beside, results_beside
+from workflow.checker import recalls_query
+from workflow.repair_plan import Plan
 
 PAGE = Path(__file__).with_name("trail.html")
 ROWS = 20
@@ -56,9 +61,31 @@ def table(columns: Sequence[str], rows: Sequence[Sequence[Any]]) -> dict[str, An
     return {"columns": list(columns), "rows": [list(r) for r in rows[:ROWS]], "of": len(rows)}
 
 
+def selected(sql: str, engine: str) -> list[str]:
+    tree = sqlglot.parse_one(sql, read=engine)
+    return [c.alias_or_name for c in tree.selects] if isinstance(tree, exp.Query) else []
+
+
+CHECKED = selected(recalls_query([{"make": "", "model": "", "model_year": 0}]), "duckdb")
+
+
+def second_agents(answer: Record, proposed: bool) -> set[str]:
+    """The cards the plan's checker read. The record does not name the reader: it lists the cars,
+    then the parts, and runs one query that selects `CHECKED`, after all other reads."""
+    runs, lists = answer["runs"], answer.get("lists", ())
+    if answer["agent"] != "repair-desk":
+        return set()
+    asked = runs and selected(runs[-1]["query"]["text"], runs[-1]["engine"]) == CHECKED
+    found = {f"run-{len(runs) - 1}"} if asked else set()
+    if lists and (asked or proposed):
+        found |= {f"list-{i}" for i in range(len(lists) - 2, len(lists))}
+    return found
+
+
 class Trail:
     """The cards of one turn by column, and the edges between them. A card's `body`, `rows` and
-    `text` hold kept values: None once deleted, absent where the record never had one."""
+    `text` (with its label) hold kept values: None once deleted, absent where the record never
+    had one."""
 
     def __init__(self) -> None:
         self.columns: dict[str, dict[str, Card]] = {}
@@ -77,6 +104,13 @@ class Trail:
             if name in self.columns
         ]
         return {"columns": columns, "edges": list(dict.fromkeys(self.edges))}
+
+
+def facts_of(answer: Record) -> list[tuple[str, str]]:
+    facts = [("Agent", answer["agent"]), ("At", answer["at"])]
+    facts += [("Model", answer["model"]["name"])] if "model" in answer else []
+    facts += [("Metric", f"{m['name']}, version {m['version']}") for m in answer["metrics"]]
+    return facts + ([("Reason", words(answer["reason"]))] if "reason" in answer else [])
 
 
 class Conversation:
@@ -103,10 +137,24 @@ class Conversation:
         said, plan = kept.get("answer"), None
         if answer["agent"] == "repair-desk" and answer["outcome"] == "answered" and said:
             plan = json.loads(said)
-            said = plan["answer"]
+            said = Plan.model_construct(**plan).reply()
         trail = Trail()
-        self.read(trail, answer, kept)
-        self.answered(trail, answer, plan)
+        proposal = next(
+            (
+                r
+                for r in self.records
+                if r["kind"] == "proposal" and r["requester"] == answer["asker"]
+            ),
+            None,
+        )
+        checked = second_agents(answer, proposal is not None)
+        self.read(trail, answer, kept, checked)
+        if checked or proposal:
+            self.planned(trail, answer, plan)
+            self.signed(trail, proposal)
+        else:
+            look = "bad" if answer["outcome"] in ("refused", "stopped", "failed") else ""
+            trail.add("Answer", "answer", OUTCOMES[answer["outcome"]], facts_of(answer), look=look)
         return {
             "at": answer["at"],
             "persona": answer["asker"].get("persona", "no one"),
@@ -117,12 +165,19 @@ class Conversation:
             "trail": trail.drawn(),
         }
 
-    def read(self, trail: Trail, answer: Record, kept: Mapping[str, Any]) -> None:
+    def read(
+        self, trail: Trail, answer: Record, kept: Mapping[str, Any], checked: set[str]
+    ) -> None:
         sources = {s["name"]: s for s in answer["data"]["sources"]}
         build = answer["data"]["build"]
+
+        def feeds(card: str) -> None:
+            trail.edges.append((card, "check" if card in checked else "answer"))
+
         for i, run in enumerate(answer["runs"]):
             result = kept.get(f"runs/{i}/result")
-            asked = kept.get(f"runs/{i}/query/parameters", {} if result else None)
+            values = kept.get(f"runs/{i}/query/parameters")
+            text = values and ", ".join(f"{k}: {v}" for k, v in values.items())
             trail.add(
                 "Read",
                 f"run-{i}",
@@ -131,10 +186,10 @@ class Conversation:
                 sql=run["query"]["text"],
                 body=result and counted(len(result["rows"]), "row"),
                 rows=result and table(result["columns"], result["rows"]),
-                text=None if asked is None else ", ".join(f"{k}: {v}" for k, v in asked.items()),
+                **{"text": ("Values", text)} if "parameters" in run["query"] else {},
             )
-            trail.edges.append((f"run-{i}", "answer"))
-            for name in sorted(tables(run["query"]["text"], run["engine"])):
+            feeds(f"run-{i}")
+            for name in sorted({t.lower() for t in tables(run["query"]["text"], run["engine"])}):
                 facts = [("Build", build["id"]), ("Built", build["at"]), ("Code", build["commit"])]
                 trail.add("Tables", f"table-{name}", name, facts)
                 trail.edges.append((f"table-{name}", f"run-{i}"))
@@ -149,12 +204,15 @@ class Conversation:
                 "Read",
                 "generated",
                 "Google's own agent",
-                [],
+                [
+                    ("Tables", "named only in its SQL, which is deleted with the texts"),
+                    ("Aggregates", ", ".join(answer.get("aggregate_tables", ())) or "none"),
+                ],
                 body=given and counted(len(given["rows"]), "row"),
                 rows=given and table(given["columns"], given["rows"]),
-                text=given and "\n".join(given["sql"]),
+                text=("SQL", given and "\n".join(given["sql"])),
             )
-            trail.edges.append(("generated", "answer"))
+            feeds("generated")
         for i, read in enumerate(answer.get("lists", ())):
             rows = kept.get(f"lists/{i}/rows")
             columns = list(rows[0]) if rows else []
@@ -168,34 +226,25 @@ class Conversation:
                 if rows is None
                 else table(columns, [[r.get(c) for c in columns] for r in rows]),
             )
-            trail.edges.append((f"list-{i}", "answer"))
+            feeds(f"list-{i}")
         for i, call in enumerate(answer.get("refused", ())):
             named = [(key.capitalize(), call[key]) for key in ("tool", "query") if key in call]
             why = WHY[call["reason"]]
             trail.add(
                 "Read", f"refused-{i}", "Refused call", [*named, ("Why", why)], body=why, look="bad"
             )
-            trail.edges.append((f"refused-{i}", "answer"))
+            feeds(f"refused-{i}")
 
-    def answered(self, trail: Trail, answer: Record, plan: Mapping[str, Any] | None) -> None:
-        proposal = next(
-            (
-                r
-                for r in self.records
-                if r["kind"] == "proposal" and r["requester"] == answer["asker"]
-            ),
-            None,
-        )
-        facts = [("Agent", answer["agent"]), ("At", answer["at"])]
-        facts += [("Model", answer["model"]["name"])] if "model" in answer else []
-        facts += [("Metric", f"{m['name']}, version {m['version']}") for m in answer["metrics"]]
-        facts += [("Reason", words(answer["reason"]))] if "reason" in answer else []
-        if not proposal:
-            look = "bad" if answer["outcome"] in ("refused", "stopped", "failed") else ""
-            trail.add("Answer", "answer", OUTCOMES[answer["outcome"]], facts, look=look)
-            return
+    def planned(self, trail: Trail, answer: Record, plan: Mapping[str, Any] | None) -> None:
         steps = plan and [words(a["action"]) + f", {a['car']}" for a in plan["actions"]]
-        trail.add("Answer", "answer", "Plan", facts, body=steps and "; ".join(steps))
+        trail.add(
+            "Answer",
+            "answer",
+            "Plan",
+            facts_of(answer),
+            body=steps and "; ".join(steps),
+            text=("Its own words, which the person was not shown", plan and plan["answer"]),
+        )
         found = plan and [*(plan.get("warnings") or ()), *(plan.get("objections") or ())]
         gave_out = plan is not None and None in (plan.get("warnings"), plan.get("objections"))
         trail.add(
@@ -208,18 +257,20 @@ class Conversation:
             else "Gave out"
             if gave_out
             else counted(len(found), "objection"),
-            text=None if found is None else "\n".join(found),
+            text=("Objections", None if found is None else "\n".join(found)),
         )
         trail.edges.append(("answer", "check"))
-        self.signed(trail, proposal)
 
-    def signed(self, trail: Trail, proposal: Record) -> None:
+    def signed(self, trail: Trail, proposal: Record | None) -> None:
         def after(kind: str, field: str, seq: int) -> Record | None:
             return next(
                 (r for r in self.records if r["kind"] == kind and r[field]["seq"] == seq), None
             )
 
         trail.edges.append(("check", "signature"))
+        if not proposal:
+            trail.add("Signature", "signature", "Never put up for signature", [], look="bad")
+            return
         decision = after("approval", "proposal", proposal["seq"])
         if not decision:
             trail.add("Signature", "signature", "Waits for a signature", [])

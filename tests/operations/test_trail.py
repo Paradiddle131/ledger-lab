@@ -3,14 +3,16 @@ and stays so once the kept values are purged."""
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
-from agent.ask import Audit, record
+from agent.ask import Audit, Run, record
 from agent.audit import FileLog
+from agent.limits import load_limits
 from operations import trail
 from operations.trail import WHY, Conversation
 from tests.models.dbt_build import Build
@@ -28,6 +30,7 @@ from tests.workflow.test_desk import (
 )
 from tests.workflow.test_desk import make as make  # noqa: PLC0414
 from workflow.desk import Desk
+from workflow.repair_plan import DRAFTED
 
 BEHIND = {"vehicle_recalls": frozenset({"nhtsa-recalls"})}
 READ = "select recall_id from vehicle_recalls order by recall_id"
@@ -60,7 +63,7 @@ def test_a_booking_is_followed_from_its_source_file_through_every_turn(
 ) -> None:
     cast(Card, audit.data)["sources"] = [LANDED]
     tried = (sql(READ), sql("delete from vehicle_recalls"), ("read_list", {"name": "cars"}))
-    desk = make(*tried, question(), plan())
+    desk = make(*tried, question(), plan(note="CAR-02 waits for its part."))
     session = desk.ask(MANAGER, WORDS).session
     desk.ask(MANAGER, "The blue one.", session=session)
     planned(audit, RECALL, "booked")
@@ -85,7 +88,10 @@ def test_a_booking_is_followed_from_its_source_file_through_every_turn(
         ("Why", WHY["not-one-select"]),
     ]
 
-    assert (second["question"], second["answer"]) == ("The blue one.", "I booked it.")
+    assert (second["question"], second["answer"]) == (
+        "The blue one.",
+        f"{DRAFTED}\nCAR-02 waits for its part.",
+    )
     steps = cards(second)
     assert [steps[key]["name"] for key in ("answer", "check", "signature", "booking")] == [
         "Plan",
@@ -93,6 +99,16 @@ def test_a_booking_is_followed_from_its_source_file_through_every_turn(
         "Signed",
         "Booked",
     ]
+    # What the person was never shown stays off the chat.
+    assert steps["answer"]["text"][1] == "I booked it."
+    # The recall's own words fed the plan; the last query and the lists are the second agent's.
+    edges = second["trail"]["edges"]
+    assert {start: end for start, end in edges if start.startswith(("run", "list"))} == {
+        "run-0": "answer",
+        "run-1": "check",
+        "list-0": "check",
+        "list-1": "check",
+    }
     assert steps["answer"]["body"] == "Dealer recall, CAR-01; Message, CAR-01"
     assert ("Entry", "run-1") in steps["booking"]["facts"]
 
@@ -110,6 +126,45 @@ def test_a_plan_nobody_signed_ends_there(
     assert "booking" not in cards(turn)
 
 
+def test_a_plan_that_was_never_put_up_for_signature_says_so(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    checks = Script(verdict("Wrong car."))
+    (turn,) = drawn(audit, make(plan(), checks=checks).ask(MANAGER, WORDS).session)
+    steps = cards(turn)
+    assert steps["check"]["text"][1] == "CAR-01: Wrong car."
+    assert steps["signature"]["name"] == "Never put up for signature"
+
+
+def test_a_booking_the_erp_refused_and_a_rejected_plan_are_no_success(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    session = make(plan()).ask(MANAGER, WORDS).session
+    planned(audit, RECALL, "booked")
+    assert isinstance(audit.log, FileLog)
+    held = Conversation(audit.log, session, BEHIND, "")
+    approval, posting = held.records[-2:]
+    posting["undone"] = True
+    booking = cards(held.turns()[0])["booking"]
+    assert (booking["name"], booking["look"]) == ("Undone", "bad")
+    approval["decision"] = "rejected"
+    signature = cards(held.turns()[0])["signature"]
+    assert (signature["name"], signature["look"]) == ("Rejected", "bad")
+
+
+def test_a_failed_turn_keeps_its_query_and_claims_no_deleted_text(audit: Audit) -> None:
+    cast(Card, audit.data)["sources"] = [LANDED]
+    # A model may write a table's name in any case.
+    text = "select recall_id from VEHICLE_RECALLS"
+    run = Run(text, {}, "auditor", "job-1", "2026-12-01T00:00:00Z", ("recall_id",), ((RECALL,),))
+    record(audit, "auditor", "own", "Which?", ("failed", "model-error"), [], [run], None)
+    (turn,) = drawn(audit, "own")
+    assert turn["silent"]
+    steps = cards(turn)
+    assert set(steps) == {"file-nhtsa-recalls", "table-vehicle_recalls", "run-0", "answer"}
+    assert "text" not in steps["run-0"]
+
+
 def test_what_the_second_agent_said_is_shown_and_so_is_its_absence(
     make: Callable[..., Desk], audit: Audit
 ) -> None:
@@ -118,11 +173,23 @@ def test_what_the_second_agent_said_is_shown_and_so_is_its_absence(
         sessions.append(make(plan(), checks=Script(said)).ask(MANAGER, WORDS).session)
         planned(audit, RECALL, "waiting")
     objected, silent = (cards(drawn(audit, s)[0])["check"] for s in sessions)
-    assert (objected["body"], objected["text"]) == (
+    assert (objected["body"], objected["text"][1]) == (
         "1 objection",
         "CAR-01: The recall is another car's.",
     )
     assert silent["body"] == "Gave out"
+
+
+def test_the_second_agents_lists_are_its_own_even_when_its_query_was_refused(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    # The recall's own words take the one query.
+    limits = replace(load_limits(), queries_per_turn=1)
+    session = make(plan(), limits=limits).ask(MANAGER, WORDS).session
+    planned(audit, RECALL, "waiting")
+    (turn,) = drawn(audit, session)
+    assert dict(turn["trail"]["edges"])["list-1"] == "check"
+    assert cards(turn)["check"]["body"] == "Gave out"
 
 
 def test_the_trail_stands_once_the_kept_values_are_purged(
@@ -139,8 +206,9 @@ def test_the_trail_stands_once_the_kept_values_are_purged(
         (c["id"], c["name"], c["facts"]) for c in cards(before).values()
     ]
     assert (after["question"], after["answer"]) == (None, None)
-    held = [c.get(key) for c in cards(after).values() for key in ("body", "rows", "text")]
-    assert not any(held)
+    for card in cards(after).values():
+        assert set(card) == set(cards(before)[card["id"]])
+        assert not card.get("body") and not card.get("rows") and not card.get("text", ("", ""))[1]
     assert WORDS not in json.dumps(after)
     assert not after["moved"]
     assert Conversation(audit.log, session, BEHIND, "another build").turns()[0]["moved"]
@@ -152,7 +220,7 @@ def test_an_answer_of_googles_own_agent_shows_the_rows_it_gave(audit: Audit) -> 
     record(audit, *turn, agent="native-agent", generated=given, aggregate_tables=[])
     (answer,) = drawn(audit, "native")
     shown = cards(answer)["generated"]
-    assert (shown["text"], shown["rows"]["rows"]) == ("select 1", [["5"]])
+    assert (shown["text"][1], shown["rows"]["rows"]) == ("select 1", [["5"]])
 
 
 def test_the_command_writes_a_page_no_text_can_break_out_of(

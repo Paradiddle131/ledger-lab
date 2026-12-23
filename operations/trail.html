@@ -24,7 +24,7 @@ path{fill:none;stroke:var(--ink);stroke-opacity:.38;stroke-width:1.5}path.on{str
 .card b,.card span{display:block}.card.on{border-color:var(--line);box-shadow:0 0 0 1px var(--line)}
 .card.bad{border-color:var(--bad)}.card.ok{border-color:var(--ok)}.card[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 .record{margin-top:16px;border-top:1px solid var(--hair);padding-top:16px}
-dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 18px;margin:0}dt{font-weight:700}dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+dl{display:grid;grid-template-columns:fit-content(14rem) minmax(0,1fr);gap:4px 18px;margin:0}dt{font-weight:700}dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:.875rem/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:15rem;overflow:auto}
 table{border-collapse:collapse;font-size:.9375rem}th,td{text-align:left;vertical-align:top;padding:6px 14px 6px 0;border-bottom:1px solid var(--hair);min-width:6rem;max-width:24rem}
 .gone{font-style:italic}:focus-visible{outline:3px solid var(--line);outline-offset:2px}
@@ -48,7 +48,7 @@ const region = (name, child) => {
 const record = (card) => {
   const list = el("dl");
   for (const [name, value] of card.facts) put(list, el("dt", name), el("dd", /^\d{4}-\d\d-\d\dT/.test(value) ? time(value) : value));
-  if (card.text !== "" && "text" in card) put(list, el("dt", card.sql ? "Values" : card.id === "generated" ? "Its SQL" : "Objections"), kept("dd", card.text));
+  if (card.text && card.text[1] !== "") put(list, el("dt", card.text[0]), kept("dd", card.text[1]));
   const shown = [list];
   if (card.sql) shown.push(el("pre", card.sql));
   if (card.rows === null) shown.push(el("p", "Rows deleted. Only their seal is left.", "gone"));
