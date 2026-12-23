@@ -816,6 +816,28 @@ cases:
         - ["0005", 2025, appropriated, 1472628398.00]
         - ["0005", 2025, paid, 107057.00]
 
+  - id: pay-against-appropriation-as-the-payroll-officer
+    question: >-
+      For each payroll account and fiscal year, what did the ordinance appropriate and what did the
+      payroll pay?
+    persona: payroll-officer
+    query: pay-against-appropriation-by-account
+    family: pay-against-appropriation-by-account
+    wording: verbatim
+    categories: []
+    split: tune
+    expected:
+      columns:
+        - pay_line__appropriation_code
+        - pay_line__fiscal_year
+        - pay_line__measure
+        - pay_against_appropriation
+      rows:
+        - ["0005", 2025, appropriated, 1472628398.00]
+        - ["0020", 2025, appropriated, 100000000.00]
+        - ["0005", 2025, paid, 107057.00]
+        - ["0020", 2025, paid, 2720.63]
+
   - id: vehicle-complaints-by-make-as-the-safety-analyst
     question: >-
       How many vehicle complaints did the road safety agency receive about each make?

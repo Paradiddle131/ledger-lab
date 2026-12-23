@@ -1,0 +1,86 @@
+# Fetches NHTSA's rebuilt files each day and opens an issue when one looks broken (operations/car_data.py).
+# The last good files wait in the cache: they hold no driver's words. Only `post` writes, and it runs nothing checked out.
+name: car data
+on:
+  schedule:
+    - cron: "23 12 * * *" # the publisher has rebuilt both files by about 10:00 UTC
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Keep today's files as good, whatever the checks say
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency: car-data
+defaults:
+  run:
+    shell: bash
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      looks: ${{ steps.check.outputs.looks }}
+      issue: ${{ steps.issue.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: downloads/car-data
+          key: car-data-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: car-data-
+      - run: uv sync --locked
+      - id: check
+        run: |
+          code=0
+          uv run --no-sync python -m operations.car_data downloads/car-data ${{ inputs.accept && '--accept' || '' }} > report.md || code=$?
+          cat report.md
+          case $code in 0) looks=right ;; 3) looks=broken ;; *) exit $code ;; esac
+          echo "looks=$looks" >> "$GITHUB_OUTPUT"
+          echo "A person who finds today's files right runs this workflow with \`accept\`." >> report.md
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: downloads/car-data
+          key: car-data-${{ github.run_id }}-${{ github.run_attempt }}
+      - id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '[.[] | select(.title == "Car data looks broken" and .user.login == "github-actions[bot]")][0].number // empty')
+          [[ $n =~ ^[0-9]*$ ]]
+          echo "number=$n" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report
+          path: report.md
+  post:
+    needs: read
+    if: (needs.read.outputs.looks == 'broken') == (needs.read.outputs.issue == '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: report
+      - if: needs.read.outputs.looks == 'broken'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/${{ github.repository }}/issues -f title="Car data looks broken" -F body=@report.md
+      - if: needs.read.outputs.looks == 'right'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/${{ github.repository }}/issues/${{ needs.read.outputs.issue }}/comments -F body=@report.md
+      - if: needs.read.outputs.looks == 'right'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PATCH repos/${{ github.repository }}/issues/${{ needs.read.outputs.issue }} -f state=closed
