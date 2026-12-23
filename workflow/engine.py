@@ -76,7 +76,8 @@ class Workflow:
             return {"decision": interrupt(state["proposal"])}
 
         def post(state: Run) -> dict[str, Any]:
-            if (undone := evidence.undone(state["evidence"], state["draft"])) is not None:
+            entry = state["evidence"], state["proposal"], state["draft"]
+            if (undone := evidence.undone(*entry)) is not None:
                 return {"undone" if undone else "posted": True}
             decision = Decision(**state.get("decision", {}))
             verify(approvers, decision, state["proposal"], state["evidence"]["salt"])
@@ -84,9 +85,9 @@ class Workflow:
             try:
                 ledger.post(state["draft"])
             except Undone:
-                evidence.posted(state["evidence"], state["draft"], undone=True)
+                evidence.posted(*entry, undone=True)
                 return {"undone": True}
-            evidence.posted(state["evidence"], state["draft"])
+            evidence.posted(*entry)
             return {"posted": True}
 
         graph = StateGraph(Run)

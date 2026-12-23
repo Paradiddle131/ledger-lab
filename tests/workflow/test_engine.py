@@ -215,32 +215,49 @@ def test_an_approval_copied_to_another_run_does_not_post_again(tmp_path: Path) -
     assert workflow.resume(run) == "posted"
 
 
-@pytest.mark.parametrize("moved", ["draft", "evidence"])
-def test_a_stopped_run_pointed_at_another_entry_or_a_copied_approval_does_not_post(
-    tmp_path: Path, moved: str
-) -> None:
-    ledger, saver, log = Ledger(fail_posts=1), InMemorySaver(), evidence(tmp_path)
+@pytest.mark.parametrize(
+    "to", ["entry", "copied-proposal", "copied-approval", "signed", "taken-back"]
+)
+def test_a_stopped_run_pointed_elsewhere_does_not_post(tmp_path: Path, to: str) -> None:
+    """At another entry, a copy of its proposal and approval or of the approval alone, or another
+    run, signed or withdrawn; its genuine signature still verifies."""
+    ledger, saver, log = Ledger(fail_posts=2), InMemorySaver(), evidence(tmp_path)
     workflow = Workflow(ledger, saver, APPROVERS, log, RUN_KEY)
-    run = workflow.propose(ACCRUAL)
-    approval = sign(KEY, "approver", *workflow.asked(run))
+    run, other = (workflow.propose(ACCRUAL | {"amount": n}) for n in ("1.00", "2.00"))
+    proposal, salt = workflow.asked(run)
+    approval = sign(KEY, "approver", proposal, salt)
     with pytest.raises(TimeoutError):
         workflow.decide(run, approval)
-    value: Any = "another-entry"
-    if moved == "evidence":
-        first = log.log.records()[0]
+    named = workflow.graph.get_state(workflow._config(run)).values["evidence"]
+    draft: str | None = "another-entry"
+    if to == "copied-proposal":
         kept = json.loads((log.log.kept / "0.json").read_text())
-        body = {k: v for k, v in first.items() if k not in ("seq", "prev", "digest")}
+        body = {k: v for k, v in log.log.records()[0].items() if k not in ("seq", "prev", "digest")}
         again = log.log.append(body, {path: tuple(sealed) for path, sealed in kept.items()})
-        value = {"seq": again["seq"], "digest": again["digest"], "salt": kept["draft"][0]}
-        log.decided(value, ACCRUAL, approval, run)
+        named |= {"seq": again["seq"], "digest": again["digest"]}
         with pytest.raises(LinkBroken, match="copy of an earlier proposal"):
             verify_links(log.log.records())
+    if to == "copied-approval":
+        named |= {"seq": 1}
+    if to.startswith("copied"):
+        log.decided(named, proposal, approval, draft)
+    if to in ("signed", "taken-back"):
+        named = workflow.graph.get_state(workflow._config(other)).values["evidence"]
+        named, draft = named | {"salt": salt}, other
+    if to == "signed":
+        with pytest.raises(TimeoutError):
+            workflow.decide(other, sign(KEY, "approver", *workflow.asked(other)))
+    if to == "taken-back":
+        workflow.withdraw(other)
+        draft = None
     for blob in saver.blobs:
-        if blob[2] == moved:
+        if blob[0] == run and blob[2] in ("evidence", "draft"):
+            value = named if blob[2] == "evidence" else draft
             saver.blobs[blob] = saver.serde.dumps_typed(value)
-    with pytest.raises(Refused, match="copy" if moved == "evidence" else "another entry"):
+    before = list(ledger.posted)
+    with pytest.raises(Refused, match="one approval of this proposal"):
         workflow.resume(run)
-    assert ledger.posted == [run]
+    assert ledger.posted == before
 
 
 def test_a_long_conversation_reads_its_log_once_for_each_proposal(
