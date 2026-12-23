@@ -1,4 +1,4 @@
-# `make check` on every pull request and on main: its tests split over four runners, its other gates on a fifth,
+# `make check` on every pull request and on main: its tests split over eight runners, its other gates on a ninth,
 # so a cheap gate fails in a minute instead of after the tests. `check` passes only when every test ran once.
 # No GCP credential and no lab project here, so the GCP gates and tests skip as they do elsewhere.
 name: check
@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -65,11 +65,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/sample-build
           key: *sample
-      # `make test` outside the lab's own project, over every fourth test pytest collects; the `check`
-      # job proves the four lists cover the collection once.
+      # `make test` outside the lab's own project, over every eighth test pytest collects; the `check`
+      # job proves the lists cover the collection once.
       - run: |
           test "$(uv run --no-sync python -E platform/gcp_project.py)" = elsewhere
-          uv run --no-sync pytest -n auto --shard=${{ matrix.shard }}/4 --sample-build=${{ runner.temp }}/sample-build --junitxml=junit.xml
+          uv run --no-sync pytest -n auto --shard=${{ matrix.shard }}/${{ strategy.job-total }} --sample-build=${{ runner.temp }}/sample-build --junitxml=junit.xml
         env:
           LOADOUT: ../loadout
       - if: always()
@@ -92,7 +92,7 @@ jobs:
       - run: |
           test "${{ needs.gates.result }}" = success
           test "${{ needs.test.result }}" = success
-          for k in 0 1 2 3; do
+          for k in {0..7}; do
             cmp tests-0/all.txt "tests-$k/all.txt"
             ran=$(grep -o '<testcase ' "tests-$k/junit.xml" | wc -l)
             test "$ran" -eq "$(wc -l < "tests-$k/shard.txt")" || { echo "shard $k ran $ran tests of its list" >&2; exit 1; }
