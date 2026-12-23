@@ -647,5 +647,6 @@ def test_the_command_answers_with_its_source_or_lists_the_questions_it_knows(
     assert re.search(r"= 0\.\d+", said) and "Source: verified query spend-against-award" in said
     [kept] = FileLog(tmp_path / "logs/ask/audit.log", tmp_path / "logs/ask/kept").records()
     assert kept["outcome"] == "answered"
+    assert ask_module.main([DENIED, question]) == 1
     with pytest.raises(SystemExit, match=re.escape(f"- {question}")):
         ask_module.main(["auditor", "How much is left to pay?"])

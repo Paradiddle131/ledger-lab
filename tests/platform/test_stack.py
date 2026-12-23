@@ -10,7 +10,10 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
+
+from workflow.erp import odoo
 
 COMPOSE = Path(__file__).resolve().parents[2] / "platform/stack/compose.yaml"
 DOCKER = shutil.which("docker")
@@ -121,3 +124,10 @@ def test_the_running_server_holds_one_database_per_planned_service() -> None:
     assert listed.returncode == 0, listed.stderr
     present = set(listed.stdout.split())
     assert [name for name in planned if name not in present] == []
+
+
+@pytest.mark.stack
+def test_the_env_file_alone_reaches_the_database_and_the_erp() -> None:
+    with psycopg.connect() as db:
+        assert db.info.dbname == "workflow_checkpoints"
+    assert odoo.admin(odoo.FLEET).uid

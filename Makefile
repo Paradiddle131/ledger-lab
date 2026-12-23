@@ -2,9 +2,9 @@
 # LOADOUT is the rules collection's clone: the clone ~/.claude/CLAUDE.md names, else ../loadout.
 LOADOUT ?= $(or $(shell sed -n 's/^The collection .* is cloned at `\([^`]*\)`.*/\1/p' $(HOME)/.claude/CLAUDE.md 2>/dev/null),../loadout)
 GUARDS := $(LOADOUT)/cloud/githooks
-no_rules = echo "$(1): no rules collection at $(LOADOUT); pass LOADOUT=<clone>, or run: git clone $$(git remote get-url origin | sed 's|[^/]*$$|loadout|') ../loadout" >&2
+no_rules = echo "$(1): no rules collection at $(LOADOUT); pass LOADOUT=<clone>, or run: git clone $$(git remote get-url origin | sed 's|//[^/@]*@|//|; s|[^/]*$$|loadout|') $(LOADOUT)" >&2
 
-.PHONY: check sync audit evals eval-report lint typecheck test ids portable words scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native stack-up stack-down stack-test cost-check fences-live heads-live catalog-publish fresh-clone landed reconcile-accept tofu fences-validate
+.PHONY: check sync audit evals eval-report lint typecheck test ids portable words scan contract metric-versions contract-test warehouse-parity ingest-live bigquery-personas bigquery-row-policies bigquery-thresholds bigquery-purposes bigquery-visibility bigquery-agent bigquery-native desk stack-up stack-down stack-test cost-check fences-live heads-live catalog-publish fresh-clone landed reconcile-accept tofu fences-validate
 
 check: ids portable words lint typecheck test scan contract metric-versions
 	@echo "make check: all passed"
@@ -101,24 +101,46 @@ bigquery-agent: sync ; $(call live,-m bigquery_persona -rA tests/agent/test_ask.
 bigquery-native: sync ; $(call live,-m bigquery_persona -rA tests/agent/test_native_mode.py::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows)
 
 # The container stack: the database, plus the services of each PROFILE="<name> ...".
-# Each checkout is its own Compose project; a secret missing from the env file is generated.
+# Each checkout is its own Compose project. The env file holds its secrets, generated when
+# missing, and the addresses a command reads through `uv run --env-file`.
 STACK_ENV := $(CURDIR)/platform/stack/.env.generated
 STACK_SECRETS := DB_PASSWORD ERP_MASTER_PASSWORD ERP_ADMIN_PASSWORD
-stack-up stack-down stack-test: export COMPOSE_PROJECT_NAME := ledger-lab-$(shell printf '%s' '$(CURDIR)' | cksum | cut -d' ' -f1)
-stack-up stack-test: export COMPOSE_FILE := $(CURDIR)/platform/stack/compose.yaml
-stack-up stack-test: export COMPOSE_ENV_FILES := $(STACK_ENV)
+desk stack-up stack-down stack-test: export COMPOSE_PROJECT_NAME := ledger-lab-$(shell printf '%s' '$(CURDIR)' | cksum | cut -d' ' -f1)
+desk stack-up stack-test: export COMPOSE_FILE := $(CURDIR)/platform/stack/compose.yaml
+desk stack-up stack-test: export COMPOSE_ENV_FILES := $(STACK_ENV)
 
-stack-up:
-	@umask 077 && touch $(STACK_ENV) && for name in $(STACK_SECRETS); do \
+# Adds each named secret the env file lacks.
+secrets = umask 077 && touch $(STACK_ENV) && for name in $(1); do \
 		grep -q "^LEDGER_LAB_$$name=" $(STACK_ENV) || printf 'LEDGER_LAB_%s=%s\n' "$$name" \
 			"$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" >> $(STACK_ENV); \
 	done
+# Sets each NAME=value in the env file.
+settings = for set in $(1); do sed -i "/^$${set%%=*}=/d" $(STACK_ENV) && echo "$$set" >> $(STACK_ENV); done
+
+stack-up:
+	@$(call secrets,$(STACK_SECRETS))
 	docker compose up -d --wait db
 	docker compose exec -T -u postgres db sh /docker-entrypoint-initdb.d/create-databases.sh
 	docker compose $(foreach p,$(PROFILE),--profile $(p)) up -d --wait
-	@echo "stack-up: project $$COMPOSE_PROJECT_NAME, database at $$(docker compose port db 5432)"
-	$(if $(filter erp,$(PROFILE)),LEDGER_LAB_ERP_URL=http://$$(docker compose port erp 8069) \
-		uv run --no-sync --env-file $(STACK_ENV) python -m workflow.erp.odoo)
+	@at=$$(docker compose port db 5432) \
+		&& password=$$(sed -n 's/^LEDGER_LAB_DB_PASSWORD=//p' $(STACK_ENV)) \
+		&& $(call settings,PGHOST=$${at%:*} PGPORT=$${at##*:} PGUSER=$${LEDGER_LAB_DB_USER:-ledger_lab} \
+			PGPASSWORD=$$password PGDATABASE=workflow_checkpoints) \
+		&& echo "stack-up: project $$COMPOSE_PROJECT_NAME, database at $$at"
+	$(if $(filter erp,$(PROFILE)),@at=http://$$(docker compose port erp 8069) \
+		&& $(call settings,LEDGER_LAB_ERP_URL=$$at) \
+		&& LEDGER_LAB_ERP_URL=$$at uv run --no-sync --env-file $(STACK_ENV) python -m workflow.erp.odoo \
+		&& echo "stack-up: Odoo at $$at; log in as admin with LEDGER_LAB_ERP_ADMIN_PASSWORD from $(STACK_ENV)")
+
+# Readies the repair desk (workflow/repair.py): the ERP, a sample build where there is none and,
+# once, a signing key.
+DESK_BUILD := $(or $(LEDGER_LAB_DUCKDB_PATH),models/target/ledger_lab.duckdb)
+desk: PROFILE = erp
+desk: sync stack-up
+	@$(call secrets,HASH_KEY)
+	@test -f $(DESK_BUILD) || uv run --no-sync dbt --quiet build --project-dir models --profiles-dir models \
+		--target local --vars '{source_rows: sample}'
+	@uv run --no-sync python -m workflow.repair logs/desk $(DESK_BUILD) keys
 
 stack-down:
 	docker compose --profile '*' down --volumes --remove-orphans
