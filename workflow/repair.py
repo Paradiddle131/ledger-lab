@@ -165,8 +165,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--bigquery",
         action="store_true",
-        help="read the recalls there; the audit log still names <warehouse>, a build of the same"
-        " landed files, as the data",
+        help="read the recalls there, with `make cost-check` run before and after; the audit log"
+        " still names <warehouse>, a build of the same landed files, as the data",
     )
     does = parser.add_subparsers(dest="do", required=True)
     asking = does.add_parser("ask")

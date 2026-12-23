@@ -493,12 +493,8 @@ def test_a_list_of_values_named_as_a_cte_keeps_its_column_names() -> None:
     sql = "with c(id, n) as (values ('a', 1), ('b', 2)) select c.id from c where c.n = 2"
     text, _ = placed(CHICAGO, sql)
     assert "WITH c AS (" in text and "AS id, " in text and "AS n)" in text
-    for sql in (
-        "with c(id, n) as (select * from (values ('a', 1))) select id from c",
-        "with c(id, n) as (select * from (values ('a', 1)) t(x, y)) select id from c",
-    ):
-        text, _ = placed(CHICAGO, sql)
-        assert "AS id, " in text and "AS n)" in text
+    kept = "with c(x, y) as (select * from (values (1, 2)) v(x, y) where v.x = 1) select x from c"
+    assert "AS v WHERE v.x = " in placed(CHICAGO, kept)[0]
     swapped = "with c(x, y) as (select y, x from (values ('a', 'b')) t(x, y)) select x from c"
     text, _ = placed(CHICAGO, swapped)
     assert "SELECT y AS x, x AS y" in text and "@v1 AS x, @v2 AS y" in text
