@@ -109,10 +109,10 @@ def posted_from() -> dict[str, list[str]]:
         ).read_text()
     )
     return {
-        t["name"]: t["meta"]["posted_from"]
+        t["name"]: t["config"]["meta"]["posted_from"]
         for s in found["sources"]
         for t in s["tables"]
-        if "posted_from" in t.get("meta", {})
+        if "posted_from" in t.get("config", {}).get("meta", {})
     }
 
 
