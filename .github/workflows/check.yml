@@ -53,23 +53,23 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ../sample-build
+          path: ${{ runner.temp }}/sample-build
           key: &sample sample-build-${{ hashFiles('models/**', 'semantics/metricflow/**', 'uv.lock', '.python-version', 'tests/models/dbt_build.py') }}
       - run: make sync
         env:
           UV_COMPILE_BYTECODE: 1 # else every pytest worker compiles the packages itself
       - if: steps.sample.outputs.cache-hit != 'true'
-        run: uv run --no-sync python -m tests.models.dbt_build ../sample-build
+        run: uv run --no-sync python -m tests.models.dbt_build ${{ runner.temp }}/sample-build
       - if: steps.sample.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ../sample-build
+          path: ${{ runner.temp }}/sample-build
           key: *sample
       # `make test` outside the lab's own project, over every fourth test pytest collects; the `check`
       # job proves the four lists cover the collection once.
       - run: |
           test "$(uv run --no-sync python -E platform/gcp_project.py)" = elsewhere
-          uv run --no-sync pytest -n auto --shard=${{ matrix.shard }}/4 --sample-build=../sample-build --junitxml=junit.xml
+          uv run --no-sync pytest -n auto --shard=${{ matrix.shard }}/4 --sample-build=${{ runner.temp }}/sample-build --junitxml=junit.xml
         env:
           LOADOUT: ../loadout
       - if: always()
