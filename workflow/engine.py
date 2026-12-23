@@ -2,12 +2,13 @@
 
 `propose` drafts and waits; `decide` verifies and records the decision, then posts only if the
 ledger rebuilds the signed proposal from today's books and draft. A run is a LangGraph thread
-kept in PostgreSQL by `Workflow.connect`, named by its inputs' HMAC: no guess is confirmable."""
+kept in PostgreSQL by `runs`, named by its inputs' HMAC: no guess is confirmable."""
 
 import hmac
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import asdict
+from datetime import datetime
 from operator import itemgetter
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast
 
@@ -51,6 +52,28 @@ class Run(TypedDict):
     decision: NotRequired[dict[str, Any]]
     posted: NotRequired[bool]
     undone: NotRequired[bool]
+
+
+@contextmanager
+def runs() -> Iterator[PostgresSaver]:
+    """The runs kept in the PostgreSQL database libpq's environment variables name."""
+    with psycopg.Connection[DictRow].connect(autocommit=True, row_factory=dict_row) as db:
+        saver = PostgresSaver(db)
+        saver.setup()
+        yield saver
+
+
+def purge(saver: BaseCheckpointSaver, before: datetime) -> int:
+    """Delete the runs last changed before `before`, whatever their status."""
+    last: dict[str, datetime] = {}
+    for kept in saver.list(None):
+        run = kept.config.get("configurable", {})["thread_id"]
+        at = datetime.fromisoformat(kept.checkpoint["ts"])
+        last[run] = max(at, last.get(run, at))
+    old = [run for run, at in last.items() if at < before]
+    for run in old:
+        saver.delete_thread(run)
+    return len(old)
 
 
 class Workflow:
@@ -111,10 +134,7 @@ class Workflow:
         evidence: Evidence,
         key: bytes,
     ) -> Iterator["Workflow"]:
-        """Runs kept in the PostgreSQL database libpq's environment variables name."""
-        with psycopg.Connection[DictRow].connect(autocommit=True, row_factory=dict_row) as db:
-            saver = PostgresSaver(db)
-            saver.setup()
+        with runs() as saver:
             yield cls(ledger, saver, approvers, evidence, key)
 
     def propose(self, proposal: Mapping[str, Any]) -> str:
