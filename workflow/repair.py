@@ -10,7 +10,7 @@ import json
 import logging
 import os
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -41,7 +41,7 @@ from ingest.individuals import NoHashKeyError, hash_key
 from operations.evidence import approvers_from
 from tests.models.dbt_build import data_beside
 from workflow.approval import Refused, sign
-from workflow.desk import AGENT, Desk, Lists
+from workflow.desk import AGENT, Desk, Lists, Name, Rows
 from workflow.engine import Status, Workflow
 from workflow.erp import fleet, identities, odoo
 from workflow.evidence import Evidence
@@ -98,10 +98,6 @@ def show(workflow: Workflow, run: str) -> str:
     return shown(workflow.asked(run)[0], LISTS["cars"](ASKER))
 
 
-def priced(plan: Mapping[str, Any]) -> dict[str, Any]:
-    return quoted(plan, LISTS["cars"](ASKER), LISTS["parts"](ASKER))
-
-
 class Kept:
     """The plans of a conversation, for the desk."""
 
@@ -116,8 +112,10 @@ class Kept:
     def __init__(self, workflow: Workflow, ledger: Repairs) -> None:
         self.workflow, self.ledger = workflow, ledger
 
-    def check(self, plan: Mapping[str, Any]) -> None:
-        self.ledger.check(priced(plan))
+    def check(self, plan: Mapping[str, Any], read: Callable[[Name], Rows]) -> dict[str, Any]:
+        priced = quoted(plan, read("cars"), read("parts"))
+        self.ledger.check(priced)
+        return {key: priced[key] for key in ("quote", "read")}
 
     def told(self, session: str) -> list[str]:
         return [
@@ -143,7 +141,7 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
     if not handed.proposal or not handed.proposal["actions"]:
         return said
     try:
-        run = workflow.propose(priced(handed.proposal))
+        run = workflow.propose(handed.proposal)
     except Refused as rule:
         return f"{said}\nThe plan is refused: {rule}"
     runs = workflow.proposed_in(handed.session)

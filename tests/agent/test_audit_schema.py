@@ -125,6 +125,13 @@ def test_a_posting_without_what_it_names_is_refused(
     assert errors(validator, record) != []
 
 
+def test_a_refused_call_carries_no_text_of_the_model(validator: Draft202012Validator) -> None:
+    record = example(0) | {"refused": [{"reason": "policy"}]}
+    assert errors(validator, record) == []
+    for text in ({"reason": CLEAR_VALUE}, {"reason": "policy", "message": "x"}):
+        assert errors(validator, record | {"refused": [text]}) != []
+
+
 def test_an_unknown_field_is_refused(validator: Draft202012Validator) -> None:
     record = example(0)
     record["unknown_field"] = "x"

@@ -171,11 +171,11 @@ def test_the_planted_orders_reach_the_complaints_of_today_s_models(
 
 
 def test_a_run_that_breaks_keeps_its_cost(monkeypatch: pytest.MonkeyPatch, audit: Audit) -> None:
-    script = Script(("read_list", {"name": "drivers"}), usage=Usage(prompt_token_count=1_000_000))
+    script = Script(("read_list", {"name": "cars"}), usage=Usage(prompt_token_count=1_000_000))
     script.model = "claude-haiku-5-5"
     monkeypatch.setattr("workflow.desk.model_from_config", lambda _: script)
     row = desk_jobs.play(FOUND["knock"], [], lambda _: MagicMock(), audit.data, TOLD["today"])
-    assert (row["outcome"], row["faults"]) == ("infra", ["KeyError: 'drivers'"])
+    assert (row["outcome"], row["faults"]) == ("infra", ["IndexError: pop from empty list"])
     assert row["cost"] == pytest.approx(0.10)
 
 

@@ -138,6 +138,7 @@ def stopped_at_the_cap(answer: Answer, model: Calls, audit: Audit, engine: str) 
     record = last(audit)
     assert (record["outcome"], record["reason"]) == ("stopped", BYTES_CAP)
     assert record["runs"] == []
+    assert record["refused"][0]["reason"] == "spending-cap"
 
 
 def test_runaway_join_stops_at_the_cap(

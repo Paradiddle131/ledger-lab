@@ -102,14 +102,18 @@ From the desk's records, not from the person: the plans you handed in before in 
 and where each stands now. A new plan replaces the one that waits, so put in all that is still
 wanted. When the person drops it and wants nothing else, call withdraw_plan."""
 
-Lists = Mapping[Literal["cars", "parts"], Callable[[str], list[dict[str, Any]]]]
+Name = Literal["cars", "parts"]
+Rows = list[dict[str, Any]]
+Lists = Mapping[Name, Callable[[str], Rows]]
+TOOLS = {"ask_person", "finish_task", "read_list", "run_own_query", "withdraw_plan"}
 
 
 class Plans(Protocol):
     """What became of the plans a conversation handed in, and the house rules in code."""
 
-    def check(self, plan: Mapping[str, Any]) -> None:
-        """Refuses a plan that breaks a rule."""
+    def check(self, plan: Mapping[str, Any], read: Callable[[Name], Rows]) -> dict[str, Any]:
+        """Refuses a plan that breaks a rule, else gives what of the lists, got by `read`, the
+        signature covers too."""
         ...
 
     def told(self, session: str) -> list[str]:
@@ -238,6 +242,7 @@ class _Turn:
     limits: Limits
     catalogue: Mapping[str, Any]
     as_persona: AsPersona
+    lists: Lists
     plans: Plans | None = None
     runs: list[own.Run] = field(default_factory=list)
     connection: own.Connection | None = None
@@ -246,10 +251,37 @@ class _Turn:
     stage: str = own.MODEL_ERROR
     plan: Plan | None = None
     recalls: list[Recall] = field(default_factory=list)
+    quote: dict[str, Any] = field(default_factory=dict)
+    refused: list[dict[str, str]] = field(default_factory=list)
+    read: list[tuple[str, str, Rows]] = field(default_factory=list)
+    # Why code refused a call, by the call's id; `why` is why the last query or plan was.
+    whys: dict[str, str] = field(default_factory=dict)
+    why: str = "failed"
+
+    def heard(self, event: Event) -> None:
+        """Keep each call the model was told had failed; ADK itself refuses a malformed one."""
+        for part in (event.content.parts if event.content else None) or []:
+            told = part.function_response
+            if told is None:
+                continue
+            reason = self.whys.get(told.id or "")
+            if reason is None and "error" not in (told.response or {}):
+                continue
+            # Any other name is the model's own text.
+            named = {"tool": told.name} if told.name in TOOLS else {}
+            self.refused.append({**named, "reason": reason or "not-a-call"})
+
+    def listed(self, name: Name) -> Rows:
+        """One of the company's lists as the persona reads it, kept for the record."""
+        at = own.now()
+        rows = json.loads(json.dumps(self.lists[name](self.persona), default=str))
+        self.read.append((name, at, rows))
+        return rows
 
     def run(self, sql: str) -> Citation | str:
         """The query's result as the persona, or why there is none."""
         if self.queries == self.limits.queries_per_turn:
+            self.why = "call-cap"
             return f"no more than {self.queries} queries run for one message"
         labels = bigquery.job_labels(AGENT, self.session, self.number)
         if self.connection is None:
@@ -263,17 +295,21 @@ class _Turn:
         self.stage = own.TOOL_ERROR
         self.queries += 1
         query = VerifiedQuery(f"own-{self.queries}", "", "", 0, sql)
-        result, ran, used, _ = own.run_as(
+        result, ran, used, cap = own.run_as(
             self.connection, query, self.persona, self.limits, self.spent, labels
         )
         self.stage = own.MODEL_ERROR
         self.spent += used
         if ran is not None:
             self.runs.append(ran)
-        return result if isinstance(result, Citation) else result.reason
+        if isinstance(result, Citation):
+            return result
+        self.why = "failed" if cap is None else "spending-cap"
+        return result.reason
 
     def accept(self, plan: Plan) -> str | None:
         """Keep the plan with its recalls' own words, or say why it cannot be handed in."""
+        self.why = "plan-rule"
         texts = [plan.answer, plan.note, *(a.text for a in plan.actions if a.action == "message")]
         if found := [f.reason for text in texts for f in addresses(text)]:
             return found[0]
@@ -293,7 +329,7 @@ class _Turn:
         if self.plans and plan.actions:
             drafted = plan.model_dump(mode="json") | {"recalls": [r.model_dump() for r in recalls]}
             try:
-                self.plans.check(drafted)
+                self.quote = self.plans.check(drafted, self.listed)
             except Refused as rule:
                 return f"the house rules refuse it: {rule}"
         self.plan, self.recalls = plan, recalls
@@ -392,6 +428,7 @@ class Desk:
                 self.limits,
                 self.catalogues.access,
                 self.as_persona,
+                self.lists,
                 self.plans,
             )
             return await self._play(store, session, turn, words)
@@ -425,6 +462,7 @@ class Desk:
                 if event.partial:
                     continue
                 checker.count_tokens(event, self.usage)
+                turn.heard(event)
                 if event.content:
                     ending = checker.words_of(event)
         except LlmCallsLimitExceededError:
@@ -456,6 +494,7 @@ class Desk:
         )
         if turn.plan.actions:
             signed["warnings"], signed["objections"] = await self._checked(turn, signed)
+            signed |= turn.quote
         self._written(turn, words, ("answered", None), canonical(signed).decode())
         return Handed(turn.session, turn.number, "answered", turn.plan.reply(), signed)
 
@@ -465,7 +504,7 @@ class Desk:
         """The warnings code finds and the checker's objections; None for what gave out."""
         warnings = None
         try:
-            cars, parts = self.lists["cars"](turn.persona), self.lists["parts"](turn.persona)
+            cars, parts = turn.listed("cars"), turn.listed("parts")
             found = turn.run(checker.recalls_query(cars))
             if isinstance(found, str):
                 return None, None
@@ -479,19 +518,24 @@ class Desk:
             return warnings, None
 
     def _agent(self, turn: _Turn) -> LlmAgent:
-        def run_own_query(sql: str) -> str:
+        def run_own_query(sql: str, tool_context: ToolContext) -> str:
             """Run one read-only SELECT you wrote. At most 60 rows and 16,000 characters come
             back, so leave out the long columns you do not need."""
             try:
                 result = turn.run(bounded(sql))
             except NotOneSelect as error:
-                return f"error: {error}"
-            return f"error: {result}" if isinstance(result, str) else shown(result)
+                result, turn.why = str(error), "not-one-select"
+            if isinstance(result, Citation):
+                return shown(result)
+            turn.whys[tool_context.function_call_id or ""] = turn.why
+            return f"error: {result}"
 
-        def read_list(name: Literal["cars", "parts"]) -> str:
+        def read_list(name: Name) -> str | dict[str, str]:
             """Read one of the company's own lists in full: its cars, or the parts it can get."""
+            if name not in turn.lists:
+                return {"error": f"the lists are {' and '.join(turn.lists)}"}
             turn.stage = own.TOOL_ERROR
-            read = json.dumps(self.lists[name](turn.persona), default=str)
+            read = json.dumps(turn.listed(name))
             turn.stage = own.MODEL_ERROR
             return read
 
@@ -503,6 +547,7 @@ class Desk:
                 Entity("Persona", turn.persona), tool.name, DESK, {"session": turn.session}
             )
             if not allowed:
+                turn.whys[tool_context.function_call_id or ""] = "policy"
                 return {"error": f"the tool policy denied it: {'; '.join(allowed.reasons)}"}
             if tool.name != "finish_task":
                 return None
@@ -513,7 +558,10 @@ class Desk:
             except ValidationError:
                 return None  # finish_task itself answers with what is wrong
             why = turn.accept(plan)
-            return None if why is None else {"error": f"{why}; change the plan"}
+            if why is None:
+                return None
+            turn.whys[tool_context.function_call_id or ""] = turn.why
+            return {"error": f"{why}; change the plan"}
 
         told = self.plans.told(turn.session) if self.plans else []
         records = [types.Part(text="\n".join([STANDING, *told]))] if told else []
@@ -559,7 +607,7 @@ class Desk:
     def _written(
         self, turn: _Turn, words: str, outcome: tuple[str, str | None], text: str | None
     ) -> None:
-        self._record(turn.persona, turn.session, turn.number, words, outcome, text, turn.runs)
+        self._record(turn.persona, turn.session, turn.number, words, outcome, text, turn)
 
     def _record(
         self,
@@ -569,7 +617,7 @@ class Desk:
         words: str,
         outcome: tuple[str, str | None],
         text: str | None,
-        runs: Sequence[own.Run] = (),
+        turn: _Turn | None = None,
     ) -> None:
         by = None
         if isinstance(self.model, AnthropicLlm):
@@ -581,11 +629,13 @@ class Desk:
             words,
             outcome,
             [],
-            list(runs),
+            turn.runs if turn else [],
             text,
             number,
             agent=AGENT,
             writer=by,
+            refused=turn.refused if turn else (),
+            lists=turn.read if turn else (),
         )
 
 

@@ -295,6 +295,7 @@ def sealed_paths(record: Mapping[str, Any]) -> set[str]:
             paths.add(f"runs/{index}/result")
             if "parameters" in run.get("query", {}):
                 paths.add(f"runs/{index}/query/parameters")
+        paths |= {f"lists/{index}/rows" for index in range(len(record.get("lists", [])))}
         return paths
     if kind == "proposal":
         return {"request", "inputs", "draft"}
