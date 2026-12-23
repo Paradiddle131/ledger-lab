@@ -354,7 +354,8 @@ class Desk:
                 user_id=turn.persona,
                 session_id=turn.session,
                 new_message=types.Content(role="user", parts=parts),
-                run_config=RunConfig(max_llm_calls=self.limits.model_calls_per_turn),
+                # The checker makes the message's last call.
+                run_config=RunConfig(max_llm_calls=self.limits.model_calls_per_turn - 1),
             ):
                 if event.partial:
                     continue
@@ -392,26 +393,22 @@ class Desk:
             turn.recalls,
         )
         if turn.plan.actions:
-            try:
-                signed["objections"] = await self._objections(turn, signed)
-            except Exception:
-                self._written(turn, words, ("failed", turn.stage), None)
-                raise
+            signed["objections"] = await self._objections(turn, signed)
         self._written(turn, words, ("answered", None), canonical(signed).decode())
         return Handed(turn.session, turn.number, "answered", turn.plan.answer, signed)
 
     async def _objections(self, turn: _Turn, plan: Mapping[str, Any]) -> list[str] | None:
         """The checker's, or None when its evidence or its model gave out."""
-        turn.stage = own.TOOL_ERROR
-        cars, parts = self.lists["cars"](turn.persona), self.lists["parts"](turn.persona)
-        found = turn.run(checker.recalls_query(cars))
-        if isinstance(found, str):
-            return None
-        shown = checker.evidence(plan, cars, parts, found.rows)
         try:
+            cars, parts = self.lists["cars"](turn.persona), self.lists["parts"](turn.persona)
+            found = turn.run(checker.recalls_query(cars))
+            if isinstance(found, str):
+                return None
+            shown = checker.evidence(plan, cars, parts, found.rows)
             return await checker.objections(self.checks, RULES, plan, shown, self.usage)
-        except Exception:  # the signer is told, and keeps the plan
-            logging.getLogger(__name__).exception("the plan was not checked")
+        except Exception as error:  # the signer is told, and keeps the plan
+            # Its message can quote the model's words, which only the audit log seals.
+            logging.getLogger(__name__).error("plan not checked: %s", type(error).__name__)
             return None
 
     def _agent(self, turn: _Turn) -> LlmAgent:

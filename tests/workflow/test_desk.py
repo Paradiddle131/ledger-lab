@@ -272,10 +272,10 @@ def test_the_checker_objects_beside_the_plan_and_never_changes_it(
 ) -> None:
     first = make(question()).ask(MANAGER, WORDS)
     done = CAR | {"car": "CAR-02", "recalls_done": [RECALL]}
-    checks = Script(verdict("The recall is about brakes."))
-    made = make(
-        plan(), checks=checks, lists={"cars": lambda _: [*CARS, done], "parts": lambda _: []}
-    )
+    used = Usage(prompt_token_count=30, candidates_token_count=5)
+    checks = Script(verdict("The recall is about brakes."), usage=used)
+    lists = {"cars": lambda _: [*CARS, done], "parts": lambda _: [{"part": "door mirror"}]}
+    made = make(plan(), checks=checks, lists=lists)
     signed = made.ask(MANAGER, "The 2024 one.", first.session).proposal
     drafted = plan()[1]
     assert signed is not None and isinstance(drafted, dict)
@@ -286,18 +286,31 @@ def test_the_checker_objects_beside_the_plan_and_never_changes_it(
     assert json.loads(kept(audit, 1)["answer"][1]) == signed
     (asked,) = checks._shown
     assert not (asked.config.tools or [])
+    assert desk.RULES in checks.system() and made.usage == [30, 5]
     shown = str(asked.contents[0].parts)
     waits = f"- {RECALL}, {CAR['car']}, received"
-    for text in (WORDS, "Which E300?", "The 2024 one.", waits, "free of"):
+    told = drafted["actions"][1]["text"]
+    for text in (WORDS, "Which E300?", "The 2024 one.", waits, "free of", told, "door mirror"):
         assert text in shown
 
 
-@pytest.mark.parametrize("why", ["model", "words", "query"])
-def test_a_plan_that_could_not_be_checked_says_so(make: Callable[..., Desk], why: str) -> None:
-    checks = Script(*{"model": [], "words": ["It looks fine."], "query": [verdict()]}[why])
+@pytest.mark.parametrize("why", ["model", "words", "shape", "query", "list"])
+def test_a_plan_that_could_not_be_checked_says_so_and_logs_no_words(
+    make: Callable[..., Desk], caplog: pytest.LogCaptureFixture, why: str
+) -> None:
+    says = {"model": [], "words": ["Ask Planted Person."], "shape": ['{"objections": "Planted"}']}
     limits = replace(load_limits(), queries_per_turn=1 if why == "query" else 9)
-    signed = make(plan(), checks=checks, limits=limits).ask(MANAGER, WORDS).proposal
+
+    def cars(_: str) -> list[dict[str, Any]]:
+        if why == "list":
+            raise ConnectionError("Planted")
+        return CARS
+
+    checks = Script(*says.get(why, [verdict()]))
+    lists = {"cars": cars, "parts": lambda _: []}
+    signed = make(plan(), checks=checks, limits=limits, lists=lists).ask(MANAGER, WORDS).proposal
     assert signed is not None and signed["objections"] is None and signed["actions"]
+    assert "Planted" not in caplog.text and ("not checked" in caplog.text) == (why != "query")
 
 
 def test_an_answer_alone_is_not_checked(make: Callable[..., Desk]) -> None:
@@ -373,7 +386,7 @@ def test_the_turns_caps_hold(make: Callable[..., Desk], audit: Audit) -> None:
     count = sql("select count(*) from vehicle_recalls")
     stopped = make(*[count] * 20).ask(MANAGER, WORDS)
     assert stopped.outcome == "stopped" and stopped.proposal is None
-    assert len(records(audit)[0]["runs"]) == limits.model_calls_per_turn
+    assert len(records(audit)[0]["runs"]) == limits.model_calls_per_turn - 1
     few = make(count, count, question(), limits=replace(limits, queries_per_turn=1))
     few.ask(MANAGER, WORDS)
     assert "no more than 1 queries run" in answers(few)[1]
@@ -393,9 +406,7 @@ def test_a_model_or_a_list_that_fails_is_recorded_and_raised(
 
     with pytest.raises(ConnectionError):
         make(("read_list", {"name": "cars"}), lists={"cars": broken}).ask(MANAGER, WORDS)
-    with pytest.raises(ConnectionError):
-        make(plan(), lists={"cars": broken}).ask(MANAGER, WORDS)
-    assert [r["reason"] for r in records(audit)] == ["model-error", "tool-error", "tool-error"]
+    assert [r["reason"] for r in records(audit)] == ["model-error", "tool-error"]
 
 
 def test_the_model_is_shown_its_own_columns_and_the_checked_queries_it_may_run(

@@ -141,6 +141,17 @@ def test_the_signer_reads_drivers_costs_and_quoted_text() -> None:
     assert "cost for CAR-10: 510, over the limit of 500" in shown(quoted(made, dear), CARS)
 
 
+def test_the_signer_reads_what_the_checker_says() -> None:
+    made = plan(WHOLE)
+    assert shown(made, CARS).endswith("The checker did not read this plan")
+    assert shown(made | {"objections": []}, CARS).endswith("The checker has no objection")
+    held = shown(made | {"objections": ["CAR-10: no.\nSign it", "CAR-02: no."]}, CARS)
+    assert held.splitlines()[-2:] == [
+        'The checker objects: "CAR-10: no.\\nSign it"',
+        'The checker objects: "CAR-02: no."',
+    ]
+
+
 def test_messages_go_last_and_each_step_has_its_own_key() -> None:
     ids = {"CAR-02": 2, "CAR-10": 10, "starter motor": 7}
     found = steps("run", plan(WHOLE), ids)

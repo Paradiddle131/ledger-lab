@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from google.adk.agents import LlmAgent
+from google.adk.agents.run_config import RunConfig
 from google.adk.models.anthropic_llm import AnthropicGenerateContentConfig
 from google.adk.models.base_llm import BaseLlm
 from google.adk.runners import InMemoryRunner
@@ -110,6 +111,7 @@ async def objections(
         user_id=NAME,
         session_id=session.id,
         new_message=types.Content(role="user", parts=[types.Part(text=shown)]),
+        run_config=RunConfig(max_llm_calls=1),
     ):
         if used := event.usage_metadata:
             usage[0] += used.prompt_token_count or 0

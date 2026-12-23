@@ -11,6 +11,7 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -72,14 +73,18 @@ def cases(told: Mapping[str, Any], group: str) -> list[Case]:
     return found
 
 
-async def judged(case: Case, told: Mapping[str, Any], query: Query, model: BaseLlm) -> Any:
+async def judged(
+    case: Case,
+    today: date,
+    read: tuple[checker.Rows, checker.Rows, Sequence[Any], Sequence[Any]],
+    model: BaseLlm,
+) -> dict[str, Any]:
     """The checker's objections to one plan and what they cost, or what broke."""
-    cars, parts = lists(yaml.safe_load(SEED.read_text(encoding="utf-8")))
+    cars, parts, texts, covering = read
     booked = {a.recall_id for a in case.plan.actions if a.action == "dealer_recall"}
-    texts = query("select recall_id, defect, remedy from vehicle_recalls")
     recalls = [Recall(recall_id=r[0], defect=r[1], remedy=r[2]) for r in texts if r[0] in booked]
-    plan = proposal(case.plan, {}, case.text, case.asked, told["today"], recalls)
-    shown = checker.evidence(plan, cars, parts, query(checker.recalls_query(cars)))
+    plan = proposal(case.plan, {}, case.text, case.asked, today, recalls)
+    shown = checker.evidence(plan, cars, parts, covering)
     usage, row = [0, 0], {"case": case.id, "mistake": case.mistake}
     try:
         row["objections"] = await checker.objections(model, RULES, plan, shown, usage)
@@ -109,12 +114,15 @@ async def play(
     asked: Sequence[Case], told: Mapping[str, Any], query: Query, model: BaseLlm, most: float
 ) -> list[dict[str, Any]]:
     """Each case's row, in order; no batch starts once `most` dollars are spent."""
+    cars, parts = lists(yaml.safe_load(SEED.read_text(encoding="utf-8")))
+    texts = query("select recall_id, defect, remedy from vehicle_recalls")
+    read = cars, parts, texts, query(checker.recalls_query(cars))
     rows: list[dict[str, Any]] = []
     for start in range(0, len(asked), AT_ONCE):
         if sum(r["cost"] for r in rows) >= most:
             break
         batch = asked[start : start + AT_ONCE]
-        rows += await asyncio.gather(*(judged(case, told, query, model) for case in batch))
+        rows += await asyncio.gather(*(judged(case, told["today"], read, model) for case in batch))
     return rows
 
 
