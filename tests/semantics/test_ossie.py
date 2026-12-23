@@ -81,20 +81,26 @@ def status(metric: Block, original: Build, trip: Build, warned: list[str]) -> st
     return f"different numbers: {', '.join(differ)}" if differ else "same"
 
 
+PARTS = 4  # As one test it took over two minutes, and a CI runner ended waiting for it alone.
+
+
+@pytest.mark.parametrize("part", range(PARTS))
 def test_each_metric_gives_the_same_numbers_through_ossie_but_the_recorded_gaps(
-    build: Build, round_trip: tuple[Build, list[str]]
+    build: Build, round_trip: tuple[Build, list[str]], part: int
 ) -> None:
     trip, back = round_trip
     lines = export.ossie(manifest(build))[1] + back
+    metrics = manifest(build)["metrics"]
+    assert GAPS.keys() <= {m["name"] for m in metrics}
     found = {}
-    for metric in manifest(build)["metrics"]:
+    for metric in metrics[part::PARTS]:
         warned = sorted(
             line.split(": ")[1] for line in lines if line.startswith(f"{metric['name']}:")
         )
         said = status(metric, build, trip, warned)
         if said != "same":
             found[metric["name"]] = said
-    assert found == GAPS
+    assert found == {m["name"]: GAPS[m["name"]] for m in metrics[part::PARTS] if m["name"] in GAPS}
 
 
 def wide_table_query(
