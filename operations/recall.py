@@ -10,7 +10,7 @@ import os
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -21,24 +21,36 @@ from sqlglot import exp
 
 from access.compile import CompileError
 from access.identities import UnknownPersonaError
-from agent.aggregates import in_cte_scope
+from agent.aggregates import NATIVE_READS, in_cte_scope
 from agent.audit import FileLog, cell_text, seal, sealed_result, verify_links
 from agent.evals.score import personas_over
 from agent.feeds import file_of, files_behind
 from tests.models.dbt_build import data_beside, git_out, results_beside
 
 CHANGED, SAME, OPEN = "changed", "not affected", "undecided"
+SHIFTING = (
+    exp.CurrentDate,
+    exp.CurrentTime,
+    exp.CurrentTimestamp,
+    exp.CurrentDatetime,
+    exp.Localtime,
+    exp.Localtimestamp,
+    exp.Rand,
+    exp.Uuid,
+    exp.TableSample,
+)
+CLOCKS = {"now", "get_current_time", "get_current_timestamp", "transaction_timestamp"}
 PAGE = Path(__file__).with_name("recall.html")
 
 Result = dict[str, Any]
 Persona = Callable[[str], duckdb.DuckDBPyConnection]
-Moved = list[tuple[Result, Result]]
+Moved = list[tuple[Result, Result, set[str]]]
 
 
 @dataclass(frozen=True)
 class Finding:
-    """One recorded answer. `was` and `now` are its first changed result, `plan` where its plan
-    stands, and `on_it` whether that plan books a recall the changed rows name."""
+    """One recorded answer. `was` and `now` are its first changed result; `plans` says where each
+    plan made from it stands, and whether that plan books what changed."""
 
     seq: int
     at: str
@@ -48,8 +60,11 @@ class Finding:
     why: str
     was: Result | None
     now: Result | None
-    plan: str | None
-    on_it: bool
+    plans: list[tuple[str, bool]]
+
+    @property
+    def on_it(self) -> bool:
+        return any(books for _, books in self.plans)
 
 
 def tables(sql: str, engine: str) -> set[str]:
@@ -57,16 +72,24 @@ def tables(sql: str, engine: str) -> set[str]:
     return {t.name for t in tree.find_all(exp.Table) if not in_cte_scope(t)}
 
 
-def cut(sql: str, engine: str, parameters: Mapping[str, Any], rows: int) -> bool:
-    """Whether a LIMIT may have cut the result, so that ties can come back as other rows."""
+def chancy(sql: str, engine: str, parameters: Mapping[str, Any], rows: int) -> str | None:
+    """Why the same rows may give another result: the clock, a sample, or a LIMIT that may have
+    cut ties."""
     tree = sqlglot.parse_one(sql, read=engine)
+    if any(tree.find_all(*SHIFTING)) or any(
+        call.name.lower() in CLOCKS for call in tree.find_all(exp.Anonymous)
+    ):
+        return "reads the clock or a random sample"
     own = tree.args.get("limit")
     if any(limit is not own for limit in tree.find_all(exp.Limit)):
-        return True
+        return "cut its rows at a limit"
     if own is None:
-        return False
+        return None
     given = own.expression.name
-    return rows >= int(given if given.isdigit() else parameters.get(given, 1))
+    most = given if given.isdigit() else parameters.get(given, 1)
+    if own.args.get("limit_options") or rows >= int(most):
+        return "cut its rows at a limit"
+    return None
 
 
 def rerun(run: Mapping[str, Any], parameters: Mapping[str, Any], act: Persona) -> Result:
@@ -80,33 +103,40 @@ def rerun(run: Mapping[str, Any], parameters: Mapping[str, Any], act: Persona) -
         return sealed_result(columns, ([cell_text(v) for v in row] for row in done.fetchall()))
 
 
-def bookings(
-    records: list[dict[str, Any]], answer: Mapping[str, Any]
-) -> tuple[list[int], str | None]:
-    """The plans its conversation made from that turn on, as a question may be asked back before a
-    plan, and where they stand."""
+def stands(records: list[dict[str, Any]], plan: Mapping[str, Any]) -> str:
+    said = "waits for a signature"
+    for decision in records:
+        if decision["kind"] != "approval" or decision["proposal"]["seq"] != plan["seq"]:
+            continue
+        said = decision["decision"]
+        for posting in records:
+            if posting["kind"] == "posting" and posting["approval"]["seq"] == decision["seq"]:
+                done = "undone" if "undone" in posting else "booked"
+                said = f"signed by {decision['approver']} and {done}: {posting['entry'][:12]}"
+    return said
+
+
+def plans_from(records: list[dict[str, Any]], answer: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The plans its conversation made from that turn on: a question may be asked back first."""
     asker = answer["asker"]
-    plans, stand = [], []
-    for plan in records:
-        if plan["kind"] != "proposal":
-            continue
-        by = plan["requester"]
-        if any(by.get(k) != asker.get(k) for k in ("persona", "session")):
-            continue
-        if by["turn"] < asker["turn"]:
-            continue
-        plans.append(plan["seq"])
-        stands = "waits for a signature"
-        for decision in records:
-            if decision["kind"] != "approval" or decision["proposal"]["seq"] != plan["seq"]:
-                continue
-            stands = decision["decision"]
-            for posting in records:
-                if posting["kind"] == "posting" and posting["approval"]["seq"] == decision["seq"]:
-                    done = "undone" if "undone" in posting else "booked"
-                    stands = f"signed by {decision['approver']} and {done}: {posting['entry'][:12]}"
-        stand.append(stands)
-    return plans, "; ".join(stand) or None
+    return [
+        r
+        for r in records
+        if r["kind"] == "proposal"
+        and all(r["requester"].get(k) == asker.get(k) for k in ("persona", "session"))
+        and r["requester"]["turn"] >= asker["turn"]
+    ]
+
+
+def named(moved: Moved) -> set[str]:
+    """What the changed results are about: the cells of their changed rows, and the values a query
+    asked for that its rows do not show."""
+    about: set[str] = set()
+    for was, now, asked in moved:
+        for one, other in ((was, now), (now, was)):
+            about |= {cell for row in one["rows"] if row not in other["rows"] for cell in row}
+        about |= asked - {cell for row in (*was["rows"], *now["rows"]) for cell in row}
+    return about
 
 
 def same_models(then: str, now: str) -> bool:
@@ -152,20 +182,15 @@ class Recall:
     def finding(self, answer: Mapping[str, Any]) -> Finding:
         kept = self.kept(answer["seq"])
         state, why, moved = self.judged(answer, kept)
-        plans, stands = bookings(self.records, answer)
-        drafts = [self.kept(seq).get("draft", (None, {}))[1] for seq in plans]
-        actions = [action for draft in drafts for action in draft.get("actions", ())]
-        booked = {action["recall_id"] for action in actions if "recall_id" in action}
-        # A plan holds the whole request; one turn may only say "the blue one".
-        asked = [draft["request"] for draft in drafts if "request" in draft]
-        changed = [
-            row
-            for pair in moved
-            for one, other in (pair, pair[::-1])
-            for row in one["rows"]
-            if row not in other["rows"]
-        ]
-        was, now = moved[0] if moved else (None, None)
+        about = named(moved)
+        plans, asked = [], []
+        for plan in plans_from(self.records, answer):
+            draft = self.kept(plan["seq"]).get("draft", (None, {}))[1]
+            books = {action.get("recall_id") for action in draft.get("actions", ())}
+            plans.append((stands(self.records, plan), bool(books & about)))
+            # A plan holds the whole request; one turn may only say "the blue one".
+            asked += [draft["request"]] if "request" in draft else []
+        was, now, _ = moved[0] if moved else (None, None, None)
         return Finding(
             answer["seq"],
             answer["at"],
@@ -175,15 +200,19 @@ class Recall:
             why,
             was,
             now,
-            stands,
-            any(booked & set(row) for row in changed),
+            plans,
         )
 
     def judged(self, answer: Mapping[str, Any], kept: Mapping[str, Any]) -> tuple[str, str, Moved]:
         then = {s["name"]: s["sha256"] for s in answer["data"]["sources"]}
-        if then.get(self.source) == self.sha[self.source]:
-            return SAME, "given on this same file", []
         mine = {self.source, *self.posted}
+        if all(then.get(file) == self.sha.get(file) for file in mine):
+            return SAME, "given on this same file", []
+        if "generated" in answer:
+            read = answer.get(NATIVE_READS)
+            if read is not None and not mine & self.behind_all(read):
+                return SAME, "read no table built from the file", []
+            return OPEN, "Google's own agent ran it; its queries are not run again", []
         reading = [(i, r) for i, r in enumerate(answer["runs"]) if mine & self.files(r)]
         if not reading:
             return SAME, "read no table built from the file", []
@@ -205,10 +234,11 @@ class Recall:
                 continue
             if seal(salt, now) == run["result"]:
                 continue
-            if cut(run["query"]["text"], run["engine"], parameters, len(was["rows"])):
-                unsure = "a query cut its rows at a limit, so chance may have changed them"
+            text = run["query"]["text"]
+            if chance := chancy(text, run["engine"], parameters, len(was["rows"])):
+                unsure = f"its result changed, perhaps by chance: a query {chance}"
             else:
-                moved.append((was, now))
+                moved.append((was, now, {str(value) for value in parameters.values()}))
         if not moved:
             return (OPEN, unsure, []) if unsure else (SAME, "run again, same results", [])
         read = {file for _, run in reading for file in self.files(run)}
@@ -220,9 +250,11 @@ class Recall:
         return CHANGED, "its result changed", moved
 
     def files(self, run: Mapping[str, Any]) -> set[str]:
-        """The files behind a query; a table the build does not name counts as reading them all."""
-        found = tables(run["query"]["text"], run["engine"])
-        return {file for table in found for file in self.behind.get(table, self.sha)}
+        return self.behind_all(tables(run["query"]["text"], run["engine"]))
+
+    def behind_all(self, read: Iterable[str]) -> set[str]:
+        """The files behind tables; one the build does not name counts as reading them all."""
+        return {file for table in read for file in self.behind.get(table, self.sha)}
 
 
 def told(source: str, findings: list[Finding]) -> str:
@@ -237,8 +269,8 @@ def told(source: str, findings: list[Finding]) -> str:
             continue
         lines.append(f"\n{f.state}: {f.question or 'question deleted'}")
         lines.append(f"  record {f.seq}, {f.persona}, {f.at}: {f.why}")
-        if f.plan:
-            lines.append(f"  plan: {f.plan}" + (" (books a changed recall)" if f.on_it else ""))
+        for stand, books in f.plans:
+            lines.append(f"  plan: {stand}" + (" (books a changed recall)" if books else ""))
     for why, count in Counter(f.why for f in findings if f.state == SAME).most_common():
         lines.append(f"\nnot affected, {why}: {count}")
     return "\n".join(lines)
@@ -252,6 +284,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--warehouse", type=Path, default=Path(default), help="the new build")
     parser.add_argument("--page", type=Path, help="also write the findings as an HTML page")
     given = parser.parse_args(argv)
+    if not given.log.is_file():
+        raise SystemExit(f"no audit log at {given.log}")
     data = data_beside(given.warehouse)
     manifest = json.loads(
         (results_beside(given.warehouse) / "target" / "manifest.json").read_text()

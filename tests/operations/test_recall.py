@@ -12,7 +12,7 @@ from typing import Any
 import duckdb
 import pytest
 
-from agent.ask import AsPersona, Audit, ask, load_context
+from agent.ask import AsPersona, Audit, ask, load_context, record
 from agent.audit import FileLog
 from agent.evals.score import personas_over
 from operations import recall
@@ -22,7 +22,7 @@ from tests.models.test_figure_lineage import stand_ins
 from tests.workflow.test_desk import MANAGER, RECALL, WORDS, plan, question, sql
 from tests.workflow.test_desk import make as make  # noqa: PLC0414
 from tests.workflow.test_engine import KEY
-from workflow.approval import sign
+from workflow.approval import Decision, sign
 from workflow.desk import Desk
 from workflow.evidence import Evidence
 
@@ -128,29 +128,55 @@ def test_a_file_the_build_does_not_read_is_refused(
         Recall(audit.log, "chicago-payment", audit.data, manifest, as_persona)
 
 
-def test_a_plan_is_followed_to_its_signed_booking(
+def planned(audit: Audit, recall_id: str, end: str) -> None:
+    """A plan of the newest answer, signed and booked, or `end`ed otherwise."""
+    assert isinstance(audit.log, FileLog)
+    *_, answer = (r for r in audit.log.records() if r["kind"] == "answer")
+    booking = {"action": "dealer_recall", "car": "CAR-01", "recall_id": recall_id}
+    plan = {"requester": answer["asker"], "actions": [booking]}
+    log = Evidence(audit.log, audit.release, "repair-desk")
+    proposed = log.proposed(plan)
+    if end == "waiting":
+        return
+    signed = sign(KEY, "approver", plan, proposed["salt"])
+    log.decided(proposed, plan, signed if end == "booked" else Decision(MANAGER, False), "run-1")
+    if end == "booked":
+        log.posted(proposed, plan, "run-1")
+
+
+REWORDED = f"update vehicle_recalls set remedy = 'Stop' where recall_id = '{RECALL}'"  # noqa: S608
+BOOKED, WAITS = "signed by approver and booked: run-1", "waits for a signature"
+DONE = ("finish_task", {"answer": "Here.", "actions": [], "note": ""})
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "select recall_id, remedy from vehicle_recalls order by recall_id",
+        f"select remedy from vehicle_recalls where recall_id = '{RECALL}'",  # noqa: S608
+    ],
+)
+def test_each_plan_is_followed_to_its_booking(
+    found: Callable[..., list[Finding]], make: Callable[..., Desk], audit: Audit, query: str
+) -> None:
+    make(sql(query), DONE).ask(MANAGER, WORDS)
+    planned(audit, RECALL, "withdrawn")
+    planned(audit, "none", "booked")
+    planned(audit, RECALL, "booked")
+    (answer,) = found(RECALLS, REWORDED)
+    assert answer.state == CHANGED
+    assert answer.plans == [("withdrawn", True), (BOOKED, False), (BOOKED, True)]
+    assert recall.told(RECALLS, [answer]).count("(books a changed recall)") == 2
+
+
+def test_a_recall_new_to_the_corrected_file_counts_as_changed(
     found: Callable[..., list[Finding]], make: Callable[..., Desk], audit: Audit
 ) -> None:
-    assert isinstance(audit.log, FileLog)
-    for recall_id in (RECALL, "none"):
-        read = sql("select recall_id, remedy from vehicle_recalls order by recall_id")
-        make(read, plan()).ask(MANAGER, WORDS)
-        *_, answer = (r for r in audit.log.records() if r["kind"] == "answer")
-        booking = {"action": "dealer_recall", "car": "CAR-01", "recall_id": recall_id}
-        proposal = {"requester": answer["asker"], "actions": [booking]}
-        log = Evidence(audit.log, audit.release, "repair-desk")
-        proposed = log.proposed(proposal)
-        log.decided(proposed, proposal, sign(KEY, "approver", proposal, proposed["salt"]), "run-1")
-        log.posted(proposed, proposal, "run-1")
-    reworded = f"update vehicle_recalls set remedy = 'Stop' where recall_id = '{RECALL}'"  # noqa: S608
-    first, second = found(RECALLS, reworded)
-    earlier = found(RECALLS, f"delete from vehicle_recalls where recall_id = '{RECALL}'")  # noqa: S608
-    assert [f.on_it for f in earlier] == [True, False]
-    assert [f.state for f in (first, second)] == [CHANGED, CHANGED]
-    assert first.plan == second.plan == "signed by approver and booked: run-1"
-    assert (first.on_it, second.on_it) == (True, False)
-    told = recall.told(RECALLS, [first, second])
-    assert told.count("(books a changed recall)") == 1
+    make(sql("select recall_id from vehicle_recalls"), DONE).ask(MANAGER, WORDS)
+    planned(audit, "99V999999", "waiting")
+    more = "insert into vehicle_recalls by name select * replace ('99V999999' as recall_id)"
+    (answer,) = found(RECALLS, f"{more} from vehicle_recalls limit 1")
+    assert answer.plans == [(WAITS, True)]
 
 
 def test_a_plan_made_a_turn_after_the_query_still_belongs_to_it(
@@ -158,12 +184,10 @@ def test_a_plan_made_a_turn_after_the_query_still_belongs_to_it(
 ) -> None:
     desk = make(sql("select count(*) as n from vehicle_complaints"), question(), plan())
     desk.ask(MANAGER, "The blue one", session=desk.ask(MANAGER, WORDS).session)
-    assert isinstance(audit.log, FileLog)
-    *_, answer = (r for r in audit.log.records() if r["kind"] == "answer")
-    Evidence(audit.log, audit.release, "repair-desk").proposed({"requester": answer["asker"]})
+    planned(audit, RECALL, "waiting")
     first, second = found("nhtsa-complaints", "delete from vehicle_complaints")
-    assert (first.state, first.plan) == (CHANGED, "waits for a signature")
-    assert (second.state, second.plan) == (SAME, "waits for a signature")
+    assert (first.state, first.plans) == (CHANGED, [(WAITS, False)])
+    assert (second.state, second.plans) == (SAME, [(WAITS, False)])
 
 
 @pytest.mark.parametrize(
@@ -180,13 +204,19 @@ def test_a_plan_made_a_turn_after_the_query_still_belongs_to_it(
             "select remedy from vehicle_recalls limit 1",
             "update vehicle_recalls set remedy = 'Stop'",
             OPEN,
-            "a query cut its rows at a limit, so chance may have changed them",
+            "its result changed, perhaps by chance: a query cut its rows at a limit",
         ),
         (
             "select remedy from vehicle_recalls",
             "alter table vehicle_recalls rename remedy to cure",
             OPEN,
             "a query no longer runs (CompileError)",
+        ),
+        (
+            "select max(now() - received_on) as oldest from vehicle_recalls",
+            NOTHING,
+            OPEN,
+            "its result changed, perhaps by chance: a query reads the clock or a random sample",
         ),
     ],
 )
@@ -198,8 +228,7 @@ def test_each_query_is_settled_or_says_why_not(
     state: str,
     why: str,
 ) -> None:
-    done = ("finish_task", {"answer": "Here.", "actions": [], "note": ""})
-    make(sql(query), done).ask(MANAGER, WORDS)
+    make(sql(query), DONE).ask(MANAGER, WORDS)
     (answer,) = found(RECALLS, edit)
     assert (answer.state, answer.why) == (state, why)
 
@@ -225,13 +254,36 @@ def test_an_answer_that_cannot_be_run_here_is_undecided(
         assert (recalled.finding(answer).state, recalled.finding(answer).why) == (OPEN, why)
 
 
+@pytest.mark.parametrize(
+    ("read", "state"), [(["payments"], OPEN), (None, OPEN), (["vehicle_recalls"], SAME)]
+)
+def test_an_answer_of_googles_own_agent_is_judged_by_the_tables_it_names(
+    found: Callable[..., list[Finding]], audit: Audit, read: list[str] | None, state: str
+) -> None:
+    given = {"sql": ["select 1"], "columns": ["a"], "rows": [["5"]]}
+    turn = ("auditor", "native", "Paid?", ("answered", None), [], [], "5", 1)
+    record(audit, *turn, agent="native-agent", generated=given, aggregate_tables=read)
+    assert [f.state for f in found(PAYMENTS, TENFOLD)] == [state]
+
+
+def test_a_file_posted_from_the_corrected_one_changes_with_it(
+    found: Callable[..., list[Finding]], as_persona: AsPersona, audit: Audit
+) -> None:
+    (payments,) = (s for s in audit.data["sources"] if s["name"] == PAYMENTS)
+    payments["sha256"] = NEW
+    asked = load_context()["posted-amount-by-account-in-june"].question
+    ask("auditor", asked, as_persona=as_persona, audit=audit)
+    (answer,) = found(PAYMENTS, "update ledger set debit = debit * 10", also="erp-journal-lines")
+    assert answer.state == CHANGED
+
+
 def test_a_limit_counts_only_where_it_may_have_cut_rows() -> None:
     limited = "select a from t limit $v1"
-    assert recall.cut(limited, "duckdb", {"v1": 3}, 3)
-    assert not recall.cut(limited, "duckdb", {"v1": 3}, 2)
-    assert not recall.cut("select a from t limit 3", "duckdb", {}, 2)
-    assert not recall.cut("select a from t", "duckdb", {}, 9)
-    assert recall.cut("select a from (select a from t limit 1)", "duckdb", {}, 1)
+    assert recall.chancy(limited, "duckdb", {"v1": 3}, 3)
+    assert not recall.chancy(limited, "duckdb", {"v1": 3}, 2)
+    assert not recall.chancy("select a from t limit 3", "duckdb", {}, 2)
+    assert not recall.chancy("select a from t", "duckdb", {}, 9)
+    assert recall.chancy("select a from (select a from t limit 1)", "duckdb", {}, 1)
 
 
 def test_the_command_writes_a_page_no_question_can_break_out_of(
@@ -248,9 +300,18 @@ def test_the_command_writes_a_page_no_question_can_break_out_of(
     given = [PAYMENTS, str(audit.log.path), "--warehouse", str(build.database)]
     with pytest.raises(SystemExit, match="built from a landed file"):
         recall.main(given)  # a sample build reads none
+    with pytest.raises(SystemExit, match="no audit log at"):
+        recall.main([PAYMENTS, str(tmp_path / "typo.log")])
     monkeypatch.setattr(recall, "files_behind", lambda _: {"payments": {PAYMENTS}})
     assert recall.main([*given, "--page", str(page)]) == 0
     assert "1 recorded answers 0 changed" in capsys.readouterr().out
     (data,) = (li for li in page.read_text().splitlines() if 'id="data"' in li)
     held = json.loads(data.partition(">")[2].removesuffix("</script>"))
     assert held["findings"][0]["question"] == "</script><b>What?"
+
+
+def test_a_booking_taken_back_reads_as_undone() -> None:
+    signed = {"kind": "approval", "seq": 2, "proposal": {"seq": 1}, "decision": "approved"}
+    posting = {"kind": "posting", "approval": {"seq": 2}, "entry": "run-1", "undone": {}}
+    records = [signed | {"approver": "approver"}, posting]
+    assert recall.stands(records, {"seq": 1}) == "signed by approver and undone: run-1"
