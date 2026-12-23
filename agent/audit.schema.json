@@ -302,7 +302,8 @@
           "required": ["seq", "digest"],
           "properties": {"seq": {"$ref": "#/$defs/position"}, "digest": {"$ref": "#/$defs/sha256"}}
         },
-        "entry": {"description": "The ERP's reference to the posted entry, as the approval recorded it.", "$ref": "#/$defs/token"}
+        "entry": {"description": "The ERP's reference to the posted entry, as the approval recorded it.", "$ref": "#/$defs/token"},
+        "undone": {"description": "Present when the ERP refused part of the entry and the rest was taken back.", "const": true}
       }
     },
     "outcome": {

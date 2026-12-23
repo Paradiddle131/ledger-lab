@@ -70,7 +70,7 @@ def drafts(erp: odoo.Odoo, warehouse: Path) -> dict[str, Ledger]:
             identities.action(erp, "post_entries_action"),
         ),
     }
-    return {kind: ledgers[kind]() for kind in actions.bound("odoo")}
+    return {kind: ledgers[kind]() for kind in actions.bound("odoo") if kind in ledgers}
 
 
 def close(
