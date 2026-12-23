@@ -81,7 +81,8 @@ def built(tmp_path: Path, source_rows: str, landing: Path | None = None, *select
         r["unique_id"].split(".")[3 if r["unique_id"].startswith("unit_test.") else 2]: r["status"]
         for r in run["results"]
     }
-    return Build(result.stdout, database, results, env, tmp_path)
+    later = env | {"DBT_TARGET_PATH": str(tmp_path / "later")}
+    return Build(result.stdout, database, results, later, tmp_path)
 
 
 def query(build: Build, sql: str, *params: object) -> list[tuple[Any, ...]]:
@@ -124,6 +125,8 @@ def landed_files(target: Path, started: datetime) -> dict[str, tuple[Path, datet
 def build_data(cwd: Path) -> dict[str, Any]:
     """Audit data for a build in `cwd`, which names HEAD whatever the working tree holds."""
     run = json.loads((cwd / "target" / "run_results.json").read_text())
+    if run["args"]["which"] not in ("build", "run"):
+        raise ValueError(f"dbt ran {run['args']['which']} after the build in {cwd}: build again")
     metadata, rows = run["metadata"], run["args"].get("vars", {}).get("source_rows", "landed")
     head = git_out("rev-parse", "HEAD")
     if rows == "sample":

@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives.serialization import (
 from agent.audit import FileLog, verify_links
 from agent.limits import load_limits
 from tests.ingest.test_quality import FIXTURES
-from tests.models.dbt_build import Build, built
+from tests.models.dbt_build import Build, built, dbt
 from tests.stack import stack_database
 from tests.workflow.test_desk import Script
 from tests.workflow.test_engine import KEY, RUN_KEY
@@ -68,8 +68,14 @@ def test_the_record_of_a_landed_build_names_the_files_it_read(tmp_path: Path) ->
     [source] = record["sources"]
     digest = hashlib.sha256(recalls.read_bytes()).hexdigest()
     assert (source["name"], source["sha256"]) == ("nhtsa-recalls", digest)
+    assert dbt(build.env, tmp_path, "compile", "--select", "stg_nhtsa__recalls").returncode == 0
+    assert repair.built(build.database) == record
     recalls.touch()
     with pytest.raises(ValueError, match="nhtsa-recalls landed after the build"):
+        repair.built(build.database)
+    over = build.env | {"DBT_TARGET_PATH": str(tmp_path / "target")}
+    assert dbt(over, tmp_path, "compile", "--select", "stg_nhtsa__recalls").returncode == 0
+    with pytest.raises(ValueError, match="dbt ran compile after the build"):
         repair.built(build.database)
 
 
