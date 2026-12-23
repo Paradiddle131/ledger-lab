@@ -6,9 +6,11 @@
 the database of the sessions and runs, `LEDGER_LAB_ERP_*` the ERP."""
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
@@ -22,7 +24,7 @@ from agent.model import Citation, VerifiedQuery
 from ingest.individuals import hash_key
 from operations.evidence import approvers_from
 from tests.models.dbt_build import build_data
-from workflow.approval import Decision, sign
+from workflow.approval import Decision, Refused, sign
 from workflow.desk import AGENT, Desk, Lists
 from workflow.engine import Status, Workflow
 from workflow.erp import fleet, identities, odoo
@@ -38,9 +40,13 @@ LISTS: Lists = {
 
 
 def covering(as_persona: AsPersona) -> Covers:
-    """Whether a recall covers a car, read as the asking persona."""
+    """Whether a recall covers a car, read as the asking persona, under one turn's caps."""
+    limits, queries, spent = load_limits(), 0, 0
 
     def covers(recall: str, make: str, model: str, year: int) -> bool:
+        nonlocal queries, spent
+        if queries == limits.queries_per_turn:
+            raise Refused(f"the plan books recalls that take over {queries} queries to check")
         recall, make, model = (value.replace("'", "''") for value in (recall, make, model))
         query = VerifiedQuery(
             "covers",
@@ -51,12 +57,25 @@ def covering(as_persona: AsPersona) -> Covers:
             f" where recall_id = '{recall}' and make = '{make}' and model = '{model}'"
             f" and model_year = {int(year)} limit 1",
         )
-        found, *_ = own.run_as(as_persona(ASKER), query, ASKER, load_limits(), 0, {})
+        found, _, used, _ = own.run_as(as_persona(ASKER), query, ASKER, limits, spent, {})
+        queries, spent = queries + 1, spent + used
         if not isinstance(found, Citation):
-            raise PermissionError(f"the recalls could not be read: {found.reason}")
+            raise Refused(f"the recalls could not be read: {found.reason}")
         return bool(found.rows)
 
     return covers
+
+
+def sampled(warehouse: Path) -> dict[str, Any]:
+    """What the audit log says of a build of the samples; any other build is refused."""
+    # dbt keeps its results in `target`, where this repo's default warehouse file is too.
+    for folder in (warehouse.parent, warehouse.parent.parent):
+        results = folder / "target" / "run_results.json"
+        if results.is_file():
+            given = json.loads(results.read_text())["args"].get("vars", {})
+            if given.get("source_rows") == "sample":
+                return build_data(folder)
+    raise SystemExit(f"{warehouse} is not a build with source_rows: sample, the only one read here")
 
 
 def show(workflow: Workflow, run: str) -> str:
@@ -64,11 +83,15 @@ def show(workflow: Workflow, run: str) -> str:
 
 
 def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) -> str:
-    """The desk's question or answer; a plan also starts its run and is shown."""
+    """The desk's question or answer; a plan within the house rules also starts its run."""
     handed = desk.ask(ASKER, words, session)
+    said = f"{handed.text}\n(session {handed.session})"
     if not handed.proposal or not handed.proposal["actions"]:
-        return f"{handed.text}\n(session {handed.session})"
-    run = workflow.propose(quoted(handed.proposal, LISTS["parts"](ASKER)))
+        return said
+    try:
+        run = workflow.propose(quoted(handed.proposal, LISTS["parts"](ASKER)))
+    except Refused as rule:
+        return f"{said}\nThe house rules refuse this plan: {rule}"
     return f"{handed.text}\nrun {run} waits for a signature\n{show(workflow, run)}"
 
 
@@ -98,12 +121,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     log = FileLog(given.folder / "audit.log", given.folder / "kept")
     key, approver = hash_key(), identities.as_persona(SIGNER)
     with personas_over(given.warehouse) as as_persona:
-        ledger = Repairs(odoo.admin(odoo.FLEET), approver, covering(as_persona))
+        erp = odoo.admin(odoo.FLEET) if given.do in ("sign", "resume") else approver
+        ledger = Repairs(erp, approver, covering(as_persona))
         approvers = approvers_from(given.folder / "approvers.json")
         evidence = Evidence(log, release(), AGENT)
         with Workflow.connect(ledger, approvers, evidence, key) as workflow:
             if given.do == "ask":
-                audit = Audit(log, release(), build_data(given.warehouse.parent))
+                audit = Audit(log, release(), sampled(given.warehouse))
                 desk = Desk(as_persona=as_persona, audit=audit, lists=LISTS)
                 print(ask(desk, workflow, given.words, given.session))
             elif given.do == "show":
