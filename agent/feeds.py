@@ -14,10 +14,14 @@ OPEN = (
 Alarm = tuple[str, date, str, str, float, float]
 
 
+def file_of(source: Mapping[str, Any]) -> str:
+    return source["identifier"].replace("_", "-")
+
+
 def files_behind(manifest: Mapping[str, Any]) -> dict[str, frozenset[str]]:
     def above(node: str) -> frozenset[str]:
         if node in manifest["sources"]:
-            return frozenset({manifest["sources"][node]["name"]})
+            return frozenset({file_of(manifest["sources"][node])})
         return frozenset().union(*map(above, manifest["parent_map"].get(node, ())))
 
     models = {k: n for k, n in manifest["nodes"].items() if n["resource_type"] == "model"}

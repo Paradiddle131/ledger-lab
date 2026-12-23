@@ -5,17 +5,17 @@ It lands three governments' spending records and US vehicle recalls, models them
 
 <img width="1600" alt="ledger-lab architecture" src="docs/architecture.svg">
 
-[`ARCHITECTURE.md`](ARCHITECTURE.md) shows how the parts fit together.
+[`ARCHITECTURE.md`](ARCHITECTURE.md) shows how it fits together.
 
 ## What it is for
 
-A lab for testing finance data agents on public books, not for decisions on real payments or people.
+A lab for finance data agents on public books, not for decisions on real payments or people.
 The agent answers only from governed queries run as the asking persona and changes no data; a proposed ledger change posts only on a named person's signed approval.
 A payee who may be a person is replaced by a keyed hash before anything is written.
 
 ## Quick start
 
-You need Linux with [uv](https://docs.astral.sh/uv/), GNU make and git. `make check` also needs a clone of the shared agent rules collection beside this one, or its path as `LOADOUT=<path>`.
+Needs Linux, [uv](https://docs.astral.sh/uv/), GNU make and git. `make check` also needs a clone of the shared agent rules collection beside this one, or its path as `LOADOUT=<path>`.
 
 ```bash
 uv sync           # pinned Python and tools
@@ -49,12 +49,13 @@ desk sign <run> logs/desk/key.pem
 |---|---|
 | `make contract`, `make metric-versions` | fail on a breaking contract change, or a metric change without a new version |
 | `make scan`, `make fresh-clone` | prove no secret, identifier or data is committed |
-| `uv run python -m ingest.fetch <source>` | download, verify and land a source from `ingest/sources.yaml`; `nhtsa-*` files change daily, so use their samples |
+| `uv run python -m ingest.fetch <source>` | fetch, verify and land a source of `ingest/sources.yaml`; `nhtsa-*` files change daily: use samples |
 | `make evals` | play the eval suites on a real model; `make eval-report RUN=<id>` shows a run |
-| `make stack-up [PROFILE="erp orchestrator"]`, `make stack-down` | start or stop the Docker stack, with the ERP or Airflow |
-| `uv run --env-file platform/stack/.env.generated python -m workflow.erp.post --entity chicago --year <y>` | post a built year's Chicago payments to the ERP as paid bills |
+| `make stack-up [PROFILE="erp orchestrator"]`, `make stack-down` | start or stop the Docker stack |
+| `uv run --env-file platform/stack/.env.generated python -m workflow.erp.post --entity chicago --year <y>` | post a built year's Chicago payments to the ERP |
 | `uv run --env-file platform/stack/.env.generated python -m ingest.erp.extract --year <y>` | land a year's ERP lines for the `ledger` mart |
-| `make cost-check` | print this month's GCP cost and spend fences |
+| `uv run python -m operations.recall <source> <audit log>` | recorded answers a corrected file changes |
+| `make cost-check` | this month's GCP cost |
 
 Targets that call GCP (`bigquery-*`, `*-live`, `warehouse-parity`, `catalog-publish`) run only in the lab's own environment (below).
 
