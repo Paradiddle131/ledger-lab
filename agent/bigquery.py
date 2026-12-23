@@ -162,11 +162,14 @@ def prepare(sql: str, connection: BigQueryConnection) -> tuple[str, dict[str, An
 
 def _name_values(tree: Expr) -> None:
     """Moves the names in `with c(a, b) as (values ...)` onto its values: BigQuery takes no
-    column names on a CTE, and sqlglot moves them for a SELECT alone."""
+    column names on a CTE, and sqlglot moves them for a SELECT that lists its columns alone."""
     for cte in tree.find_all(exp.CTE):
         named, source = cte.args["alias"], cte.this.args.get("from_")
-        if named.columns and source and isinstance(source.this, exp.Values):
-            source.this.args["alias"].set("columns", named.columns)
+        if not (named.columns and source and cte.this.is_star):
+            continue
+        values = source.this
+        if isinstance(values, exp.Values) and not values.args["alias"].columns:
+            values.args["alias"].set("columns", named.columns)
             named.set("columns", None)
 
 

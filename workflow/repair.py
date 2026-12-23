@@ -2,7 +2,6 @@
 
 `python -m workflow.repair <folder> <warehouse> ask <words> [--session S]`, then `show <run>`,
 `sign <run> <private key pem>`, `reject <run>` or `resume <run>` (a stopped one).
-`--bigquery` before the verb reads the recalls there, not in the local build `<warehouse>`.
 `<folder>` keeps the audit log and `approvers.json` (public keys in hex); libpq's variables name
 the database of the sessions and runs, `LEDGER_LAB_ERP_*` the ERP."""
 
@@ -162,7 +161,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m workflow.repair")
     parser.add_argument("folder", type=Path)
     parser.add_argument("warehouse", type=Path)
-    parser.add_argument("--bigquery", action="store_true")
+    parser.add_argument(
+        "--bigquery",
+        action="store_true",
+        help="read the recalls there; the audit log still names <warehouse>, a build of the same"
+        " landed files, as the data",
+    )
     does = parser.add_subparsers(dest="do", required=True)
     asking = does.add_parser("ask")
     asking.add_argument("words")

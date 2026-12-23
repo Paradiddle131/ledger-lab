@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
@@ -67,7 +68,7 @@ def test_recalls_that_cannot_be_read_or_span_too_many_kinds_of_car_are_refused(
 
 
 def test_the_house_rules_read_bigquery_on_one_connection_checked_to_be_the_askers() -> None:
-    fake = Fake(identity="someone-else@the-lab.iam.gserviceaccount.com")
+    fake = Fake(identity="someone-else")
     with pytest.raises(WrongIdentity):
         repair.covering(fake.connect())("25V900000", "NORTH-STAR", "E300", 2024)
     assert not fake.queries
@@ -78,6 +79,27 @@ def test_the_house_rules_read_bigquery_on_one_connection_checked_to_be_the_asker
     assert len(fake.mints) == 1 and len(fake.queries) == 2
     assert "fleet_repair.recalled_vehicles" in fake.queries[0]["query"]
     assert {body["labels"]["agent"] for body in fake.bodies} == {AGENT}
+
+
+@pytest.mark.parametrize("flags", [[], ["--bigquery"]])
+def test_the_recalls_are_read_on_bigquery_only_when_asked(
+    flags: list[str], warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, read = Fake(), []
+    monkeypatch.setenv("LEDGER_LAB_HASH_KEY", RUN_KEY.decode())
+    monkeypatch.setattr(repair.load, "lab", lambda _: ("the-lab", "EU"))
+    monkeypatch.setattr(repair.bigquery, "connector", lambda *_: fake.connect())
+    monkeypatch.setattr(repair.identities, "as_persona", lambda _: None)
+    monkeypatch.setattr(repair, "approvers_from", lambda _: APPROVERS)
+    monkeypatch.setattr(repair, "show", lambda *_: "")
+
+    def connect(ledger: Repairs, *_: object) -> nullcontext[None]:
+        read.append(ledger.covers("25V900000", "NORTH-STAR", "E300", 2024))
+        return nullcontext()
+
+    monkeypatch.setattr(repair.Workflow, "connect", connect)
+    repair.main([str(tmp_path), str(warehouse), *flags, "show", "run"])
+    assert (read, len(fake.queries)) == (([False], 1) if flags else ([True], 0))
 
 
 def test_a_landed_build_is_recorded_only_with_every_file_it_read(tmp_path: Path) -> None:
