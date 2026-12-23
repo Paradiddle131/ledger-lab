@@ -391,8 +391,9 @@ def test_the_last_part_goes_to_one_of_two_plans(erp: odoo.Odoo, tmp_path: Path) 
             workflow.decide(late, sign(KEY, "fleet-approver", *workflow.asked(late)))
         assert made(erp, second) == made(erp, late) == NOTHING
     finally:
-        booked = erp.execute(fleet.SERVICES, "search", [("notes", "=like", f"{first}:%")])
-        erp.execute(fleet.SERVICES, "write", booked, {"state": "cancelled"})
+        for run in (first, late, second):
+            booked = erp.execute(fleet.SERVICES, "search", [("notes", "=like", f"{run}:%")])
+            erp.execute(fleet.SERVICES, "write", booked, {"state": "cancelled"})
 
 
 # Run as its own process, killed once its repairs are booked and before the part is ordered.

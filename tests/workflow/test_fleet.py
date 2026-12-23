@@ -243,8 +243,11 @@ def test_a_repair_takes_its_part_off_the_shelf_until_it_is_undone(
     made = fleet.run(approver, erp, "book_repair", first)
     try:
         assert left() == 0 and fleet.run(approver, erp, "book_repair", first) == made
+        erp.execute(fleet.SERVICES, "write", [made], {"state": "running"})
+        assert left() == 0
         with pytest.raises(RuntimeError, match="takes the last"):
             fleet.run(approver, erp, "book_repair", second)
     finally:
-        fleet.run(approver, erp, "undo_step", {"key": first["key"]})
+        for step in (first, second):
+            fleet.run(approver, erp, "undo_step", {"key": step["key"]})
     assert left() == 1
