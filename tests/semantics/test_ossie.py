@@ -8,6 +8,7 @@ import subprocess
 import sys
 from collections import Counter
 from dataclasses import fields, replace
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 
@@ -90,7 +91,8 @@ def test_each_metric_gives_the_same_numbers_through_ossie_but_the_recorded_gaps(
 ) -> None:
     trip, back = round_trip
     lines = export.ossie(manifest(build))[1] + back
-    metrics = manifest(build)["metrics"]
+    # dbt lists them in the order the disk gives their files, which may differ between runners.
+    metrics = sorted(manifest(build)["metrics"], key=itemgetter("name"))
     assert GAPS.keys() <= {m["name"] for m in metrics}
     found = {}
     for metric in metrics[part::PARTS]:
