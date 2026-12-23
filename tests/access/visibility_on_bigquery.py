@@ -347,13 +347,14 @@ class BigQueryEngine:
                         place = Place(self._session(PUBLISHER), MARTS, table)
                     else:
                         readers = {
-                            p: v.dataset
+                            p: v
                             for v in self.purpose_views
                             if v.name == table
                             for p in self._purpose_personas(v)
                         }
-                        reader = reference if reference in readers else min(readers)
-                        place = Place(self._session(reader), readers[reader], table)
+                        widest = max(sorted(readers), key=lambda p: len(readers[p].columns))
+                        reader = reference if reference in readers else widest
+                        place = Place(self._session(reader), readers[reader].dataset, table)
                     _, columns, _ = asked(
                         f"{place.dataset}.{place.table}, its metadata read",
                         partial(place.session.table, place.dataset, place.table),

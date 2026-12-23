@@ -87,7 +87,7 @@ personas:
       ledger: {chicago: denied, uk-transport: denied, nl-government: denied}
       payroll: {chicago: denied, uk-transport: denied, nl-government: denied}
       group-totals: denied
-      vehicle-safety: denied
+      vehicle-safety: clear
       fleet: clear
       audit-log: denied
     columns: {bank-account-number: denied, bank-account-holder: denied, individual-id: denied, employee-id: denied}

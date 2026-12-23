@@ -57,6 +57,8 @@ dev = [
   "apache-ossie-ost",
   "atif[pydantic]==2.0.0",
   "inspect-ai==0.3.298",
+  "google-adk==2.17.1",
+  "sqlalchemy[asyncio]==2.1.10",
 ]
 
 [tool.uv]

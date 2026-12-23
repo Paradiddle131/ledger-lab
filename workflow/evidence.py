@@ -22,6 +22,7 @@ AGENT = "proposer"
 class Evidence:
     log: FileLog
     release: str
+    agent: str = AGENT
 
     def proposed(self, proposal: Mapping[str, Any]) -> dict[str, Any]:
         salts = {path: new_salt() for path in ("request", "inputs", "draft")}
@@ -30,7 +31,7 @@ class Evidence:
                 "kind": "proposal",
                 "at": now(),
                 "requester": proposal["requester"],
-                "agent": AGENT,
+                "agent": self.agent,
                 "release": {"commit": self.release},
             }
             | {path: seal(salt, dict(proposal)) for path, salt in salts.items()},
@@ -68,20 +69,33 @@ class Evidence:
             body |= {"posting": draft, "signature": decision.signature}
         self.log.append(body, {"seen": (proposed["salt"], dict(proposal))})
 
-    def posted(self, proposed: Mapping[str, Any], draft: str) -> None:
-        """Records the posting of the run's approval."""
+    def _approval(self, proposed: Mapping[str, Any]) -> dict[str, Any]:
         (approval,) = (
             r
             for r in self.log.records()
             if r["kind"] == "approval" and r["proposal"]["seq"] == proposed["seq"]
         )
+        return approval
+
+    def undone(self, proposed: Mapping[str, Any]) -> bool | None:
+        """Whether the run's recorded posting was undone; None without one."""
+        approval = self._approval(proposed)
+        for r in self.log.records():
+            if r["kind"] == "posting" and r["approval"]["seq"] == approval["seq"]:
+                return "undone" in r
+        return None
+
+    def posted(self, proposed: Mapping[str, Any], draft: str, undone: bool = False) -> None:
+        """Records the posting of the run's approval, or that it was undone."""
+        approval = self._approval(proposed)
         self.log.append(
             {
                 "kind": "posting",
                 "at": now(),
                 "approval": {"seq": approval["seq"], "digest": approval["digest"]},
                 "entry": draft,
-            },
+            }
+            | ({"undone": True} if undone else {}),
             {},
         )
 

@@ -27,6 +27,8 @@ LEDGER = Entity("Ledger", "chicago")
 CONTEXT = {"session": "session-1"}
 # Data products that hold figures.
 FIGURES = {"payments", "ledger", "group-totals", "vehicle-safety"}
+# Asks the repair desk: its purpose lacks columns the vehicle metrics read.
+DESK_ONLY = {"fleet-manager"}
 
 
 def metric_readers(catalogue: Mapping[str, Any]) -> set[str]:
@@ -34,7 +36,7 @@ def metric_readers(catalogue: Mapping[str, Any]) -> set[str]:
         grant["persona"]
         for grant in catalogue["grants"]
         if grant["access"] in {"read", "aggregate"} and grant["product"] in FIGURES
-    }
+    } - DESK_ONLY
 
 
 CATALOGUE = load_access()

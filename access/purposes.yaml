@@ -169,6 +169,33 @@ purposes:
         - model
         - model_year
         - part_group
+  - id: fleet-repair
+    for: Finding the recall or known fault behind a job on one of the company's cars.
+    personas: [fleet-manager]
+    tables:
+      vehicle_complaints:
+        - complaint_id
+        - received_on
+        - make
+        - model
+        - model_year
+        - narrative
+      complaint_parts:
+        - complaint_id
+        - part_group
+      vehicle_recalls:
+        - recall_id
+        - received_on
+        - do_not_drive
+        - defect
+        - consequence
+        - remedy
+      recalled_vehicles:
+        - recall_id
+        - make
+        - model
+        - model_year
+        - part_group
   - id: audit
     for: Reading every record as it is, changing nothing.
     personas: [auditor]

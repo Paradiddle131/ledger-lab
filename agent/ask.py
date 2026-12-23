@@ -371,12 +371,7 @@ def ask(
                 connection = opened
             stage = TOOL_ERROR
             calls += 1
-            if isinstance(connection, bigquery.BigQueryConnection):
-                result, run, used, cap = _run_on_bigquery(
-                    connection, query, persona, limits, spent, labels
-                )
-            else:
-                result, run, used, cap = _run(connection, query, persona, limits, spent)
+            result, run, used, cap = run_as(connection, query, persona, limits, spent, labels)
             spent += used
             results.append(result)
             if run is not None:
@@ -753,6 +748,20 @@ def run_metric_query(
 ) -> Citation | Refusal:
     """Run a verified query on a cursor of `connection`; a refusal is returned, not raised."""
     return _run(connection, query, "", load_limits() if limits is None else limits, 0)[0]
+
+
+def run_as(
+    connection: Connection,
+    query: VerifiedQuery,
+    persona: str,
+    limits: Limits,
+    spent: int,
+    labels: Mapping[str, str],
+) -> tuple[Citation | Refusal, Run | None, int, CapReached | None]:
+    """Run one query on `persona`'s connection, whichever engine it is, under the turn's caps."""
+    if isinstance(connection, bigquery.BigQueryConnection):
+        return _run_on_bigquery(connection, query, persona, limits, spent, labels)
+    return _run(connection, query, persona, limits, spent)
 
 
 def _run_on_bigquery(

@@ -2,7 +2,7 @@
 # semantics/actions.py checks it; ledger_lab.binding.odoo.yaml says which ones can run.
 version: 0.3.0.dev0
 name: ledger_lab_actions
-description: What the finance agent may propose; a named approver's signature posts it.
+description: What the lab's agents may propose; a named approver's signature carries it out.
 semantic_model_ref:
   name: semantic_model
   iri: ./ledger_lab.ossie.yaml
@@ -20,6 +20,10 @@ constraints:
   description: The payment's contract is paid beyond its fixed award.
   expression:
     sql: chicago_contracts.paid_over_award > 0
+- name: PlanKeepsTheHouseRules
+  description: The plan breaks none of the repair desk's house rules on the day it is carried out.
+  external_ref:
+    uri: urn:ledger-lab:workflow:house-rules
 actions:
 - name: accrual
   description: Accrue a month's received but unbilled cost on its last day, reversed on the next month's first.
@@ -63,3 +67,18 @@ actions:
   - field: payments.payment
     description: The payment that crosses the award.
   preconditions: [PaidOverAward]
+- name: repair_plan
+  description: Book a fleet's repairs, order their parts and tell the drivers, as one signed plan.
+  parameters:
+  - name: request
+    datatype: String
+    description: What the person asked, in their words.
+  - name: planned_on
+    datatype: Date
+    description: The day the plan was made.
+  - name: recalls
+    datatype: Opaque
+    description: The recalls the plan books, with their defect and remedy.
+  preconditions: [PlanKeepsTheHouseRules]
+  reversibility:
+    kind: irreversible
