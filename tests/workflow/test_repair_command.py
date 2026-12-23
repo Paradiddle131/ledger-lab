@@ -21,7 +21,7 @@ from agent.audit import FileLog, verify_links
 from agent.limits import load_limits
 from tests.models.dbt_build import Build
 from tests.stack import stack_database
-from tests.workflow.test_desk import Script
+from tests.workflow.test_desk import Script, verdict
 from tests.workflow.test_engine import KEY, RUN_KEY
 from tests.workflow.test_fleet import erp  # noqa: F401 - the ERP fixture
 from tests.workflow.test_repair import NOTHING, ORDER, STARTER, TELL, TODAY, made
@@ -92,12 +92,14 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         plan(ORDER | {"quantity": 2}, STARTER, TELL),
         plan(ORDER, STARTER, TELL),
     )
+    checks = Script(verdict(), verdict("It may be the battery."))
     sessions = f"sqlite+aiosqlite:///{tmp_path / 'desk.db'}"
 
     def day() -> date:
         return TODAY
 
-    monkeypatch.setattr(repair, "Desk", partial(Desk, model=model, database=sessions, today=day))
+    scripted = partial(Desk, model=model, checks=checks, database=sessions, today=day)
+    monkeypatch.setattr(repair, "Desk", scripted)
     monkeypatch.setattr(repair, "Repairs", partial(Repairs, today=day))
     monkeypatch.setenv("LEDGER_LAB_HASH_KEY", RUN_KEY.decode())
 
@@ -114,6 +116,7 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         waits = command("ask", "Order one.", "--session", session)
         run = waits.partition("run ")[2].split()[0]
         assert "cost for CAR-10: 490" in waits and made(erp, run) == NOTHING
+        assert 'The checker objects: "CAR-01: It may be the battery."' in waits
         assert command("show", run) in waits
         assert command("sign", run, str(folder / "key.pem")) == "posted\n"
     after = made(erp, run)

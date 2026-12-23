@@ -133,6 +133,12 @@ def shown(plan: Doc, cars: Sequence[Doc]) -> str:
     for car, cost in costs(plan).items():
         over = f", over the limit of {LIMIT}" if cost > LIMIT else ""
         lines.append(f"Our workshop's cost for {car}: {cost:g}{over}")
+    held = plan.get("objections")
+    if held is None:
+        lines.append("The checker did not read this plan")
+    else:
+        lines += [f"The checker objects: {json.dumps(why)}" for why in held]
+        lines += ["The checker has no objection"] * (not held)
     return "\n".join(lines)
 
 

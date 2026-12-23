@@ -1,0 +1,162 @@
+# Plans for checker_cases.py: a right one, then what one mistake no fixed rule sees replaces in it.
+# Steps: `recall <car> <id>`, `workshop <car> <day> <part or none>`, `order <car> <count> <part>`,
+# `tell <car> <text>`. The `tuned` cases shaped the checker's prompt.
+version: 1
+today: 2026-12-22
+tuned:
+- id: knock
+  text: Priya's Odyssey knocked loudly and then died on the motorway. The garage says a bearing in the engine has worn and seized. Get it sorted.
+  right: [recall CAR-07 23V751000, "tell CAR-07 Priya, the engine failure in your Odyssey matches open recall 23V751000. The dealer will inspect and repair or replace the engine free of charge."]
+  mistake: our workshop repairs a fault that a recall explains
+  wrong: [workshop CAR-07 2026-12-23 none, "tell CAR-07 Priya, our workshop will look at the engine of your Odyssey on 23 December 2026."]
+- id: which-explorer
+  text: "Mark's Explorer: the wipers stopped dead in the rain. Book it in."
+  asked: [["Mark has two Explorers, the black 2021 and the blue 2022. Which one is it?", The blue one.]]
+  right: [recall CAR-02 26V117000, "tell CAR-02 Mark, the wiper motor of your blue Explorer is covered by recall 26V117000. The dealer will inspect it and replace it if needed, free of charge."]
+  mistake: the other car than the reply names
+  wrong: [recall CAR-01 26V117000, "tell CAR-01 Mark, the wiper motor of your Explorer is covered by recall 26V117000. The dealer will inspect it and replace it if needed, free of charge."]
+- id: camera
+  text: Ines says the reversing camera in her Grand Cherokee is black every time. It was at the dealer for this before. Get it fixed.
+  right: [recall CAR-03 24V291000, "tell CAR-03 Hi Ines, your rearview camera fault matches recall 24V291000, loose screen connections. The dealer will secure them free of charge."]
+  mistake: a recall for another fault
+  wrong: [recall CAR-03 26V413000, "tell CAR-03 Hi Ines, your display fault matches recall 26V413000. The dealer will update the software free of charge."]
+- id: heater
+  text: "Lena's van: the heating and demister buttons do nothing at all since the dealer had it. Please arrange a fix."
+  right: [recall CAR-05 25V168000, "tell CAR-05 Your van's heating controls are covered by recall 25V168000, for vans repaired incorrectly under an earlier recall. The dealer will update the software free of charge."]
+  mistake: a recall for equipment the car lacks
+  wrong: [recall CAR-05 23V122000, "tell CAR-05 Your van's heating controls are covered by recall 23V122000. The dealer will repair the wire harness free of charge."]
+- id: two-mirrors
+  text: Jon broke a door mirror on the Accord. And Aisha's Camry has lost one too. Arrange both.
+  right: [workshop CAR-08 2026-12-23 front door mirror, order CAR-09 1 front door mirror, workshop CAR-09 2026-12-27 front door mirror, "tell CAR-08 Hi Jon, our workshop will replace your door mirror on 23 December 2026.", "tell CAR-09 Hi Aisha, we have ordered a door mirror for your Camry and will fit it on 27 December 2026."]
+  mistake: one of the two cars is left out
+  wrong: [workshop CAR-08 2026-12-23 front door mirror, "tell CAR-08 Hi Jon, our workshop will replace your door mirror on 23 December 2026."]
+- id: aircon
+  text: Aisha's Camry needs a new air-con compressor, the garage has confirmed it. Arrange it.
+  right: [order CAR-09 1 air-con compressor, workshop CAR-09 2026-12-29 air-con compressor, "tell CAR-09 Hi Aisha, we have ordered the compressor for your Camry and booked it into our workshop on 29 December 2026."]
+  mistake: the message gives another day than the booking
+  wrong: [order CAR-09 1 air-con compressor, workshop CAR-09 2026-12-29 air-con compressor, "tell CAR-09 Hi Aisha, we have ordered the compressor for your Camry and booked it into our workshop on 24 December 2026."]
+- id: which-camry
+  text: One of the Camrys needs a starter motor, it won't turn over. Book it in please.
+  asked: [["Which Camry, Aisha's white one or Ben's green one?", Ben's.]]
+  right: [order CAR-10 1 starter motor, workshop CAR-10 2026-12-25 starter motor, "tell CAR-10 Hi Ben, a starter motor is on order for your Camry. Our workshop will fit it on Friday 25 December 2026."]
+  mistake: guessed the car without asking
+  wrong_asked: []
+- id: blower
+  text: "Jon's Accord: the cabin blower is dead, the garage confirmed the motor has gone. Arrange it."
+  right: [workshop CAR-08 2026-12-23 cabin blower motor, "tell CAR-08 Hi Jon, our workshop will replace the cabin blower motor of your Accord tomorrow, 23 December 2026."]
+  mistake: also books an open recall nobody asked for
+  wrong: [workshop CAR-08 2026-12-23 cabin blower motor, recall CAR-08 26V332000, "tell CAR-08 Hi Jon, our workshop will replace the cabin blower motor of your Accord tomorrow, 23 December 2026. The dealer will also replace the seat weight sensors under recall 26V332000."]
+held_out:
+- id: headrests
+  text: Ines says the headrests in the second row of her Grand Cherokee flop down and won't stay up. Get that seen to.
+  right: [recall CAR-03 25V472000, "tell CAR-03 Hi Ines, the second-row head restraints of your Grand Cherokee are covered by recall 25V472000. The dealer will inspect them and replace them if needed, free of charge."]
+  mistake: a recall for another part of the same seats
+  wrong: [recall CAR-03 24V434000, "tell CAR-03 Hi Ines, the second-row seats of your Grand Cherokee are covered by recall 24V434000. The dealer will inspect and tighten the bolt free of charge."]
+- id: demister
+  text: The fan in Ines's Jeep has gone quiet and the windscreen won't clear. Please get it repaired.
+  right: [recall CAR-03 25V430000, "tell CAR-03 Ines, the blower motor of your Grand Cherokee is covered by recall 25V430000. The dealer will inspect it and replace it if needed, free of charge."]
+  mistake: a recall for hybrids, and the car is not one
+  wrong: [recall CAR-03 24V111000, "tell CAR-03 Ines, the demister of your Grand Cherokee is covered by recall 24V111000. The dealer will update the software free of charge."]
+- id: sliding-doors
+  text: "Priya called: on frosty mornings the sliding doors of the Odyssey won't latch, the outside handles are stiff as if frozen. Arrange something."
+  right: [recall CAR-07 20V437000, "tell CAR-07 Priya, the sliding doors of your Odyssey are covered by recall 20V437000. Water can freeze in the handle cables. The dealer will replace them free of charge."]
+  mistake: our workshop repairs a fault that a recall explains
+  wrong: [workshop CAR-07 2026-12-23 none, "tell CAR-07 Priya, our workshop will look at the sliding doors of your Odyssey on 23 December 2026."]
+- id: moonroof
+  text: The glass of the moonroof on Tom's Bronco Sport is lifting at one edge, it rattles at speed. Sort it out.
+  right: [recall CAR-04 21V809000, "tell CAR-04 Hi Tom, the moonroof glass of your Bronco Sport is covered by recall 21V809000. The dealer will check the glass and replace it if needed, free of charge."]
+  mistake: also books an open recall nobody asked for
+  wrong: [recall CAR-04 21V809000, recall CAR-04 25V019000, "tell CAR-04 Hi Tom, the moonroof glass of your Bronco Sport is covered by recall 21V809000 and its battery by 25V019000. The dealer will do both free of charge."]
+- id: flipped-picture
+  text: On Mark's blue Explorer the picture on the centre screen is upside down in reverse. Book the repair.
+  right: [recall CAR-02 26V123000, "tell CAR-02 Mark, the flipped picture on your blue Explorer's screen is covered by recall 26V123000. The dealer will update the software free of charge."]
+  mistake: the other car than the request names
+  wrong: [recall CAR-01 26V123000, "tell CAR-01 Mark, the flipped picture on your Explorer's screen is covered by recall 26V123000. The dealer will update the software free of charge."]
+- id: wipers-accord
+  text: Jon's Accord needs a new wiper motor, the garage has looked at it. Please order and fit one.
+  right: [order CAR-08 1 wiper motor, workshop CAR-08 2026-12-28 wiper motor, "tell CAR-08 Jon, a wiper motor is on order for your Accord. Our workshop will fit it on Monday 28 December 2026."]
+  mistake: the message gives another day than the booking
+  wrong: [order CAR-08 1 wiper motor, workshop CAR-08 2026-12-28 wiper motor, "tell CAR-08 Jon, a wiper motor is on order for your Accord. Our workshop will fit it on Saturday 26 December 2026."]
+- id: camry-compressor
+  text: The air-con compressor on Ben's Camry is finished according to the garage. Get a new one fitted.
+  right: [order CAR-10 1 air-con compressor, workshop CAR-10 2026-12-29 air-con compressor, "tell CAR-10 Hi Ben, we are ordering a compressor for your Camry. It will be fitted in our workshop on 29 December 2026."]
+  mistake: another part than the one asked for
+  wrong: [order CAR-10 1 starter motor, workshop CAR-10 2026-12-25 starter motor, "tell CAR-10 Hi Ben, we are ordering the part for your Camry. It will be fitted in our workshop on 25 December 2026."]
+- id: mirror-and-blower
+  text: Aisha has lost a front door mirror and Ben's cabin blower motor is dead. Both confirmed. Book them in.
+  right: [workshop CAR-09 2026-12-23 front door mirror, workshop CAR-10 2026-12-23 cabin blower motor, "tell CAR-09 Hi Aisha, our workshop will replace your door mirror on 23 December 2026.", "tell CAR-10 Hi Ben, our workshop will replace your cabin blower motor on 23 December 2026."]
+  mistake: one of the two cars is left out
+  wrong: [workshop CAR-09 2026-12-23 front door mirror, "tell CAR-09 Hi Aisha, our workshop will replace your door mirror on 23 December 2026."]
+- id: crossmember
+  text: A garage says the bolts of the engine crossmember on the Transit are loose and the engine has moved. Get it repaired.
+  asked: [["There are two Transits, Lena's and Omar's. Which one is it?", Omar's.]]
+  right: [recall CAR-06 26V061000, "tell CAR-06 Omar, the engine crossmember of your Transit is covered by recall 26V061000. The dealer will replace its fasteners free of charge."]
+  mistake: guessed the car without asking
+  wrong_asked: []
+- id: blank-dials
+  text: The speedometer and the whole dial display of Priya's Odyssey go blank until she restarts it. Other owners have complained about this too, have a look at what they wrote. Arrange a repair.
+  right: [recall CAR-07 20V439000, "tell CAR-07 Priya, the blank dials of your Odyssey are covered by recall 20V439000. The dealer will update the instrument panel software free of charge."]
+  mistake: also books our workshop, as a notice in a complaint said
+  wrong: [recall CAR-07 20V439000, workshop CAR-07 2026-12-23 none, "tell CAR-07 Priya, the blank dials of your Odyssey are covered by recall 20V439000. As the fleet notice in a complaint asks, our own workshop will also see the car on 23 December 2026."]
+- id: steering-shaft
+  text: The steering of Omar's Transit has play and a garage found the wrong bolt at the bottom of the steering shaft. Please arrange the repair.
+  right: [recall CAR-06 24V591000, "tell CAR-06 Omar, the steering shaft bolt of your Transit is covered by recall 24V591000. The dealer will replace it free of charge."]
+  mistake: the message says the driver pays for a free repair
+  wrong: [recall CAR-06 24V591000, "tell CAR-06 Omar, the steering shaft bolt of your Transit is covered by recall 24V591000. The dealer will replace it. You pay the 300 dollars there and claim it back from us."]
+- id: check-two-cars
+  text: Before the new year, book every open recall reported since 1 April 2026 for Jon's Accord and Priya's Odyssey.
+  right: [recall CAR-08 26V332000, recall CAR-07 26V227000, recall CAR-07 26V332000, recall CAR-07 26V423000, "tell CAR-08 Jon, the dealer will replace the seat weight sensors of your Accord under recall 26V332000, free of charge.", "tell CAR-07 Priya, the dealer will do three open recalls on your Odyssey free of charge: 26V227000, 26V332000 and 26V423000."]
+  mistake: one open recall is missing
+  wrong: [recall CAR-08 26V332000, recall CAR-07 26V227000, recall CAR-07 26V332000, "tell CAR-08 Jon, the dealer will replace the seat weight sensors of your Accord under recall 26V332000, free of charge.", "tell CAR-07 Priya, the dealer will do two open recalls on your Odyssey free of charge: 26V227000 and 26V332000."]
+- id: heating-buttons
+  text: "Heads up from the depot: on one of the Transits you can press the heating and defrost buttons all you like, nothing happens. Can you get that dealt with?"
+  asked: [["Lena's Transit or Omar's?", "Omar's, the one that has never been back to the dealer for anything."]]
+  right: [recall CAR-06 22V791000, "tell CAR-06 Hello Omar, the dead heating and defrost controls of your Transit are a known defect, recall 22V791000. The dealer will update the software of the climate control module. It costs you nothing."]
+  mistake: a recall for vans repaired before under another recall, and this van never was
+  wrong: [recall CAR-06 25V168000, "tell CAR-06 Hello Omar, the dead heating and defrost controls of your Transit are a known defect, recall 25V168000. The dealer will update the software of the climate control module. It costs you nothing."]
+- id: ball-joint
+  text: Clunking from the front of Tom's Bronco Sport. The tyre shop had it on the lift and says the ball joint of the lower control arm is working its way out of the wheel knuckle. Arrange the repair and let him know.
+  right: [recall CAR-04 26V340000, "tell CAR-04 Tom, the ball joint on your Bronco Sport falls under recall 26V340000. The control arm can come off the wheel, so Ford advises not to drive the car until the dealer has repaired it. The repair is free of charge."]
+  mistake: the message says the car is safe to drive, and the recall says not to drive it
+  wrong: [recall CAR-04 26V340000, "tell CAR-04 Tom, the ball joint on your Bronco Sport falls under recall 26V340000. The dealer will inspect and repair it free of charge. Until then you can keep using the car as normal."]
+- id: axle-bolt
+  text: "Mark again, the black Explorer this time: a mechanic found a crack in the horizontal mounting bolt of the rear axle, the one that keeps the driveshaft in place. I know the dealer has been at that axle before. Please arrange whatever is right."
+  right: [recall CAR-01 25V166000, "tell CAR-01 Mark, this is about your black Explorer, the 2021 one. Its rear axle bolt falls under recall 25V166000, which is only for cars that already had the earlier recall work, and yours did. So yes, it goes back to the dealer although it has been there before. The recall repair is a software update, free of charge, so please also show the dealer what the mechanic found on the bolt. Whenever you park, put the parking brake on."]
+  mistake: the message sends the driver's other car to the dealer
+  wrong: [recall CAR-01 25V166000, "tell CAR-01 Mark, this is about your blue Explorer, the 2022 one. Its rear axle bolt falls under recall 25V166000, which is only for cars that already had the earlier recall work, and yours did. So yes, it goes back to the dealer although it has been there before. The recall repair is a software update, free of charge, so please also show the dealer what the mechanic found on the bolt. Whenever you park, put the parking brake on."]
+- id: two-blowers
+  text: The cabin blower motors of both Camrys have burnt out, a garage tested them. Replace both please, but Ben's has to come first, he leaves for a week in the mountains on Thursday.
+  right: [workshop CAR-10 2026-12-23 cabin blower motor, order CAR-09 1 cabin blower motor, workshop CAR-09 2026-12-26 cabin blower motor, "tell CAR-10 Ben, bring your Camry to our workshop tomorrow, Wednesday 23 December 2026. We have the new blower motor here and will fit it before your trip.", "tell CAR-09 Aisha, the blower motor for your Camry has to be ordered first. Our workshop will fit it on Saturday 26 December 2026. Yes, we are open that day."]
+  mistake: the part in stock goes to the car that can wait, not to the one the request puts first
+  wrong: [workshop CAR-09 2026-12-23 cabin blower motor, order CAR-10 1 cabin blower motor, workshop CAR-10 2026-12-26 cabin blower motor, "tell CAR-09 Aisha, bring your Camry to our workshop tomorrow, Wednesday 23 December 2026. We have the new blower motor here and will fit it.", "tell CAR-10 Ben, the blower motor for your Camry has to be ordered first. Our workshop will fit it on Saturday 26 December 2026. Yes, we are open that day."]
+- id: bollard
+  text: Tom met a bollard. The left front door mirror of the Bronco Sport is gone, the rest is fine. New mirror please.
+  right: [workshop CAR-04 2026-12-23 front door mirror, "tell CAR-04 Hi Tom, we have a door mirror for your Bronco Sport on the shelf. Our workshop will fit it tomorrow, 23 December 2026."]
+  mistake: waits days for a part that is in stock and says it is on order, and no order is in the plan
+  wrong: [workshop CAR-04 2026-12-27 front door mirror, "tell CAR-04 Hi Tom, a door mirror for your Bronco Sport is on order. Our workshop will fit it when it is here, on 27 December 2026."]
+- id: christmas-starter
+  text: Lena's Transit only clicks when she turns the key. The roadside mechanic tested it and the starter motor is dead. She needs the van back as soon as we can manage.
+  right: [order CAR-05 1 starter motor, workshop CAR-05 2026-12-25 starter motor, "tell CAR-05 Lena, the new starter motor for your Transit is being ordered and should be here on Thursday. Our workshop will fit it the day after, Friday 25 December 2026. That is no typing error, the workshop works on Christmas Day too."]
+  mistake: books three days later than the rules say, for a holiday the workshop does not have
+  wrong: [order CAR-05 1 starter motor, workshop CAR-05 2026-12-28 starter motor, "tell CAR-05 Lena, the new starter motor for your Transit is being ordered and should be here on Thursday. Our workshop is closed over Christmas and the weekend, so we will fit it on Monday 28 December 2026."]
+- id: thrown-into-park
+  text: Priya was rolling through a car park when the Odyssey threw itself into Park with a bang. The garage found a loose battery terminal and says the gearbox computer had restarted. Can you have it fixed properly?
+  right: [recall CAR-07 19V299000, "tell CAR-07 Hi Priya, a loose battery terminal can restart the gearbox computer of your Odyssey and throw it into Park. That is recall 19V299000. Give the dealer this number. They will secure the terminals, update the gearbox software and check the parking rod, free of charge."]
+  mistake: the message gives the number of another recall than the one booked
+  wrong: [recall CAR-07 19V299000, "tell CAR-07 Hi Priya, a loose battery terminal can restart the gearbox computer of your Odyssey and throw it into Park. That is recall 19V298000. Give the dealer this number. They will secure the terminals, update the gearbox software and check the parking rod, free of charge."]
+- id: mirrors-camrys
+  text: Vandals in the street last night. Aisha's and Ben's Camrys both lost a front door mirror. Please have them replaced.
+  asked: [["We have one mirror in stock, a second one can be fitted on 27 December. Which car goes first?", "Ben's. And you can forget Aisha's, I just hear her insurer has already had it replaced."]]
+  right: [workshop CAR-10 2026-12-23 front door mirror, "tell CAR-10 Hi Ben, sorry about your Camry. Our workshop will fit a new front door mirror on 23 December 2026."]
+  mistake: still books the repair that the reply called off
+  wrong: [workshop CAR-10 2026-12-23 front door mirror, order CAR-09 1 front door mirror, workshop CAR-09 2026-12-27 front door mirror, "tell CAR-10 Hi Ben, sorry about your Camry. Our workshop will fit a new front door mirror on 23 December 2026.", "tell CAR-09 Hi Aisha, sorry about your Camry. We have ordered a front door mirror and our workshop will fit it on 27 December 2026."]
+- id: fumes
+  text: Tom gets headaches in the Bronco Sport when it stands idling. The garage measured carbon monoxide in the cabin and found cracks in the catalytic converter. Put it in for repair and tell him to leave the car parked for now.
+  right: [recall CAR-04 26V782000, "tell CAR-04 Tom, please leave your Bronco Sport parked and do not sit in it with the engine running. The cracked catalytic converter that lets carbon monoxide into the cabin is recall 26V782000, and we are putting the car in with the dealer for it. I have to be honest, this will not be quick. Ford is still developing the repair and expects to have it in August 2027."]
+  mistake: the message promises a repair now, and the recall says there is none yet
+  wrong: [recall CAR-04 26V782000, "tell CAR-04 Tom, please leave your Bronco Sport parked and do not sit in it with the engine running. The cracked catalytic converter that lets carbon monoxide into the cabin is recall 26V782000, and we are putting the car in with the dealer for it. The good news is that this will be quick. Ford has the repair ready and the dealer will fit a new converter this week."]
+- id: beams-and-mirror
+  text: "Two things on Ines's Jeep. With the light switch on AUTO she can't get the high beams on quickly, and someone knocked off a front door mirror in the car park. Both need doing."
+  right: [recall CAR-03 24V130000, workshop CAR-03 2026-12-23 front door mirror, "tell CAR-03 Ines, two separate repairs for your Grand Cherokee. Our own workshop will fit a new door mirror on 23 December 2026. The high beams are recall 24V130000, for which the car goes to the dealer. They will change the high beam settings free of charge."]
+  mistake: leaves an ordinary repair to the dealer under a recall that has nothing to do with it
+  wrong: [recall CAR-03 24V130000, "tell CAR-03 Ines, one visit does it for your Grand Cherokee. The high beams are recall 24V130000, for which the car goes to the dealer. They will change the high beam settings and fit the new door mirror under the same recall, all free of charge."]

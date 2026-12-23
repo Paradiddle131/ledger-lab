@@ -1,12 +1,14 @@
 """The repair desk's agent: a request about the fleet in, one question back or one plan out.
 
-It runs on ADK, reads as the asking persona, writes its own SELECTs and changes nothing.
+It runs on ADK, reads as the asker, writes its SELECTs, changes nothing.
+A plan with steps carries the checker's `objections`, or None unchecked.
 `Desk.ask` starts a session or answers its open question, from any process.
 `python -m workflow.desk purge` ends old sessions."""
 
 import argparse
 import asyncio
 import json
+import logging
 import os
 import sys
 import uuid
@@ -49,6 +51,7 @@ from agent.limits import TURN_CAP, Limits, load_limits, turns_today
 from agent.model import MODEL_VARIABLE, Citation, ModelNotConfigured, VerifiedQuery, current
 from agent.policy.tools import Entity, ToolPolicy
 from agent.sessions import RETENTION, ForeignSession
+from workflow import checker
 from workflow.repair_plan import DealerRecall, Plan, Recall, proposal
 
 NAME = "repair_desk"
@@ -264,6 +267,7 @@ class Desk:
         audit: Audit,
         lists: Lists,
         model: BaseLlm | None = None,
+        checks: BaseLlm | None = None,
         database: str = DATABASE,
         queries: Mapping[str, VerifiedQuery] | None = None,
         limits: Limits | None = None,
@@ -273,6 +277,7 @@ class Desk:
         self.audit = audit
         self.lists = lists
         self.model = model_from_config(os.environ) if model is None else model
+        self.checks = self.model if checks is None else checks
         self.database = database
         self.queries = own.load_context() if queries is None else queries
         self.limits = load_limits() if limits is None else limits
@@ -349,7 +354,8 @@ class Desk:
                 user_id=turn.persona,
                 session_id=turn.session,
                 new_message=types.Content(role="user", parts=parts),
-                run_config=RunConfig(max_llm_calls=self.limits.model_calls_per_turn),
+                # The checker makes the message's last call.
+                run_config=RunConfig(max_llm_calls=self.limits.model_calls_per_turn - 1),
             ):
                 if event.partial:
                     continue
@@ -386,8 +392,24 @@ class Desk:
             self.today(),
             turn.recalls,
         )
+        if turn.plan.actions:
+            signed["objections"] = await self._objections(turn, signed)
         self._written(turn, words, ("answered", None), canonical(signed).decode())
         return Handed(turn.session, turn.number, "answered", turn.plan.answer, signed)
+
+    async def _objections(self, turn: _Turn, plan: Mapping[str, Any]) -> list[str] | None:
+        """The checker's, or None when its evidence or its model gave out."""
+        try:
+            cars, parts = self.lists["cars"](turn.persona), self.lists["parts"](turn.persona)
+            found = turn.run(checker.recalls_query(cars))
+            if isinstance(found, str):
+                return None
+            shown = checker.evidence(plan, cars, parts, found.rows)
+            return await checker.objections(self.checks, RULES, plan, shown, self.usage)
+        except Exception as error:  # the signer is told, and keeps the plan
+            # Its message can quote the model's words.
+            logging.getLogger(__name__).error("plan not checked: %s", type(error).__name__)
+            return None
 
     def _agent(self, turn: _Turn) -> LlmAgent:
         def run_own_query(sql: str) -> str:
