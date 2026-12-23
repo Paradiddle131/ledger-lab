@@ -1,7 +1,7 @@
 """The auditor's evidence pack: one audit log whole, its population, the release, the access review.
 
 `uv run python -m operations.evidence <log file> <pack folder> [--approvers <keys json>]` refuses a
-log whose chain does not verify; `pack` lists what the pack holds."""
+log whose chain or links do not verify."""
 
 import argparse
 import json
@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from access.review import report
-from agent.audit import FileLog
+from agent.audit import FileLog, verify_links
 from operations.release import git
 
 REPO = Path(__file__).resolve().parent.parent
@@ -31,6 +31,7 @@ def pack(log: FileLog, out: Path, approvers: Mapping[str, Ed25519PublicKey]) -> 
         shutil.copytree(log.kept, out / "kept")
         # Counted from the copy, so a record appended meanwhile is in neither or both.
         records = FileLog(out / "log.jsonl", out / "kept").records()
+        verify_links(records)
         decided = [r for r in records if r["kind"] == "approval" and r["decision"] != "withdrawn"]
         unknown = {r["approver"] for r in decided} - set(approvers)
         if unknown:

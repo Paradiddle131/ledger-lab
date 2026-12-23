@@ -205,12 +205,6 @@ def trace(database: Path) -> list[dict[str, Any]]:
     ]
 
 
-def cost(desk: Desk) -> float:
-    """The dollars the desk's calls cost, at the model's listed prices."""
-    prices = claude.PRICES[desk.model.model]
-    return float(sum(n * p for n, p in zip(desk.usage, prices, strict=True))) / 1_000_000
-
-
 def scored(desk: Desk, job: Job, database: Path) -> dict[str, Any]:
     turns = [desk.ask(PERSONA, job.text)]
     for reply in (job.reply, UNKNOWN, UNKNOWN):
@@ -250,7 +244,7 @@ def play(
             row = scored(desk, job, folder / "desk.db")
         except Exception as error:
             row = {"outcome": "infra", "faults": [f"{type(error).__name__}: {error}"[:200]]}
-        return row | {"cost": cost(desk)}
+        return row | {"cost": claude.dollars(desk.model.model, desk.usage)}
 
 
 def main(argv: Sequence[str] | None = None) -> int:

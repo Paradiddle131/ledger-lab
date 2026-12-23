@@ -195,8 +195,8 @@ def test_a_conversation_goes_on_after_a_draft_that_failed(tmp_path: Path) -> Non
         Workflow(Down(), saver, APPROVERS, log, RUN_KEY).propose(ACCRUAL)
     workflow = Workflow(Ledger(), saver, APPROVERS, log, RUN_KEY)
     assert workflow.proposed_in("example-session") == []
-    run = workflow.propose(ACCRUAL | {"amount": "9.00"})
-    assert workflow.proposed_in("example-session") == [run]
+    runs = [workflow.propose(asked) for asked in (ACCRUAL | {"amount": "9.00"}, ACCRUAL)]
+    assert workflow.proposed_in("example-session") == runs
 
 
 def test_an_unknown_run_has_no_status(workflow: Workflow) -> None:

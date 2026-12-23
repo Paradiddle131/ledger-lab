@@ -28,7 +28,7 @@ from google.adk.agents.llm.task._finish_task_tool import FinishTaskTool
 from google.adk.agents.run_config import RunConfig
 from google.adk.apps import App, ResumabilityConfig
 from google.adk.events import Event
-from google.adk.models.anthropic_llm import AnthropicGenerateContentConfig, AnthropicLlm
+from google.adk.models.anthropic_llm import AnthropicLlm
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
 from google.adk.runners import Runner
@@ -75,7 +75,8 @@ House rules:
 1. A fault that an open recall explains goes to the dealer (dealer_recall), never to our workshop.
 2. A recall is open for a car if make, model and model year match and it is not in the car's
    recalls_done. One for vehicles previously repaired incorrectly under recall X counts only if X
-   is in recalls_done; one for special equipment only if the car's notes say it has it.
+   is in recalls_done; one for some engines, or for special equipment, only if the car's
+   notes say it has that.
    recalls_done decides, whatever a recall's text says about repairs.
 3. For a reported fault, book the recall that explains it, not every open one.
 4. Any other fault goes to our workshop, which works every day: tomorrow if the part is in stock
@@ -407,12 +408,9 @@ class Desk:
             ):
                 if event.partial:
                     continue
-                if used := event.usage_metadata:
-                    self.usage[0] += used.prompt_token_count or 0
-                    self.usage[1] += used.candidates_token_count or 0
-                    self.usage[1] += used.thoughts_token_count or 0
+                checker.count_tokens(event, self.usage)
                 if event.content:
-                    ending = words_of(event)
+                    ending = checker.words_of(event)
         except LlmCallsLimitExceededError:
             self._written(turn, words, ("stopped", own.CAP), STOPPED)
             return Handed(turn.session, turn.number, "stopped", STOPPED)
@@ -538,9 +536,7 @@ class Desk:
             ],
             before_model_callback=retell,
             before_tool_callback=check,
-            generate_content_config=AnthropicGenerateContentConfig(
-                effort=claude.EFFORT, thinking_config=types.ThinkingConfig(thinking_budget=-1)
-            ),
+            generate_content_config=checker.CONFIG,
         )
 
     def _written(
@@ -576,14 +572,6 @@ class Desk:
         )
 
 
-def words_of(event: Event) -> str:
-    """What the model says in `event` outside any tool."""
-    parts = (event.content.parts if event.content else None) or []
-    if event.author == "user" or any(p.function_call or p.function_response for p in parts):
-        return ""
-    return "".join(p.text or "" for p in parts if not p.thought).strip()
-
-
 def questions(event: Event) -> list[types.FunctionCall]:
     """The calls that put a question to the person; ADK refuses one without its text."""
     calls = event.get_function_calls()
@@ -611,7 +599,7 @@ def said(session: Session) -> tuple[list[str], list[str]]:
             people.append(next(iter(replies), "".join(p.text or "" for p in parts)))
             desk.append([])
             continue
-        spoken = [text] if (text := words_of(event)) else []
+        spoken = [text] if (text := checker.words_of(event)) else []
         spoken += [str(c.args["question"]) for c in questions(event) if c.args]
         calls = event.get_function_calls()
         spoken += [str(c.args.get("answer")) for c in calls if c.name == "finish_task" and c.args]

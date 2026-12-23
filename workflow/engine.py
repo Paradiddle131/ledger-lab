@@ -6,7 +6,7 @@ kept in PostgreSQL by `Workflow.connect`, named by its inputs' HMAC: no guess is
 
 import hmac
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict
 from operator import itemgetter
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast
@@ -120,17 +120,16 @@ class Workflow:
         A run that stopped after its approval waits: its post may have landed."""
         run = hmac.new(self.key, b"\xffrun" + rfc8785.dumps(dict(proposal)), "sha256").hexdigest()
         snapshot = self.graph.get_state(self._config(run))
+        config = self._config(run) | {"metadata": {"session": proposal["requester"]["session"]}}
         if not snapshot.values:
-            start = cast(Run, {"run": run, "proposal": dict(proposal)})
-            session = {"session": proposal["requester"]["session"]}
-            self.graph.invoke(start, self._config(run) | {"metadata": session})
+            self.graph.invoke(cast(Run, {"run": run, "proposal": dict(proposal)}), config)
         elif not snapshot.interrupts and "decision" not in snapshot.values:
-            self.graph.invoke(None, self._config(run))
+            self.graph.invoke(None, config)
         return run
 
     def decide(self, run: str, decision: Decision) -> Status:
-        """One at a time per run: a second waits, then finds the run decided. An approval of what
-        no longer holds is refused, and the run waits on."""
+        """One at a time per run: a second finds it decided. An approval of what no longer holds is
+        refused, and the run waits on."""
         with self.evidence.log.turn(f"run {run}"):
             if self.status(run) != "waiting":
                 raise ValueError(f"run {run} is not waiting for a decision")
@@ -142,11 +141,12 @@ class Workflow:
         return self.status(run)
 
     def withdraw(self, run: str) -> Status:
-        """Its requester's own rejection."""
+        """By its requester; a recorded decision stands."""
         with self.evidence.log.turn(f"run {run}"):
             if self.status(run) == "waiting":
                 requester = self.asked(run)[0]["requester"]["persona"]
-                self._decided(run, Decision(requester, False))
+                with suppress(Refused):
+                    self._decided(run, Decision(requester, False))
         return self.status(run)
 
     def _unchanged(self, state: Mapping[str, Any], signed: str | None) -> None:

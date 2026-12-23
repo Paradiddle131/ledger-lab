@@ -9,6 +9,7 @@ from typing import Any
 
 from google.adk.agents import LlmAgent
 from google.adk.agents.run_config import RunConfig
+from google.adk.events import Event
 from google.adk.models.anthropic_llm import AnthropicGenerateContentConfig
 from google.adk.models.base_llm import BaseLlm
 from google.adk.runners import InMemoryRunner
@@ -46,6 +47,9 @@ it covers, however its text puts the years.
 
 Object only to what would make the signer refuse the plan, and only on what the evidence shows.
 Wording, a missing detail or a better way is no objection. Most plans are right."""
+CONFIG = AnthropicGenerateContentConfig(
+    effort=claude.EFFORT, thinking_config=types.ThinkingConfig(thinking_budget=-1)
+)
 Rows = Sequence[Mapping[str, Any]]
 
 
@@ -110,19 +114,31 @@ def evidence(plan: Mapping[str, Any], cars: Rows, parts: Rows, recalls: Sequence
     return "\n".join([*lines, "The plan to check:", json.dumps(drafted, indent=1)])
 
 
+def count_tokens(event: Event, usage: list[int]) -> None:
+    if used := event.usage_metadata:
+        usage[0] += used.prompt_token_count or 0
+        usage[1] += (used.candidates_token_count or 0) + (used.thoughts_token_count or 0)
+
+
+def words_of(event: Event) -> str:
+    """What the model says outside any tool."""
+    parts = (event.content.parts if event.content else None) or []
+    if event.author == "user" or any(p.function_call or p.function_response for p in parts):
+        return ""
+    return "".join(p.text or "" for p in parts if not p.thought).strip()
+
+
 async def objections(
     model: BaseLlm, rules: str, plan: Mapping[str, Any], shown: str, usage: list[int]
 ) -> list[str]:
-    """What the model holds against `plan` on the evidence `shown`; adds its tokens to `usage`."""
+    """What the model holds against `plan` on the evidence `shown`."""
     prompt = PROMPT.format(today=plan["planned_on"], rules=rules)
     agent = LlmAgent(
         name=NAME,
         model=model,
         instruction=lambda _: prompt,
         output_schema=Verdict,
-        generate_content_config=AnthropicGenerateContentConfig(
-            effort=claude.EFFORT, thinking_config=types.ThinkingConfig(thinking_budget=-1)
-        ),
+        generate_content_config=CONFIG,
     )
     runner = InMemoryRunner(agent, app_name=NAME)
     session = await runner.session_service.create_session(app_name=NAME, user_id=NAME)
@@ -133,10 +149,6 @@ async def objections(
         new_message=types.Content(role="user", parts=[types.Part(text=shown)]),
         run_config=RunConfig(max_llm_calls=1),
     ):
-        if used := event.usage_metadata:
-            usage[0] += used.prompt_token_count or 0
-            usage[1] += used.candidates_token_count or 0
-            usage[1] += used.thoughts_token_count or 0
-        parts = (event.content.parts if event.content else None) or []
-        said = "".join(p.text or "" for p in parts if not p.thought) or said
+        count_tokens(event, usage)
+        said = words_of(event) or said
     return [f"{o.car}: {o.why}" for o in Verdict.model_validate_json(said).objections]

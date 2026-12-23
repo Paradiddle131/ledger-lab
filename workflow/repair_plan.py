@@ -10,8 +10,11 @@ Day = date
 Car = Annotated[str, Field(pattern=r"^CAR-[0-9]{2}$", description="The car's fleet reference")]
 
 
-class Step(BaseModel):
+class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class Step(Strict):
     car: Car
 
 
@@ -42,16 +45,14 @@ class Message(Step):
 Action = Annotated[DealerRecall | Workshop | OrderPart | Message, Field(discriminator="action")]
 
 
-class Plan(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class Plan(Strict):
     answer: str = Field(description="A short answer to the person")
     actions: list[Action]
 
 
-class Recall(BaseModel):
+class Recall(Strict):
     """Its words come from `vehicle_recalls`, read by code."""
 
-    model_config = ConfigDict(extra="forbid")
     recall_id: str
     defect: str
     remedy: str
