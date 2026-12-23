@@ -3,7 +3,7 @@
 It runs on ADK, reads as the asker, writes its SELECTs, changes nothing.
 A plan with steps carries the checker's `objections`, or None unchecked.
 `Desk.ask` starts a session or answers its open question, from any process.
-`python -m workflow.desk purge` ends old sessions."""
+`python -m workflow.desk purge` ends old sessions and runs."""
 
 import argparse
 import asyncio
@@ -53,7 +53,7 @@ from agent.limits import TURN_CAP, Limits, load_limits, turns_today
 from agent.model import MODEL_VARIABLE, Citation, ModelNotConfigured, VerifiedQuery, current
 from agent.policy.tools import Entity, ToolPolicy
 from agent.sessions import RETENTION, ForeignSession
-from workflow import checker
+from workflow import checker, engine
 from workflow.approval import Refused
 from workflow.proposals.repair import LABOUR_RATE
 from workflow.repair_plan import DealerRecall, Plan, Recall, proposal
@@ -620,11 +620,14 @@ async def purge(database: str, before: datetime) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m workflow.desk")
     parser.add_subparsers(dest="command", required=True).add_parser(
-        "purge", help=f"remove the sessions unused for {RETENTION.days} days"
+        "purge", help=f"remove the sessions and runs unused for {RETENTION.days} days"
     )
     parser.parse_args(argv)
-    done = asyncio.run(purge(DATABASE, datetime.now(UTC) - RETENTION))
-    print(f"purged {done} repair desk sessions unused for {RETENTION.days} days")
+    before = datetime.now(UTC) - RETENTION
+    done = asyncio.run(purge(DATABASE, before))
+    with engine.runs() as saver:
+        plans = engine.purge(saver, before)
+    print(f"purged {done} repair desk sessions and {plans} runs unused for {RETENTION.days} days")
     return 0
 
 

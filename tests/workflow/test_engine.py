@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent.audit import FileLog, LinkBroken, verify_links
 from ingest.individuals import KEY_VARIABLE, person_hasher
 from tests.stack import stack_database
+from workflow import desk
 from workflow.approval import Decision, Refused, seen, sign
 from workflow.engine import Workflow
 from workflow.evidence import Evidence
@@ -396,3 +398,26 @@ def test_a_killed_run_resumes_at_the_approval_with_one_draft(
         workflow.propose(ACCRUAL)
         assert (workflow.status(run), stack_ledger.drafted) == ("posted", redrafts)
     assert stack_ledger.rows() == [(run, True)]
+
+
+@pytest.mark.stack
+def test_the_purge_command_deletes_every_word_of_an_old_run_and_keeps_a_young_one(
+    stack_ledger: StackLedger,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with Workflow.connect(stack_ledger, APPROVERS, evidence(tmp_path), RUN_KEY) as workflow:
+        _, signed, young = (workflow.propose(ACCRUAL | {"amount": f"{n}.00"}) for n in range(3))
+        workflow.decide(signed, sign(KEY, "approver", *workflow.asked(signed)))
+        db = stack_ledger.connection
+        db.execute(
+            "update checkpoints set checkpoint = jsonb_set(checkpoint, '{ts}', to_jsonb(%s::text))"
+            " where thread_id <> %s",
+            ((datetime.now(UTC) - timedelta(days=31)).isoformat(), young),
+        )
+        assert desk.main(["purge"]) == 0
+        assert "0 repair desk sessions and 2 runs" in capsys.readouterr().out
+        for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+            rows = db.execute(f"select distinct thread_id from {table}").fetchall()  # noqa: S608
+            assert rows == [(young,)]
+        assert workflow.status(young) == "waiting"
