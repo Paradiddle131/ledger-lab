@@ -183,7 +183,7 @@ def test_an_answer_cites_the_metric_its_version_the_sql_and_the_freshness(
     assert answer.refusals == ()
     ((share,),) = citation.rows
     assert answer.text.endswith(
-        f"by the verified query {QUERY}: duplicate_payment_rate = {share!r}"
+        f"by the verified query {QUERY}: duplicate_payment_rate = {share:.2%}"
     )
 
 
@@ -609,7 +609,7 @@ def test_the_command_answers_with_its_source_or_lists_the_questions_it_knows(
     question = load_context()["spend-against-award"].question
     assert ask_module.main(["auditor", question]) == 0
     said = capsys.readouterr().out
-    assert re.search(r"= 0\.\d+", said) and "Source: verified query spend-against-award" in said
+    assert re.search(r"= [\d.]+%", said) and "Source: verified query spend-against-award" in said
     [kept] = FileLog(tmp_path / "logs/ask/audit.log", tmp_path / "logs/ask/kept").records()
     assert kept["outcome"] == "answered"
     assert ask_module.main([DENIED, question]) == 1

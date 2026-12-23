@@ -40,6 +40,7 @@ from agent.integrity import (
     Unrendered,
     check,
     logged,
+    readable,
     render,
     rendered,
     reproduce,
@@ -205,7 +206,7 @@ def test_logged_query_reproduces_the_answer(
     assert answer.text == result.text == recorded_answer(audit)
     named = {(r.row, r.column): r.rendered for r in result.references}
     assert named == {
-        (number, column): rendered(value)
+        (number, column): readable(column, value)
         for number, row in enumerate(citation.rows, start=1)
         for column, value in zip(citation.columns, row, strict=True)
     }
@@ -299,7 +300,7 @@ def test_a_reworded_question_is_answered_under_the_verified_question_it_cites(
     for question, opening in [(reworded, ""), (paraphrase, named), (OUTSIDE, named)]:
         model = Saying("duplicate-payment-rate", f"The share is {SHARE}.")
         answer = ask(CHICAGO, question, as_persona=as_persona, audit=audit, model=model)
-        assert re.fullmatch(re.escape(opening) + r"The share is [0-9.]+\.", str(answer.text))
+        assert re.fullmatch(re.escape(opening) + r"The share is [0-9.]+%\.", str(answer.text))
         assert records(audit)[-1]["outcome"] == "answered"
 
 
@@ -840,7 +841,8 @@ def rendering(text: str, *citations: Citation) -> str | None:
         (True, "true"),
         (False, "false"),
         (date(2026, 10, 1), "2026-10-01"),
-        (datetime(2026, 10, 1), "2026-10-01T00:00:00"),
+        (datetime(2026, 10, 1), "2026-10-01"),
+        (datetime(2026, 10, 1, 3), "2026-10-01T03:00:00"),
         (time(3, 4, 5), "03:04:05"),
         ("payments-over-25k", "payments-over-25k"),
         ("12.25", "12.25"),
@@ -849,6 +851,27 @@ def rendering(text: str, *citations: Citation) -> str | None:
 def test_a_cell_is_rendered_in_one_fixed_format(value: Any, text: str) -> None:
     assert rendered(value) == text
     assert rendering("It is {invented:1:c0}.", cited(((value,),))) == f"It is {text}."
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "text"),
+    [
+        ("spend_against_award", 0.04054054054054054, "4.05%"),
+        ("spend_against_award", 1.0, "100%"),
+        ("spend_against_award", 0.99999, "99.999%"),
+        ("spend_against_award", 0.00001234, "0.001234%"),
+        ("spend_against_award", 0.0, "0%"),
+        ("spend_against_award", None, "no figure"),
+        ("remaining_commitment", Decimal("13054100.750000"), "13,054,100.75"),
+        ("remaining_commitment", Decimal("-0.00"), "0"),
+        ("vehicle_complaints", 12300, "12,300"),
+        ("group_total__fiscal_year", 2026, "2026"),
+    ],
+)
+def test_a_metrics_figure_is_written_for_a_reader(column: str, value: Any, text: str) -> None:
+    run = cited(((value,),), columns=(column,))
+    assert rendering(f"It is {{invented:1:{column}}}.", run) == f"It is {text}."
+    assert rendering("{invented:rows}", run) == f"{column}: {text}"
 
 
 @pytest.mark.parametrize(
@@ -1407,6 +1430,8 @@ def test_an_honest_word_holding_a_cell_word_is_shown(cell: str, word: str) -> No
         ("2025", "{invented:1:c0}: {invented:1:c1}", None),
         ("over 25", "{invented:1:c0}: {invented:1:c1}", None),
         ("OO", "{invented:1:c0}: {invented:1:c1}", None),
+        ("O, O", "{invented:1:c0}: {invented:1:c1}", None),
+        ("25 paid", "{invented:1:c1}, {invented:1:c0}", None),
     ],
 )
 def test_a_text_cell_parts_the_figure_beside_it_and_punctuation_alone_does_not(
