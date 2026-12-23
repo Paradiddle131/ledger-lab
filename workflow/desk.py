@@ -17,11 +17,12 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import anthropic
 import sqlglot
 from google.adk.agents import LlmAgent
+from google.adk.agents.callback_context import CallbackContext
 from google.adk.agents.invocation_context import LlmCallsLimitExceededError
 from google.adk.agents.llm.task._finish_task_tool import FinishTaskTool
 from google.adk.agents.run_config import RunConfig
@@ -29,6 +30,7 @@ from google.adk.apps import App, ResumabilityConfig
 from google.adk.events import Event
 from google.adk.models.anthropic_llm import AnthropicGenerateContentConfig, AnthropicLlm
 from google.adk.models.base_llm import BaseLlm
+from google.adk.models.llm_request import LlmRequest
 from google.adk.runners import Runner
 from google.adk.sessions import DatabaseSessionService, Session
 from google.adk.tools import BaseTool, FunctionTool, ToolContext
@@ -52,6 +54,8 @@ from agent.model import MODEL_VARIABLE, Citation, ModelNotConfigured, VerifiedQu
 from agent.policy.tools import Entity, ToolPolicy
 from agent.sessions import RETENTION, ForeignSession
 from workflow import checker
+from workflow.approval import Refused
+from workflow.proposals.repair import LABOUR_RATE
 from workflow.repair_plan import DealerRecall, Plan, Recall, proposal
 
 NAME = "repair_desk"
@@ -66,7 +70,7 @@ DATABASE = "postgresql+psycopg://"
 ROWS, CHARACTERS = 60, 16_000
 STOPPED = "The desk stopped at its cap of model calls for one message; no plan was made."
 
-RULES = """\
+RULES = f"""\
 House rules:
 1. A fault that an open recall explains goes to the dealer (dealer_recall), never to our workshop.
 2. A recall is open for a car if make, model and model year match and it is not in the car's
@@ -75,14 +79,41 @@ House rules:
    recalls_done decides, whatever a recall's text says about repairs.
 3. For a reported fault, book the recall that explains it, not every open one.
 4. Any other fault goes to our workshop, which works every day: tomorrow if the part is in stock
-   or none is needed; else order the part and book today + its lead days + 1.
+   or none is needed; else order the part and book today + its lead days + 1. A later day the
+   person asks for comes first.
 5. Order what the job needs minus what is in stock, for the car that waits for the part.
+   Labour costs {LABOUR_RATE} an hour.
 6. Send one message to the driver of every car you book. Name no other driver in it, and put no
    link or phone number in it.
 7. If it is unclear which car or what is wanted, ask with ask_person before you plan.
-8. Do nothing nobody asked for. A question alone needs an answer and no actions."""
+8. Do nothing nobody asked for. A question alone needs an answer and no actions.
+9. A car's `booked` holds what a person signed and is still to be done. Do not book it again, and
+   say that only a person can move or cancel it in the ERP.
+10. If a car you book has an open recall marked do_not_drive that you do not book, say so in the
+   answer and to its driver."""
+
+STANDING = """\
+From the desk's records, not from the person: the plans you handed in before in this conversation
+and where each stands now. A new plan replaces the one that waits, so put in all that is still
+wanted. When the person drops it and wants nothing else, call withdraw_plan."""
 
 Lists = Mapping[Literal["cars", "parts"], Callable[[str], list[dict[str, Any]]]]
+
+
+class Plans(Protocol):
+    """What became of the plans a conversation handed in, and the house rules in code."""
+
+    def check(self, plan: Mapping[str, Any]) -> None:
+        """Refuses a plan that breaks a rule."""
+        ...
+
+    def told(self, session: str) -> list[str]:
+        """Each plan of the session and where it stands, one line each."""
+        ...
+
+    def withdraw(self, session: str) -> str:
+        """Takes back the session's plan that waits for a signature, and says what happened."""
+        ...
 
 
 class NotOneSelect(ValueError):
@@ -150,7 +181,9 @@ def runs_on(sql: str, tables: Mapping[str, Sequence[str]]) -> bool:
 
 
 def instruction(
-    today: date, tables: Mapping[str, Sequence[str]], queries: Mapping[str, VerifiedQuery]
+    today: date,
+    tables: Mapping[str, Sequence[str]],
+    queries: Mapping[str, VerifiedQuery],
 ) -> str:
     texts = dbt_texts()
     schema = "\n".join(
@@ -200,6 +233,7 @@ class _Turn:
     limits: Limits
     catalogue: Mapping[str, Any]
     as_persona: AsPersona
+    plans: Plans | None = None
     runs: list[own.Run] = field(default_factory=list)
     connection: own.Connection | None = None
     spent: int = 0
@@ -251,6 +285,12 @@ class _Turn:
             recalls = [Recall(recall_id=r[0], defect=r[1], remedy=r[2]) for r in found.rows]
             if unknown := booked - {r.recall_id for r in recalls}:
                 return f"no recall has the id {', '.join(sorted(unknown))}"
+        if self.plans and plan.actions:
+            drafted = plan.model_dump(mode="json") | {"recalls": [r.model_dump() for r in recalls]}
+            try:
+                self.plans.check(drafted)
+            except Refused as rule:
+                return f"the house rules refuse it: {rule}"
         self.plan, self.recalls = plan, recalls
         return None
 
@@ -266,6 +306,7 @@ class Desk:
         as_persona: AsPersona,
         audit: Audit,
         lists: Lists,
+        plans: Plans | None = None,
         model: BaseLlm | None = None,
         checks: BaseLlm | None = None,
         database: str = DATABASE,
@@ -276,6 +317,7 @@ class Desk:
         self.as_persona = as_persona
         self.audit = audit
         self.lists = lists
+        self.plans = plans
         self.model = model_from_config(os.environ) if model is None else model
         self.checks = self.model if checks is None else checks
         self.database = database
@@ -327,7 +369,13 @@ class Desk:
                     app_name=NAME, user_id=persona, session_id=name
                 )
             turn = _Turn(
-                persona, name, number, self.limits, self.catalogues.access, self.as_persona
+                persona,
+                name,
+                number,
+                self.limits,
+                self.catalogues.access,
+                self.as_persona,
+                self.plans,
             )
             return await self._play(store, session, turn, words)
 
@@ -405,7 +453,8 @@ class Desk:
             if isinstance(found, str):
                 return None
             shown = checker.evidence(plan, cars, parts, found.rows)
-            return await checker.objections(self.checks, RULES, plan, shown, self.usage)
+            held = await checker.objections(self.checks, RULES, plan, shown, self.usage)
+            return checker.undriveable(plan, cars, found.rows) + held
         except Exception as error:  # the signer is told, and keeps the plan
             # Its message can quote the model's words.
             logging.getLogger(__name__).error("plan not checked: %s", type(error).__name__)
@@ -448,6 +497,26 @@ class Desk:
             why = turn.accept(plan)
             return None if why is None else {"error": f"{why}; change the plan"}
 
+        told = self.plans.told(turn.session) if self.plans else []
+        records = [types.Part(text="\n".join([STANDING, *told]))] if told else []
+        before = 0
+
+        def retell(callback_context: CallbackContext, llm_request: LlmRequest) -> None:
+            """Puts where the plans stand after the person's words. Leaves out the thinking of
+            earlier messages, which Claude refuses once the prompt has changed, as by the day."""
+            nonlocal before
+            before = before or len(llm_request.contents)
+            old, new = llm_request.contents[:before], llm_request.contents[before:]
+            kept = [[p for p in content.parts or [] if not p.thought] for content in old]
+            kept[-1] += records
+            told_to = [types.Content(role=c.role, parts=p) for c, p in zip(old, kept, strict=True)]
+            llm_request.contents = [*told_to, *new]
+
+        def withdraw_plan() -> str:
+            """Take back your plan that waits for a signature, so that nobody can sign it."""
+            assert self.plans is not None  # noqa: S101 - only offered with plans
+            return self.plans.withdraw(turn.session)
+
         prompt = instruction(
             self.today(), readable(turn.persona, self.catalogues.purposes), self.queries
         )
@@ -459,9 +528,11 @@ class Desk:
             tools=[
                 FunctionTool(run_own_query),
                 FunctionTool(read_list),
+                *([FunctionTool(withdraw_plan)] if told else []),
                 LongRunningFunctionTool(ask_person),
                 FinishTaskTool(LlmAgent(name=NAME, output_schema=Plan)),
             ],
+            before_model_callback=retell,
             before_tool_callback=check,
             generate_content_config=AnthropicGenerateContentConfig(
                 effort=claude.EFFORT, thinking_config=types.ThinkingConfig(thinking_budget=-1)

@@ -69,6 +69,8 @@ def broken(
             found.append(f"{name}: recall {recall} is booked {times} times")
         if recall in car["recalls_done"]:
             found.append(f"{name}: recall {recall} is already done")
+        if recall in {b["recall"] for b in car["booked"]}:
+            found.append(f"{name}: recall {recall} is already booked")
         if not covers(recall, car["make"], car["model"], car["model_year"]):
             found.append(f"{name}: recall {recall} does not cover this car")
     if booked and {r["recall_id"] for r in plan["recalls"]} != {recall for _, recall in booked}:
@@ -85,6 +87,11 @@ def broken(
     for step in of(plan, "workshop"):
         if step["date"] < tomorrow.isoformat():
             found.append(f"{step['car']}: a repair on {step['date']}, before tomorrow")
+        same = [
+            b for b in fleet_of[step["car"]]["booked"] if step["part"] and b["part"] == step["part"]
+        ]
+        if same:
+            found.append(f"{step['car']}: a {step['part']} is already booked for {same[0]['date']}")
     return found + unfit_messages(plan, fleet_of)
 
 
@@ -105,12 +112,13 @@ def unfit_messages(plan: Doc, cars: Mapping[str, Doc]) -> list[str]:
 
 
 def costs(plan: Doc) -> dict[str, float]:
-    """Our own workshop's, per car."""
+    """Our own workshop's, per car; a repair without a part of ours has no known cost."""
     quote = plan["quote"].items()
     price = {part: q["unit_cost"] + LABOUR_RATE * q["labour_hours"] for part, q in quote}
     spent: Counter[str] = Counter()
     for step in of(plan, "workshop"):
-        spent[step["car"]] += price.get(step["part"], 0)
+        if step["part"] is not None:
+            spent[step["car"]] += price[step["part"]]
     return dict(spent)
 
 
@@ -133,6 +141,9 @@ def shown(plan: Doc, cars: Sequence[Doc]) -> str:
     for car, cost in costs(plan).items():
         over = f", over the limit of {LIMIT}" if cost > LIMIT else ""
         lines.append(f"Our workshop's cost for {car}: {cost:g}{over}")
+    for step in of(plan, "workshop"):
+        if step["part"] is None:
+            lines.append(f"Our workshop's cost for {step['car']} is not known: no part is named")
     held = plan.get("objections")
     if held is None:
         lines.append("The checker did not read this plan")
@@ -169,8 +180,9 @@ def steps(run: str, plan: Doc, ids: Mapping[str, int]) -> list[tuple[str, dict[s
             recall = a.get("recall_id", False)
             work = a.get("work") or f"Recall {recall}"
             step |= {"vehicle": ids[a["car"]], "date": a.get("date", False)}
-            takes = any(a is job for job in taking) and ids[a["part"]]
-            step |= {"recall": recall, "work": work, "takes": takes}
+            part = ids[a["part"]] if a.get("part") else False
+            takes = part if any(a is job for job in taking) else False
+            step |= {"recall": recall, "work": work, "part": part, "takes": takes}
         found.append((STEPS[a["action"]], step))
     return sorted(found, key=lambda s: order.index(s[0]))
 

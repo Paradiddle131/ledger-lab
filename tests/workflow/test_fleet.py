@@ -14,8 +14,12 @@ from workflow.erp import fleet, identities, odoo
 
 @pytest.fixture
 def erp(monkeypatch: pytest.MonkeyPatch) -> odoo.Odoo:
+    """With no open booking: what an earlier test booked would be refused as booked."""
     monkeypatch.setenv("LEDGER_LAB_ERP_URL", f"http://{compose('port', 'erp', '8069')}")
-    return odoo.admin(odoo.FLEET)
+    admin = odoo.admin(odoo.FLEET)
+    held = admin.execute(fleet.SERVICES, "search", [fleet.OPEN])
+    admin.execute(fleet.SERVICES, "write", held, {"state": "cancelled"})
+    return admin
 
 
 @pytest.fixture
@@ -29,7 +33,8 @@ def car(erp: odoo.Odoo, name: str = "car_02") -> int:
 
 def booking(erp: odoo.Odoo, **more: Any) -> dict[str, Any]:
     step = {"key": uuid.uuid4().hex, "vehicle": car(erp), "date": "2026-12-23"}
-    return step | {"recall": "26V117000", "work": "Wiper motor recall", "takes": False} | more
+    about = {"recall": uuid.uuid4().hex, "work": "Wiper motor recall", "part": False}
+    return step | about | {"takes": False} | more
 
 
 def order(erp: odoo.Odoo, **more: Any) -> dict[str, Any]:
@@ -51,6 +56,7 @@ def test_the_fleet_manager_reads_cars_repairs_and_stock(erp: odoo.Odoo) -> None:
         "colour": "white",
         "notes": "gasoline, 1.5L",
         "recalls_done": ["18V629000", "20V771000"],
+        "booked": [],
     }
     parts = {p["part"]: p for p in fleet.parts(manager)}
     assert parts["front door mirror"] == {
@@ -201,6 +207,31 @@ def test_each_step_happens_once_per_key_and_a_repair_or_order_can_be_undone(
     for name, step in (("book_repair", repair), ("order_part", part)):
         with pytest.raises(RuntimeError, match="was undone"):
             fleet.run(approver, erp, name, step)
+
+
+@pytest.mark.stack
+def test_a_car_is_booked_once_for_one_recall_or_part(erp: odoo.Odoo, approver: odoo.Odoo) -> None:
+    part = identities.action(erp, "part_wiper_motor")
+    recall, repair = booking(erp), booking(erp, recall=False, part=part)
+    for step in (recall, repair):
+        again = step | {"key": uuid.uuid4().hex}
+        fleet.run(approver, erp, "book_repair", step)
+        with pytest.raises(RuntimeError, match="already booked for that"):
+            fleet.run(approver, erp, "book_repair", again)
+        other = again | {"key": uuid.uuid4().hex, "vehicle": car(erp, "car_01")}
+        fleet.run(approver, erp, "book_repair", other)
+    held = {c["car"]: c["booked"] for c in fleet.cars(approver)}
+    named = {"work": "Wiper motor recall", "date": "2026-12-23"}
+    assert (
+        held["CAR-02"]
+        == held["CAR-01"]
+        == [
+            named | {"recall": recall["recall"], "part": None},
+            named | {"recall": None, "part": "wiper motor"},
+        ]
+    )
+    fleet.run(approver, erp, "undo_step", {"key": recall["key"]})
+    fleet.run(approver, erp, "book_repair", recall | {"key": uuid.uuid4().hex})
 
 
 @pytest.mark.stack

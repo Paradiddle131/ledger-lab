@@ -6,6 +6,7 @@ permit (
     [Action::"run_own_query",
      Action::"read_list",
      Action::"ask_person",
+     Action::"withdraw_plan",
      Action::"finish_task"],
   resource == Desk::"repair"
 );

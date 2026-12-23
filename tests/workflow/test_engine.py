@@ -133,12 +133,40 @@ def test_a_post_that_failed_is_not_retried_by_proposing_again(tmp_path: Path) ->
     assert (workflow.status(run), ledger.posted) == ("stopped", [run])
 
 
-def test_an_approval_whose_books_moved_posts_nothing(workflow: Workflow, ledger: Ledger) -> None:
+def test_an_approval_whose_books_moved_is_refused_and_the_run_waits_on(
+    workflow: Workflow, ledger: Ledger
+) -> None:
     run = workflow.propose(ACCRUAL)
     ledger.restated = {"amount": "1300.00"}
-    with pytest.raises(Refused, match="changed after the approval"):
+    with pytest.raises(Refused, match="changed after the proposal"):
         workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
-    assert (workflow.status(run), ledger.posted) == ("stopped", [])
+    assert (workflow.status(run), ledger.posted) == ("waiting", [])
+    assert workflow.decide(run, Decision("approver", False)) == "rejected"
+
+
+def test_a_run_taken_back_can_no_longer_be_signed(tmp_path: Path) -> None:
+    ledger, log = Ledger(), evidence(tmp_path)
+    workflow = Workflow(ledger, InMemorySaver(), APPROVERS, log, RUN_KEY)
+    run = workflow.propose(ACCRUAL)
+    assert workflow.withdraw(run) == "rejected" == workflow.withdraw(run)
+    with pytest.raises(ValueError, match="not waiting"):
+        workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
+    assert ledger.posted == []
+    records = log.log.records()
+    assert [r["kind"] for r in records] == ["proposal", "approval"]
+    assert (records[1]["decision"], records[1]["approver"]) == ("rejected", "accountant-chicago")
+    paid = workflow.propose(ACCRUAL | {"amount": "9.00"})
+    workflow.decide(paid, sign(KEY, "approver", *workflow.asked(paid)))
+    assert workflow.withdraw(paid) == "posted"
+
+
+def test_a_conversations_runs_are_found_in_their_order(workflow: Workflow) -> None:
+    other = {"persona": "accountant-chicago", "session": "other-session", "turn": 1}
+    runs = [workflow.propose(ACCRUAL | {"amount": f"{n}.00"}) for n in (3, 1, 2)]
+    workflow.propose(ACCRUAL | {"requester": other})
+    workflow.withdraw(runs[0])
+    assert workflow.proposed_in("example-session") == runs
+    assert workflow.proposed_in("no-session") == []
 
 
 def test_an_unknown_run_has_no_status(workflow: Workflow) -> None:

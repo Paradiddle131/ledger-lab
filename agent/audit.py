@@ -137,9 +137,10 @@ def verify_chain(records: Iterable[Mapping[str, Any]], prev: str = GENESIS, seq:
 
 
 def verify_links(records: Sequence[Mapping[str, Any]]) -> None:
-    """Check each approval against its proposal: earlier, seen, not by its requester, not decided
-    before drafted, decided once (approver identity unchecked); each posting against its
-    approval (`_posting`); each outcome against its posting."""
+    """Check each approval against its proposal: earlier, seen, not approved by its requester
+    (who may withdraw it), not decided before drafted, decided once (approver identity
+    unchecked); each posting against its approval (`_posting`); each outcome against its
+    posting."""
     decided: set[int] = set()
     posted: set[int] = set()
     for record in records:
@@ -159,8 +160,9 @@ def verify_links(records: Sequence[Mapping[str, Any]]) -> None:
             raise LinkBroken(f"record {seq}: the proposal's digest does not match")
         if record["seen"] != proposal["draft"]:
             raise LinkBroken(f"record {seq}: the approver did not see the proposal's draft")
-        if record["approver"] == proposal["requester"]["persona"]:
-            raise LinkBroken(f"record {seq}: the requester decided their own proposal")
+        own = record["approver"] == proposal["requester"]["persona"]
+        if own and record["decision"] == "approved":
+            raise LinkBroken(f"record {seq}: the requester approved their own proposal")
         if instant(record["at"]) < instant(proposal["at"]):
             raise LinkBroken(f"record {seq}: decided before the proposal was drafted")
         if named in decided:

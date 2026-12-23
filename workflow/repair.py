@@ -6,8 +6,9 @@
 the database of the sessions and runs, `LEDGER_LAB_ERP_*` the ERP."""
 
 import argparse
+import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -39,28 +40,32 @@ LISTS: Lists = {
 
 
 def covering(as_persona: AsPersona) -> Covers:
-    """Whether a recall covers a car, read as the asking persona, under one turn's caps."""
-    limits, queries, spent = load_limits(), 0, 0
+    """Whether a recall covers a car, read as the asking persona: one query a kind of car, under
+    one turn's caps."""
+    limits, spent = load_limits(), 0
+    known: dict[tuple[str, str, int], set[str]] = {}
 
     def covers(recall: str, make: str, model: str, year: int) -> bool:
-        nonlocal queries, spent
-        if queries == limits.queries_per_turn:
-            raise Refused(f"the plan books recalls that take over {queries} queries to check")
-        recall, make, model = (value.replace("'", "''") for value in (recall, make, model))
-        query = VerifiedQuery(
-            "covers",
-            "",
-            "",
-            0,
-            "select recall_id from recalled_vehicles"  # noqa: S608 - quoted above
-            f" where recall_id = '{recall}' and make = '{make}' and model = '{model}'"
-            f" and model_year = {int(year)} limit 1",
-        )
-        found, _, used, _ = own.run_as(as_persona(ASKER), query, ASKER, limits, spent, {})
-        queries, spent = queries + 1, spent + used
-        if not isinstance(found, Citation):
-            raise Refused(f"the recalls could not be read: {found.reason}")
-        return bool(found.rows)
+        nonlocal spent
+        kind = (make, model, int(year))
+        if kind not in known:
+            if len(known) == limits.queries_per_turn:
+                raise Refused(f"the plan books recalls for over {len(known)} kinds of car")
+            make, model = make.replace("'", "''"), model.replace("'", "''")
+            query = VerifiedQuery(
+                "covers",
+                "",
+                "",
+                0,
+                "select distinct recall_id from recalled_vehicles"  # noqa: S608 - quoted above
+                f" where make = '{make}' and model = '{model}' and model_year = {kind[2]}",
+            )
+            found, _, used, _ = own.run_as(as_persona(ASKER), query, ASKER, limits, spent, {})
+            spent += used
+            if not isinstance(found, Citation):
+                raise Refused(f"the recalls could not be read: {found.reason}")
+            known[kind] = {row[0] for row in found.rows}
+        return recall in known[kind]
 
     return covers
 
@@ -80,8 +85,40 @@ def show(workflow: Workflow, run: str) -> str:
     return shown(workflow.asked(run)[0], LISTS["cars"](ASKER))
 
 
+class Kept:
+    """The plans of a conversation, for the desk."""
+
+    STANDS = {
+        "waiting": "waits for a signature",
+        "posted": "signed and booked, its drivers told",
+        "rejected": "rejected or withdrawn, so nothing of it is booked",
+        "undone": "signed, but the ERP refused a step, so all of it was taken back",
+        "stopped": "signed, but not carried out in full; a person must look at it",
+    }
+
+    def __init__(self, workflow: Workflow, ledger: Repairs) -> None:
+        self.workflow, self.ledger = workflow, ledger
+
+    def check(self, plan: Mapping[str, Any]) -> None:
+        self.ledger.check(quoted(plan, LISTS["parts"](ASKER)))
+
+    def told(self, session: str) -> list[str]:
+        return [
+            f"- {json.dumps(self.workflow.asked(run)[0]['actions'])}:"
+            f" {self.STANDS[self.workflow.status(run)]}"
+            for run in self.workflow.proposed_in(session)
+        ]
+
+    def withdraw(self, session: str) -> str:
+        for run in self.workflow.proposed_in(session):
+            if self.workflow.status(run) == "waiting":
+                return f"the plan is now {self.STANDS[self.workflow.withdraw(run)]}"
+        return "no plan of this conversation waits for a signature"
+
+
 def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) -> str:
-    """The desk's question or answer; a plan within the house rules also starts its run."""
+    """The desk's question or answer; a plan within the house rules also starts its run, in place
+    of the conversation's earlier one."""
     handed = desk.ask(ASKER, words, session)
     said = f"{handed.text}\n(session {handed.session})"
     if not handed.proposal or not handed.proposal["actions"]:
@@ -90,6 +127,9 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
         run = workflow.propose(quoted(handed.proposal, LISTS["parts"](ASKER)))
     except Refused as rule:
         return f"{said}\nThe house rules refuse this plan: {rule}"
+    for earlier in workflow.proposed_in(handed.session):
+        if earlier != run:
+            workflow.withdraw(earlier)
     return f"{handed.text}\nrun {run} waits for a signature\n{show(workflow, run)}"
 
 
@@ -127,7 +167,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         with Workflow.connect(ledger, approvers, evidence, key) as workflow:
             if given.do == "ask":
                 audit = Audit(log, release(), built(given.warehouse))
-                desk = Desk(as_persona=as_persona, audit=audit, lists=LISTS)
+                plans = Kept(workflow, ledger)
+                desk = Desk(as_persona=as_persona, audit=audit, lists=LISTS, plans=plans)
                 print(ask(desk, workflow, given.words, given.session))
             elif given.do == "show":
                 print(show(workflow, given.run))

@@ -4,7 +4,7 @@ It holds no tool and hands back only its objections, so it cannot change the pla
 is what `workflow/proposals/repair.py` cannot: whether the words fit."""
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 from google.adk.agents import LlmAgent
@@ -67,10 +67,31 @@ def recalls_query(cars: Rows) -> str:
         for make, model, year in kinds
     )
     return (
-        "select distinct make, model, model_year, recall_id, received_on, defect"  # noqa: S608
+        "select distinct make, model, model_year, recall_id, received_on, defect, do_not_drive"  # noqa: S608
         " from recalled_vehicles join vehicle_recalls using (recall_id)"
         f" where {any_kind} order by make, model, model_year, received_on, recall_id"
     )
+
+
+def still_open(
+    cars: Rows, recalls: Sequence[Any]
+) -> Iterator[tuple[str, list[str], Any, str, bool]]:
+    """Each of `recalls_query`'s rows with the cars whose recall is not done."""
+    for make, model, year, recall, received, defect, parked in recalls:
+        same = [c for c in cars if (c["make"], c["model"], c["model_year"]) == (make, model, year)]
+        waits = [c["car"] for c in same if recall not in c["recalls_done"]]
+        yield recall, waits, received, defect, parked
+
+
+def undriveable(plan: Mapping[str, Any], cars: Rows, recalls: Sequence[Any]) -> list[str]:
+    """What the signer must know of a planned car that a recall says not to drive."""
+    planned = {(a["car"], a.get("recall_id")) for a in plan["actions"]}
+    return [
+        f"{car}: open recall {recall} says not to drive it, and this plan does not book it"
+        for recall, waits, _, _, parked in still_open(cars, recalls)
+        for car in waits
+        if parked and car in {c for c, _ in planned} and (car, recall) not in planned
+    ]
 
 
 def evidence(plan: Mapping[str, Any], cars: Rows, parts: Rows, recalls: Sequence[Any]) -> str:
@@ -78,9 +99,8 @@ def evidence(plan: Mapping[str, Any], cars: Rows, parts: Rows, recalls: Sequence
     lines = ["The fleet:", *(json.dumps(c, default=str) for c in cars)]
     lines += ["The parts:", *(json.dumps(p, default=str) for p in parts)]
     lines.append("The recalls open for at least one car:")
-    for make, model, year, recall, received, defect in recalls:
-        same = [c for c in cars if (c["make"], c["model"], c["model_year"]) == (make, model, year)]
-        if waits := [c["car"] for c in same if recall not in c["recalls_done"]]:
+    for recall, waits, received, defect, _ in still_open(cars, recalls):
+        if waits:
             lines.append(f"- {recall}, {', '.join(waits)}, received {received}: {defect}")
     lines += [f"The remedy of {r['recall_id']}: {r['remedy']}" for r in plan["recalls"]]
     lines.append(f"The request: {plan['request']}")

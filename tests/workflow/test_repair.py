@@ -33,7 +33,7 @@ CARS = [
     {"car": "CAR-02", "make": "FORD", "model": "EXPLORER", "model_year": 2022, "driver": "Mark"},
     {"car": "CAR-10", "make": "TOYOTA", "model": "CAMRY", "model_year": 2019, "driver": "Ben"},
 ]
-CARS = [car | {"recalls_done": ["20V682000"]} for car in CARS]
+CARS = [car | {"recalls_done": ["20V682000"], "booked": []} for car in CARS]
 PARTS = [
     {"part": "starter motor", "unit_cost": 310, "in_stock": 0, "lead_days": 2, "labour_hours": 2},
     {"part": "door mirror", "unit_cost": 210, "in_stock": 1, "lead_days": 4, "labour_hours": 1},
@@ -113,6 +113,19 @@ def test_each_house_rule_refuses_the_plan_that_breaks_it(
     assert len(found) == 1 and fault in found[0], found
 
 
+def test_what_is_already_booked_is_not_booked_again() -> None:
+    held = {"work": "Booked", "date": "2026-12-28", "recall": RECALL, "part": "starter motor"}
+    cars = [car | {"booked": [held]} for car in CARS]
+    again = broken(plan(WHOLE), cars, PARTS, covers, TODAY)
+    assert again == [
+        f"CAR-02: recall {RECALL} is already booked",
+        "CAR-10: a starter motor is already booked for 2026-12-28",
+    ]
+    other = [car | {"booked": [held | {"recall": "", "part": None}]} for car in CARS]
+    nameless = STARTER | {"part": None}
+    assert broken(plan([nameless, TELL]), other, PARTS, covers, TODAY) == []
+
+
 def test_a_shelf_part_goes_to_the_first_repair_that_needs_it() -> None:
     second = MIRROR | {"car": "CAR-02", "date": "2026-12-27"}
     order = ORDER | {"part": "door mirror"}
@@ -142,6 +155,7 @@ def test_the_signer_reads_drivers_costs_and_quoted_text() -> None:
     assert "Our workshop's cost for CAR-10: 490" in lines
     dear = [PARTS[0] | {"unit_cost": 330}, PARTS[1]]
     assert "cost for CAR-10: 510, over the limit of 500" in shown(quoted(made, dear), CARS)
+    assert "cost for CAR-10 is not known" in shown(plan([STARTER | {"part": None}, TELL]), CARS)
 
 
 def test_the_signer_reads_what_the_checker_says() -> None:
@@ -292,7 +306,7 @@ def test_a_plan_whose_day_passed_before_its_signature_changes_nothing(
     ledger.today = lambda: date(2026, 12, 24)
     with pytest.raises(Refused, match="before the part arrives"):
         workflow.decide(run, sign(KEY, "fleet-approver", *workflow.asked(run)))
-    assert made(erp, run) == NOTHING
+    assert (workflow.status(run), made(erp, run)) == ("waiting", NOTHING)
 
 
 @pytest.mark.stack
@@ -388,8 +402,8 @@ def test_the_last_part_goes_to_one_of_two_plans(erp: odoo.Odoo, tmp_path: Path) 
     blower = STARTER | {"part": "cabin blower motor", "work": "Fit a blower motor"}
     parts = fleet.parts(ledger.approver)
     first, late, second = (
-        workflow.propose(quoted(plan([blower, TELL], f"Fix it. {uuid.uuid4().hex}"), parts))
-        for _ in range(3)
+        workflow.propose(quoted(plan([blower | {"car": car}, TELL | {"car": car}]), parts))
+        for car in ("CAR-10", "CAR-09", "CAR-08")
     )
     asked, _ = workflow.asked(second)
     ledger.rebuild(asked, second)
