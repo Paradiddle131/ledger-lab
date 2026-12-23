@@ -151,6 +151,7 @@ purposes:
       complaint_parts:
         - complaint_part_key
         - complaint_id
+        - received_on
         - part_group
       vehicle_recalls:
         - recall_id

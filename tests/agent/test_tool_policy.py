@@ -26,7 +26,7 @@ METRIC = Entity("Metric", "spend_against_award")
 LEDGER = Entity("Ledger", "chicago")
 CONTEXT = {"session": "session-1"}
 # Data products that hold figures.
-FIGURES = {"payments", "ledger", "group-totals"}
+FIGURES = {"payments", "ledger", "group-totals", "vehicle-safety"}
 
 
 def metric_readers(catalogue: Mapping[str, Any]) -> set[str]:

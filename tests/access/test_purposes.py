@@ -1035,7 +1035,7 @@ LANDED_READ = {
     },
     "safety-analyst": {
         "safety_review.vehicle_complaints": (11, {"all": 151972}),
-        "safety_review.complaint_parts": (3, {"all": 220342}),
+        "safety_review.complaint_parts": (4, {"all": 220342}),
         "safety_review.vehicle_recalls": (9, {"all": 13854}),
         "safety_review.recalled_vehicles": (5, {"all": 104879}),
     },
