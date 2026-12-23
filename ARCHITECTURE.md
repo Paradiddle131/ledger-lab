@@ -58,7 +58,7 @@ Personas (`access/personas.yaml`) are the people and agents who use the data, fr
 Grants give each persona products, entities and purposes; policy tags guard personal columns, which masked readers read from a masked copy; aggregate grants allow groups above a minimum size, one headcount per pay-period series.
 On DuckDB, `access/compile.py` builds a database file per persona holding only what it may read.
 On BigQuery the same catalogues generate service accounts, row access policies, policy tags and views, declared in `platform/gcp/`.
-`access/visibility.yaml` states what each persona must and must not see; tests hold both engines to it.
+`access/visibility.yaml` states what each persona must and must not see; tests check both engines against it.
 
 ## The agent
 

@@ -33,24 +33,21 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: car-data
+          path: downloads/car-data
           key: car-data-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: car-data-
       - run: uv sync --locked
       - id: check
         run: |
           code=0
-          uv run --no-sync python -m operations.car_data car-data new > report.md || code=$?
+          uv run --no-sync python -m operations.car_data downloads/car-data ${{ inputs.accept && '--accept' || '' }} > report.md || code=$?
           cat report.md
           case $code in 0) looks=right ;; 3) looks=broken ;; *) exit $code ;; esac
-          if [ "${{ inputs.accept }}" = true ]; then looks=right; fi
           echo "looks=$looks" >> "$GITHUB_OUTPUT"
           echo "A person who finds today's files right runs this workflow with \`accept\`." >> report.md
-          if [ $looks = right ]; then rm -rf car-data; mv new car-data; fi
-      - if: steps.check.outputs.looks == 'right'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: car-data
+          path: downloads/car-data
           key: car-data-${{ github.run_id }}-${{ github.run_attempt }}
       - id: issue
         env:
