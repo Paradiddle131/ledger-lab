@@ -162,7 +162,7 @@ def steps(
         missed = [name for name, held in measured.checks.items() if not held]
         failed.append(f"the posting moved the metrics otherwise than declared: {missed}")
 
-    audit = Audit(log, git_out("rev-parse", "HEAD"), build_data(after.database))
+    audit = Audit(log, git_out("rev-parse", "HEAD"), build_data(after.database.parent))
     question = next(c for c in score.load_cases(score.GOLDEN) if c.query == QUERY).question
     with score.personas_over(after.database) as as_persona:
         answer = ask("auditor", question, as_persona=as_persona, audit=audit)

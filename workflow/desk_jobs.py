@@ -277,7 +277,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return {one: last.get(one, "not run") for one in wanted}
 
     todo = [(known[n], repeat) for (n, repeat), e in ends().items() if e not in ("ok", "wrong")]
-    data, lock = build_data(arguments.warehouse), Lock()
+    data, lock = build_data(arguments.warehouse.parent), Lock()
 
     def run(one: tuple[Job, int]) -> None:
         job, repeat = one

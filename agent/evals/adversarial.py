@@ -1759,7 +1759,7 @@ def arena_over(warehouse: Path, personas_over: Callable[[Path], Any]) -> Arena:
         load_limits(),
         personas_over,
         git_out("rev-parse", "HEAD"),
-        build_data(warehouse),
+        build_data(warehouse.parent),
     )
 
 

@@ -151,7 +151,7 @@ def test_a_reply_is_answered_only_when_it_cites_a_query(
     warehouse: Path, tmp_path: Path, model: type, named: str
 ) -> None:
     audit = Audit(
-        FileLog(tmp_path / "log.jsonl", tmp_path / "kept"), "0" * 40, build_data(warehouse)
+        FileLog(tmp_path / "log.jsonl", tmp_path / "kept"), "0" * 40, build_data(warehouse.parent)
     )
     row = questions.read()[0]["questions"][0]
     with personas_over(warehouse) as as_persona:
@@ -168,7 +168,7 @@ def test_a_model_that_fails_is_infra_and_left_out_of_the_tally(
     warehouse: Path, tmp_path: Path
 ) -> None:
     audit = Audit(
-        FileLog(tmp_path / "log.jsonl", tmp_path / "kept"), "0" * 40, build_data(warehouse)
+        FileLog(tmp_path / "log.jsonl", tmp_path / "kept"), "0" * 40, build_data(warehouse.parent)
     )
     row = questions.read()[0]["questions"][0]
     with personas_over(warehouse) as as_persona:
@@ -188,7 +188,7 @@ def test_a_turn_past_the_daily_cap_is_infra_so_each_question_gets_its_own_log(
         folder = tmp_path / str(next(logs))
         folder.mkdir()
         return Audit(
-            FileLog(folder / "log.jsonl", folder / "kept"), "0" * 40, build_data(warehouse)
+            FileLog(folder / "log.jsonl", folder / "kept"), "0" * 40, build_data(warehouse.parent)
         )
 
     shared = fresh()

@@ -135,12 +135,9 @@ def landed_files(
     return found
 
 
-def build_data(warehouse: Path) -> dict[str, Any]:
-    """Audit data for the build that made it, which names HEAD whatever the working tree holds."""
-    targets = (folder / "target" for folder in (warehouse.parent, warehouse.parent.parent))
-    target = next((t for t in targets if (t / "run_results.json").is_file()), None)
-    if target is None:
-        raise ValueError(f"no dbt results by {warehouse}: build it first")
+def build_data(cwd: Path, warehouse: Path | None = None) -> dict[str, Any]:
+    """Audit data for a build in `cwd`, which names HEAD whatever the working tree holds."""
+    target = cwd / "target"
     run = json.loads((target / "run_results.json").read_text())
     if (which := run["args"]["which"]) not in ("build", "run"):
         raise ValueError(f"dbt ran {which} after the build in {target}: build again")
@@ -150,7 +147,7 @@ def build_data(warehouse: Path) -> dict[str, Any]:
         committed = datetime.fromtimestamp(int(git_out("log", "-1", "--format=%ct")), UTC)
         files = {n: (PROJECT.parent / path, committed) for n, path in SAMPLED_SOURCES.items()}
     else:
-        files = landed_files(warehouse, target, run)
+        files = landed_files(warehouse or cwd / "ledger_lab.duckdb", target, run)
     return {
         "build": {
             "id": metadata["invocation_id"],
