@@ -96,9 +96,14 @@ def test_an_alarm_on_a_file_the_query_does_not_read_adds_no_note(
     assert ["Data alarm" in text for text in texts] == [True, False]
 
 
-def test_a_note_gives_a_large_figure_in_full() -> None:
-    alarm = ("nhtsa-complaints", date(2026, 11, 2), "", "rows", 2414.3, 4764.0)
-    assert "(rows: 4,764, usually 2,414)" in feeds.note([alarm])
+@pytest.mark.parametrize(
+    ("usual", "amount", "says"),
+    [(2414.3, 4764.0, "4,764, usually 2,414"), (3.55e-05, 0.0213, "0.0213, usually 0")],
+)
+def test_a_note_writes_figures_out(usual: float, amount: float, says: str) -> None:
+    assert f"(rows: {says})" in feeds.note(
+        [("nhtsa-complaints", date(2026, 11, 2), "", "rows", usual, amount)]
+    )
 
 
 def test_the_audit_record_holds_the_note_and_the_next_prompt_does_not(

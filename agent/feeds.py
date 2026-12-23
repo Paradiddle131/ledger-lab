@@ -25,7 +25,7 @@ def files_behind(manifest: Mapping[str, Any]) -> dict[str, frozenset[str]]:
 
 
 def shown(amount: float) -> str:
-    return f"{amount:,.0f}" if amount >= 100 else f"{amount:.3g}"  # noqa: PLR2004
+    return f"{amount:,.0f}" if amount >= 100 else f"{round(amount, 4):.3g}"  # noqa: PLR2004
 
 
 def note(alarms: list[Alarm]) -> str:

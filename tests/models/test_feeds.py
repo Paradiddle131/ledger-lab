@@ -11,7 +11,7 @@ from conftest import landed_file
 from operations.replay import replay
 from tests.models.dbt_build import built, query
 
-ALARM = "file, week_start, field, measure, watched, usual, amount, score"
+ALARM = "file, week_start, closed_because, field, measure, watched, usual, amount, score"
 # Invented: days alike but for their number of rows.
 COMPLAINTS = """
     select
@@ -67,7 +67,7 @@ def test_a_stopped_file_raises_one_in_its_first_complete_week_and_the_same_on_a_
     assert {(file, week) for file, week, *_ in runs[0]} == {
         ("nhtsa-complaints", date(2026, 11, 30))
     }
-    moved = {measure: (usual, amount) for _, _, _, measure, _, usual, amount, _ in runs[0]}
+    moved = {measure: (usual, amount) for *_, measure, _, usual, amount, _ in runs[0]}
     assert moved["days since the last row"] == (0, 6)
     assert moved["rows"][1] < moved["rows"][0] / 5
 
@@ -80,6 +80,7 @@ def test_a_part_lost_from_every_complaint_raises_one_naming_what_moved(
     assert now < 1.5 < before == 2
 
 
+# The week of a recalls alarm the seed of closed alarms explains.
 CHANGED = {
     "nhtsa-complaints": """
         select * replace (
@@ -100,12 +101,16 @@ def test_each_way_a_week_can_change_raises_its_own_measure(landing: Path, tmp_pa
             db.read_parquet(str(landing / file)).create_view("landed")
             db.sql(change).write_parquet(str(tmp_path / "changed" / file))
     found = alarms(tmp_path / "changed", tmp_path, date(2026, 10, 18))
-    assert {(field, measure, watched) for _, _, field, measure, watched, *_ in found} >= {
+    assert {(field, measure, watched) for *_, field, measure, watched, _, _, _ in found} >= {
         ("", "share received on one day", ""),
         ("cdescr", "share left blank", ""),
         ("yeartxt", "average length", ""),
         ("compdesc", "share of values not seen in the 12 weeks before", ""),
         ("crash", "share of one value", "Y"),
+    }
+    assert {(file, closed is None) for file, _, closed, *_ in found} == {
+        ("nhtsa-complaints", True),
+        ("nhtsa-recalls", False),
     }
 
 
