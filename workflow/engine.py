@@ -76,7 +76,7 @@ class Workflow:
             return {"decision": interrupt(state["proposal"])}
 
         def post(state: Run) -> dict[str, Any]:
-            if (undone := evidence.undone(state["evidence"])) is not None:
+            if (undone := evidence.undone(state["evidence"], state["draft"])) is not None:
                 return {"undone" if undone else "posted": True}
             decision = Decision(**state.get("decision", {}))
             verify(approvers, decision, state["proposal"], state["evidence"]["salt"])

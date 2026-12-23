@@ -77,17 +77,22 @@ class Evidence:
             body |= {"posting": draft, "signature": decision.signature}
         self.log.append(body, {"seen": (proposed["salt"], dict(proposal))})
 
-    def _approval(self, proposed: Mapping[str, Any]) -> dict[str, Any]:
+    def _approval(self, proposed: Mapping[str, Any], draft: str) -> dict[str, Any]:
+        records = self.records(proposed)
         (approval,) = (
             r
-            for r in self.records(proposed)
+            for r in records
             if r["kind"] == "approval" and r["proposal"]["seq"] == proposed["seq"]
         )
+        if approval.get("posting") != draft:
+            raise Refused("the approval names another entry")
+        if sum(r.get("draft") == approval["seen"] for r in records) != 1:
+            raise Refused("the log holds a copy of the approved proposal")
         return approval
 
-    def undone(self, proposed: Mapping[str, Any]) -> bool | None:
+    def undone(self, proposed: Mapping[str, Any], draft: str) -> bool | None:
         """Whether the run's recorded posting was undone; None without one."""
-        approval = self._approval(proposed)
+        approval = self._approval(proposed, draft)
         for r in self.log.records():
             if r["kind"] == "posting" and r["approval"]["seq"] == approval["seq"]:
                 return "undone" in r
@@ -95,7 +100,7 @@ class Evidence:
 
     def posted(self, proposed: Mapping[str, Any], draft: str, undone: bool = False) -> None:
         """Records the posting of the run's approval, or that it was undone."""
-        approval = self._approval(proposed)
+        approval = self._approval(proposed, draft)
         self.log.append(
             {
                 "kind": "posting",

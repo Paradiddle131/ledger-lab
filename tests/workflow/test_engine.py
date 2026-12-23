@@ -2,6 +2,7 @@
 is keyed by its inputs. The kill tests run on the stack (`make stack-test`)."""
 
 import hashlib
+import json
 import os
 import signal
 import subprocess
@@ -16,7 +17,7 @@ import rfc8785
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent.audit import FileLog
+from agent.audit import FileLog, LinkBroken, verify_links
 from ingest.individuals import KEY_VARIABLE, person_hasher
 from tests.stack import stack_database
 from workflow.approval import Decision, Refused, seen, sign
@@ -212,6 +213,34 @@ def test_an_approval_copied_to_another_run_does_not_post_again(tmp_path: Path) -
         workflow.resume(copy)
     assert ledger.posted == [run]
     assert workflow.resume(run) == "posted"
+
+
+@pytest.mark.parametrize("moved", ["draft", "evidence"])
+def test_a_stopped_run_pointed_at_another_entry_or_a_copied_approval_does_not_post(
+    tmp_path: Path, moved: str
+) -> None:
+    ledger, saver, log = Ledger(fail_posts=1), InMemorySaver(), evidence(tmp_path)
+    workflow = Workflow(ledger, saver, APPROVERS, log, RUN_KEY)
+    run = workflow.propose(ACCRUAL)
+    approval = sign(KEY, "approver", *workflow.asked(run))
+    with pytest.raises(TimeoutError):
+        workflow.decide(run, approval)
+    value: Any = "another-entry"
+    if moved == "evidence":
+        first = log.log.records()[0]
+        kept = json.loads((log.log.kept / "0.json").read_text())
+        body = {k: v for k, v in first.items() if k not in ("seq", "prev", "digest")}
+        again = log.log.append(body, {path: tuple(sealed) for path, sealed in kept.items()})
+        value = {"seq": again["seq"], "digest": again["digest"], "salt": kept["draft"][0]}
+        log.decided(value, ACCRUAL, approval, run)
+        with pytest.raises(LinkBroken, match="copy of an earlier proposal"):
+            verify_links(log.log.records())
+    for blob in saver.blobs:
+        if blob[2] == moved:
+            saver.blobs[blob] = saver.serde.dumps_typed(value)
+    with pytest.raises(Refused, match="copy" if moved == "evidence" else "another entry"):
+        workflow.resume(run)
+    assert ledger.posted == [run]
 
 
 def test_a_long_conversation_reads_its_log_once_for_each_proposal(

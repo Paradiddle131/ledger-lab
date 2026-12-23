@@ -137,12 +137,17 @@ def verify_chain(records: Iterable[Mapping[str, Any]], prev: str = GENESIS, seq:
 
 
 def verify_links(records: Sequence[Mapping[str, Any]]) -> None:
-    """Check each approval against its proposal: earlier, seen, withdrawn by its requester alone,
-    not decided before drafted, once (approver identity unchecked); each posting against its
-    approval (`_posting`); each outcome against its posting."""
+    """Check each proposal is no copy; each approval against its proposal: earlier, seen, withdrawn
+    by its requester alone, not decided before drafted, once (approver identity unchecked); each
+    posting against its approval (`_posting`); each outcome against its posting."""
     decided: set[int] = set()
     posted: set[int] = set()
+    drafts: set[str] = set()
     for record in records:
+        if record["kind"] == "proposal":
+            if record["draft"] in drafts:
+                raise LinkBroken(f"record {record['seq']}: a copy of an earlier proposal")
+            drafts.add(record["draft"])
         if record["kind"] == "posting":
             _posting(records, record, posted)
         if record["kind"] == "outcome":
