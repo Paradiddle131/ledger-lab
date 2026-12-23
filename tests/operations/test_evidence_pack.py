@@ -81,9 +81,25 @@ def test_an_approval_is_packed_only_with_its_approvers_signature(
     approve(KEY)
     assert evidence.pack(audit.log, tmp_path / "honest", APPROVERS)["records"] == 2
     approve(Ed25519PrivateKey.generate())
-    with pytest.raises((Refused, FileNotFoundError)):
+    with pytest.raises(Refused, match="no longer kept" if purged else "signature"):
         evidence.pack(audit.log, tmp_path / "forged", APPROVERS)
     assert not (tmp_path / "forged").exists()
+
+
+def test_a_signature_copied_from_another_approval_makes_no_pack(
+    audit: Audit, tmp_path: Path
+) -> None:
+    """Not even with the other proposal's kept value put in place of the approved one's."""
+    assert isinstance(audit.log, FileLog)
+    log, larger = Evidence(audit.log, RELEASE), ACCRUAL | {"amount": "999999.00"}
+    unsigned, proposed = log.proposed(larger), log.proposed(ACCRUAL)
+    signature = sign(KEY, "approver", ACCRUAL, proposed["salt"])
+    log.decided(proposed, ACCRUAL, signature, "draft")
+    log.decided(unsigned, larger, signature, "other-draft")
+    file = audit.log.kept / f"{unsigned['seq']}.json"
+    file.write_text(json.dumps({"draft": [proposed["salt"], ACCRUAL]}))
+    with pytest.raises(Refused, match="not the one approved"):
+        evidence.pack(audit.log, tmp_path / "pack", APPROVERS)
 
 
 def test_a_withdrawal_by_another_than_the_requester_makes_no_pack(

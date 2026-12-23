@@ -179,7 +179,7 @@ class Workflow:
     def resume(self, run: str) -> Status:
         """Posts a stopped run again: only for a ledger that repeats no step."""
         with self.evidence.log.turn(f"run {run}"):
-            approved = self.graph.get_state(self._config(run)).values.get("decision", {})
+            approved = self._kept(run).get("decision", {})
             if self.status(run) != "stopped" or not approved.get("approved"):
                 raise ValueError(f"run {run} did not stop after its approval")
             self.graph.invoke(None, self._config(run))

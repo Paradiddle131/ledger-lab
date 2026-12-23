@@ -141,9 +141,13 @@ def rebuild(
     if not 0 <= seq < len(records) or records[seq].get("decision") != "approved":
         raise Refused(f"no approval at position {seq}")
     record = records[seq]
-    salt, proposal = json.loads((log.kept / f"{record['proposal']['seq']}.json").read_bytes())[
-        "draft"
-    ]
+    try:
+        kept = (log.kept / f"{record['proposal']['seq']}.json").read_bytes()
+    except FileNotFoundError:
+        raise Refused(f"the proposal approved at position {seq} is no longer kept") from None
+    salt, proposal = json.loads(kept)["draft"]
+    if seal(salt, proposal) != record["seen"]:
+        raise Refused(f"the kept proposal is not the one approved at position {seq}")
     decision = Decision(record["approver"], True, record["at"], seen(proposal), record["signature"])
     verify(approvers, decision, proposal, salt, bare=True)
     return proposal, decision

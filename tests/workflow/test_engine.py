@@ -196,6 +196,35 @@ def test_a_proposal_swapped_after_it_was_shown_is_neither_shown_nor_signed(
     assert (workflow.status(run), ledger.posted) == ("waiting", [])
 
 
+def test_an_approval_copied_to_another_run_does_not_post_again(tmp_path: Path) -> None:
+    ledger, saver = Ledger(fail_posts=1), InMemorySaver()
+    workflow = Workflow(ledger, saver, APPROVERS, evidence(tmp_path), RUN_KEY)
+    run = workflow.propose(ACCRUAL)
+    with pytest.raises(TimeoutError):
+        workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
+    copy = "b" * 64
+    saver.storage[copy] = saver.storage[run]
+    tables: list[dict[Any, Any]] = [saver.blobs, saver.writes]
+    for kept in tables:
+        kept.update({(copy, *key[1:]): value for key, value in kept.items() if key[0] == run})
+    assert workflow.status(copy) == "stopped"
+    with pytest.raises(Refused, match="named after"):
+        workflow.resume(copy)
+    assert ledger.posted == [run]
+    assert workflow.resume(run) == "posted"
+
+
+def test_a_long_conversation_reads_its_log_once_for_each_proposal(
+    workflow: Workflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = workflow.evidence.log
+    reads, read = [], log.records
+    monkeypatch.setattr(log, "records", lambda: reads.append(1) or read())
+    for n in range(5):
+        workflow.propose(ACCRUAL | {"amount": f"{n}.00"})
+    assert len(reads) == 4  # the first has no earlier run to check
+
+
 def test_a_run_taken_back_can_no_longer_be_signed(tmp_path: Path) -> None:
     ledger, log = Ledger(), evidence(tmp_path)
     workflow = Workflow(ledger, InMemorySaver(), APPROVERS, log, RUN_KEY)
