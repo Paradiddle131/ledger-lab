@@ -8,6 +8,7 @@ import hmac
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
+from operator import itemgetter
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast
 
 import psycopg
@@ -62,6 +63,8 @@ class Workflow:
         key: bytes,
     ) -> None:
         self.key = key
+        self.ledger = ledger
+        self.checkpointer = checkpointer
         self.approvers = approvers
         self.evidence = evidence
 
@@ -75,9 +78,7 @@ class Workflow:
         def post(state: Run) -> dict[str, Any]:
             if (undone := evidence.undone(state["evidence"])) is not None:
                 return {"undone" if undone else "posted": True}
-            signed = state.get("decision", {}).get("seen")
-            if seen(ledger.rebuild(state["proposal"], state["draft"])) != signed:
-                raise Refused("the books or the draft changed after the approval")
+            self._unchanged(state, state.get("decision", {}).get("seen"))
             try:
                 ledger.post(state["draft"])
             except Undone:
@@ -121,21 +122,41 @@ class Workflow:
         snapshot = self.graph.get_state(self._config(run))
         if not snapshot.values:
             start = cast(Run, {"run": run, "proposal": dict(proposal)})
-            self.graph.invoke(start, self._config(run))
+            session = {"session": proposal["requester"]["session"]}
+            self.graph.invoke(start, self._config(run) | {"metadata": session})
         elif not snapshot.interrupts and "decision" not in snapshot.values:
             self.graph.invoke(None, self._config(run))
         return run
 
     def decide(self, run: str, decision: Decision) -> Status:
-        """One decision at a time per run: a second waits, then finds the run decided."""
+        """One at a time per run: a second waits, then finds the run decided. An approval of what
+        no longer holds is refused, and the run waits on."""
         with self.evidence.log.turn(f"run {run}"):
             if self.status(run) != "waiting":
                 raise ValueError(f"run {run} is not waiting for a decision")
             state = self.graph.get_state(self._config(run)).values
             verify(self.approvers, decision, state["proposal"], state["evidence"]["salt"])
-            self.evidence.decided(state["evidence"], state["proposal"], decision, state["draft"])
-            self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
+            if decision.approved:
+                self._unchanged(state, decision.seen)
+            self._decided(run, decision)
         return self.status(run)
+
+    def withdraw(self, run: str) -> Status:
+        """Its requester's own rejection."""
+        with self.evidence.log.turn(f"run {run}"):
+            if self.status(run) == "waiting":
+                requester = self.asked(run)[0]["requester"]["persona"]
+                self._decided(run, Decision(requester, False))
+        return self.status(run)
+
+    def _unchanged(self, state: Mapping[str, Any], signed: str | None) -> None:
+        if seen(self.ledger.rebuild(state["proposal"], state["draft"])) != signed:
+            raise Refused("the books or the draft changed after the proposal")
+
+    def _decided(self, run: str, decision: Decision) -> None:
+        state = self.graph.get_state(self._config(run)).values
+        self.evidence.decided(state["evidence"], state["proposal"], decision, state["draft"])
+        self.graph.invoke(Command(resume=asdict(decision)), self._config(run))
 
     def resume(self, run: str) -> Status:
         """Posts a stopped run again: only for a ledger that repeats no step."""
@@ -149,6 +170,14 @@ class Workflow:
     def asked(self, run: str) -> tuple[dict[str, Any], str]:
         state = self.graph.get_state(self._config(run)).values
         return state["proposal"], state["evidence"]["salt"]
+
+    def proposed_in(self, session: str) -> list[str]:
+        """The drafted ones, oldest first."""
+        kept = self.checkpointer.list(None, filter={"session": session})
+        made = [(k.checkpoint["ts"], k.checkpoint["channel_values"]) for k in kept]
+        return list(
+            dict.fromkeys(v["run"] for _, v in sorted(made, key=itemgetter(0)) if "evidence" in v)
+        )
 
     def checked(self, run: str, outcome: Outcome) -> None:
         state = self.graph.get_state(self._config(run)).values

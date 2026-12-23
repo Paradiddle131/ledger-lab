@@ -292,8 +292,12 @@ def broken_link(change: str) -> list[dict[str, Any]]:
     approval = records[2]
     if change == "another digest":
         approval["proposal"]["digest"] = "f" * 64
-    elif change == "the requester":
+    elif change.startswith("the requester"):
         approval["approver"] = records[1]["requester"]["persona"]
+        if change == "the requester rejects":
+            approval["decision"] = "rejected"
+    elif change == "a stranger withdraws":
+        approval["decision"] = "withdrawn"
     posting = records[3]
     if change == "another approval":
         posting["approval"]["seq"] = 1
@@ -314,7 +318,9 @@ def broken_link(change: str) -> list[dict[str, Any]]:
     ("change", "message"),
     [
         ("another digest", "digest does not match"),
-        ("the requester", "their own proposal"),
+        ("the requester", "decided their own proposal"),
+        ("the requester rejects", "decided their own proposal"),
+        ("a stranger withdraws", "another person withdrew"),
         ("another approval", "record 3: names a record that is not an approval"),
         ("a rejection", "record 3: names a record that is not an approval"),
         ("another entry", "posts another entry"),

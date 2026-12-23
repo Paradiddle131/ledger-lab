@@ -64,6 +64,7 @@ def lists(seed: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str,
             "colour": c["colour"],
             "notes": f"{c['fuel']}, {c['notes']}",
             "recalls_done": sorted(c.get("recalls_done", [])),
+            "booked": [],
         }
         for c in seed["cars"]
     ]
@@ -112,6 +113,7 @@ def jobs(told: Mapping[str, Any], cars: Sequence[Mapping[str, Any]]) -> list[Job
                         "colour": "white",
                         "notes": f"gasoline, {c['notes']}",
                         "recalls_done": c["done"],
+                        "booked": [],
                     }
                     for (car, c), driver in zip(fleet, yearly["drivers"], strict=True)
                 ],

@@ -30,9 +30,10 @@ READABLE = (
 )
 RECALL, WORKSHOP = "service_recall", "service_workshop"
 # Fields of our own, on a part and on a booking; Odoo wants the prefix.
-HOURS, TAKES = "x_labour_hours", "x_takes_part"
+HOURS, TAKES, PART = "x_labour_hours", "x_takes_part", "x_part"
+OPEN = ("state", "in", ["new", "running"])
 # The bookings whose part is still on the shelf.
-WAITING = [(TAKES, "!=", False), ("state", "in", ["new", "running"])]
+WAITING = [(TAKES, "!=", False), OPEN]
 # Every action runs this first. A step's key names the record it made, so a repeat returns that
 # one. The write makes an overlapping run fail to serialize, and Odoo then repeats it.
 STEP_CODE = """\
@@ -46,9 +47,20 @@ BOOK_CODE = """\
 bookings = env['fleet.vehicle.log.services'].sudo()
 booking = bookings.search([('notes', '=', step['key']), ('create_uid', '=', env.uid)], limit=1)
 if not booking:
+    run = step['key'].rsplit(':', 1)[0]
     vehicle = env['fleet.vehicle'].sudo().browse(step['vehicle']).exists()
     if not vehicle:
         raise UserError('A booking is for a car of the fleet.')
+    same = [('vehicle_id', '=', vehicle.id), ('state', 'in', ['new', 'running'])]
+    if step['recall']:
+        same += [('inv_ref', '=', step['recall'])]
+    elif step['part']:
+        same += [('x_part', '=', step['part'])]
+    else:
+        same += [('inv_ref', '=', False), ('x_part', '=', False)]
+        same += [('description', '=', step['work'])]
+    if bookings.search([*same, ('notes', 'not like', run)]):
+        raise UserError('This car is already booked for that.')
     if step['takes']:
         part = env['product.product'].sudo().browse(step['takes'])
         taken = [('x_takes_part', '=', part.id), ('state', 'in', ['new', 'running'])]
@@ -58,7 +70,7 @@ if not booking:
     booking = bookings.create({
         'vehicle_id': vehicle.id, 'date': step['date'], 'description': step['work'],
         'inv_ref': step['recall'], 'notes': step['key'], 'service_type_id': env.ref(kind).id,
-        'x_takes_part': step['takes'],
+        'x_takes_part': step['takes'], 'x_part': step['part'],
     })
 if booking.state == 'cancelled':
     raise UserError('This step was undone.')
@@ -105,7 +117,7 @@ env['purchase.order'].sudo().search([('origin', '=', step['key'])] + mine).butto
 """
 # action: (its step's fields, its code)
 ACTIONS = {
-    "book_repair": (["key", "vehicle", "date", "recall", "work", "takes"], BOOK_CODE),
+    "book_repair": (["key", "vehicle", "date", "recall", "work", "part", "takes"], BOOK_CODE),
     "order_part": (["key", "part", "quantity", "price"], ORDER_CODE),
     "tell_driver": (["key", "vehicle", "text"], TELL_CODE),
     "undo_step": (["key"], UNDO_CODE),
@@ -176,7 +188,8 @@ def seed(erp: Odoo) -> None:
     hours = {"name": HOURS, "field_description": "Labour hours", "ttype": "float"}
     takes = {"name": TAKES, "field_description": "Shelf part it takes", "ttype": "many2one"}
     takes |= {"relation": "product.product"}
-    for holder, field in (("product.template", hours), (SERVICES, takes)):
+    needs = takes | {"name": PART, "field_description": "Part it needs"}
+    for holder, field in (("product.template", hours), (SERVICES, takes), (SERVICES, needs)):
         if not erp.execute("ir.model.fields", "search", [("name", "=", field["name"])]):
             held_by = {"model_id": model(erp, holder)}
             erp.execute("ir.model.fields", "create", field | held_by)
@@ -203,11 +216,18 @@ def create(erp: Odoo) -> dict[str, int]:
 
 
 def cars(reader: Odoo) -> list[dict[str, Any]]:
-    """The fleet, its makes and models spelled as the recalls spell them."""
+    """The fleet, its makes and models spelled as the recalls spell them, and each car's open
+    bookings."""
     done: dict[int, list[str]] = {}
     recalls = [("state", "=", "done"), ("inv_ref", "!=", False)]
     for service in reader.execute(SERVICES, "search_read", recalls, ["vehicle_id", "inv_ref"]):
         done.setdefault(service["vehicle_id"][0], []).append(service["inv_ref"])
+    booked: dict[int, list[dict[str, Any]]] = {}
+    kept = ["vehicle_id", "date", "description", "inv_ref", PART]
+    for b in reader.execute(SERVICES, "search_read", [OPEN], kept, order="id"):
+        entry = {"work": b["description"], "date": b["date"] or None}
+        entry |= {"recall": b["inv_ref"] or None, "part": b[PART][1] if b[PART] else None}
+        booked.setdefault(b["vehicle_id"][0], []).append(entry)
     fields = ["license_plate", "brand_id", "model_id", "model_year", "driver_id", "color"]
     fields += ["fuel_type", "description"]
     models = reader.execute("fleet.vehicle.model", "search_read", [], ["name"])
@@ -222,6 +242,7 @@ def cars(reader: Odoo) -> list[dict[str, Any]]:
             "colour": c["color"],
             "notes": f"{c['fuel_type']}, {re.sub('<[^>]+>', '', c['description'])}",
             "recalls_done": sorted(done.get(c["id"], [])),
+            "booked": booked.get(c["id"], []),
         }
         for c in reader.execute(VEHICLES, "search_read", [], fields, order="license_plate")
     ]

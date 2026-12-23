@@ -5,7 +5,8 @@ import asyncio
 import json
 import subprocess
 import sys
-from collections.abc import AsyncGenerator, Callable
+import uuid
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -29,6 +30,7 @@ from agent.model import ModelNotConfigured, VerifiedQuery
 from agent.sessions import ForeignSession
 from tests.stack import stack_database
 from workflow import desk
+from workflow.approval import Refused
 from workflow.desk import Desk, Handed, NotOneSelect, bounded
 from workflow.repair_plan import Plan
 
@@ -42,6 +44,7 @@ CAR = {"car": "CAR-01", "make": "NORTH-STAR", "model": "E300", "model_year": 202
 CARS = [CAR | {"recalls_done": []}]
 Step = str | tuple[str, dict[str, Any]]
 Usage = types.GenerateContentResponseUsageMetadata
+THOUGHT = types.Part(text="Hm.", thought=True, thought_signature=b"signed")
 
 
 def plan(recall: str = RECALL, text: str = "Please take the car to the dealer.") -> Step:
@@ -68,11 +71,12 @@ class Script(BaseLlm):
     model: str = "script"
     _steps: list[Step] = PrivateAttr()
     _usage: Usage | None = PrivateAttr()
+    _thinks: bool = PrivateAttr()
     _shown: list[LlmRequest] = PrivateAttr(default_factory=list)
 
-    def __init__(self, *steps: Step, usage: Usage | None = None) -> None:
+    def __init__(self, *steps: Step, usage: Usage | None = None, thinks: bool = False) -> None:
         super().__init__(model="script")
-        self._steps, self._usage = list(steps), usage
+        self._steps, self._usage, self._thinks = list(steps), usage, thinks
 
     async def generate_content_async(
         self, llm_request: LlmRequest, stream: bool = False
@@ -82,10 +86,11 @@ class Script(BaseLlm):
         if isinstance(step, str):
             part = types.Part(text=step)
         else:
-            call = types.FunctionCall(id=f"call-{len(self._steps)}", name=step[0], args=step[1])
+            call = types.FunctionCall(id=uuid.uuid4().hex, name=step[0], args=step[1])
             part = types.Part(function_call=call)
+        parts = [THOUGHT, part] if self._thinks else [part]
         yield LlmResponse(
-            content=types.Content(role="model", parts=[part]), usage_metadata=self._usage
+            content=types.Content(role="model", parts=parts), usage_metadata=self._usage
         )
 
     def answers(self) -> list[str]:
@@ -112,6 +117,25 @@ def make(as_persona: AsPersona, audit: Audit, tmp_path: Path) -> Callable[..., D
         return Desk(**given | more)
 
     return made
+
+
+class Waiting:
+    """One plan that waits, and a house rule that refuses a message about noon."""
+
+    def __init__(self) -> None:
+        self.stands = "waits for a signature"
+
+    def check(self, plan: Mapping[str, Any]) -> None:
+        assert plan["recalls"][0]["recall_id"] == RECALL
+        if "noon" in plan["actions"][1]["text"]:
+            raise Refused("no repair at noon")
+
+    def told(self, session: str) -> list[str]:
+        return [f"- the first plan: {self.stands}"]
+
+    def withdraw(self, session: str) -> str:
+        self.stands = "withdrawn"
+        return self.stands
 
 
 def answers(desk: Desk) -> list[str]:
@@ -310,6 +334,7 @@ def test_a_plan_that_could_not_be_checked_says_so_and_logs_no_words(
     lists = {"cars": cars, "parts": lambda _: []}
     signed = make(plan(), checks=checks, limits=limits, lists=lists).ask(MANAGER, WORDS).proposal
     assert signed is not None and signed["objections"] is None and signed["actions"]
+    assert signed["warnings"] == (None if why in ("query", "list") else [])
     assert "Planted" not in caplog.text and ("not checked" in caplog.text) == (why != "query")
 
 
@@ -346,6 +371,62 @@ def test_a_plan_that_cannot_be_handed_in_goes_back_to_the_model(
     handed = made.ask(MANAGER, WORDS)
     assert why in answers(made)[0]
     assert handed.proposal is not None and handed.proposal["recalls"][0]["recall_id"] == RECALL
+
+
+def test_a_plan_a_house_rule_refuses_goes_back_to_the_model(make: Callable[..., Desk]) -> None:
+    made = make(plan(text="Come at noon."), plan(), plans=Waiting())
+    handed = made.ask(MANAGER, WORDS)
+    assert "the house rules refuse it: no repair at noon" in answers(made)[0]
+    assert handed.proposal is not None and "noon" not in str(handed.proposal["actions"])
+
+
+def test_the_desk_is_told_where_its_plans_stand_and_can_take_one_back(
+    make: Callable[..., Desk],
+) -> None:
+    plans = Waiting()
+    first = make(question()).ask(MANAGER, WORDS)
+    done = ("finish_task", {"answer": "Withdrawn.", "actions": []})
+    made = make(("withdraw_plan", {}), done, plans=plans)
+    assert made.ask(MANAGER, "Forget it.", first.session).text == "Withdrawn."
+    assert "withdrawn" in answers(made)[-1]
+    later = make(question(), plans=plans)
+    later.ask(MANAGER, "Is it booked?", first.session)
+    assert isinstance(later.model, Script)
+    contents = later.model._shown[0].contents
+    # Beside the newest words alone: what stood earlier would be out of date.
+    assert "the first plan: withdrawn" in str(contents[-1])
+    assert "the first plan" not in str(contents[:-1])
+    alone = make(question())
+    alone.ask(MANAGER, WORDS)
+    assert isinstance(alone.model, Script)
+    assert "withdraw_plan" not in alone.model._shown[0].tools_dict
+
+
+def test_the_signer_reads_that_a_planned_car_must_not_be_driven(make: Callable[..., Desk]) -> None:
+    job = {"action": "workshop", "car": "CAR-01", "date": "2026-12-23", "work": "Fit a mirror"}
+    told = {"action": "message", "car": "CAR-01", "text": "Come tomorrow."}
+    mirror = ("finish_task", {"answer": "Tomorrow.", "actions": [job | {"part": None}, told]})
+    signed = make(mirror).ask(MANAGER, "Fix the mirror.").proposal
+    says = f"CAR-01: open recall {RECALL} says not to drive it, and this plan does not book it"
+    assert signed is not None and signed["warnings"] == [says]
+    assert signed["objections"] == []
+    lost = make(mirror, checks=Script()).ask(MANAGER, "Fix the mirror.").proposal
+    assert lost is not None and (lost["warnings"], lost["objections"]) == ([says], None)
+    booked = make(plan()).ask(MANAGER, WORDS).proposal
+    assert booked is not None and booked["warnings"] == [] == booked["objections"]
+
+
+def test_only_this_messages_thinking_goes_back_to_the_model(make: Callable[..., Desk]) -> None:
+    """Claude refuses older thinking once the prompt has changed, as it does each day."""
+
+    def thoughts(shown: LlmRequest) -> int:
+        return sum(p == THOUGHT for c in shown.contents for p in c.parts or [])
+
+    count = sql("select count(*) from vehicle_recalls")
+    first = make(model=Script(count, question(), thinks=True)).ask(MANAGER, WORDS)
+    model = Script(count, plan(), thinks=True)
+    make(model=model).ask(MANAGER, "The 2024 one.", first.session)
+    assert [thoughts(shown) for shown in model._shown] == [0, 1]
 
 
 def test_only_the_fleet_manager_gets_the_desk_and_only_their_own_session(

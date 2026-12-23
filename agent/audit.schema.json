@@ -245,7 +245,7 @@
       }
     },
     "approval": {
-      "description": "A human decision on one proposal: what they saw is sealed under the draft's salt, so its seal equals the proposal's draft exactly when they saw that draft; agent/audit.py's verify_links checks it against the proposal.",
+      "description": "The decision on one proposal: what they saw is sealed under the draft's salt, so its seal equals the proposal's draft exactly when they saw that draft; agent/audit.py's verify_links checks it against the proposal.",
       "required": ["proposal", "approver", "seen", "decision"],
       "properties": {
         "proposal": {
@@ -260,7 +260,7 @@
         },
         "approver": {"$ref": "#/$defs/persona"},
         "seen": {"$ref": "#/$defs/sealed"},
-        "decision": {"enum": ["approved", "rejected"]},
+        "decision": {"description": "`withdrawn` is the requester's own, also when their agent replaced or dropped its plan; the others are an approver's.", "enum": ["approved", "rejected", "withdrawn"]},
         "posting": {"description": "The ERP's reference to the entry the approval posts, recorded before it posts.", "$ref": "#/$defs/token"},
         "signature": {
           "description": "The approver's DSSE envelope, Ed25519 over approver, at and the proposal sealed under its draft's salt, the same seal as `seen` (workflow/approval.py); only on an approval.",
