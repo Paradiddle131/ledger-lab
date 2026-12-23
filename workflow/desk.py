@@ -2,8 +2,8 @@
 
 It runs on ADK, reads as the asker, writes its SELECTs, changes nothing.
 A plan with steps carries the checker's `objections`, or None unchecked.
-`Desk.ask` starts a session or answers its open question, from any process.
-`python -m workflow.desk purge` ends old sessions and runs."""
+`Desk.ask` starts or answers a session, from any process.
+`python -m workflow.desk purge` deletes old ones, and old runs."""
 
 import argparse
 import asyncio

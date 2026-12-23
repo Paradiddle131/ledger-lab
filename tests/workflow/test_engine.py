@@ -410,10 +410,12 @@ def test_the_purge_command_deletes_every_word_of_an_old_run_and_keeps_a_young_on
         _, signed, young = (workflow.propose(ACCRUAL | {"amount": f"{n}.00"}) for n in range(3))
         workflow.decide(signed, sign(KEY, "approver", *workflow.asked(signed)))
         db = stack_ledger.connection
+        ago = [(datetime.now(UTC) - timedelta(days=days)).isoformat() for days in (29, 31)]
         db.execute(
-            "update checkpoints set checkpoint = jsonb_set(checkpoint, '{ts}', to_jsonb(%s::text))"
-            " where thread_id <> %s",
-            ((datetime.now(UTC) - timedelta(days=31)).isoformat(), young),
+            "update checkpoints set checkpoint = jsonb_set(checkpoint, '{ts}', to_jsonb(case"
+            " when checkpoint_id = (select max(checkpoint_id) from checkpoints where thread_id=%s)"
+            " then %s else %s end::text))",
+            (young, *ago),
         )
         assert desk.main(["purge"]) == 0
         assert "0 repair desk sessions and 2 runs" in capsys.readouterr().out
