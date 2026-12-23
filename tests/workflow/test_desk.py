@@ -544,7 +544,8 @@ def test_the_desk_runs_on_claude_alone() -> None:
         "LEDGER_LAB_AGENT_MODEL": "claude-haiku-5-5",
         "LEDGER_LAB_ANTHROPIC_KEY": "example\r\n",
     }
-    assert cast(Any, desk.model_from_config(named)).client.api_key == "example"
+    client = cast(Any, desk.model_from_config(named)).client
+    assert client.api_key == "example"  # pragma: allowlist secret
 
 
 def purged(made: Desk) -> list[bool]:

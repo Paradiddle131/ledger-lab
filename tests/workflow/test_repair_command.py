@@ -17,6 +17,7 @@ import duckdb
 import httpx
 import httpx2
 import pytest
+from google.adk.models.anthropic_llm import _AnthropicRateLimitError
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog, verify_links
@@ -219,6 +220,9 @@ def test_a_missing_setting_or_stack_ends_the_command_in_one_line(
 
 def test_a_failed_model_call_ends_in_one_line_without_the_key() -> None:
     request = httpx2.Request("POST", "https://api.example")
+    limited = anthropic.RateLimitError(
+        "429 slow down", response=httpx2.Response(429, request=request), body=None
+    )
     for error, line in (
         (anthropic.APIConnectionError(request=request), "did not complete"),
         (
@@ -227,9 +231,12 @@ def test_a_failed_model_call_ends_in_one_line_without_the_key() -> None:
             ),
             "^no credit$",
         ),
+        (_AnthropicRateLimitError(limited), "^429 slow down$"),
+        (duckdb.IOException("locked"), "^locked$"),
     ):
         with pytest.raises(SystemExit, match=line) as ended, repair.plainly():
             raise error from ValueError("Bearer sk-example")
+        assert "sk-example" not in str(ended.value)
         assert ended.value.__suppress_context__ and ended.value.__cause__ is None
 
 

@@ -31,6 +31,7 @@ from agent import ask as own
 from agent import bigquery
 from agent.ask import AsPersona, Audit
 from agent.audit import FileLog
+from agent.claude import KEY_VARIABLE
 from agent.evals.score import personas_over
 from agent.hosted import ModelUnavailable
 from agent.limits import load_limits
@@ -205,9 +206,12 @@ def plainly() -> Iterator[None]:
     except NoHashKeyError as why:
         raise SystemExit(f"{why}; {odoo.START.replace('stack-up PROFILE=erp', 'desk')}") from None
     except anthropic.APIConnectionError:  # its cause can quote the key
-        raise SystemExit("the call to the Claude API did not complete: check the network") from None
+        raise SystemExit(
+            f"the call to the Claude API did not complete: check the network and {KEY_VARIABLE}"
+        ) from None
+    except anthropic.APIStatusError as why:
+        raise SystemExit(why.message.splitlines()[0]) from None
     except (
-        anthropic.APIStatusError,
         duckdb.IOException,
         ModelNotConfigured,
         ModelUnavailable,
