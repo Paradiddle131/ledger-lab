@@ -15,6 +15,7 @@ from tests.workflow.test_engine import ACCRUAL, APPROVERS, KEY, RUN_KEY, Ledger,
 from workflow.approval import Decision, Refused, sign
 from workflow.engine import Workflow
 from workflow.evidence import rebuild
+from workflow.outcome import Outcome
 
 AUDITOR = Ed25519PrivateKey.generate()
 
@@ -111,3 +112,33 @@ def test_two_decisions_at_once_record_and_apply_one(
     assert len(decided) == 1
     assert ledger.posted == ([run] if decided == ["approved"] else [])
     assert sum(isinstance(o, ValueError) for o in outcomes) == 1
+
+
+@pytest.mark.parametrize("taken", [False, True], ids=["empty", "position-taken"])
+def test_a_log_without_the_runs_proposal_is_refused_at_every_step(
+    tmp_path: Path, taken: bool
+) -> None:
+    ledger, saver = Ledger(fail_posts=1), InMemorySaver()
+    folders = tmp_path / "own", tmp_path / "other"
+    for folder in folders:
+        folder.mkdir()
+    own, other = (Workflow(ledger, saver, APPROVERS, evidence(f), RUN_KEY) for f in folders)
+    if taken:
+        elsewhere = Workflow(Ledger(), InMemorySaver(), APPROVERS, other.evidence, RUN_KEY)
+        signed = elsewhere.propose(ACCRUAL | {"amount": "9.99"})
+        elsewhere.decide(signed, sign(KEY, "approver", *elsewhere.asked(signed)))
+    before = other.evidence.log.records()
+    run = own.propose(ACCRUAL)
+    approval = sign(KEY, "approver", *own.asked(run))
+    with pytest.raises(Refused, match="audit log"):
+        other.decide(run, approval)
+    assert (own.status(run), ledger.posted) == ("waiting", [])
+    with pytest.raises(TimeoutError):
+        own.decide(run, approval)
+    with pytest.raises(Refused, match="audit log"):
+        other.resume(run)
+    assert (own.status(run), ledger.posted) == ("stopped", [run])
+    assert own.resume(run) == "posted"
+    with pytest.raises(Refused, match="audit log"):
+        other.checked(run, Outcome({"posted": True}, {}))
+    assert other.evidence.log.records() == before

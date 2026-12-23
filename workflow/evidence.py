@@ -39,6 +39,12 @@ class Evidence:
         )
         return {"seq": record["seq"], "digest": record["digest"], "salt": salts["draft"]}
 
+    def _records(self, proposed: Mapping[str, Any]) -> list[dict[str, Any]]:
+        records = self.log.records()
+        if proposed["digest"] not in (r["digest"] for r in records):
+            raise Refused("this audit log does not hold the run's proposal")
+        return records
+
     def decided(
         self,
         proposed: Mapping[str, Any],
@@ -51,7 +57,7 @@ class Evidence:
         outcome = "approved" if decision.approved else "withdrawn" if own else "rejected"
         recorded = [
             (r["decision"], r["approver"])
-            for r in self.log.records()
+            for r in self._records(proposed)
             if r["kind"] == "approval" and r["proposal"]["seq"] == proposed["seq"]
         ]
         if recorded:
@@ -73,7 +79,7 @@ class Evidence:
     def _approval(self, proposed: Mapping[str, Any]) -> dict[str, Any]:
         (approval,) = (
             r
-            for r in self.log.records()
+            for r in self._records(proposed)
             if r["kind"] == "approval" and r["proposal"]["seq"] == proposed["seq"]
         )
         return approval
@@ -102,7 +108,7 @@ class Evidence:
 
     def checked(self, proposed: Mapping[str, Any], action: str, outcome: Outcome) -> None:
         """Records the outcome of the run's posting."""
-        records = self.log.records()
+        records = self._records(proposed)
         (approval,) = (
             r["seq"]
             for r in records
