@@ -132,15 +132,15 @@ stack-up:
 		&& LEDGER_LAB_ERP_URL=$$at uv run --no-sync --env-file $(STACK_ENV) python -m workflow.erp.odoo \
 		&& echo "stack-up: Odoo at $$at; log in as admin with LEDGER_LAB_ERP_ADMIN_PASSWORD from $(STACK_ENV)")
 
-# Readies the repair desk (workflow/repair.py): the ERP, a sample build where there is none and,
-# once, a signing key.
-DESK_BUILD := $(or $(LEDGER_LAB_DUCKDB_PATH),models/target/ledger_lab.duckdb)
+# Readies the repair desk (workflow/repair.py) in logs/desk: the ERP, a signing key made once, and a
+# sample build of its own, made again each time so an unfinished one never stays.
 desk: PROFILE = erp
+desk: export DBT_TARGET_PATH := $(CURDIR)/logs/desk/target
 desk: sync stack-up
 	@$(call secrets,HASH_KEY)
-	@test -f $(DESK_BUILD) || uv run --no-sync dbt --quiet build --project-dir models --profiles-dir models \
-		--target local --vars '{source_rows: sample}'
-	@uv run --no-sync python -m workflow.repair logs/desk $(DESK_BUILD) keys
+	@uv run --no-sync python -m workflow.repair logs/desk logs/desk/ledger_lab.duckdb keys
+	@LEDGER_LAB_DUCKDB_PATH=$(CURDIR)/logs/desk/ledger_lab.duckdb uv run --no-sync dbt --quiet build \
+		--project-dir models --profiles-dir models --target local --vars '{source_rows: sample}'
 
 stack-down:
 	docker compose --profile '*' down --volumes --remove-orphans

@@ -38,7 +38,7 @@ A second agent plans repairs for an invented car fleet; the ERP (Odoo) books onl
 ```bash
 make desk         # starts Odoo, builds the samples, makes a signing key
 export LEDGER_LAB_AGENT_MODEL=claude-haiku-5-5 LEDGER_LAB_ANTHROPIC_KEY=<key>
-desk() { uv run --env-file platform/stack/.env.generated python -m workflow.repair logs/desk models/target/ledger_lab.duckdb "$@"; }
+desk() { uv run --env-file platform/stack/.env.generated python -m workflow.repair logs/desk logs/desk/ledger_lab.duckdb "$@"; }
 desk ask "The heating controls on Omar's Transit do nothing, and the windscreen won't clear."
 desk sign <run> logs/desk/key.pem
 ```
@@ -52,8 +52,8 @@ desk sign <run> logs/desk/key.pem
 | `uv run python -m ingest.fetch <source>` | download, verify and land a source from `ingest/sources.yaml`; `nhtsa-*` files change daily, so use their samples |
 | `make evals` | play the eval suites on a real model; `make eval-report RUN=<id>` shows a run |
 | `make stack-up [PROFILE="erp orchestrator"]`, `make stack-down` | start or stop the Docker stack, with the ERP or Airflow |
-| `workflow.erp.post --entity chicago --year <y>` | post a built year's Chicago payments to the ERP as paid bills; run both with the repair desk's `uv run --env-file` |
-| `ingest.erp.extract --year <y>` | land a year's ERP lines for the `ledger` mart |
+| `uv run --env-file platform/stack/.env.generated python -m workflow.erp.post --entity chicago --year <y>` | post a built year's Chicago payments to the ERP as paid bills |
+| `uv run --env-file platform/stack/.env.generated python -m ingest.erp.extract --year <y>` | land a year's ERP lines for the `ledger` mart |
 | `make cost-check` | print this month's GCP cost and spend fences |
 
 Targets that call GCP (`bigquery-*`, `*-live`, `warehouse-parity`, `catalog-publish`) run only in the lab's own environment (below).

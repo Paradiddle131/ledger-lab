@@ -11,7 +11,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import duckdb
 import pytest
@@ -512,6 +512,11 @@ def test_the_desk_runs_on_claude_alone() -> None:
         desk.model_from_config({})
     with pytest.raises(ModelNotConfigured):
         desk.model_from_config({"LEDGER_LAB_AGENT_MODEL": "claude-haiku-5-5"})
+    named = {
+        "LEDGER_LAB_AGENT_MODEL": "claude-haiku-5-5",
+        "LEDGER_LAB_ANTHROPIC_KEY": "example\r\n",
+    }
+    assert cast(Any, desk.model_from_config(named)).client.api_key == "example"
 
 
 def purged(made: Desk) -> list[bool]:

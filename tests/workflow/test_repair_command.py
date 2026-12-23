@@ -12,8 +12,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import anthropic
 import duckdb
 import httpx
+import httpx2
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -214,6 +216,22 @@ def test_a_missing_setting_or_stack_ends_the_command_in_one_line(
     assert said() == "the stack does not answer, run `make desk` again: connection refused"
 
 
+def test_a_failed_model_call_ends_in_one_line_without_the_key() -> None:
+    request = httpx2.Request("POST", "https://api.example")
+    for error, line in (
+        (anthropic.APIConnectionError(request=request), "did not complete"),
+        (
+            anthropic.BadRequestError(
+                "no credit\nleft", response=httpx2.Response(400, request=request), body=None
+            ),
+            "^no credit$",
+        ),
+    ):
+        with pytest.raises(SystemExit, match=line) as ended, repair.plainly():
+            raise error from ValueError("Bearer sk-example")
+        assert ended.value.__suppress_context__ and ended.value.__cause__ is None
+
+
 @pytest.mark.stack
 def test_a_request_is_asked_back_planned_signed_and_carried_out(
     erp: odoo.Odoo,  # noqa: F811
@@ -276,6 +294,8 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         assert 'The checker objects: "CAR-01: It may be the battery."' in waits
         assert command("show", run) in waits
         assert set(logins) == {repair.ASKER}
+        with pytest.raises(SystemExit, match="holds no Ed25519 key"):
+            command("sign", run, str(folder / "approvers.json"))
         assert command("sign", run, str(folder / "key.pem")) == "posted\n"
         for name, why in ((dropped, "is rejected"), (run, "is posted"), ("abc", "no run abc")):
             with pytest.raises(SystemExit, match=why):

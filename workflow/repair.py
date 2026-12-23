@@ -7,10 +7,7 @@ makes once. `make desk` readies them and the settings."""
 
 import argparse
 import json
-<<<<<<< ours
 import logging
-=======
->>>>>>> theirs
 import os
 import sys
 from collections.abc import Iterator, Mapping, Sequence
@@ -18,13 +15,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-<<<<<<< ours
 import anthropic
+import duckdb
 import httpx
 import psycopg
-=======
-import httpx
->>>>>>> theirs
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
@@ -38,15 +32,11 @@ from agent import bigquery
 from agent.ask import AsPersona, Audit
 from agent.audit import FileLog
 from agent.evals.score import personas_over
+from agent.hosted import ModelUnavailable
 from agent.limits import load_limits
-<<<<<<< ours
 from agent.model import Citation, ModelNotConfigured, VerifiedQuery
-from ingest.individuals import NoHashKeyError, hash_key
-=======
-from agent.model import Citation, VerifiedQuery
 from ingest import load
-from ingest.individuals import hash_key
->>>>>>> theirs
+from ingest.individuals import NoHashKeyError, hash_key
 from operations.evidence import approvers_from
 from tests.models.dbt_build import data_beside
 from workflow.approval import Decision, Refused, sign
@@ -162,9 +152,12 @@ def signed(workflow: Workflow, run: str, key: Ed25519PrivateKey) -> Status:
 
 
 def private(path: Path) -> Ed25519PrivateKey:
-    key = load_pem_private_key(path.read_bytes(), password=None)
+    try:
+        key = load_pem_private_key(path.read_bytes(), password=None)
+    except (TypeError, ValueError):
+        key = None
     if not isinstance(key, Ed25519PrivateKey):
-        raise ValueError(f"{path} holds no Ed25519 key")
+        raise SystemExit(f"{path} holds no Ed25519 key")
     return key
 
 
@@ -200,13 +193,17 @@ def plainly() -> Iterator[None]:
         raise SystemExit(f"the stack does not answer, run `make desk` again: {first}") from None
     except NoHashKeyError as why:
         raise SystemExit(f"{why}; {odoo.START.replace('stack-up PROFILE=erp', 'desk')}") from None
+    except anthropic.APIConnectionError:  # its cause can quote the key
+        raise SystemExit("the call to the Claude API did not complete: check the network") from None
     except (
-        anthropic.AuthenticationError,
+        anthropic.APIStatusError,
+        duckdb.IOException,
         ModelNotConfigured,
+        ModelUnavailable,
         PermissionError,
         FileNotFoundError,
     ) as why:
-        raise SystemExit(str(why)) from None
+        raise SystemExit(str(why).splitlines()[0]) from None
 
 
 def main(argv: Sequence[str] | None = None) -> int:

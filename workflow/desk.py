@@ -215,7 +215,7 @@ def model_from_config(environ: Mapping[str, str]) -> BaseLlm:
     name = current(environ) or ""
     if name not in claude.PRICES:
         raise ModelNotConfigured(f"the repair desk needs {MODEL_VARIABLE} as a Claude model")
-    key = environ.get(claude.KEY_VARIABLE)
+    key = environ.get(claude.KEY_VARIABLE, "").strip()
     if not key:
         raise ModelNotConfigured(f"{claude.KEY_VARIABLE} is unset")
     client = anthropic.AsyncAnthropic(
