@@ -1,0 +1,14 @@
+// The repair desk's tools; none changes anything.
+
+// A persona, by its id in access/personas.yaml.
+entity Persona;
+
+entity Desk;
+
+// Run one SELECT the agent wrote, as the asking persona. Read the fleet's cars or parts.
+// Put one question back to the person. Hand in one plan for a named human to sign.
+action run_own_query, read_list, ask_person, finish_task appliesTo {
+  principal: [Persona],
+  resource: [Desk],
+  context: { session: String },
+};

@@ -152,6 +152,19 @@ def test_a_wrong_value_is_refused(
     assert errors(validator, record) != [], path
 
 
+def test_only_the_repair_desk_asks_back_and_it_keeps_its_plan_out_of_the_native_fields(
+    validator: Draft202012Validator,
+) -> None:
+    record = example(0) | {"outcome": "asked", "runs": [], "metrics": []}
+    assert errors(validator, record) != []
+    record["agent"] = "repair-desk"
+    assert errors(validator, record) == []
+    assert errors(validator, record | {"reason": "policy"}) != []
+    assert errors(validator, record | {"aggregate_tables": []}) != []
+    without = {k: v for k, v in record.items() if k != "answer"}
+    assert errors(validator, without) != []
+
+
 def test_a_refused_or_stopped_turn_states_its_reason_and_only_no_identity_leaves_out_the_persona(
     validator: Draft202012Validator,
 ) -> None:

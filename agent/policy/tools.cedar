@@ -5,8 +5,9 @@
 // Running a governed metric's query is permitted to the personas of access/personas.yaml that hold
 // a read or aggregate grant on a data product holding figures;
 // the audit log holds none, so a grant on it alone does not count.
+// The fleet manager is left out: it asks the repair desk, and its purpose lacks columns the vehicle metrics read.
 // Which rows a query returns is the warehouse's grants' business, not this policy's.
-// tests/agent/test_tool_policy.py holds this list equal to the one the catalogue gives.
+// tests/agent/test_tool_policy.py holds this list equal to that.
 @id("run-metric-query")
 permit (
   principal is Persona,

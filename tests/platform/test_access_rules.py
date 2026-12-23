@@ -431,6 +431,7 @@ def test_a_purposes_views_read_its_tables_products_and_never_the_marts() -> None
         ("audit", "ledger"),
         ("payroll_review", "payroll"),
         ("safety_review", "vehicle_safety"),
+        ("fleet_repair", "vehicle_safety"),
     }
 
 
