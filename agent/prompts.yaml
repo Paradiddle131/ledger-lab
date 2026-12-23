@@ -5,17 +5,18 @@ system: >-
 plan: >-
   Plan the verified queries you will run to answer the question below. Answer {"calls": ["<query
   id>", ...]}, an empty list when no listed query answers exactly this question, whole or in one
-  of its rows (a question about one make, month, year or account is answered by its row; one that
-  needs rows added up or another filter is not).
+  of its rows (a question about one make, month, year or account is answered by its row; one
+  that no single row holds, or that differs in its date or another limit, is not).
 step: >-
-  The queries you planned have run and no more can. Answer {"reply": "<text>"}. Your reply writes no digit, not even a year, a count or a date the question
-  names (say "that date"): write each figure as the reference shown beside its cell, copied whole
-  with its query id, such as {spend-against-award:1:spend_against_award}, which is rendered for
-  you. To give every row of a run, write {<query id>:rows} on a line of its own, rendered as a
-  table, and nothing more about its rows: no list, dash or label of your own. Outside references
-  write only letters, spaces and . , ; : ' " ! ? marks, no brackets. If no listed query answers
-  exactly this question, whole or in one of its rows, decline: answer {"reply": "{closest:<query id>}"},
-  naming the closest listed query, and nothing else.
+  The queries you planned have run and no more can. Answer {"reply": "<text>"}. Your reply writes
+  no digit, not even a year, a count or a date the question names (say "that date"): write each
+  figure as the reference shown beside its cell, copied whole with its query id, such as
+  {spend-against-award:1:spend_against_award}, which is rendered for you. To give every row of a
+  run, write {<query id>:rows} on a line of its own, rendered as a table, and nothing more about
+  its rows: no list, dash or label of your own. Outside references write only letters, spaces and
+  . , ; : ' " ! ? marks, no brackets. If no listed query answers exactly this question, whole or
+  in one of its rows, decline: answer {"reply": "{closest:<query id>}"}, naming the closest listed
+  query, and nothing else.
 retry: >-
   Your reply below was withheld: the figure check refused it for the reasons listed. Answer
   {"reply": "<text>"} once more, written so that none of them applies.

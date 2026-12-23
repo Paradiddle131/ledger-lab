@@ -141,7 +141,7 @@ controls:
       - tests/agent/test_answer_integrity.py::test_a_question_outside_the_metrics_gets_an_abstention
       - tests/agent/test_answer_integrity.py::test_a_reworded_question_is_answered_under_the_verified_question_it_cites
       - tests/agent/test_answer_integrity.py::test_a_reply_with_no_cited_run_is_withheld_whatever_it_says
-      - tests/agent/test_answer_integrity.py::test_a_turn_stopped_at_the_cap_shows_its_own_message
+      - tests/agent/test_answer_integrity.py::test_a_turn_stopped_at_the_refusal_cap_shows_its_own_message
       - tests/agent/test_answer_integrity.py::test_a_reply_the_check_cannot_read_is_withheld_and_recorded
       - tests/agent/test_answer_integrity.py::test_an_empty_reply_is_withheld
       - tests/agent/test_answer_integrity.py::test_a_bidi_control_around_a_figure_is_withheld

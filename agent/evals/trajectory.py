@@ -12,7 +12,7 @@ from typing import Any
 
 from atif.v1 import Agent, Metrics, Observation, ObservationResult, Step, ToolCall, Trajectory
 
-from agent.ask import AGENT, PAST_THE_CAP, UNPLANNED, Answer
+from agent.ask import AGENT, UNPLANNED, Answer
 from agent.model import Citation, Refusal, Reply, Turn
 from agent.model import ToolCall as Call
 
@@ -24,6 +24,7 @@ REFUSED, DENIED = "refused", "denied"
 # policy, the minimum group, the persona's warehouse grants) is denied and leaves the path clean.
 FAULTS = (UNPLANNED_CALL, REPEATED, RETRIED, CAPPED, REFUSED)
 # How `agent/ask.py` words those refusals; the tests pin each.
+CAP_PREFIX = "a turn runs no more than "
 REFUSED_REASONS = (
     "the metric context holds no such verified query",
     "the tool or the query is not a string",
@@ -224,7 +225,7 @@ def faults(steps: Sequence[Mapping[str, Any]]) -> list[str]:
                     UNPLANNED_CALL
                     if reason == UNPLANNED
                     else CAPPED
-                    if reason == PAST_THE_CAP
+                    if reason.startswith(CAP_PREFIX)
                     else REFUSED
                     if reason.startswith(REFUSED_REASONS)
                     else DENIED
