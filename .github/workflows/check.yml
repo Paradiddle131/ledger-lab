@@ -47,16 +47,29 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: git clone --depth 1 "https://github.com/${{ github.repository_owner }}/loadout" ../loadout
-      # Every fourth test pytest collects; the `check` job proves the four lists cover the collection once.
-      - run: |
-          make sync
-          uv run --no-sync pytest --collect-only --disable-warnings | grep '::' | awk '!seen[$0]++' > all.txt
-          awk -v k=${{ matrix.shard }} 'NR % 4 == k' all.txt > shard.txt
-      # `make test` outside the lab's own project, with the list as arguments: in PYTEST_ADDOPTS it would also
-      # reach the pytest runs the tests start.
+      # The sample database, kept while nothing dbt reads changes. Main builds its own, so a file
+      # missing from this key cannot hide a break for longer than one merge.
+      - id: sample
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sample-build
+          key: &sample sample-build-${{ hashFiles('models/**', 'semantics/metricflow/**', 'uv.lock', '.python-version', 'tests/models/dbt_build.py') }}
+      - run: make sync
+        env:
+          UV_COMPILE_BYTECODE: 1 # else every pytest worker compiles the packages itself
+      - if: steps.sample.outputs.cache-hit != 'true'
+        run: uv run --no-sync python -m tests.models.dbt_build ${{ runner.temp }}/sample-build
+      - if: steps.sample.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sample-build
+          key: *sample
+      # `make test` outside the lab's own project, over every fourth test pytest collects; the `check`
+      # job proves the four lists cover the collection once.
       - run: |
           test "$(uv run --no-sync python -E platform/gcp_project.py)" = elsewhere
-          uv run --no-sync pytest -n auto @shard.txt --junitxml=junit.xml
+          uv run --no-sync pytest -n auto --shard=${{ matrix.shard }}/4 --sample-build=${{ runner.temp }}/sample-build --junitxml=junit.xml
         env:
           LOADOUT: ../loadout
       - if: always()
