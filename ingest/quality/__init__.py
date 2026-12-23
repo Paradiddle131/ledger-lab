@@ -1,12 +1,12 @@
-"""`python -m ingest.quality <source>`: check a landed file against its source's GX suite.
+"""`python -m ingest.quality <source> [--lasting]`: check a landed file by its source's GX suite.
 
-Results carry counts, never values.
+`--lasting` leaves out the rules pinned to one day's counts. Results carry counts, never values.
 """
 
 import json
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +43,11 @@ class Suite:
     @property
     def pinned(self) -> dict[str, Any]:
         return self.meta["pinned"]
+
+    def lasting(self) -> "Suite":
+        """The rules any day's file must meet."""
+        kept = [e for e in self.expectations if "$PARAMETER" not in json.dumps(e["kwargs"])]
+        return replace(self, expectations=kept)
 
 
 def sources() -> list[str]:
@@ -117,9 +122,11 @@ def validate(
     return validation
 
 
-def check(source: str, path: Path, parameters: dict[str, Any] | None = None) -> list[str]:
+def check(
+    source: str, path: Path, parameters: dict[str, Any] | None = None, lasting: bool = False
+) -> list[str]:
     """One line per rule; each line starts `ok` or `FAIL`."""
-    the = suite(source)
+    the = suite(source).lasting() if lasting else suite(source)
     try:
         frame = batch(the, path)
     except duckdb.Error as error:
@@ -173,8 +180,10 @@ def landed_names(name: str) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    lasting = "--lasting" in argv
+    argv = [a for a in argv if a != "--lasting"]
     if len(argv) != 1:
-        print("usage: python -m ingest.quality <source or set>", file=sys.stderr)
+        print("usage: python -m ingest.quality <source or set> [--lasting]", file=sys.stderr)
         return 2
     try:
         names, landing = landed_names(argv[0]), local_landing()
@@ -186,7 +195,7 @@ def main(argv: list[str]) -> int:
         return 1
     failed = 0
     for name in names:
-        lines = check(name, landing / name)
+        lines = check(name, landing / name, lasting=lasting)
         broken = sum(line.startswith("FAIL") for line in lines)
         failed += broken
         for line in lines:

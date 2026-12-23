@@ -60,7 +60,7 @@ def dbt(env: dict[str, str], cwd: Path, *args: str) -> subprocess.CompletedProce
     return run_dbt([str(DBT), *args, *project, "--target", "local"], env, cwd)
 
 
-def built(tmp_path: Path, source_rows: str, landing: Path | None = None) -> Build:
+def built(tmp_path: Path, source_rows: str, landing: Path | None = None, *select: str) -> Build:
     assert DBT.is_file(), "dbt is missing: run `uv sync`"
     database = tmp_path / "ledger_lab.duckdb"
     env = {k: v for k, v in os.environ.items() if k != "LEDGER_LAB_GCP_PROJECT"}
@@ -72,7 +72,8 @@ def built(tmp_path: Path, source_rows: str, landing: Path | None = None) -> Buil
     }
     if landing is not None:
         env["LEDGER_LAB_LANDING"] = str(landing)
-    result = dbt(env, tmp_path, "build", "--vars", json.dumps({"source_rows": source_rows}))
+    rows = json.dumps({"source_rows": source_rows})
+    result = dbt(env, tmp_path, "build", "--vars", rows, *select)
     assert result.returncode == 0, result.stdout + result.stderr
     run = json.loads((tmp_path / "target" / "run_results.json").read_text())
     results = {
