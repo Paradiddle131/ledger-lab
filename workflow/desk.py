@@ -407,7 +407,7 @@ class Desk:
             shown = checker.evidence(plan, cars, parts, found.rows)
             return await checker.objections(self.checks, RULES, plan, shown, self.usage)
         except Exception as error:  # the signer is told, and keeps the plan
-            # Its message can quote the model's words, which only the audit log seals.
+            # Its message can quote the model's words.
             logging.getLogger(__name__).error("plan not checked: %s", type(error).__name__)
             return None
 
