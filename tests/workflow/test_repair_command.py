@@ -94,7 +94,7 @@ def test_the_recalls_are_read_on_bigquery_only_when_asked(
     monkeypatch.setattr(repair.bigquery, "connector", lambda project, _: live[project])
     monkeypatch.setattr(repair.identities, "as_persona", lambda _: None)
     monkeypatch.setattr(repair, "approvers_from", lambda _: APPROVERS)
-    monkeypatch.setattr(repair, "built", lambda _: {})
+    monkeypatch.setattr(repair, "data_beside", lambda _: {})
     monkeypatch.setattr(repair, "Desk", lambda as_persona, **_: as_persona)
     monkeypatch.setattr(repair, "ask", lambda desk, *_: read.append(desk is live["the-lab"]))
 
