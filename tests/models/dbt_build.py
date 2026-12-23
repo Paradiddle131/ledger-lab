@@ -167,3 +167,13 @@ def build_data(cwd: Path, warehouse: Path | None = None) -> dict[str, Any]:
             for name, (path, landed) in files.items()
         ],
     }
+
+
+def data_beside(warehouse: Path) -> dict[str, Any]:
+    for folder in (warehouse.parent, warehouse.parent.parent):
+        if (folder / "target" / "run_results.json").is_file():
+            try:
+                return build_data(folder, warehouse)
+            except (ValueError, FileNotFoundError) as why:
+                raise SystemExit(str(why)) from None
+    raise SystemExit(f"no dbt results by {warehouse}: build it first")
