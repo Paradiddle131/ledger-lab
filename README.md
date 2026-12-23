@@ -44,6 +44,7 @@ The default scripted model knows a few exact questions; any other prints the lis
 | `make stack-up [PROFILE="erp orchestrator"]`, `make stack-down` | start or stop the Docker stack, with the ERP or Airflow |
 | `uv run python -m workflow.erp.post --entity chicago --year <y>` | post a built year's Chicago payments to the ERP as paid bills |
 | `uv run python -m ingest.erp.extract --year <y>` | land a year's ERP lines for the `ledger` mart |
+| `uv run python -m operations.recall <source> <audit log> [--page <html>]` | recorded answers and bookings a corrected, rebuilt file changes |
 | `make cost-check` | print this month's GCP cost and spend fences |
 
 Targets named `bigquery-*`, `ingest-live`, `warehouse-parity`, `fences-live`, `heads-live` and `catalog-publish` call GCP and run only in the lab's own environment (below).
