@@ -12,14 +12,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import anthropic
 import duckdb
+import httpx
+import httpx2
 import pytest
-from cryptography.hazmat.primitives.serialization import (
-    Encoding,
-    NoEncryption,
-    PrivateFormat,
-    PublicFormat,
-)
+from google.adk.models.anthropic_llm import _AnthropicRateLimitError
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog, verify_links
@@ -161,6 +159,18 @@ def test_the_desk_takes_back_every_waiting_plan_of_its_conversation(tmp_path: Pa
     assert plans.withdraw("example-session").startswith("no plan")
 
 
+def test_a_plan_is_signed_with_the_prices_its_check_read() -> None:
+    checked: list[Any] = []
+    plans = repair.Kept(cast(Workflow, None), cast(Repairs, SimpleNamespace(check=checked.append)))
+    lists = {"cars": CARS, "parts": [part | {"unit_cost": 77} for part in PARTS]}
+    drafted = {
+        key: v for key, v in planned([STARTER, TELL]).items() if key not in ("quote", "read")
+    }
+    quote = plans.check(drafted, lists.__getitem__)
+    assert checked == [drafted | quote]
+    assert quote["quote"] == {"starter motor": {"unit_cost": 77, "labour_hours": 2}}
+
+
 def test_a_new_plan_replaces_the_unsigned_ones_past_one_whose_signature_was_cut_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -197,6 +207,51 @@ def landed(build: Build, folder: Path) -> Build:
     return built(folder, "landed", landing, *UNTESTED)
 
 
+def test_a_missing_setting_or_stack_ends_the_command_in_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def said() -> str:
+        with pytest.raises(SystemExit) as ended, repair.plainly():
+            repair.main([str(tmp_path), str(tmp_path / "lab.duckdb"), "show", "abc"])
+        return str(ended.value)
+
+    for name in ("LEDGER_LAB_HASH_KEY", "LEDGER_LAB_ERP_ADMIN_PASSWORD", "LEDGER_LAB_ERP_URL"):
+        monkeypatch.delenv(name, raising=False)
+    assert said().startswith("LEDGER_LAB_HASH_KEY is unset") and "make desk" in said()
+    monkeypatch.setenv("LEDGER_LAB_HASH_KEY", RUN_KEY.decode())
+    assert said().startswith("LEDGER_LAB_ERP_ADMIN_PASSWORD is unset")
+    monkeypatch.setenv("LEDGER_LAB_ERP_ADMIN_PASSWORD", "example")
+    monkeypatch.setenv("LEDGER_LAB_ERP_URL", "http://127.0.0.1:9")
+
+    def down(*_: Any, **__: Any) -> None:
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(odoo.httpx, "post", down)
+    assert said() == "the stack does not answer, run `make desk` again: connection refused"
+
+
+def test_a_failed_model_call_ends_in_one_line_without_the_key() -> None:
+    request = httpx2.Request("POST", "https://api.example")
+    limited = anthropic.RateLimitError(
+        "429 slow down", response=httpx2.Response(429, request=request), body=None
+    )
+    for error, line in (
+        (anthropic.APIConnectionError(request=request), "did not complete"),
+        (
+            anthropic.BadRequestError(
+                "no credit\nleft", response=httpx2.Response(400, request=request), body=None
+            ),
+            "^no credit$",
+        ),
+        (_AnthropicRateLimitError(limited), "^429 slow down$"),
+        (duckdb.IOException("locked"), "^locked$"),
+    ):
+        with pytest.raises(SystemExit, match=line) as ended, repair.plainly():
+            raise error from ValueError("Bearer sk-example")
+        assert "sk-example" not in str(ended.value)
+        assert ended.value.__suppress_context__ and ended.value.__cause__ is None
+
+
 @pytest.mark.stack
 def test_a_request_is_asked_back_planned_signed_and_carried_out(
     erp: odoo.Odoo,  # noqa: F811
@@ -206,13 +261,8 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     folder, target = tmp_path / "desk", tmp_path / "models/target"
-    folder.mkdir()
     shutil.copytree(landed(build, tmp_path).cwd / "target", target)
     shutil.copy(tmp_path / "ledger_lab.duckdb", target)
-    public = KEY.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
-    (folder / "approvers.json").write_text(json.dumps({repair.SIGNER: public}))
-    pem = KEY.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
-    (folder / "key.pem").write_bytes(pem)
 
     def plan(*actions: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         return "finish_task", {"answer": "A new starter motor.", "actions": list(actions)}
@@ -248,6 +298,9 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         repair.main([str(folder), str(target / "ledger_lab.duckdb"), *words])
         return capsys.readouterr().out
 
+    made_once = command("keys"), (folder / "key.pem").read_bytes()
+    assert command("keys") != made_once[0] and (folder / "key.pem").read_bytes() == made_once[1]
+    assert (folder / "key.pem").stat().st_mode & 0o777 == 0o600
     with stack_database(monkeypatch, "workflow_checkpoints"):
         asked = command("ask", f"The Camry won't start. {tmp_path.name}")
         assert asked.startswith("Which Camry?")
@@ -263,11 +316,14 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         assert 'The checker objects: "CAR-01: It may be the battery."' in waits
         assert command("show", run) in waits
         assert set(logins) == {repair.ASKER}
-        with pytest.raises(ValueError, match="not waiting"):
-            command("sign", dropped, str(folder / "key.pem"))
+        with pytest.raises(SystemExit, match="holds no Ed25519 key"):
+            command("sign", run, str(folder / "approvers.json"))
         capsys.readouterr()
         shown = command("show", run)
         assert command("sign", run, str(folder / "key.pem")) == f"{shown}posted\n"
+        for name, why in ((dropped, "is rejected"), (run, "is posted"), ("abc", "no run abc")):
+            with pytest.raises(SystemExit, match=why):
+                command("sign", name, str(folder / "key.pem"))
     assert made(erp, dropped) == NOTHING
     after = made(erp, run)
     assert (after["fleet"], after["purchase"], len(after["mail"])) == (["new"], ["purchase"], 1)

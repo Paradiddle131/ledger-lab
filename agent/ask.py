@@ -344,12 +344,16 @@ def ask(
             nonlocal connection, denied, calls, stage, spent, stopped, text, persona_read
             if not (isinstance(call.query, str) and isinstance(call.tool, str)):
                 reason = "the tool or the query is not a string"
-                results.append(Refusal(_text(call.query), reason, _text(call.tool)))
+                results.append(Refusal(_text(call.query), reason, _text(call.tool), "not-a-call"))
                 return
             query = queries.get(call.query) if call.tool == TOOL else None
             if call.tool == TOOL and query is None:
                 results.append(
-                    Refusal(call.query, "the metric context holds no such verified query")
+                    Refusal(
+                        call.query,
+                        "the metric context holds no such verified query",
+                        code="no-such-query",
+                    )
                 )
                 return
             stage = POLICY_ERROR
@@ -362,18 +366,22 @@ def ask(
             if not decision:
                 reasons = "; ".join(decision.reasons)
                 results.append(
-                    Refusal(call.query, f"the tool policy denied it: {reasons}", call.tool)
+                    Refusal(
+                        call.query, f"the tool policy denied it: {reasons}", call.tool, "policy"
+                    )
                 )
                 denied = True
                 return
             if query is None:
                 results.append(
-                    Refusal(call.query, f"ask runs no tool named {call.tool}", call.tool)
+                    Refusal(
+                        call.query, f"ask runs no tool named {call.tool}", call.tool, "no-such-tool"
+                    )
                 )
                 return
             read = minimum_group.reads(query.sql, mine)
             if (why := minimum_group.refusal(persona_read, read)) is not None:
-                results.append(Refusal(call.query, why, call.tool))
+                results.append(Refusal(call.query, why, call.tool, "small-group"))
                 denied = True
                 return
             if connection is None:
@@ -387,6 +395,8 @@ def ask(
             calls += 1
             result, run, used, cap = run_as(connection, query, persona, limits, spent, labels)
             spent += used
+            if cap is not None and isinstance(result, Refusal):
+                result = replace(result, code="spending-cap")
             results.append(result)
             if run is not None:
                 runs.append(run)
@@ -402,7 +412,9 @@ def ask(
                 if stopped is not None:
                     break
                 if calls == MAX_TOOL_CALLS:
-                    results.append(Refusal(_text(call.query), PAST_THE_CAP, _text(call.tool)))
+                    results.append(
+                        Refusal(_text(call.query), PAST_THE_CAP, _text(call.tool), "call-cap")
+                    )
                 else:
                     execute(call)
             ran = any(isinstance(r, Citation) for r in results)
@@ -431,7 +443,7 @@ def ask(
                         continue
                     checked = first
                     break
-                results.append(Refusal(_text(step.query), UNPLANNED, _text(step.tool)))
+                results.append(Refusal(_text(step.query), UNPLANNED, _text(step.tool), "unplanned"))
                 unplanned = True
                 refused += 1
                 if refused == MAX_REFUSALS:
@@ -446,7 +458,18 @@ def ask(
                 # Lets a runner read the calls made before the model stopped.
                 raised.results = tuple(results)
             # Outside the `except`: an `AuditWriteFailed` must carry no context.
-            record(audit, persona, session, question, ("failed", stage), metrics, runs, None, turn)
+            record(
+                audit,
+                persona,
+                session,
+                question,
+                ("failed", stage),
+                metrics,
+                runs,
+                None,
+                turn,
+                refused=refusals(results, queries),
+            )
             raise raised
         # The reply is shown only as `agent/integrity.py` renders it.
         withheld = False
@@ -499,6 +522,7 @@ def ask(
             noted,
             turn,
             writer=written_by(model),
+            refused=refusals(results, queries),
         )
         # Without the notes: the model would repeat them in the next turn.
         _keep(conversation, session, persona, Exchange(turn, question, text), written)
@@ -513,6 +537,19 @@ def ask(
             retried=retried,
             figure=not (withheld or capped or stopped),
         )
+
+
+def refusals(
+    results: Sequence[Citation | Refusal], queries: Mapping[str, VerifiedQuery]
+) -> list[dict[str, str]]:
+    """The refused calls as the record keeps them, without any name the model made up."""
+    kept = []
+    for r in results:
+        if isinstance(r, Refusal):
+            named = {"tool": r.tool} if r.tool in RESOURCE else {}
+            named |= {"query": r.query} if r.query in queries else {}
+            kept.append(named | {"reason": r.code})
+    return kept
 
 
 def _refused_one(
@@ -709,6 +746,8 @@ def record(
     generated: Mapping[str, Any] | None = None,
     aggregate_tables: Sequence[str] | None = None,
     writer: Mapping[str, Any] | None = None,
+    refused: Sequence[Mapping[str, str]] = (),
+    lists: Sequence[tuple[str, str, list[dict[str, Any]]]] = (),
 ) -> dict[str, Any]:
     """Write one turn's record to `audit.log`; any failure raises `AuditWriteFailed`."""
     failed = ""
@@ -748,6 +787,13 @@ def record(
             "metrics": [{"name": name, "version": version} for name, version in metrics],
             "runs": entries,
         }
+        if refused:
+            body["refused"] = [dict(call) for call in refused]
+        if lists:
+            body["lists"] = [
+                {"name": name, "at": at, "rows": sealed(f"lists/{index}/rows", rows)}
+                for index, (name, at, rows) in enumerate(lists)
+            ]
         if text is not None:
             body["answer"] = sealed("answer", text)
         if generated is not None:
@@ -882,9 +928,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         model = model_from_config(os.environ, queries)
         if isinstance(model, ScriptedModel) and given.question not in known:
-            raise SystemExit(
-                "\n- ".join(("The scripted model answers only these questions:", *known))
-            )
+            said = "The scripted model knows only these questions, some refused to some personas:"
+            raise SystemExit("\n- ".join((said, *known)))
         folder.mkdir(parents=True, exist_ok=True)
         log = FileLog(folder / "audit.log", folder / "kept")
         audit = Audit(log, git_out("rev-parse", "HEAD"), data_beside(warehouse))
@@ -892,14 +937,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             answer = ask(
                 given.persona, given.question, as_persona=as_persona, audit=audit, model=model
             )
-    except (ModelNotConfigured, ModelUnavailable, AuditWriteFailed) as why:
+    except (ModelNotConfigured, ModelUnavailable, AuditWriteFailed, duckdb.IOException) as why:
         raise SystemExit(str(why)) from None
     print(answer.text)
     for ran in answer.citations:
         print(f"Source: verified query {ran.query}, metric {ran.metric} version {ran.version}")
     for refused in answer.refusals:
         print(f"Refused: {refused.query}: {refused.reason}")
-    return 0
+    return 0 if answer.citations and not answer.withheld else 1
 
 
 if __name__ == "__main__":

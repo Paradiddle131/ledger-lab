@@ -42,14 +42,14 @@ Vehicle safety, outside the entities: US road safety agency (NHTSA) complaints a
 | `access/` | personas, grants, purposes, aggregates, policy tags, visibility matrix, access review | DuckDB per-persona files; BigQuery policies |
 | `agent/` | the data agent, its audit log, sessions, tool policy, evals | the session; BigQuery; a free hosted model |
 | `workflow/` | the approval workflow: an agent proposes, a named person decides, only a signed approval posts (LangGraph interrupt; ADK's confirmation names no approver); the repair desk | session and audit log; PostgreSQL and the ERP (Odoo) in the stack; a free model drafts accruals, Claude repair plans |
-| `operations/` | release manifest, eval gate, drills, backup, restore, evidence, drift rows, stack digest, vehicle replay and daily check | data and a check; the stack |
+| `operations/` | release, eval gate, drills, backup, restore, evidence, answer recall, drift rows, stack digest, vehicle replay and daily check | data and a check; the stack |
 | `controls/` | the controls catalogue, each control tied to the tests that prove it | data only |
 | `platform/` | GCP definitions (OpenTofu), container stack with its Airflow DAGs (`platform/dags/`), cost and project checks | GCP free tier; Docker |
 | `tests/` | pytest suites | the session |
 
 ## Two engines, one model
 
-Every model runs on DuckDB in-process and BigQuery in the lab's own environment (`models/profiles.yml`).
+Every model runs on DuckDB and BigQuery in the lab's own environment (`models/profiles.yml`).
 `make warehouse-parity` compares the two builds.
 
 ## Access
@@ -80,7 +80,7 @@ The repair desk (`workflow/desk.py`, on ADK) turns a request about company cars 
 ## Rules that shape the design
 
 - **Zero cost.** Free-tier GCP services and regions, free models first, Claude Haiku on credits as fallback or own run, d1.3 judging evals. `platform/cost_check.py` reads the cost around every GCP step; budget, quotas and kill switch are in `platform/gcp/`.
-- **The lab's own project only.** `platform/gcp_project.py` alone names the GCP project, from `LEDGER_LAB_GCP_PROJECT`. A session that also carries `GCP_PROJECT` is someone else's: nothing calls GCP there.
+- **The lab's own project only.** `platform/gcp_project.py` alone names the GCP project, from `LEDGER_LAB_GCP_PROJECT`. A session that carries `GCP_PROJECT` is someone else's: nothing calls GCP there.
 - **Public repository.** No data, secret or identifier is committed; configuration comes from the environment. `make scan` and `make fresh-clone` check it.
 - **People are hashed.** A payee who may be a person is replaced by a keyed hash before anything is written.
 - **Verified, licensed sources.** A source lands only if its checksum matches the pin, and each source names its licence.

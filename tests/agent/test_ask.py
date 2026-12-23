@@ -425,6 +425,7 @@ def test_a_tool_the_policy_allows_but_ask_does_not_run_is_refused(
     assert answer.refusals == (
         Refusal("chicago", "ask runs no tool named propose_entry", WRITE.tool),
     )
+    assert answer.refusals[0].code == "no-such-tool"
 
 
 def test_the_model_is_shown_the_glossary_of_the_metric_context(
@@ -454,6 +455,8 @@ def test_a_tool_call_whose_tool_or_query_is_no_string_is_refused_and_the_turn_go
     query = call.query if isinstance(call.query, str) else repr(call.query)
     tool = call.tool if isinstance(call.tool, str) else repr(call.tool)
     assert answer.refusals == (Refusal(query, "the tool or the query is not a string", tool),)
+    (kept,) = audit.log.records()[-1]["refused"]
+    assert kept["reason"] == "not-a-call" and "7" not in kept.values()
     (turn,) = recorder.turns
     assert turn.results == (*answer.refusals, *answer.citations)
     assert [c.query for c in answer.citations] == [QUERY]
@@ -557,6 +560,10 @@ def test_a_call_the_model_did_not_plan_is_refused_and_not_put_to_the_policy(
     answer = asked(recorder, CHICAGO)
     assert answer.refusals == (Refusal(other.query, UNPLANNED), Refusal(QUERY, UNPLANNED))
     assert recorder.turns[1].results == (*answer.citations, answer.refusals[0])
+    assert audit.log.records()[-1]["refused"] == [
+        {"tool": "run_metric_query", "query": other.query, "reason": "unplanned"},
+        {"tool": "run_metric_query", "query": QUERY, "reason": "unplanned"},
+    ]
     assert recorder.opened == [CHICAGO]
     assert asked_for == ["run_metric_query"]
     assert [c.query for c in answer.citations] == [QUERY]
@@ -605,5 +612,6 @@ def test_the_command_answers_with_its_source_or_lists_the_questions_it_knows(
     assert re.search(r"= 0\.\d+", said) and "Source: verified query spend-against-award" in said
     [kept] = FileLog(tmp_path / "logs/ask/audit.log", tmp_path / "logs/ask/kept").records()
     assert kept["outcome"] == "answered"
+    assert ask_module.main([DENIED, question]) == 1
     with pytest.raises(SystemExit, match=re.escape(f"- {question}")):
         ask_module.main(["auditor", "How much is left to pay?"])

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Answers a corrected file changes</title>
+<style>
+:root{--paper:#f4f6fa;--ink:#0d1b3e;--panel:#fff;--bad:#cf2a1f;--mid:#6f778a;--hair:#0d1b3e29;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--paper:#0a1430;--ink:#edf1f8;--panel:#1c2640;--bad:#ff6a5c;--hair:#edf1f82e;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:76rem;margin:auto;padding:32px 16px 48px}
+h1{font-size:2rem;line-height:1.15;margin:0 0 8px}h2{font-size:1.5rem;margin:48px 0 0;padding-bottom:12px;border-bottom:2px solid}
+.say{font-size:1.1875rem;margin:0 0 24px;max-width:46rem}
+.bar{display:grid;grid-template-columns:minmax(9rem,17rem) 1fr;gap:4px 16px;align-items:center;margin:10px 0}
+.bar span{display:flex;align-items:center;gap:10px}.bar i{height:22px;background:var(--mid);border-radius:2px}
+.bar b{font-size:1.375rem;line-height:1}.red i{background:var(--bad)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:44rem}
+th,td{text-align:left;vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--hair)}
+td:first-child{width:36%}td{overflow-wrap:break-word}.hit{color:var(--bad);font-weight:700}
+@media(max-width:40rem){.bar{grid-template-columns:1fr}}
+</style></head><body><main><h1></h1><p class="say"></p><div id="bars"></div><div id="lists"></div></main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const {source, findings} = JSON.parse(document.getElementById("data").textContent);
+const el = (tag, text, name) => Object.assign(document.createElement(tag), {textContent: text ?? "", className: name ?? ""});
+const put = (parent, ...children) => { parent.append(...children); return parent; };
+const of = (state) => findings.filter((f) => f.state === state);
+const isBooked = ([stand]) => stand.includes("booked:");
+const booked = (f) => f.plans.some(isBooked);
+const hits = (f, how = "books") => f.plans.some((plan) => isBooked(plan) && plan[1].startsWith(how));
+const [changed, open] = [of("changed"), of("undecided")];
+document.querySelector("h1").textContent = `What the corrected ${source} file changes`;
+const [signed, hit] = [changed.filter(booked), changed.filter((f) => hits(f))];
+const may = changed.filter((f) => !hits(f) && hits(f, "may")).length;
+document.querySelector(".say").textContent = `${changed.length} of ${findings.length} recorded answers change. `
+  + (signed.length ? `${signed.length} led to a signed booking, ${hit.length} of them for a recall that changed${may ? `, ${may} perhaps` : ""}.` : "None led to a signed booking.")
+  + (open.some(booked) ? ` ${open.filter(booked).length} of the ${open.length} undecided did.` : "");
+const read = findings.filter((f) => !["given on this same file", "read no table built from the file"].includes(f.why));
+for (const [name, count, look] of [["Answers on record", findings.length], ["Read a table built from it", read.length],
+  ["Undecided", open.length], ["Result changed", changed.length, "red"]]) {
+  const fill = el("i");
+  fill.style.width = `${82 * count / (findings.length || 1)}%`;
+  document.getElementById("bars").append(put(el("div", "", `bar ${look ?? ""}`), el("div", name), put(el("span"), fill, el("b", count))));
+}
+const figure = (text) => /^-?\d+(\.\d+)?$/.test(text) ? Number(text).toLocaleString("en", {maximumSignificantDigits: 9}) : text;
+const gap = (f) => {
+  if (!f.was) return "";
+  const one = (r) => r.rows.length === 1 && r.rows[0].length === 1;
+  if (one(f.was) && one(f.now)) {
+    const [was, now] = [f.was.rows[0][0], f.now.rows[0][0]];
+    return figure(was) === figure(now) ? `${was}, now ${now}` : `${figure(was)}, now ${figure(now)}`;
+  }
+  const beyond = (a, b) => { const held = new Set(b.rows.map((r) => JSON.stringify(r))); return a.rows.filter((r) => !held.has(JSON.stringify(r))).length; };
+  return `${beyond(f.was, f.now)} of ${f.was.rows.length} rows gone, ${beyond(f.now, f.was)} new`;
+};
+const list = (title, rows, last) => {
+  if (!rows.length) return;
+  const head = put(el("tr"), ...["Asked", "By", "Then and now", ...last].map((t) => el("th", t)));
+  const body = rows.sort((a, b) => hits(b) - hits(a) || booked(b) - booked(a) || a.seq - b.seq).map((f) => put(el("tr"),
+    el("td", f.question ?? `Question deleted, record ${f.seq}`), el("td", f.persona), el("td", gap(f)),
+    ...last.map((name) => name === "Why" ? el("td", f.why) : put(el("td"), ...f.plans.map(([stand, books]) =>
+      el("div", stand + (books ? `, ${books}` : ""), books.startsWith("books") ? "hit" : ""))))));
+  document.getElementById("lists").append(el("h2", title), put(el("div", "", "scroll"), put(el("table"), put(el("thead"), head), put(el("tbody"), ...body))));
+};
+const followed = (rows) => rows.some((f) => f.plans.length) ? ["What followed"] : [];
+list("Look at these again", changed, [...(changed.some((f) => f.why.includes(";")) ? ["Why"] : []), ...followed(changed)]);
+list("Undecided: a person decides", open, ["Why", ...followed(open)]);
+</script></body></html>

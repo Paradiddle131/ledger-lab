@@ -17,9 +17,21 @@ ADMIN = "admin"
 COMPANY = {"name": "City of Chicago", "fiscalyear_last_month": "12", "fiscalyear_last_day": 31}
 
 
+START = (
+    "run `make stack-up PROFILE=erp`, then start the command with"
+    " `uv run --env-file platform/stack/.env.generated`"
+)
+
+
+def setting(name: str) -> str:
+    if name not in os.environ:
+        raise SystemExit(f"{name} is unset: {START}")
+    return os.environ[name]
+
+
 def rpc(service: str, method: str, *args: Any) -> Any:
     params = {"service": service, "method": method, "args": list(args)}
-    url = os.environ["LEDGER_LAB_ERP_URL"].rstrip("/")
+    url = setting("LEDGER_LAB_ERP_URL").rstrip("/")
     payload = {"jsonrpc": "2.0", "method": "call", "params": params}
     reply = httpx.post(f"{url}/jsonrpc", json=payload, timeout=600).json()
     if "error" in reply:
@@ -40,7 +52,7 @@ class Odoo:
 
 
 def admin(database: str = DATABASE) -> Odoo:
-    return Odoo(ADMIN, os.environ["LEDGER_LAB_ERP_ADMIN_PASSWORD"], database)
+    return Odoo(ADMIN, setting("LEDGER_LAB_ERP_ADMIN_PASSWORD"), database)
 
 
 def installed(database: str, modules: list[str]) -> Odoo:

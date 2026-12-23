@@ -4,7 +4,7 @@ It names queries by id only. `model_from_config` picks the first model not spent
 `LEDGER_LAB_AGENT_MODEL`'s chain; the glossary and cell text it reads are not vouched for."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -55,6 +55,7 @@ class Refusal:
     query: str
     reason: str
     tool: str = READ_ONLY_TOOL
+    code: str = field(default="failed", compare=False)
 
 
 @dataclass(frozen=True)
