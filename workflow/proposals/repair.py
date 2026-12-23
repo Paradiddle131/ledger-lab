@@ -1,7 +1,8 @@
 """Repair plans (`workflow/repair_plan.py`) carried out in the ERP once a person signed them.
 
-`quoted` adds the prices to sign and `shown` is what the signer reads. `Repairs` sends messages
-last; a step the ERP refuses undoes the plan, unless a driver was told: a person settles that."""
+`quoted` adds the prices and bookings to sign and `shown` is what the signer reads. `Repairs`
+sends messages last; a step the ERP refuses undoes the plan, unless a driver was told: a person
+settles that."""
 
 import json
 import re
@@ -37,6 +38,8 @@ STEPS = {
     "dealer_recall": "book_repair",
     "workshop": "book_repair",
     "order_part": "order_part",
+    "move_booking": "change_booking",
+    "cancel_booking": "change_booking",
     "message": "tell_driver",
 }
 Doc = Mapping[str, Any]
@@ -48,13 +51,21 @@ def of(plan: Doc, action: str) -> list[Doc]:
     return [a for a in plan["actions"] if a["action"] == action]
 
 
-def quoted(plan: Doc, parts: Sequence[Doc]) -> dict[str, Any]:
-    """The plan with its parts' prices and labour today, for the signature to cover."""
+def quoted(plan: Doc, cars: Sequence[Doc], parts: Sequence[Doc]) -> dict[str, Any]:
+    """The plan with its parts' prices and labour and the bookings it changes, as they are today,
+    for the signature to cover."""
+    changed = {(a["car"], a.get("booking")) for a in plan["actions"]}
     named = {a.get("part") for a in plan["actions"]}
     kept = ("unit_cost", "labour_hours")
     return {
         **plan,
         "quote": {p["part"]: {k: p[k] for k in kept} for p in parts if p["part"] in named},
+        "changes": {
+            str(b["booking"]): b
+            for c in cars
+            for b in c["booked"]
+            if (c["car"], b["booking"]) in changed
+        },
     }
 
 
@@ -70,8 +81,11 @@ def broken(
     if lost := sorted({a.get("part") or "" for a in plan["actions"]} - {"", *stock}):
         return [f"no supplier sells {part!r}" for part in lost]
     found = []
-    if plan.get("quote") != quoted(plan, parts)["quote"]:
+    now = quoted(plan, cars, parts)
+    if plan.get("quote") != now["quote"]:
         found.append("the prices are not today's")
+    if plan.get("changes", {}) != now["changes"]:
+        found.append("a booking it changes is not as it was")
     booked = Counter((a["car"], a["recall_id"]) for a in of(plan, "dealer_recall"))
     for (name, recall), times in booked.items():
         car = fleet_of[name]
@@ -108,7 +122,30 @@ def broken(
             if wanted == (b["recall"], b["part"], None if b["part"] else b["work"]):
                 name = step["part"] or step["work"]
                 found.append(f"{step['car']}: {name!r} is already booked for {b['date']}")
-    return found + unfit_messages(plan, fleet_of, today)
+    return found + unfit_changes(plan, fleet_of, stock) + unfit_messages(plan, fleet_of, today)
+
+
+def unfit_changes(plan: Doc, cars: Mapping[str, Doc], stock: Mapping[str, Doc]) -> list[str]:
+    found = []
+    changes = [a for a in plan["actions"] if STEPS[a["action"]] == "change_booking"]
+    times = Counter(a["booking"] for a in changes)
+    found += [f"booking {number} is changed {n} times" for number, n in times.items() if n > 1]
+    for step in changes:
+        name = f"{step['car']}: booking {step['booking']}"
+        held = {b["booking"]: b for b in cars[step["car"]]["booked"]}.get(step["booking"])
+        if held is None:
+            found.append(f"{name} is not an open one of this car")
+        elif held["started"]:
+            found.append(f"{name} has started, so only a person changes it")
+        elif step["action"] == "move_booking":
+            if step["date"] == held["date"]:
+                found.append(f"{name} is already on {held['date']}")
+            if held["part_ordered"]:
+                days = 1 + stock.get(held["part"], {"lead_days": 0})["lead_days"]
+                arrives = date.fromisoformat(held["part_ordered"]) + timedelta(days=days)
+                if step["date"] < arrives.isoformat():
+                    found.append(f"{name} waits for a part that arrives on {arrives}")
+    return found
 
 
 def coming_days(text: str, today: date) -> set[str]:
@@ -130,7 +167,8 @@ def coming_days(text: str, today: date) -> set[str]:
 def unfit_messages(plan: Doc, cars: Mapping[str, Doc], today: date) -> list[str]:
     found = []
     told = {a["car"] for a in of(plan, "message")}
-    booked = {a["car"] for a in plan["actions"] if STEPS[a["action"]] == "book_repair"}
+    planned = ("book_repair", "change_booking")
+    booked = {a["car"] for a in plan["actions"] if STEPS[a["action"]] in planned}
     found += [f"{car}: its driver is not told" for car in sorted(booked - told)]
     drivers = {c["driver"] for c in cars.values()}
     for step in of(plan, "message"):
@@ -171,6 +209,10 @@ def shown(plan: Doc, cars: Sequence[Doc]) -> str:
         lines.append(f"{step['action']} for {what}: {json.dumps(rest)}")
         if step["action"] == "dealer_recall":
             lines.append(f"  Its defect: {json.dumps(recalls[step['recall_id']]['defect'])}")
+        if held := plan.get("changes", {}).get(str(step.get("booking"))):
+            lines.append(f"  Booked now: {json.dumps(held)}")
+            if step["action"] == "cancel_booking" and held["part_ordered"]:
+                lines.append("  The part ordered for it stays on order")
     for car, cost in costs(plan).items():
         over = f", over the limit of {LIMIT}" if cost > LIMIT else ""
         lines.append(f"Our workshop's cost for {car}: {cost:g}{over}")
@@ -222,6 +264,9 @@ def steps(run: str, plan: Doc, ids: Mapping[str, int]) -> list[tuple[str, dict[s
             step |= {"price": plan["quote"][a["part"]]["unit_cost"]}
         elif a["action"] == "message":
             step |= {"vehicle": ids[a["car"]], "text": a["text"]}
+        elif "booking" in a:
+            step |= {"vehicle": ids[a["car"]], "booking": a["booking"]}
+            step |= {"date": a.get("date") or False}
         else:
             recall = a.get("recall_id", False)
             work = a.get("work") or f"Recall {recall}"

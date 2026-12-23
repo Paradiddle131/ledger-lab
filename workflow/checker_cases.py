@@ -31,7 +31,6 @@ from workflow.repair_plan import Plan, Recall, proposal
 
 CASES = Path(__file__).with_suffix(".yaml")
 AT_ONCE = 6
-ANSWER = "The plan is ready to sign."
 Query = Callable[[str], Sequence[tuple[Any, ...]]]
 
 
@@ -68,7 +67,7 @@ def cases(told: Mapping[str, Any], group: str) -> list[Case]:
             (c["right"], asked, None),
             (c.get("wrong", c["right"]), c.get("wrong_asked", asked), c["mistake"]),
         ):
-            plan = Plan.model_validate({"answer": ANSWER, "actions": [action(s) for s in steps]})
+            plan = Plan.model_validate({"answer": "", "actions": [action(s) for s in steps]})
             found.append(Case(c["id"], c["text"], [(q, a) for q, a in replies], plan, mistake))
     return found
 

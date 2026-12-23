@@ -67,7 +67,7 @@ def plan(actions: list[dict[str, Any]], request: str = "Fix the Camry.") -> dict
     booked = {a["recall_id"] for a in actions if "recall_id" in a}
     recalls = [Recall(recall_id=r, defect="The motor\nstops.", remedy="A new one") for r in booked]
     asked = [("Which one?", "Ben's.")]
-    return quoted(proposal(made, requester, request, asked, TODAY, recalls), PARTS)
+    return quoted(proposal(made, requester, request, asked, TODAY, recalls), CARS, PARTS)
 
 
 def faults(*actions: dict[str, Any]) -> list[str]:
@@ -81,6 +81,8 @@ def test_a_plan_within_the_house_rules_breaks_none() -> None:
 
 
 DATED = DEALER | {"date": "2027-01-05"}
+HELD = {"booking": 7, "work": "", "date": "2026-12-28", "recall": None, "part": None}
+HELD |= {"part_ordered": None, "started": False}
 
 
 @pytest.mark.parametrize(
@@ -100,7 +102,7 @@ def test_a_message_names_only_days_something_is_booked_on(text: str) -> None:
     assert faults(DATED, told) == []
     [found] = faults(DEALER, told)
     assert found == "CAR-02: the message names 2027-01-05, a day nothing is booked on"
-    held = {"work": "Tyres", "date": "2027-01-05", "recall": None, "part": None}
+    held = HELD | {"work": "Tyres", "date": "2027-01-05"}
     cars = [car | {"booked": [held]} for car in CARS]
     assert broken(plan([DEALER, told]), cars, PARTS, covers, TODAY) == []
 
@@ -142,9 +144,7 @@ def test_each_house_rule_refuses_the_plan_that_breaks_it(
 
 
 def test_what_is_already_booked_is_not_booked_again() -> None:
-    held = {"work": "Booked", "date": "2026-12-28"}
-    recall = held | {"recall": RECALL, "part": None}
-    repair = held | {"recall": None, "part": "starter motor"}
+    recall, repair = HELD | {"recall": RECALL}, HELD | {"part": "starter motor"}
     cars = [car | {"booked": [recall, repair]} for car in CARS]
     again = broken(plan(WHOLE), cars, PARTS, covers, TODAY)
     assert again == [
@@ -154,7 +154,7 @@ def test_what_is_already_booked_is_not_booked_again() -> None:
 
 
 def test_a_repair_without_a_part_is_told_by_its_words() -> None:
-    held = {"work": STARTER["work"], "date": "2026-12-28", "recall": None, "part": None}
+    held = HELD | {"work": STARTER["work"]}
     cars = [car | {"booked": [held]} for car in CARS]
     same = plan([STARTER | {"part": None}, TELL])
     other = plan([STARTER | {"part": None, "work": "Look at the brakes"}, TELL])
@@ -162,6 +162,49 @@ def test_a_repair_without_a_part_is_told_by_its_words() -> None:
     assert refused == ["CAR-10: 'Fit a starter motor' is already booked for 2026-12-28"]
     assert broken(other, cars, PARTS, covers, TODAY) == []
     assert f"Already booked for CAR-10: {json.dumps(held)}" in shown(other, cars)
+
+
+MOVE = {"action": "move_booking", "car": "CAR-10", "booking": 7, "date": "2026-12-29"}
+CANCEL = {"action": "cancel_booking", "car": "CAR-10", "booking": 7}
+ORDERED = {"part": "starter motor", "part_ordered": "2026-12-22"}
+
+
+@pytest.mark.parametrize(
+    ("actions", "held", "fault"),
+    [
+        ([MOVE, TELL | {"text": "Come on 29 December, not on 28 December."}], {}, None),
+        ([CANCEL, TELL | {"text": "Do not come on 28 December."}], {}, None),
+        ([MOVE | {"date": "2026-12-25"}, CALL], ORDERED, None),
+        ([MOVE | {"date": "2026-12-24"}, CALL], ORDERED, "a part that arrives on 2026-12-25"),
+        ([MOVE | {"date": "2026-12-22"}, CALL], {}, "before tomorrow"),
+        ([MOVE | {"date": "2026-12-28"}, CALL], {}, "already on 2026-12-28"),
+        ([MOVE, CANCEL, CALL], {}, "booking 7 is changed 2 times"),
+        ([CANCEL | {"booking": 8}, CALL], {}, "booking 8 is not an open one of this car"),
+        ([CANCEL, CALL], {"started": True}, "has started"),
+        ([CANCEL], {}, "its driver is not told"),
+    ],
+)
+def test_a_booking_is_moved_or_cancelled_within_the_rules(
+    actions: list[dict[str, Any]], held: dict[str, Any], fault: str | None
+) -> None:
+    cars = [CARS[0], CARS[1] | {"booked": [HELD | {"work": "Fit it"} | held]}]
+    made = quoted(plan(actions), cars, PARTS)
+    found = broken(made, cars, PARTS, covers, TODAY)
+    assert found == [] if fault is None else len(found) == 1 and fault in found[0], found
+
+
+def test_the_signer_reads_the_booking_a_plan_changes_and_signs_it_as_it_is() -> None:
+    held = HELD | ORDERED | {"work": "Fit it"}
+    cars = [CARS[0], CARS[1] | {"booked": [held]}]
+    made = quoted(plan([CANCEL, CALL]), cars, PARTS)
+    lines = shown(made, cars).splitlines()
+    assert lines[1:3] == [
+        f"  Booked now: {json.dumps(held)}",
+        "  The part ordered for it stays on order",
+    ]
+    cars[1] |= {"booked": [held | {"date": "2026-12-30"}]}
+    changed = broken(made, cars, PARTS, covers, TODAY)
+    assert changed == ["a booking it changes is not as it was"]
 
 
 def test_a_shelf_part_goes_to_the_first_repair_that_needs_it() -> None:
@@ -193,7 +236,7 @@ def test_the_signer_reads_drivers_costs_and_quoted_text() -> None:
     assert f'{{"recall_id": "{RECALL}", "date": "2027-01-05"}}' in shown(plan([DATED]), CARS)
     assert "Our workshop's cost for CAR-10: 490" in lines
     dear = [PARTS[0] | {"unit_cost": 330}, PARTS[1]]
-    assert "cost for CAR-10: 510, over the limit of 500" in shown(quoted(made, dear), CARS)
+    assert "cost for CAR-10: 510, over the limit of 500" in shown(quoted(made, CARS, dear), CARS)
     assert "cost for CAR-10 is not known" in shown(plan([STARTER | {"part": None}, TELL]), CARS)
 
 
@@ -439,6 +482,55 @@ def test_a_plan_is_undone_only_while_no_driver_was_told(
 
 
 @pytest.mark.stack
+def test_a_signed_booking_is_moved_or_cancelled_whole_or_not_at_all(
+    erp: odoo.Odoo,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = repairs(erp)
+    workflow = Workflow(ledger, InMemorySaver(), SIGNERS, evidence(tmp_path), RUN_KEY)
+
+    def carried_out(run: str) -> str:
+        return workflow.decide(run, sign(KEY, "fleet-approver", *workflow.asked(run)))
+
+    booked = workflow.propose(fresh())
+    assert carried_out(booked) == "posted"
+    cars = fleet.cars(ledger.approver)
+    held = {c["car"]: c["booked"][0]["booking"] for c in cars if c["booked"]}
+
+    def bookings() -> list[tuple[str, str]]:
+        wanted = [held["CAR-02"], held["CAR-10"]]
+        rows = erp.execute(fleet.SERVICES, "read", wanted, ["date", "state"])
+        return [(row["date"], row["state"]) for row in rows]
+
+    def change() -> str:
+        actions = [
+            CALL,
+            MOVE | {"car": "CAR-02", "booking": held["CAR-02"], "date": "2027-01-07"},
+            CANCEL | {"booking": held["CAR-10"]},
+            TELL_MARK,
+        ]
+        request = f"Change both. {uuid.uuid4().hex}"
+        return workflow.propose(quoted(plan(actions, request), cars, fleet.parts(ledger.approver)))
+
+    before = [("2027-01-05", "new"), ("2026-12-25", "new")]
+    after = [("2027-01-07", "new"), ("2026-12-25", "cancelled")]
+    undone, cut, late = change(), change(), change()
+    with monkeypatch.context() as patch:
+        refusing(patch, ":0")
+        assert carried_out(undone) == "undone"
+    assert (bookings(), made(erp, undone)) == (before, NOTHING)
+    with monkeypatch.context() as patch, pytest.raises(RuntimeError, match="driver was told"):
+        refusing(patch, ":3")
+        carried_out(cut)
+    assert (workflow.status(cut), bookings()) == ("stopped", after)
+    assert workflow.resume(cut) == "posted" and bookings() == after
+    assert made(erp, cut) == NOTHING | {"mail": [f"{cut}:3", f"{cut}:0"]}
+    with pytest.raises(Refused, match="not as it was"):
+        carried_out(late)
+
+
+@pytest.mark.stack
 def test_a_price_that_moves_after_the_signature_orders_nothing(
     erp: odoo.Odoo,  # noqa: F811
     approver: odoo.Odoo,  # noqa: F811
@@ -459,7 +551,9 @@ def test_the_last_part_goes_to_one_of_two_plans(erp: odoo.Odoo, tmp_path: Path) 
     parts = fleet.parts(ledger.approver)
     request = f"Fix the blower. {uuid.uuid4().hex}"
     first, late, second = (
-        workflow.propose(quoted(plan([blower | {"car": car}, TELL | {"car": car}], request), parts))
+        workflow.propose(
+            quoted(plan([blower | {"car": car}, TELL | {"car": car}], request), CARS, parts)
+        )
         for car in ("CAR-10", "CAR-09", "CAR-08")
     )
     asked, _ = workflow.asked(second)

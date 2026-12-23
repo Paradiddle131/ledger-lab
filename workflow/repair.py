@@ -24,9 +24,9 @@ from agent.model import Citation, VerifiedQuery
 from ingest.individuals import hash_key
 from operations.evidence import approvers_from
 from tests.models.dbt_build import build_data
-from workflow.approval import Decision, Refused, sign
+from workflow.approval import Refused, sign
 from workflow.desk import AGENT, Desk, Lists
-from workflow.engine import Status, Workflow
+from workflow.engine import Workflow
 from workflow.erp import fleet, identities, odoo
 from workflow.evidence import Evidence
 from workflow.proposals.repair import Covers, Repairs, quoted, shown
@@ -85,13 +85,17 @@ def show(workflow: Workflow, run: str) -> str:
     return shown(workflow.asked(run)[0], LISTS["cars"](ASKER))
 
 
+def priced(plan: Mapping[str, Any]) -> dict[str, Any]:
+    return quoted(plan, LISTS["cars"](ASKER), LISTS["parts"](ASKER))
+
+
 class Kept:
     """The plans of a conversation, for the desk."""
 
     STANDS = {
         "waiting": "waits for a signature",
-        "posted": "signed and booked, its drivers told",
-        "rejected": "rejected or withdrawn, so nothing of it is booked",
+        "posted": "signed and carried out, its drivers told",
+        "rejected": "rejected or withdrawn, so nothing of it is done",
         "undone": "signed, but the ERP refused a step, so all of it was taken back",
         "stopped": "signed, but not carried out in full; a person must look at it",
     }
@@ -100,7 +104,7 @@ class Kept:
         self.workflow, self.ledger = workflow, ledger
 
     def check(self, plan: Mapping[str, Any]) -> None:
-        self.ledger.check(quoted(plan, LISTS["parts"](ASKER)))
+        self.ledger.check(priced(plan))
 
     def told(self, session: str) -> list[str]:
         return [
@@ -126,7 +130,7 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
     if not handed.proposal or not handed.proposal["actions"]:
         return said
     try:
-        run = workflow.propose(quoted(handed.proposal, LISTS["parts"](ASKER)))
+        run = workflow.propose(priced(handed.proposal))
     except Refused as rule:
         return f"{said}\nThe house rules refuse this plan: {rule}"
     runs = workflow.proposed_in(handed.session)
@@ -135,8 +139,11 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
     return f"{handed.text}\nrun {run} waits for a signature\n{show(workflow, run)}"
 
 
-def signed(workflow: Workflow, run: str, key: Ed25519PrivateKey) -> Status:
-    return workflow.decide(run, sign(key, SIGNER, *workflow.asked(run)))
+def signed(workflow: Workflow, run: str, key: Ed25519PrivateKey) -> str:
+    """Signs the plan it returns the text of, and says how that ended."""
+    plan, salt = workflow.asked(run)
+    text = shown(plan, LISTS["cars"](ASKER))
+    return f"{text}\n{workflow.decide(run, sign(key, SIGNER, plan, salt))}"
 
 
 def private(path: Path) -> Ed25519PrivateKey:
@@ -177,7 +184,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif given.do == "sign":
                 print(signed(workflow, given.run, private(given.key)))
             elif given.do == "reject":
-                print(workflow.decide(given.run, Decision(SIGNER, False)))
+                print(workflow.withdraw(given.run))  # without a key, only the requester's
             else:
                 print(workflow.resume(given.run))
     return 0

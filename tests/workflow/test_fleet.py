@@ -222,6 +222,9 @@ def test_a_car_is_booked_once_for_one_recall_or_part(erp: odoo.Odoo, approver: o
         other = again | {"key": uuid.uuid4().hex, "vehicle": car(erp, "car_01")}
         fleet.run(approver, erp, "book_repair", other)
     held = {c["car"]: c["booked"] for c in fleet.cars(approver)}
+    for entry in held["CAR-01"] + held["CAR-02"]:
+        assert entry.pop("booking") and not entry.pop("started")
+        assert bool(entry.pop("part_ordered")) == bool(entry["part"])
     named = {"work": "Wiper motor recall", "date": "2026-12-23"}
     assert (
         held["CAR-02"]
@@ -236,6 +239,36 @@ def test_a_car_is_booked_once_for_one_recall_or_part(erp: odoo.Odoo, approver: o
     fleet.run(approver, erp, "book_repair", recall | {"key": uuid.uuid4().hex})
     more = nameless | {"key": uuid.uuid4().hex, "work": "Listen to the engine"}
     fleet.run(approver, erp, "book_repair", more)
+
+
+@pytest.mark.stack
+def test_a_booking_is_changed_once_per_step_and_put_back_only_from_its_last_change(
+    erp: odoo.Odoo, approver: odoo.Odoo
+) -> None:
+    made = fleet.run(approver, erp, "book_repair", booking(erp))
+
+    def change(day: str | bool, **more: Any) -> dict[str, Any]:
+        step = {"key": f"{uuid.uuid4().hex}:1", "vehicle": car(erp), "booking": made, "date": day}
+        return step | more
+
+    def run(name: str, step: dict[str, Any]) -> tuple[str, str]:
+        fleet.run(approver, erp, name, step)
+        [now] = erp.execute(fleet.SERVICES, "read", [made], ["date", "state"])
+        return now["date"], now["state"]
+
+    move, cancel = change("2027-01-05"), change(False)
+    assert run("change_booking", move) == ("2027-01-05", "new")
+    assert run("change_booking", cancel) == ("2027-01-05", "cancelled")
+    assert run("change_booking", move) == ("2027-01-05", "cancelled")
+    with pytest.raises(RuntimeError, match="changed again since"):
+        run("undo_step", {"key": move["key"]})
+    assert run("undo_step", {"key": cancel["key"]}) == ("2027-01-05", "new")
+    assert run("undo_step", {"key": move["key"]}) == ("2026-12-23", "new")
+    with pytest.raises(RuntimeError, match="has not started"):
+        run("change_booking", change(False, vehicle=car(erp, "car_01")))
+    erp.execute(fleet.SERVICES, "write", [made], {"state": "running"})
+    with pytest.raises(RuntimeError, match="has not started"):
+        run("change_booking", change(False))
 
 
 @pytest.mark.stack

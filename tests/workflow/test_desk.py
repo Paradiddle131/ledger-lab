@@ -32,7 +32,7 @@ from tests.stack import stack_database
 from workflow import desk
 from workflow.approval import Refused
 from workflow.desk import Desk, Handed, NotOneSelect, bounded
-from workflow.repair_plan import Plan
+from workflow.repair_plan import DRAFTED, Plan
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 REPO = Path(__file__).resolve().parents[2]
@@ -47,10 +47,12 @@ Usage = types.GenerateContentResponseUsageMetadata
 THOUGHT = types.Part(text="Hm.", thought=True, thought_signature=b"signed")
 
 
-def plan(recall: str = RECALL, text: str = "Please take the car to the dealer.") -> Step:
+def plan(
+    recall: str = RECALL, text: str = "Please take the car to the dealer.", note: str = ""
+) -> Step:
     booked = {"action": "dealer_recall", "car": "CAR-01", "recall_id": recall}
     told = {"action": "message", "car": "CAR-01", "text": text}
-    return "finish_task", {"answer": "The dealer repairs it.", "actions": [booked, told]}
+    return "finish_task", {"answer": "I booked it.", "actions": [booked, told], "note": note}
 
 
 def verdict(*why: str) -> Step:
@@ -162,7 +164,7 @@ def test_a_request_becomes_one_proposal_on_the_recalls_own_words(
         sql(f"select recall_id from recalled_vehicles where recall_id = '{RECALL}'"),  # noqa: S608
         plan(),
     ).ask(MANAGER, WORDS)
-    assert (handed.outcome, handed.text) == ("answered", "The dealer repairs it.")
+    assert (handed.outcome, handed.text) == ("answered", DRAFTED)
     made = handed.proposal
     assert made is not None
     assert made["requester"] == {"persona": MANAGER, "session": handed.session, "turn": 1}
@@ -281,13 +283,13 @@ def test_a_question_in_plain_text_stops_too_and_a_plan_can_be_changed(
 ) -> None:
     first = make("Which E300?").ask(MANAGER, WORDS)
     assert (first.outcome, first.text) == ("asked", "Which E300?")
-    second = make(plan()).ask(MANAGER, "The 2024 one.", first.session)
+    second = make(plan(note="No other fault.")).ask(MANAGER, "The 2024 one.", first.session)
     third = make(plan(text="Come at noon.")).ask(MANAGER, "Tell them noon.", first.session)
     assert second.proposal and third.proposal
     assert third.proposal["actions"][1]["text"] == "Come at noon."
     assert third.proposal["asked"] == [
         {"question": "Which E300?", "reply": "The 2024 one."},
-        {"question": "The dealer repairs it.", "reply": "Tell them noon."},
+        {"question": f"{DRAFTED}\nNo other fault.", "reply": "Tell them noon."},
     ]
 
 
@@ -336,6 +338,17 @@ def test_a_plan_that_could_not_be_checked_says_so_and_logs_no_words(
     assert signed is not None and signed["objections"] is None and signed["actions"]
     assert signed["warnings"] == (None if why in ("query", "list") else [])
     assert "Planted" not in caplog.text and ("not checked" in caplog.text) == (why != "query")
+
+
+@pytest.mark.parametrize("step", [question("See www.example.org?"), "Look at bit.ly/abc."])
+def test_a_link_in_a_question_or_a_reply_is_not_shown(
+    make: Callable[..., Desk], audit: Audit, step: Step
+) -> None:
+    handed = make(step).ask(MANAGER, WORDS)
+    assert (handed.outcome, handed.text) == ("asked", desk.LINKED)
+    assert kept(audit, 0)["answer"][1] == desk.LINKED
+    signed = make(plan()).ask(MANAGER, "The 2024 one.", handed.session).proposal
+    assert signed is not None and signed["asked"][0]["question"] == desk.LINKED
 
 
 def test_an_answer_alone_is_not_checked(make: Callable[..., Desk]) -> None:

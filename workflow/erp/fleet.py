@@ -1,5 +1,5 @@
 """The repair desk's side of the ERP: an invented fleet, who reads it, and what a signed plan may
-do there (book a repair, order a part, tell the driver, undo).
+do there (book, move or cancel a repair, order a part, tell the driver, undo).
 
 The reader's group changes no record of the fleet; the approver's also runs the actions, each
 once per `key`. The desk reads `cars` and `parts`."""
@@ -31,6 +31,8 @@ READABLE = (
 RECALL, WORKSHOP = "service_recall", "service_workshop"
 # Fields of our own, on a part and on a booking; Odoo wants the prefix.
 HOURS, TAKES, PART = "x_labour_hours", "x_takes_part", "x_part"
+# A line for each step that moved or cancelled the booking: the step's key and the day before.
+CHANGES = "x_changes"
 OPEN = ("state", "in", ["new", "running"])
 # The bookings whose part is still on the shelf.
 WAITING = [(TAKES, "!=", False), OPEN]
@@ -93,6 +95,17 @@ if order.state == 'cancel':
     raise UserError('This step was undone.')
 action = {'type': 'ir.actions.act_window_close', 'res_id': order.id}
 """
+CHANGE_CODE = """\
+booking = env['fleet.vehicle.log.services'].sudo().browse(step['booking']).exists()
+before = booking.x_changes or ''
+if step['key'] + ' ' not in before:
+    if booking.state != 'new' or booking.vehicle_id.id != step['vehicle']:
+        raise UserError('Only a booking of the car that has not started is changed.')
+    change = {'date': step['date']} if step['date'] else {'state': 'cancelled'}
+    change['x_changes'] = before + '\\n' + step['key'] + ' ' + str(booking.date or '')
+    booking.write(change)
+action = {'type': 'ir.actions.act_window_close', 'res_id': booking.id}
+"""
 TELL_CODE = """\
 messages = env['mail.message'].sudo()
 told = messages.search([('subject', '=', step['key']), ('create_uid', '=', env.uid)], limit=1)
@@ -114,11 +127,18 @@ mine = [('create_uid', '=', env.uid)]
 bookings = env['fleet.vehicle.log.services'].sudo().search([('notes', '=', step['key'])] + mine)
 bookings.write({'state': 'cancelled'})
 env['purchase.order'].sudo().search([('origin', '=', step['key'])] + mine).button_cancel()
+services = env['fleet.vehicle.log.services'].sudo()
+for changed in services.search([('x_changes', 'like', step['key'] + ' ')]):
+    before, _, day = changed.x_changes.rpartition('\\n' + step['key'] + ' ')
+    if '\\n' in day:
+        raise UserError('The booking was changed again since, so a person settles it.')
+    changed.write({'state': 'new', 'date': day or False, 'x_changes': before})
 """
 # action: (its step's fields, its code)
 ACTIONS = {
     "book_repair": (["key", "vehicle", "date", "recall", "work", "part", "takes"], BOOK_CODE),
     "order_part": (["key", "part", "quantity", "price"], ORDER_CODE),
+    "change_booking": (["key", "vehicle", "booking", "date"], CHANGE_CODE),
     "tell_driver": (["key", "vehicle", "text"], TELL_CODE),
     "undo_step": (["key"], UNDO_CODE),
 }
@@ -189,7 +209,9 @@ def seed(erp: Odoo) -> None:
     takes = {"name": TAKES, "field_description": "Shelf part it takes", "ttype": "many2one"}
     takes |= {"relation": "product.product"}
     needs = takes | {"name": PART, "field_description": "Part it needs"}
-    for holder, field in (("product.template", hours), (SERVICES, takes), (SERVICES, needs)):
+    changes = {"name": CHANGES, "field_description": "Moved or cancelled by", "ttype": "text"}
+    ours = [("product.template", hours), *((SERVICES, field) for field in (takes, needs, changes))]
+    for holder, field in ours:
         if not erp.execute("ir.model.fields", "search", [("name", "=", field["name"])]):
             held_by = {"model_id": model(erp, holder)}
             erp.execute("ir.model.fields", "create", field | held_by)
@@ -223,10 +245,12 @@ def cars(reader: Odoo) -> list[dict[str, Any]]:
     for service in reader.execute(SERVICES, "search_read", recalls, ["vehicle_id", "inv_ref"]):
         done.setdefault(service["vehicle_id"][0], []).append(service["inv_ref"])
     booked: dict[int, list[dict[str, Any]]] = {}
-    kept = ["vehicle_id", "date", "description", "inv_ref", PART]
+    kept = ["vehicle_id", "date", "description", "inv_ref", PART, TAKES, "state", "create_date"]
     for b in reader.execute(SERVICES, "search_read", [OPEN], kept, order="id"):
-        entry = {"work": b["description"], "date": b["date"] or None}
+        entry = {"booking": b["id"], "work": b["description"], "date": b["date"] or None}
         entry |= {"recall": b["inv_ref"] or None, "part": b[PART][1] if b[PART] else None}
+        ordered = b["create_date"][:10] if b[PART] and not b[TAKES] else None
+        entry |= {"part_ordered": ordered, "started": b["state"] == "running"}
         booked.setdefault(b["vehicle_id"][0], []).append(entry)
     fields = ["license_plate", "brand_id", "model_id", "model_year", "driver_id", "color"]
     fields += ["fuel_type", "description"]
@@ -287,8 +311,9 @@ def ids(reader: Odoo) -> dict[str, int]:
 
 
 def begun(reader: Odoo, run: str) -> bool:
-    """Whether the run booked a repair."""
-    return bool(reader.execute(SERVICES, "search", [("notes", "=like", f"{run}:%")], limit=1))
+    """Whether the run booked, moved or cancelled a repair."""
+    ours = ["|", ("notes", "=like", f"{run}:%"), (CHANGES, "like", f"{run}:")]
+    return bool(reader.execute(SERVICES, "search", ours, limit=1))
 
 
 def run(approver: Odoo, erp: Odoo, name: str, step: Mapping[str, Any]) -> Any:
