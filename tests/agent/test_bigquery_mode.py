@@ -489,6 +489,14 @@ def test_sql_whose_walk_raises_is_refused_as_not_parsing(
         placed(CHICAGO, sql)
 
 
+def test_a_list_of_values_named_as_a_cte_keeps_its_column_names() -> None:
+    sql = "with c(id, n) as (values ('a', 1), ('b', 2)) select c.id from c where c.n = 2"
+    text, _ = placed(CHICAGO, sql)
+    assert "WITH c AS (" in text and "AS id, " in text and "AS n)" in text
+    two = "with c(id) as (select entity_id from payments) select id from c"
+    assert "entity_id AS id" in placed(CHICAGO, two)[0]
+
+
 def test_a_name_with_two_places_is_refused() -> None:
     connection = BigQueryConnection(CHICAGO, PROJECT, OFFLINE, {"t": (("a", "t"), ("b", "t"))})
     with pytest.raises(Unplaced, match="two datasets"):

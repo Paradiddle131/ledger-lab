@@ -2,25 +2,30 @@
 
 `python -m workflow.repair <folder> <warehouse> ask <words> [--session S]`, then `show <run>`,
 `sign <run> <private key pem>`, `reject <run>` or `resume <run>` (a stopped one).
+`--bigquery` before the verb reads the recalls there, not in the local build `<warehouse>`.
 `<folder>` keeps the audit log and `approvers.json` (public keys in hex); libpq's variables name
 the database of the sessions and runs, `LEDGER_LAB_ERP_*` the ERP."""
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from agent import ask as own
+from agent import bigquery
 from agent.ask import AsPersona, Audit
 from agent.audit import FileLog
 from agent.evals.score import personas_over
 from agent.limits import load_limits
 from agent.model import Citation, VerifiedQuery
+from ingest import load
 from ingest.individuals import hash_key
 from operations.evidence import approvers_from
 from tests.models.dbt_build import build_data
@@ -43,10 +48,12 @@ def covering(as_persona: AsPersona) -> Covers:
     """Whether a recall covers a car, read as the asking persona: one query a kind of car, under
     one turn's caps."""
     limits, spent = load_limits(), 0
+    labels = bigquery.job_labels(AGENT, "house-rules", 1)
+    opened: own.Connection | None = None
     known: dict[tuple[str, str, int], set[str]] = {}
 
     def covers(recall: str, make: str, model: str, year: int) -> bool:
-        nonlocal spent
+        nonlocal spent, opened
         kind = (make, model, int(year))
         if kind not in known:
             if len(known) == limits.queries_per_turn:
@@ -60,7 +67,12 @@ def covering(as_persona: AsPersona) -> Covers:
                 "select distinct recall_id from recalled_vehicles"  # noqa: S608 - quoted above
                 f" where make = '{make}' and model = '{model}' and model_year = {kind[2]}",
             )
-            found, _, used, _ = own.run_as(as_persona(ASKER), query, ASKER, limits, spent, {})
+            if opened is None:
+                opened = as_persona(ASKER)
+                if isinstance(opened, bigquery.BigQueryConnection):
+                    catalogue = bigquery.load_catalogues().access
+                    spent += bigquery.verify(opened, ASKER, catalogue, labels, limits, spent)
+            found, _, used, _ = own.run_as(opened, query, ASKER, limits, spent, labels)
             spent += used
             if not isinstance(found, Citation):
                 raise Refused(f"the recalls could not be read: {found.reason}")
@@ -150,6 +162,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m workflow.repair")
     parser.add_argument("folder", type=Path)
     parser.add_argument("warehouse", type=Path)
+    parser.add_argument("--bigquery", action="store_true")
     does = parser.add_subparsers(dest="do", required=True)
     asking = does.add_parser("ask")
     asking.add_argument("words")
@@ -161,7 +174,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     log = FileLog(given.folder / "audit.log", given.folder / "kept")
     key, signs = hash_key(), given.do in ("sign", "resume")
     approver = identities.as_persona(SIGNER if signs else ASKER)
-    with personas_over(given.warehouse) as as_persona:
+    with personas_over(given.warehouse) as local, httpx.Client(timeout=120) as client:
+        as_persona: AsPersona = local
+        if given.bigquery:
+            as_persona = bigquery.connector(load.lab(os.environ)[0], client)
         erp = odoo.admin(odoo.FLEET) if signs else approver
         ledger = Repairs(erp, approver, covering(as_persona))
         approvers = approvers_from(given.folder / "approvers.json")

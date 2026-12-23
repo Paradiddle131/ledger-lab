@@ -22,7 +22,9 @@ from cryptography.hazmat.primitives.serialization import (
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog, verify_links
+from agent.bigquery import WrongIdentity
 from agent.limits import load_limits
+from tests.agent.test_bigquery_mode import Fake
 from tests.ingest.test_quality import FIXTURES
 from tests.models.dbt_build import Build, built, dbt, query
 from tests.stack import stack_database
@@ -62,6 +64,20 @@ def test_recalls_that_cannot_be_read_or_span_too_many_kinds_of_car_are_refused(
     monkeypatch.setattr(repair, "ASKER", "auditor")
     with pytest.raises(Refused, match="could not be read"):
         repair.covering(as_persona)("25V900000", "NORTH-STAR", "E300", 2024)
+
+
+def test_the_house_rules_read_bigquery_on_one_connection_checked_to_be_the_askers() -> None:
+    fake = Fake(identity="someone-else@the-lab.iam.gserviceaccount.com")
+    with pytest.raises(WrongIdentity):
+        repair.covering(fake.connect())("25V900000", "NORTH-STAR", "E300", 2024)
+    assert not fake.queries
+    fake = Fake()
+    covers = repair.covering(fake.connect())
+    for year in (2023, 2024):
+        assert not covers("25V900000", "NORTH-STAR", "E300", year)
+    assert len(fake.mints) == 1 and len(fake.queries) == 2
+    assert "fleet_repair.recalled_vehicles" in fake.queries[0]["query"]
+    assert {body["labels"]["agent"] for body in fake.bodies} == {AGENT}
 
 
 def test_a_landed_build_is_recorded_only_with_every_file_it_read(tmp_path: Path) -> None:

@@ -150,6 +150,7 @@ def prepare(sql: str, connection: BigQueryConnection) -> tuple[str, dict[str, An
     failure is refused as unread."""
     try:
         tree = sqlglot.parse_one(sql, read="duckdb")
+        _name_values(tree)
         _place(tree, connection)
         text = tree.sql(dialect="bigquery")
     except (Unplaced, UnboundValue):
@@ -157,6 +158,16 @@ def prepare(sql: str, connection: BigQueryConnection) -> tuple[str, dict[str, An
     except Exception as error:  # noqa: BLE001 - any failure to read the SQL is a refusal
         raise unread(error) from error
     return bind(text, ENGINE)
+
+
+def _name_values(tree: Expr) -> None:
+    """Moves the names in `with c(a, b) as (values ...)` onto its values: BigQuery takes no
+    column names on a CTE, and sqlglot moves them for a SELECT alone."""
+    for cte in tree.find_all(exp.CTE):
+        named, source = cte.args["alias"], cte.this.args.get("from_")
+        if named.columns and source and isinstance(source.this, exp.Values):
+            source.this.args["alias"].set("columns", named.columns)
+            named.set("columns", None)
 
 
 def _place(tree: Expr, connection: BigQueryConnection) -> None:
