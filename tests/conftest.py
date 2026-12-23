@@ -68,10 +68,12 @@ def landed_file(name: str) -> Path:
 
 
 @pytest.fixture(scope="session")
-def build(tmp_path_factory: pytest.TempPathFactory) -> "Build":
-    from tests.models.dbt_build import built
+def build(pytestconfig: pytest.Config, tmp_path_factory: pytest.TempPathFactory) -> "Build":
+    from tests.models.dbt_build import built, copied
 
-    return built(tmp_path_factory.mktemp("dbt"), "sample")
+    folder = tmp_path_factory.mktemp("dbt")
+    kept = pytestconfig.getoption("sample_build")
+    return copied(kept, folder) if kept else built(folder, "sample")
 
 
 def load_access() -> dict[str, Any]:
@@ -91,12 +93,32 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
     return workers.auto_workers(workers.usable_cpus(), workers.available_memory())
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--shard", help="k/n: run every nth test from the kth, and list both sets")
+    parser.addoption("--sample-build", type=Path, help="copy this sample build, not make one")
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Stop runs whose options would select tests a plain run skips (`tests/options_check.py`)."""
     if found := options_check.problems(REPO, config.inipath):
         raise pytest.UsageError("pytest's options: " + "; ".join(found))
     if not config.pluginmanager.is_registered(options_check):
         config.pluginmanager.register(options_check, "tests.options_check")
+    if shard := config.getoption("shard"):
+        config.pluginmanager.register(Shard(shard))
+
+
+class Shard:
+    def __init__(self, shard: str) -> None:
+        self.k, self.n = map(int, shard.split("/"))
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
+        everything = [item.nodeid for item in items]
+        items[:] = items[self.k :: self.n]
+        if os.environ.get("PYTEST_XDIST_WORKER", "gw0") == "gw0":
+            Path("all.txt").write_text("".join(f"{i}\n" for i in everything))
+            Path("shard.txt").write_text("".join(f"{i.nodeid}\n" for i in items))
 
 
 LIVE_GCP_MARKERS = ("bucket", "warehouse", "fences", "bigquery_persona", "heads", "catalog")
