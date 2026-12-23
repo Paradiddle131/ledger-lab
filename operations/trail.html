@@ -48,7 +48,7 @@ const region = (name, child) => {
 const record = (card) => {
   const list = el("dl");
   for (const [name, value] of card.facts) put(list, el("dt", name), el("dd", /^\d{4}-\d\d-\d\dT/.test(value) ? time(value) : value));
-  if (card.text && card.text[1] !== "") put(list, el("dt", card.text[0]), kept("dd", card.text[1]));
+  for (const [label, text] of card.texts ?? []) if (text !== "") put(list, el("dt", label), kept("dd", text));
   const shown = [list];
   if (card.sql) shown.push(el("pre", card.sql));
   if (card.rows === null) shown.push(el("p", "Rows deleted. Only their seal is left.", "gone"));

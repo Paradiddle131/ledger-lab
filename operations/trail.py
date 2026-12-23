@@ -84,7 +84,7 @@ def second_agents(answer: Record, proposed: bool) -> set[str]:
 
 class Trail:
     """The cards of one turn by column, and the edges between them. A card's `body`, `rows` and
-    `text` (with its label) hold kept values: None once deleted, absent where the record never
+    `texts` (each with its label) hold kept values: None once deleted, absent where the record never
     had one."""
 
     def __init__(self) -> None:
@@ -186,7 +186,7 @@ class Conversation:
                 sql=run["query"]["text"],
                 body=result and counted(len(result["rows"]), "row"),
                 rows=result and table(result["columns"], result["rows"]),
-                **{"text": ("Values", text)} if "parameters" in run["query"] else {},
+                **{"texts": [("Values", text)]} if "parameters" in run["query"] else {},
             )
             feeds(f"run-{i}")
             for name in sorted({t.lower() for t in tables(run["query"]["text"], run["engine"])}):
@@ -210,7 +210,7 @@ class Conversation:
                 ],
                 body=given and counted(len(given["rows"]), "row"),
                 rows=given and table(given["columns"], given["rows"]),
-                text=("SQL", given and "\n".join(given["sql"])),
+                texts=[("SQL", given and "\n".join(given["sql"]))],
             )
             feeds("generated")
         for i, read in enumerate(answer.get("lists", ())):
@@ -245,26 +245,25 @@ class Conversation:
             "Plan",
             facts_of(answer),
             body=steps and "; ".join(steps),
-            text=("Its own words, which the person was not shown", plan and plan["answer"]),
+            texts=[("Its own words, which the person was not shown", plan and plan["answer"])],
         )
         trail.edges.append(("answer", "check"))
         if not ran:
             why = [("Why", "its query of the open recalls did not run")]
             trail.add("Second agent", "check", "Gave out", why, look="bad")
             return
-        found = plan and [*(plan.get("warnings") or ()), *(plan.get("objections") or ())]
-        gave_out = plan is not None and None in (plan.get("warnings"), plan.get("objections"))
+        raised, warned = (plan and plan.get(key) for key in ("objections", "warnings"))
+        gave_out = plan is not None and None in (raised, warned)
         trail.add(
             "Second agent",
             "check",
             "Check",
             [],
-            body=None
-            if found is None
-            else "Gave out"
-            if gave_out
-            else counted(len(found), "objection"),
-            text=("Objections", None if found is None else "\n".join(found)),
+            body=plan and ("Gave out" if gave_out else counted(len(raised or ()), "objection")),
+            texts=[
+                ("Objections", plan and "\n".join(raised or ())),
+                ("Warnings found by code", plan and "\n".join(warned or ())),
+            ],
         )
 
     def signed(self, trail: Trail, proposal: Record | None) -> None:
