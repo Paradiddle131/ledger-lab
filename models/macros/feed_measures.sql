@@ -1,8 +1,9 @@
 {#- A landed file's weekly measures, one row per week, column, measure and watched value, up to the
-    last week complete on the `feed_day` var. `coded` columns hold few enough values to count. -#}
+    last week complete on `feed_day`, the day the landed files stand for or a replayed one. `coded` columns hold few enough values to count. -#}
 {% macro feed_measures(file, sample_seed, record, day, coded, texts) %}
+{%- set feed_day = var('feed_day', '2026-12-21') -%}
 {%- set first = "cast('2025-01-06' as date)" -%}
-{%- set last = "cast('" ~ var('feed_day') ~ "' as date)" -%}
+{%- set last = "cast('" ~ feed_day ~ "' as date)" -%}
 with weeks as (
     select
         cast(date_week as date) as week_start,
@@ -19,7 +20,7 @@ served as (
             floor({{ dbt.datediff(first, compact_date(day), 'day') }} / 7) as {{ dbt.type_int() }}
         ) as week_no
     from {{ landed_or_sample('landing', file, sample_seed) }}
-    where {{ day }} between '20250106' and '{{ var("feed_day") | replace("-", "") }}'
+    where {{ day }} between '20250106' and '{{ feed_day | replace("-", "") }}'
 ),
 
 weekly as (

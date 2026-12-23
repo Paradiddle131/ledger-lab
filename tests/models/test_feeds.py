@@ -80,13 +80,33 @@ def test_a_part_lost_from_every_complaint_raises_one_naming_what_moved(
     assert now < 1.5 < before == 2
 
 
-def test_a_column_written_another_way_raises_one_on_that_column(
-    landing: Path, tmp_path: Path
-) -> None:
-    found = alarms(landing, tmp_path, date(2026, 10, 25), "two-digit-year")
-    assert {
-        (field, usual, now) for *_, field, kind, _, usual, now, _ in found if "length" in kind
-    } == {("yeartxt", 4, 2)}
+CHANGED = {
+    "nhtsa-complaints": """
+        select * replace (
+            '' as cdescr, 'N' as crash, '25' as yeartxt,
+            replace(compdesc, 'STEERING', 'BRAKES') as compdesc
+        ) from landed where ldate >= '20261012'
+        union all from landed where ldate < '20261012'""",
+    "nhtsa-recalls": """
+        select * replace (if(rcdate < '20261012', rcdate, '20261018') as rcdate) from landed
+        where rcdate <= '20261018'""",
+}
+
+
+def test_each_way_a_week_can_change_raises_its_own_measure(landing: Path, tmp_path: Path) -> None:
+    (tmp_path / "changed").mkdir()
+    for file, change in CHANGED.items():
+        with duckdb.connect() as db:
+            db.read_parquet(str(landing / file)).create_view("landed")
+            db.sql(change).write_parquet(str(tmp_path / "changed" / file))
+    found = alarms(tmp_path / "changed", tmp_path, date(2026, 10, 18))
+    assert {(field, measure, watched) for _, _, field, measure, watched, *_ in found} >= {
+        ("", "share received on one day", ""),
+        ("cdescr", "share left blank", ""),
+        ("yeartxt", "average length", ""),
+        ("compdesc", "share of values not seen in the 12 weeks before", ""),
+        ("crash", "share of one value", "Y"),
+    }
 
 
 @pytest.mark.landed
