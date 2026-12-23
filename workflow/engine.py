@@ -123,8 +123,8 @@ class Workflow:
         run = self._name(proposal)
         snapshot = self.graph.get_state(self._config(run))
         session = proposal["requester"]["session"]
-        for earlier in self.proposed_in(session):  # one conversation, one log
-            self._holds(earlier)
+        for last in self.proposed_in(session)[-1:]:  # one conversation, one log
+            self._holds(last)
         config = self._config(run) | {"metadata": {"session": session}}
         if not snapshot.values:
             self.graph.invoke(cast(Run, {"run": run, "proposal": dict(proposal)}), config)
