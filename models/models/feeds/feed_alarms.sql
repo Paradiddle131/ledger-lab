@@ -20,6 +20,10 @@ scored as (
     where weeks_before >= 8
 )
 
-select file, week_start, field, measure, watched, usual, amount, score
+select
+    scored.file, scored.week_start, scored.field, scored.measure, scored.watched, scored.usual,
+    scored.amount, scored.score, closed.reason as closed_because
 from scored
-where score > {{ limit }}
+left join {{ ref('feed_alarms_closed') }} as closed
+    on scored.file = closed.file and scored.week_start = closed.week_start
+where scored.score > {{ limit }}
