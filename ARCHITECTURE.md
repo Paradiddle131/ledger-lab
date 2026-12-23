@@ -67,13 +67,14 @@ On BigQuery the same catalogues generate service accounts, row access policies, 
 
 - loads the persona and its session (PostgreSQL, 30 days);
 - asks the model for a plan, then runs each metric query only if the Cedar tool policy (`agent/policy/`) allows it, as the persona;
-- renders figures from query results, so model text holds no digits;
+- renders figures from query results: model text holds no digits;
 - withholds an answer holding a link, address or words only untrusted input brought, after one retry;
-- writes a hash-chained audit record first.
+- adds data alarms its caller hands it (`agent/feeds.py`);
+- writes a hash-chained audit record.
 
 The model is scripted for tests, a chain of free hosted models ending in Claude (`agent/claude.py`), or Claude alone; `agent/model.py` refuses others.
-Native mode asks BigQuery's data agent.
-Evals in `agent/evals/` are one Inspect AI task (`agent/evals/task.py`) of golden, held-out (own query hidden) and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`); runs are kept, anchored where the agent only creates (`agent/anchor.py`), and copied to `audit_log` (`agent/audit_load.py`).
+Native mode asks BigQuery's agent.
+Evals are one Inspect AI task (`agent/evals/task.py`) of golden, held-out and adversarial cases, each turn an ATIF trajectory (`agent/evals/trajectory.py`); runs are anchored where the agent only creates (`agent/anchor.py`) and copied to `audit_log` (`agent/audit_load.py`).
 
 The repair desk (`workflow/desk.py`, on ADK) takes a request about the company's cars: it reads as the asking persona with its own read-only queries, asks back when unclear, and hands in one plan to sign. `workflow/desk_jobs.py` scores it.
 

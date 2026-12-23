@@ -110,7 +110,7 @@ def test_each_way_a_week_can_change_raises_its_own_measure(landing: Path, tmp_pa
 
 
 @pytest.mark.landed
-def test_the_landed_files_honest_weeks_raise_few_and_their_day_is_the_newest_row(
+def test_the_landed_files_honest_weeks_raise_few_all_closed_and_their_day_is_the_newest_row(
     tmp_path: Path,
 ) -> None:
     complaints, recalls = (landed_file(f"nhtsa-{n}") for n in ("complaints", "recalls"))
@@ -118,6 +118,7 @@ def test_the_landed_files_honest_weeks_raise_few_and_their_day_is_the_newest_row
     weeks = "select count(distinct file || week_start) from feed_alarms where week_start "
     [(late,)] = query(build, weeks + "between '2026-07-06' and '2026-12-14'")
     [(calm,)] = query(build, weeks + "< '2026-01-01'")
+    assert query(build, "select * from feed_alarms where closed_because is null") == []
     print(f"{late} of 48 file-weeks since July 2026 raise an alarm, {calm} of 88 in 2025")
     assert late <= 11
     assert calm < 88 / 4
