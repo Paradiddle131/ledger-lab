@@ -1,13 +1,17 @@
 """Answer a persona's question with the own agent, or the native agent when `native=` is given.
 
-`ask` checks the persona and session, plans verified metric queries with the model, runs them
-read-only, writes one audit record per turn, and returns an `Answer` citing each run. A reply is
-shown only when `agent.integrity` passes it.
+`ask` runs verified metric queries read-only as the persona and writes one audit record per turn.
+A reply is shown only when `agent.integrity` passes it.
+
+`python -m agent.ask <persona> "<question>"` asks the local build and logs
+in `logs/ask/`.
 """
 
+import argparse
 import contextlib
 import os
 import re
+import sys
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -24,6 +28,7 @@ from agent import bigquery, integrity
 from agent.audit import (
     AuditLog,
     AuditWriteFailed,
+    FileLog,
     UnboundValue,
     bind,
     cell_text,
@@ -51,8 +56,10 @@ from agent.model import (
     Exchange,
     GlossaryTerm,
     Model,
+    ModelNotConfigured,
     Refusal,
     Reply,
+    ScriptedModel,
     ToolCall,
     Turn,
     VerifiedQuery,
@@ -883,3 +890,42 @@ def _run(
     citation = Citation(query.id, query.metric, query.version, query.sql, columns, rows, written)
     job = f"{ENGINE}-{uuid.uuid4().hex}"
     return citation, Run(text, parameters, persona, job, started, columns, rows), read, None
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    from agent.evals.score import personas_over
+    from tests.models.dbt_build import data_beside, git_out
+
+    parser = argparse.ArgumentParser(prog="python -m agent.ask")
+    parser.add_argument("persona", choices=[p["id"] for p in load_personas()["personas"]])
+    parser.add_argument("question")
+    given = parser.parse_args(argv)
+    warehouse = Path(os.environ.get("LEDGER_LAB_DUCKDB_PATH", "models/target/ledger_lab.duckdb"))
+    queries = load_context()
+    known = sorted(query.question for query in queries.values())
+    folder = REPO / "logs" / "ask"
+    try:
+        model = model_from_config(os.environ, queries)
+        if isinstance(model, ScriptedModel) and given.question not in known:
+            raise SystemExit(
+                "\n- ".join(("The scripted model answers only these questions:", *known))
+            )
+        folder.mkdir(parents=True, exist_ok=True)
+        log = FileLog(folder / "audit.log", folder / "kept")
+        audit = Audit(log, git_out("rev-parse", "HEAD"), data_beside(warehouse))
+        with personas_over(warehouse) as as_persona:
+            answer = ask(
+                given.persona, given.question, as_persona=as_persona, audit=audit, model=model
+            )
+    except (ModelNotConfigured, ModelUnavailable, AuditWriteFailed) as why:
+        raise SystemExit(str(why)) from None
+    print(answer.text)
+    for ran in answer.citations:
+        print(f"Source: verified query {ran.query}, metric {ran.metric} version {ran.version}")
+    for refused in answer.refusals:
+        print(f"Refused: {refused.query}: {refused.reason}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

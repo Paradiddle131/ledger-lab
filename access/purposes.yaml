@@ -132,6 +132,18 @@ purposes:
         - appropriation_code
         - appropriation_name
         - appropriated
+      pay_against_appropriations:
+        - pay_line_key
+        - entity_id
+        - currency
+        - fiscal_year
+        - year_start
+        - fund_code
+        - department_code
+        - appropriation_code
+        - measure
+        - amount
+        - employees
   - id: safety-review
     for: Reading complaints about a vehicle and its parts against the recalls that followed.
     personas: [safety-analyst]

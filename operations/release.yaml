@@ -4,6 +4,6 @@ model: scripted
 golden_bar: 0.5
 components:
   prompts: 9bb458b365163887c34a8686c6b238f8b1a47b1cfd8ee32f28fd58570501c6bd  # pragma: allowlist secret
-  tools: a437de0900165e859543e8ca6992defc26a8fd8450d8d30c94cf68d7f3e290be  # pragma: allowlist secret
+  tools: 2aaf9790d9a069de7c78e26e941916715384e089d52c6f754f36964a785cffab  # pragma: allowlist secret
   metrics: e3e3a6020b720fb0f3bd64906fa1e2e9ba0b88449209c9b9acb89d87678a62ed  # pragma: allowlist secret
   checks: 30206a03b52df5234ab81c2a4718671891d002e4a0e59013f9d2e42d1958d122  # pragma: allowlist secret

@@ -19,6 +19,7 @@ SETTINGS = {
     "pythonpath",
     "xfail_strict",
     "empty_parameter_set_mark",
+    "tmp_path_retention_policy",
 }
 
 
