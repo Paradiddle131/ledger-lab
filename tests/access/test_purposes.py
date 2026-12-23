@@ -674,7 +674,6 @@ ALTERED: dict[str, tuple[str, Statements, tuple[str, ...]]] = {
 def broken(
     name: str, plans: Callable[[str], Plan], kinds: dict[str, dict[str, str]]
 ) -> tuple[str, Plan, tuple[str, ...]]:
-    """Breaches of a change to a persona's plan."""
     if name in ALTERED:
         persona, _, shown = ALTERED[name]
         return persona, plans(persona), shown
@@ -685,7 +684,6 @@ def broken(
 def broken_plan(
     name: str, plans: Callable[[str], Plan], kinds: dict[str, dict[str, str]]
 ) -> tuple[str, Plan, str | tuple[str, ...]]:
-    """A persona's plan with one change made to it, and its breaches."""
     if name == "leave-the-base-table-in":
         plan = plans("accountant-chicago")
         whole = dataclasses.replace(payments_of(plan), purpose="main")
