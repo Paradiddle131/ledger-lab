@@ -22,6 +22,7 @@ when
      Persona::"accountant-nl-government",
      Persona::"group-controller",
      Persona::"payables-clerk",
+     Persona::"payroll-officer",
      Persona::"approver",
      Persona::"auditor",
      Persona::"metric-owner",
