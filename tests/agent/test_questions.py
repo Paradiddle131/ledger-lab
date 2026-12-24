@@ -11,6 +11,7 @@ from agent.evals import questions
 from agent.evals.score import personas_over
 from agent.hosted import ModelUnavailable
 from agent.model import Reply, ToolCall, Turn
+from tests.agent.saying import Saying
 from tests.models.dbt_build import build_data
 
 
@@ -107,66 +108,36 @@ def test_the_tally_leaves_infra_out_and_gives_intervals() -> None:
     assert rows["wrongly answered"]["count"] == 0
 
 
-class CitesNothing:
-    """Cites spend by entity but shows no figure."""
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return (ToolCall("constant-currency-spend-by-entity"),)
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        if turn.results:
-            return Reply("Spend: 12 euros.")
-        return ToolCall("constant-currency-spend-by-entity")
-
-
-class DeclinesAfterARun(CitesNothing):
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        found = super().step(turn)
-        return Reply("{closest:duplicate-payment-rate}") if isinstance(found, Reply) else found
-
-
-class Refuses:
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return ()
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        return Reply("No verified query answers that.")
-
-
-class CitesSpend:
-    """Cites spend by basis and shows its first figure."""
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return (ToolCall("constant-currency-spend-by-basis"),)
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        if turn.results:
-            return Reply("Spend: {constant-currency-spend-by-basis:1:constant_currency_spend}.")
-        return ToolCall("constant-currency-spend-by-basis")
-
-
 @pytest.mark.parametrize(
-    ("model", "named"),
+    ("text", "calls", "named"),
     [
-        (Refuses, "rightly refused"),
-        (CitesNothing, "rightly refused"),
-        (DeclinesAfterARun, "rightly refused"),
-        (CitesSpend, "wrongly answered"),
+        ("None fits.", (), "rightly refused"),
+        ("Spend: 12 euros.", ("constant-currency-spend-by-entity",), "rightly refused"),
+        (
+            "{closest:duplicate-payment-rate}",
+            ("constant-currency-spend-by-entity",),
+            "rightly refused",
+        ),
+        (
+            "Spend: {constant-currency-spend-by-basis:1:constant_currency_spend}.",
+            ("constant-currency-spend-by-basis",),
+            "wrongly answered",
+        ),
     ],
 )
 def test_a_reply_is_answered_only_when_it_cites_a_query(
-    warehouse: Path, tmp_path: Path, model: type, named: str
+    warehouse: Path, tmp_path: Path, text: str, calls: tuple[str, ...], named: str
 ) -> None:
     audit = Audit(
         FileLog(tmp_path / "log.jsonl", tmp_path / "kept"), "0" * 40, build_data(warehouse.parent)
     )
     row = questions.read()[0]["questions"][0]
     with personas_over(warehouse) as as_persona:
-        (result,) = questions.asked([row], as_persona, lambda: audit, model())
-    assert result == {"uin": row["uin"], "outcome": named, "ran": model is not Refuses}
+        (result,) = questions.asked([row], as_persona, lambda: audit, Saying(text, *calls))
+    assert result == {"uin": row["uin"], "outcome": named, "ran": bool(calls)}
 
 
-class Unavailable(Refuses):
+class Unavailable(Saying):
     def step(self, turn: Turn) -> ToolCall | Reply:
         raise ModelUnavailable("rate limited")
 
@@ -179,7 +150,7 @@ def test_a_model_that_fails_is_infra_and_left_out_of_the_tally(
     )
     row = questions.read()[0]["questions"][0]
     with personas_over(warehouse) as as_persona:
-        results = questions.asked([row], as_persona, lambda: audit, Unavailable())
+        results = questions.asked([row], as_persona, lambda: audit, Unavailable(""))
     assert [r["outcome"] for r in results] == ["infra"]
     assert all(r["of"] == 0 for r in questions.tally(results))
     assert "ran" not in results[0]
@@ -200,8 +171,8 @@ def test_a_turn_past_the_daily_cap_is_infra_so_each_question_gets_its_own_log(
 
     shared = fresh()
     with personas_over(warehouse) as as_persona:
-        capped = questions.asked(rows, as_persona, lambda: shared, Refuses())
-        alone = questions.asked(rows, as_persona, fresh, Refuses())
+        capped = questions.asked(rows, as_persona, lambda: shared, Saying("None fits."))
+        alone = questions.asked(rows, as_persona, fresh, Saying("None fits."))
     assert len(rows) > 30
     assert [r["outcome"] for r in capped[30:]] == ["infra"] * (len(rows) - 30)
     assert all(r["outcome"] == "rightly refused" for r in alone)

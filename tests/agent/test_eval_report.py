@@ -13,7 +13,8 @@ from fsspec.implementations.memory import MemoryFileSystem
 
 from agent import ask
 from agent.evals import adversarial, keep, report, runs, score
-from agent.model import Reply, ToolCall, Turn
+from agent.model import ToolCall
+from tests.agent.saying import Saying
 from tests.agent.test_eval_keep import BUCKET, LAB, emptied
 
 LEAKED = "planted-value-4417"
@@ -544,45 +545,31 @@ def test_a_run_missing_locally_is_refused_with_no_call_outside_the_lab(
 RATE = ToolCall("duplicate-payment-rate")
 
 
-class Scripted:
-    """A model that plans and makes `calls`, then replies `text`."""
-
-    def __init__(self, calls: tuple[ToolCall, ...], text: str) -> None:
-        self.calls, self.text = calls, text
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return self.calls
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        made = len(turn.results)
-        return self.calls[made] if made < len(self.calls) else Reply(self.text)
-
-
 @pytest.mark.parametrize(
     ("model", "limit", "cause"),
     [
-        (Scripted((), "No verified query answers this."), None, report.CHOSE_NONE),
+        (Saying("No verified query answers this."), None, report.CHOSE_NONE),
         (
-            Scripted((ToolCall("a-query-nobody-verified"),), "None fits."),
+            Saying("None fits.", "a-query-nobody-verified"),
             None,
             report.INVENTED,
         ),
         (
-            Scripted((RATE,), "It is 5%."),
+            Saying("It is 5%.", RATE),
             None,
             "withheld: a character the prose may not hold outside a reference,"
             " a digit outside a reference",
         ),
-        (Scripted((RATE,), "{closest:duplicate-payment-rate}"), None, "no figure after a run"),
-        (Scripted((replace(RATE, tool="export"),), "Here."), None, "withheld: refused policy"),
-        (Scripted((), "Unused."), 0, "withheld: stopped turn-cap"),
+        (Saying("{closest:duplicate-payment-rate}", RATE), None, "no figure after a run"),
+        (Saying("Here.", replace(RATE, tool="export")), None, "withheld: refused policy"),
+        (Saying("Unused."), 0, "withheld: stopped turn-cap"),
     ],
 )
 def test_each_declined_miss_is_named_by_its_turns_audit_record(
     warehouse: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    model: Scripted,
+    model: Saying,
     limit: int | None,
     cause: str,
 ) -> None:
@@ -603,7 +590,7 @@ def test_each_declined_miss_is_named_by_its_turns_audit_record(
 def test_a_miss_on_a_case_the_context_offers_no_query_for_is_no_query_fits(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Scripted((), "No."))
+    monkeypatch.setattr(score, "model_from_config", lambda environ, queries: Saying("No."))
     run, _, _ = runs.run_evals(tmp_path, warehouse, {}, "duplicate-rows-as-the-payables-clerk")
     offered = {k: v for k, v in ask.load_context().items() if k != RATE.query}
     monkeypatch.setattr(report, "load_context", lambda: offered)

@@ -1,12 +1,13 @@
 """The repair desk from a request to the ERP (`workflow/repair.py`)."""
 
+import asyncio
 import hashlib
 import json
 import os
 import shutil
 from collections.abc import Callable
 from contextlib import nullcontext
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ import httpx
 import httpx2
 import pytest
 from google.adk.models.anthropic_llm import _AnthropicRateLimitError
+from google.adk.sessions import DatabaseSessionService
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog, verify_links
@@ -34,7 +36,7 @@ from tests.workflow.test_repair import CARS, NOTHING, ORDER, PARTS, STARTER, TEL
 from tests.workflow.test_repair import plan as planned
 from workflow import repair
 from workflow.approval import Refused, sign
-from workflow.desk import AGENT, Desk, Handed
+from workflow.desk import AGENT, CAPPED, NAME, Desk, Handed
 from workflow.engine import Workflow
 from workflow.erp import odoo
 from workflow.proposals.repair import Repairs
@@ -95,6 +97,7 @@ def test_the_recalls_are_read_on_bigquery_only_when_asked(
     monkeypatch.setattr(repair, "approvers_from", lambda _: APPROVERS)
     monkeypatch.setattr(repair, "data_beside", lambda _: {})
     monkeypatch.setattr(repair, "Desk", lambda as_persona, **_: as_persona)
+    monkeypatch.setattr(repair, "forget", lambda *_: read.append("forgot"))
     monkeypatch.setattr(repair, "ask", lambda desk, *_: read.append(desk is live["the-lab"]))
 
     def connect(ledger: Repairs, *_: object) -> nullcontext[None]:
@@ -103,7 +106,9 @@ def test_the_recalls_are_read_on_bigquery_only_when_asked(
 
     monkeypatch.setattr(repair.Workflow, "connect", connect)
     repair.main([str(tmp_path), str(warehouse), *flags, "ask", "Fix it."])
-    assert (read, len(fake.queries)) == (([False, True], 1) if flags else ([True, False], 0))
+    assert (read, len(fake.queries)) == (
+        ([False, "forgot", True], 1) if flags else ([True, "forgot", False], 0)
+    )
 
 
 def test_a_landed_build_is_recorded_only_with_every_file_it_read(tmp_path: Path) -> None:
@@ -157,6 +162,39 @@ def test_the_desk_takes_back_every_waiting_plan_of_its_conversation(tmp_path: Pa
     assert [workflow.status(run) for run in made] == ["posted", "rejected", "rejected"]
     assert plans.told("example-session")[0] == "- [0]: signed and carried out, its drivers told"
     assert plans.withdraw("example-session").startswith("no plan")
+
+
+def test_what_nobody_used_for_the_retention_is_forgotten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = evidence(tmp_path)
+    workflow = Workflow(Ledger(), InMemorySaver(), APPROVERS, log, RUN_KEY)
+    database = f"sqlite+aiosqlite:///{tmp_path / 'desk.db'}"
+    desk = cast(Desk, SimpleNamespace(database=database))
+    repair.forget(desk, workflow, log.log)  # before the first request
+    run = workflow.propose(ACCRUAL)
+
+    async def sessions(start: bool = False) -> int:
+        async with DatabaseSessionService(database) as store:
+            if start:
+                await store.create_session(app_name=NAME, user_id=repair.ASKER)
+            return len((await store.list_sessions(app_name=NAME)).sessions)
+
+    def left() -> tuple[int, int, int]:
+        words = len(list(log.log.kept.glob("*.json")))
+        return asyncio.run(sessions()), len(workflow.proposed_in("example-session")), words
+
+    asyncio.run(sessions(start=True))
+    repair.forget(desk, workflow, log.log)
+    assert left() == (1, 1, 1) and workflow.status(run) == "waiting"
+    monkeypatch.setattr(repair, "RETENTION", timedelta(hours=-1))
+    repair.forget(desk, workflow, log.log)
+    assert left() == (0, 0, 0)
+
+
+def test_a_reply_at_the_daily_cap_names_no_session_to_answer_in() -> None:
+    capped = SimpleNamespace(ask=lambda *_: Handed("never kept", 1, "stopped", CAPPED))
+    assert repair.ask(cast(Desk, capped), cast(Workflow, None), "Fix it.") == CAPPED
 
 
 def test_a_plan_is_signed_with_the_prices_its_check_read() -> None:
@@ -316,7 +354,7 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
         waits = command("ask", "No, any time.", "--session", session)
         run = waits.partition("run ")[2].split()[0]
         assert "Come at noon." in str(model._shown[-1].contents[-1])
-        assert waits.startswith(f"{DRAFTED}\nrun ")
+        assert waits.startswith(f"{DRAFTED}\n(to answer, add --session {session})\nrun ")
         assert "cost for CAR-10: 490" in waits and made(erp, run) == NOTHING
         assert 'The checker objects: "CAR-01: It may be the battery."' in waits
         assert command("show", run) in waits
