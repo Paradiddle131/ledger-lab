@@ -858,8 +858,9 @@ def test_a_cell_is_rendered_in_one_fixed_format(value: Any, text: str) -> None:
     [
         ("spend_against_award", 0.04054054054054054, "4.05%"),
         ("spend_against_award", 1.0, "100%"),
-        ("spend_against_award", 0.99999, "99.999%"),
-        ("spend_against_award", 0.00001234, "0.001234%"),
+        ("spend_against_award", 1234567 / 1234570, "99.9998%"),
+        ("spend_against_award", -1234567 / 1234570, "-99.9998%"),
+        ("spend_against_award", 3 / 123457, "0.002%"),
         ("spend_against_award", 0.0, "0%"),
         ("spend_against_award", None, "no figure"),
         ("remaining_commitment", Decimal("13054100.750000"), "13,054,100.75"),

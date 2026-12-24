@@ -6,4 +6,4 @@ components:
   prompts: 7f81b7b0b3126eababd554ad3b246110768f1b24d73898ca50276c0ae69a8965  # pragma: allowlist secret
   tools: 2aaf9790d9a069de7c78e26e941916715384e089d52c6f754f36964a785cffab  # pragma: allowlist secret
   metrics: e3e3a6020b720fb0f3bd64906fa1e2e9ba0b88449209c9b9acb89d87678a62ed  # pragma: allowlist secret
-  checks: 204d413cba4ddc75630471b9f3f0a0345bc780b791ebe11003ec6fbeacd08814  # pragma: allowlist secret
+  checks: 157af561f05b4912296471c5761e295507051cc07f125dc1b980cd7f15d73c2b  # pragma: allowlist secret

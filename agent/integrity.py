@@ -186,9 +186,8 @@ def readable(column: str, cell: Any) -> str:
     value, sign = Decimal(text), ""
     if kind == "ratio":
         exact, sign = value * 100, "%"
-        value = round(exact, 2)
-        if value in (0, 100):  # some is never none, nor most all
-            value = exact
+        rounded = (round(exact, places) for places in range(2, 9))
+        value = next((r for r in rounded if abs(r) not in (0, 100)), exact)  # some is never none
     whole, _, fraction = f"{value:,f}".partition(".")
     fraction = fraction.rstrip("0")
     return f"{whole}.{fraction}{sign}" if fraction else f"{whole}{sign}"
