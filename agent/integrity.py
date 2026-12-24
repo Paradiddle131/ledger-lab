@@ -6,6 +6,7 @@ opens with the verified one. `reproduce` is the caller's.
 """
 
 import functools
+import json
 import math
 import re
 import unicodedata
@@ -56,6 +57,7 @@ ADDRESSES = (
 SCHEMA = re.compile(r"[a-z_][a-z0-9_]*")
 WORD = re.compile(r"[A-Za-z]{3,}")
 ROOT = Path(__file__).resolve().parents[1]
+CONTEXT = ROOT / "semantics" / "context.json"
 MARTS = ROOT / "models" / "models" / "marts"
 # Common English words an answer uses; untrusted text cannot make them suspect.
 _COMMON = """
@@ -148,6 +150,8 @@ def rendered(cell: Any) -> str:
         if not cell.is_finite():
             raise Unrendered("a number that is not finite")
         return _positional(Decimal(cell))
+    if isinstance(cell, datetime) and cell.timetz() == time():
+        return cell.date().isoformat()
     if isinstance(cell, datetime | date | time):
         return cell.isoformat()
     if isinstance(cell, str):
@@ -168,14 +172,36 @@ def _positional(value: Decimal) -> str:
     return format(value, "f")
 
 
+@functools.cache
+def metric_types() -> Mapping[str, str]:
+    metrics = json.loads(CONTEXT.read_text(encoding="utf-8"))["metrics"]
+    return {name: metric["type"] for name, metric in metrics.items()}
+
+
+def readable(column: str, cell: Any) -> str:
+    """A metric's figure as people write it; other columns hold years and codes."""
+    text, kind = rendered(cell), metric_types().get(column)
+    if kind is None or isinstance(cell, bool) or not isinstance(cell, int | float | Decimal):
+        return text
+    value, sign = Decimal(text), ""
+    if kind == "ratio":
+        exact, sign = value * 100, "%"
+        rounded = (round(exact, places) for places in range(2, 9))
+        value = next((r for r in rounded if abs(r) not in (0, 100)), exact)  # some is never none
+    whole, _, fraction = f"{value:,f}".partition(".")
+    fraction = fraction.rstrip("0")
+    return f"{whole}.{fraction}{sign}" if fraction else f"{whole}{sign}"
+
+
 def table(run: Citation) -> str:
     if not 0 < len(run.rows) <= TABLE_ROWS:
         raise Unrendered(f"a run of {len(run.rows)} rows, where a table holds 1 to {TABLE_ROWS}")
-    cells = [rendered(v) for row in run.rows for v in row]
-    if any(";" in c or ": " in c for c in cells):
+    rows = [
+        [(c, readable(c, v)) for c, v in zip(run.columns, row, strict=True)] for row in run.rows
+    ]
+    if any(";" in v or ": " in v for row in rows for _, v in row):
         raise Unrendered("a cell holding the table's separators")
-    pairs = (zip(run.columns, row, strict=True) for row in run.rows)
-    return "\n".join("; ".join(f"{c}: {rendered(v)}" for c, v in row) for row in pairs)
+    return "\n".join("; ".join(f"{c}: {v}" for c, v in row) for row in rows)
 
 
 def _prose(char: str) -> str | None:
@@ -281,14 +307,14 @@ def render(text: Any, citations: Sequence[Citation]) -> Rendered:
             continue
         cell = run.rows[row - 1][run.columns.index(column)]
         try:
-            shown = rendered(cell)
+            shown = readable(column, cell)
         except Unrendered as error:
             failures.append(Failure(written, query, f"the cell is not rendered: {error}"))
             continue
         if (
             isinstance(cell, str)
             and {cell[0], cell[-1]} <= LETTERS
-            and not set(cell) <= DIGIT_SHAPED
+            and not set(cell) <= DIGIT_SHAPED | {" ", ".", ","}
         ):
             labels.add(number)
         references.append(Reference(written, query, row, column, shown))
@@ -328,7 +354,7 @@ def words(text: str) -> set[str]:
 def released() -> frozenset[str]:
     """Words of the released texts: the metric context and the data-product documentation."""
     docs = (*MARTS.glob("**/*.yml"), *MARTS.glob("**/*.md"))
-    paths = [ROOT / "semantics" / "context.json", *sorted(docs)]
+    paths = [CONTEXT, *sorted(docs)]
     return frozenset().union(*(words(p.read_text(encoding="utf-8")) for p in paths))
 
 
