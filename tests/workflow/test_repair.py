@@ -366,8 +366,8 @@ def test_a_run_whose_record_was_written_is_not_posted_again(
     assert workflow.resume(run) == ended and ledger.posts == 1
 
 
-def repairs(admin: odoo.Odoo) -> Repairs:
-    return Repairs(admin, identities.as_persona("fleet-approver"), covers, lambda: TODAY)
+def repairs() -> Repairs:
+    return Repairs(identities.as_persona("fleet-approver"), covers, lambda: TODAY)
 
 
 def made(admin: odoo.Odoo, run: str) -> dict[str, list[str]]:
@@ -393,7 +393,7 @@ NOTHING = {"fleet": [], "purchase": [], "mail": []}
 
 @pytest.mark.stack
 def test_only_the_signed_plan_changes_the_erp(erp: odoo.Odoo, tmp_path: Path) -> None:  # noqa: F811
-    ledger = repairs(erp)
+    ledger = repairs()
     workflow = Workflow(ledger, InMemorySaver(), SIGNERS, evidence(tmp_path), RUN_KEY)
     with pytest.raises(Refused, match="does nothing"):
         workflow.propose(plan([]))
@@ -418,7 +418,7 @@ def test_a_plan_whose_day_passed_before_its_signature_changes_nothing(
     erp: odoo.Odoo,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    ledger = repairs(erp)
+    ledger = repairs()
     workflow = Workflow(ledger, InMemorySaver(), SIGNERS, evidence(tmp_path), RUN_KEY)
     run = workflow.propose(fresh())
     ledger.today = lambda: date(2026, 12, 24)
@@ -434,7 +434,7 @@ def test_an_order_the_erp_refuses_leaves_the_repairs_undone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     log = evidence(tmp_path)
-    workflow = Workflow(repairs(erp), InMemorySaver(), SIGNERS, log, RUN_KEY)
+    workflow = Workflow(repairs(), InMemorySaver(), SIGNERS, log, RUN_KEY)
     run = workflow.propose(fresh())
     offer = identities.action(erp, "part_starter_motor_price")
     templates = {
@@ -465,10 +465,10 @@ def refusing(monkeypatch: pytest.MonkeyPatch, last: str) -> None:
     """The ERP refuses the step whose key ends so."""
     carry_out = fleet.run
 
-    def run(by: odoo.Odoo, admin: odoo.Odoo, name: str, step: Mapping[str, Any]) -> Any:
+    def run(by: odoo.Odoo, name: str, step: Mapping[str, Any]) -> Any:
         if name != "undo_step" and step["key"].endswith(last):
             raise RuntimeError("refused")
-        return carry_out(by, admin, name, step)
+        return carry_out(by, name, step)
 
     monkeypatch.setattr(fleet, "run", run)
 
@@ -479,7 +479,7 @@ def test_a_plan_is_undone_only_while_no_driver_was_told(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    workflow = Workflow(repairs(erp), InMemorySaver(), SIGNERS, evidence(tmp_path), RUN_KEY)
+    workflow = Workflow(repairs(), InMemorySaver(), SIGNERS, evidence(tmp_path), RUN_KEY)
     untold, told = workflow.propose(fresh()), workflow.propose(fresh())
     with monkeypatch.context() as patch:
         refusing(patch, ":0")
@@ -506,7 +506,7 @@ def test_a_signed_booking_is_moved_or_cancelled_whole_or_not_at_all(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ledger = repairs(erp)
+    ledger = repairs()
     workflow = Workflow(ledger, InMemorySaver(), SIGNERS, evidence(tmp_path), RUN_KEY)
 
     def carried_out(run: str) -> str:
@@ -556,15 +556,13 @@ def test_a_price_that_moves_after_the_signature_orders_nothing(
 ) -> None:
     key, part = uuid.uuid4().hex, identities.action(erp, "part_starter_motor")
     with pytest.raises(RuntimeError, match="at that price"):
-        fleet.run(
-            approver, erp, "order_part", {"key": key, "part": part, "quantity": 1, "price": 9}
-        )
+        fleet.run(approver, "order_part", {"key": key, "part": part, "quantity": 1, "price": 9})
     assert not erp.execute("purchase.order", "search", [("origin", "=", key)])
 
 
 @pytest.mark.stack
 def test_the_last_part_goes_to_one_of_two_plans(erp: odoo.Odoo, tmp_path: Path) -> None:  # noqa: F811
-    ledger = repairs(erp)
+    ledger = repairs()
     workflow = Workflow(ledger, InMemorySaver(), SIGNERS, evidence(tmp_path), RUN_KEY)
     blower = STARTER | {"part": "cabin blower motor", "work": "Fit a blower motor"}
     cars, parts = fleet.cars(ledger.approver), fleet.parts(ledger.approver)
@@ -603,16 +601,16 @@ from workflow.engine import Workflow
 from workflow.erp import fleet, odoo
 
 carry_out = fleet.run
-def stalling(approver, erp, name, step):
+def stalling(approver, name, step):
     if name == "order_part":
         print(step["key"].split(":")[0], flush=True)
         time.sleep(600)
-    return carry_out(approver, erp, name, step)
+    return carry_out(approver, name, step)
 fleet.run = stalling
 folder = evidence(Path(sys.argv[1]))
 key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(sys.argv[3]))
 signers = {"fleet-approver": key.public_key()}
-with Workflow.connect(repairs(odoo.admin(odoo.FLEET)), signers, folder, RUN_KEY) as workflow:
+with Workflow.connect(repairs(), signers, folder, RUN_KEY) as workflow:
     run = workflow.propose(json.loads(sys.argv[2]))
     workflow.decide(run, sign(key, "fleet-approver", *workflow.asked(run)))
 """
@@ -638,7 +636,7 @@ def test_a_run_killed_between_repair_and_order_finishes_without_a_second_repair(
         os.kill(killed.pid, signal.SIGKILL)
         killed.wait()
         assert made(erp, run) == {"fleet": ["new", "new"], "purchase": [], "mail": []}
-        ledger, log = repairs(erp), evidence(tmp_path)
+        ledger, log = repairs(), evidence(tmp_path)
         ledger.today = lambda: date(2026, 12, 30)
         with Workflow.connect(ledger, SIGNERS, log, RUN_KEY) as workflow:
             assert workflow.status(run) == "stopped"

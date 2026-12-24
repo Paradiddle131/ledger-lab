@@ -102,7 +102,8 @@ bigquery-native: sync ; $(call live,-m bigquery_persona -rA tests/agent/test_nat
 
 # The container stack: the database, plus the services of each PROFILE="<name> ...".
 # Each checkout is its own Compose project. The env file holds its secrets, generated when
-# missing, and the addresses a command reads through `uv run --env-file`.
+# missing, and the addresses a command reads through `uv run --env-file`. Beside it, each ERP
+# user's `.env.<user>` holds no other user's password.
 STACK_ENV := $(CURDIR)/platform/stack/.env.generated
 STACK_SECRETS := DB_PASSWORD ERP_MASTER_PASSWORD ERP_ADMIN_PASSWORD
 desk stack-up stack-down stack-test: export COMPOSE_PROJECT_NAME := ledger-lab-$(shell printf '%s' '$(CURDIR)' | cksum | cut -d' ' -f1)
@@ -131,14 +132,18 @@ stack-up:
 		&& $(call settings,LEDGER_LAB_ERP_URL=$$at) \
 		&& users=$$(LEDGER_LAB_ERP_URL=$$at uv run --no-sync --env-file $(STACK_ENV) python -m workflow.erp.odoo) \
 		&& $(call settings,$$users) \
+		&& umask 077 && for set in $$users; do \
+			user=$$(echo "$${set%%=*}" | sed 's/^LEDGER_LAB_ERP_PASSWORD_//' | tr A-Z_ a-z-); \
+			{ sed '/^LEDGER_LAB_.*PASSWORD/d' $(STACK_ENV); echo "$$set"; } > $(dir $(STACK_ENV)).env.$$user; \
+		done \
 		&& echo "stack-up: Odoo at $$at; log in as admin with LEDGER_LAB_ERP_ADMIN_PASSWORD from $(STACK_ENV)")
 
 # Readies the repair desk (workflow/repair.py) in logs/desk: the ERP, a signing key made once, and a
 # sample build of its own, made again each time so an unfinished one never stays.
 desk: PROFILE = erp
+desk: STACK_SECRETS += HASH_KEY
 desk: export DBT_TARGET_PATH := $(CURDIR)/logs/desk/target
 desk: sync stack-up
-	@$(call secrets,HASH_KEY)
 	@uv run --no-sync python -m workflow.repair logs/desk logs/desk/ledger_lab.duckdb keys
 	@LEDGER_LAB_DUCKDB_PATH=$(CURDIR)/logs/desk/ledger_lab.duckdb uv run --no-sync dbt --quiet build \
 		--project-dir models --profiles-dir models --target local --vars '{source_rows: sample}'

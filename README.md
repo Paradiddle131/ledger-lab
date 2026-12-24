@@ -38,7 +38,8 @@ An agent plans repairs for an invented car fleet; the ERP (Odoo) books only what
 ```bash
 make desk         # starts Odoo, builds the samples, makes a signing key
 export LEDGER_LAB_AGENT_MODEL=claude-haiku-5-5 LEDGER_LAB_ANTHROPIC_KEY=<key>
-desk() { uv run --env-file platform/stack/.env.generated python -m workflow.repair logs/desk logs/desk/ledger_lab.duckdb "$@"; }
+desk() { user=fleet-manager; case $1 in sign|resume) user=fleet-approver;; esac
+  uv run --env-file platform/stack/.env.$user python -m workflow.repair logs/desk logs/desk/ledger_lab.duckdb "$@"; }
 desk ask "The heating controls on Omar's Transit do nothing, and the windscreen won't clear."
 desk sign <run> logs/desk/key.pem
 ```
@@ -53,7 +54,7 @@ desk sign <run> logs/desk/key.pem
 | `make evals` | run the evals on a real model; `make eval-report RUN=<id>` shows a run |
 | `make stack-up [PROFILE="erp orchestrator"]`, `make stack-down` | the Docker stack |
 | `uv run --env-file platform/stack/.env.generated python -m workflow.erp.post --entity chicago --year <y>` | post a year's Chicago payments |
-| `uv run --env-file platform/stack/.env.generated python -m ingest.erp.extract --year <y>` | land a year's ERP lines |
+| `uv run --env-file platform/stack/.env.auditor python -m ingest.erp.extract --year <y>` | land a year's ERP lines |
 | `uv run python -m operations.recall <source> <audit log>` | recorded answers a corrected file changes |
 | `uv run python -m operations.trail <audit log> <session> <page>` | one conversation, source file to booking |
 | `make cost-check` | this month's GCP cost |

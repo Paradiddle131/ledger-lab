@@ -264,8 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         as_persona: AsPersona = local
         if given.bigquery:
             as_persona = bigquery.connector(load.lab(os.environ)[0], client)
-        erp = odoo.admin(odoo.FLEET) if signs else approver
-        ledger = Repairs(erp, approver, covering(as_persona))
+        ledger = Repairs(approver, covering(as_persona))
         approvers = approvers_from(given.folder / "approvers.json")
         evidence = Evidence(log, release(), AGENT)
         with Workflow.connect(ledger, approvers, evidence, key) as workflow:

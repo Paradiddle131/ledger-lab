@@ -4,8 +4,8 @@
 conflict; `held` reads the rights as grants for the conflict check. `draft` is the
 proposer's only way to change the books; `post` and `merge` are the approver's."""
 
-import hashlib
-import hmac
+import os
+import secrets
 from collections.abc import Mapping
 from typing import Any
 
@@ -82,12 +82,6 @@ def password(login: str) -> str:
     return odoo.setting(variable(login))
 
 
-def derived(login: str) -> str:
-    """What `create` gives the user, each time."""
-    key = odoo.setting("LEDGER_LAB_ERP_ADMIN_PASSWORD").encode()
-    return hmac.new(key, login.encode(), hashlib.sha256).hexdigest()
-
-
 def as_persona(persona: str) -> Odoo:
     [database] = {name for p, name in DATABASES.items() if persona in grants(p)} or {odoo.DATABASE}
     return Odoo(persona, password(persona), database)
@@ -97,9 +91,9 @@ def ref(erp: Odoo, xmlid: str) -> int:
     return erp.execute("ir.model.data", "check_object_reference", *xmlid.split("."))[1]
 
 
-def action(admin: Odoo, xmlid: str) -> int:
-    """The id of an action, which its own users cannot read."""
-    return ref(admin, f"{MODULE}.{xmlid}")
+def action(reader: Odoo, xmlid: str) -> int:
+    """The id of an action; the ledger's own users cannot read it."""
+    return ref(reader, f"{MODULE}.{xmlid}")
 
 
 def draft(proposer: Odoo, action: int, entry: Mapping[str, Any]) -> int:
@@ -178,7 +172,7 @@ def create(erp: Odoo, product: str, mapped: Mapping[str, int]) -> dict[str, str]
             raise PermissionError(f"{persona} would hold conflicting duties: {clash}")
         user = {
             "name": persona,
-            "password": derived(persona),
+            "password": os.environ.get(variable(persona)) or secrets.token_hex(32),
             "groups_id": [(6, 0, [mapped[g.access] for g in held])],
         }
         if found := erp.execute("res.users", "search", [("login", "=", persona)]):

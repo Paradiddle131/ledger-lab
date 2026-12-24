@@ -249,7 +249,9 @@ def test_a_rule_accrual_posts_to_the_named_accounts_and_vendor_unless_either_mov
 
 
 @pytest.mark.stack
-@pytest.mark.parametrize("since", ["accrued", "arrived at a new price", "billed next month"])
+@pytest.mark.parametrize(
+    "since", ["accrued", "arrived at a new price", "still a draft bill", "billed next month"]
+)
 def test_an_accrual_settled_since_its_proposal_is_refused(
     erp: odoo.Odoo,  # noqa: F811
     tmp_path: Path,
@@ -270,11 +272,12 @@ def test_an_accrual_settled_since_its_proposal_is_refused(
     if since == "accrued":
         assert approve(first) == "posted"
     else:
-        day, price = ("2024-11-30", 43) if "new price" in since else ("2024-12-01", 40.1)
+        day, price = ("2024-12-01", 40.1) if "next month" in since else ("2024-11-30", 43)
         bill = {"move_type": "in_invoice", "partner_id": partner, "invoice_date": day}
         line = {"name": "services", "quantity": 1, "price_unit": price, "tax_ids": [(6, 0, [])]}
         made = erp.execute("account.move", "create", bill | {"invoice_line_ids": [(0, 0, line)]})
-        erp.execute("account.move", "action_post", [made])
+        if since != "still a draft bill":
+            erp.execute("account.move", "action_post", [made])
     if since == "billed next month":
         assert approve(second) == "posted"
         return

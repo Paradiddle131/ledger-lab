@@ -183,7 +183,7 @@ class Accruals:
             "account.move.line", "search", [*posted, *accrued, ("debit", "=", amount)], limit=1
         ):
             raise Refused(f"{asked['vendor']}'s bill of {asked['month']} is already accrued")
-        billed = [("state", "=", "posted"), ("partner_id", "=", vendor)]
+        billed = [("state", "!=", "cancel"), ("partner_id", "=", vendor)]
         billed += [("move_type", "=", "in_invoice")]
         billed += [("invoice_date", ">=", f"{asked['month']}-01")]
         billed += [("invoice_date", "<=", last.isoformat())]

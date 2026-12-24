@@ -289,12 +289,10 @@ def steps(run: str, plan: Doc, ids: Mapping[str, int]) -> list[tuple[str, dict[s
 
 
 class Repairs:
-    """`erp` only finds the actions' ids; the rest is the `approver`'s."""
-
     def __init__(
-        self, erp: Odoo, approver: Odoo, covers: Covers, today: Callable[[], date] = date.today
+        self, approver: Odoo, covers: Covers, today: Callable[[], date] = date.today
     ) -> None:
-        self.erp, self.approver = erp, approver
+        self.approver = approver
         self.covers, self.today = covers, today
         self.signed: dict[str, Doc] = {}
 
@@ -321,8 +319,8 @@ class Repairs:
         planned = steps(draft, plan, fleet.ids(self.approver))
         for name, step in planned:
             try:
-                fleet.run(self.approver, self.erp, name, step)
+                fleet.run(self.approver, name, step)
             except RuntimeError as refused:
                 for _, made in reversed(planned):
-                    fleet.run(self.approver, self.erp, "undo_step", {"key": made["key"]})
+                    fleet.run(self.approver, "undo_step", {"key": made["key"]})
                 raise Undone(f"the ERP refused {name}: {refused}") from refused

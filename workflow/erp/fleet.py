@@ -27,6 +27,7 @@ READABLE = (
     "product.supplierinfo",
     "stock.quant",
     "stock.location",
+    "ir.actions.server",
 )
 RECALL, WORKSHOP = "service_recall", "service_workshop"
 # Fields of our own, on a part and on a booking; Odoo wants the prefix.
@@ -336,8 +337,8 @@ def begun(reader: Odoo, run: str) -> bool:
     return bool(reader.execute(SERVICES, "search", ours, limit=1))
 
 
-def run(approver: Odoo, erp: Odoo, name: str, step: Mapping[str, Any]) -> Any:
+def run(approver: Odoo, name: str, step: Mapping[str, Any]) -> Any:
     """Runs one action as the approver and returns the id of the record it made."""
     context = {"active_model": VEHICLES, "step": dict(step)}
-    done = approver.execute("ir.actions.server", "run", [action(erp, name)], context=context)
+    done = approver.execute("ir.actions.server", "run", [action(approver, name)], context=context)
     return done and done.get("res_id")
