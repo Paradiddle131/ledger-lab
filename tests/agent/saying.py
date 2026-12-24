@@ -4,7 +4,7 @@ from agent.model import Reply, ToolCall, Turn
 
 
 class Saying:
-    """A model that plans `calls`, then replies `text`."""
+    """Plans `calls`, then replies `text`."""
 
     def __init__(self, text: Any, *calls: str | ToolCall) -> None:
         self.text = text

@@ -249,6 +249,7 @@ def test_a_job_refused_at_the_cap_stops_the_turn_and_is_sent_once(fake: Fake, au
     assert [int(b["maximumBytesBilled"]) for b in fake.queries] == [15 * MIB, 5 * MIB]
     assert [c.query for c in answer.citations] == ["total-1"]
     assert [r.query for r in answer.refusals] == ["total-2"]
+    assert answer.text.startswith("A query reached a spending cap")
     assert "BigQuery refused it before it ran" in answer.refusals[0].reason
     (record,) = records(audit)
     assert (record["outcome"], record["reason"], len(record["runs"])) == ("stopped", BYTES_CAP, 1)
