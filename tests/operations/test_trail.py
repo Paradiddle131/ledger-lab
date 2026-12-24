@@ -14,9 +14,9 @@ from agent.ask import Audit, Run, record
 from agent.audit import FileLog
 from agent.limits import load_limits
 from operations import trail
-from operations.trail import WHY, Conversation
+from operations.trail import WHY, Conversation, step_line
 from tests.models.dbt_build import Build
-from tests.operations.test_recall import planned
+from tests.operations.test_recall import changed, planned
 from tests.workflow.test_desk import (
     CARS,
     MANAGER,
@@ -97,10 +97,10 @@ def test_a_booking_is_followed_from_its_source_file_through_every_turn(
         "Plan",
         "Check",
         "Signed",
-        "Booked",
+        "Carried out",
     ]
     # What the person was never shown stays off the chat.
-    assert steps["answer"]["texts"][0][1] == "I booked it."
+    assert steps["answer"]["texts"][1][1] == "I booked it."
     # The recall's own words fed the plan; the last query and the lists are the second agent's.
     edges = second["trail"]["edges"]
     assert {start: end for start, end in edges if start.startswith(("run", "list"))} == {
@@ -110,7 +110,45 @@ def test_a_booking_is_followed_from_its_source_file_through_every_turn(
         "list-1": "check",
     }
     assert steps["answer"]["body"] == "Dealer recall, CAR-01; Message, CAR-01"
+    assert f"Dealer recall, CAR-01. Recall id: {RECALL}" in steps["answer"]["texts"][0][1]
     assert ("Entry", "run-1") in steps["booking"]["facts"]
+    assert steps["booking"]["look"] == "ok"
+
+
+def test_a_booking_cancelled_since_is_no_green_card(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    session = make(plan()).ask(MANAGER, WORDS).session
+    planned(audit, RECALL, "booked")
+    make(plan()).ask(MANAGER, "Cancel it")
+    planned(audit, "", "booked", **changed("cancel_booking", 7, f"Recall {RECALL}"))
+    (turn,) = drawn(audit, session)
+    booking = cards(turn)["booking"]
+    gone = f"CAR-01's booking for 'Recall {RECALL}' was cancelled"
+    assert (booking["look"], booking["body"]) == ("", "Changed since")
+    assert booking["texts"] == [("Since then", gone)]
+    assert isinstance(audit.log, FileLog)
+    audit.log.purge(datetime.now(UTC))
+    assert cards(drawn(audit, session)[0])["booking"]["look"] == ""
+
+
+def test_a_plan_that_stopped_halfway_leaves_neither_card_sure(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    booked = make(plan()).ask(MANAGER, WORDS).session
+    planned(audit, RECALL, "booked")
+    stopped = make(plan()).ask(MANAGER, "Cancel it").session
+    planned(audit, "", "stopped", **changed("cancel_booking", 7, f"Recall {RECALL}"))
+    first, second = (cards(drawn(audit, s)[0])["booking"] for s in (booked, stopped))
+    assert (first["look"], first["body"]) == ("", "May have changed since")
+    assert "may have been cancelled" in first["texts"][0][1]
+    assert (second["name"], second["look"]) == ("Not carried out in full", "bad")
+    assert second["body"] == "Part of it may be done"
+
+
+def test_a_steps_text_stays_on_its_line() -> None:
+    step = {"action": "message", "car": "CAR-01", "text": "Dear Ana,\nplease come."}
+    assert step_line(step) == "Message, CAR-01. Text: Dear Ana, please come."
 
 
 @pytest.mark.parametrize(
@@ -177,7 +215,7 @@ def test_what_the_second_agent_said_is_shown_and_so_is_its_absence(
         "1 objection",
         "CAR-01: The recall is another car's.",
     )
-    assert silent["body"] == "Gave out"
+    assert (silent["body"], silent["texts"][0][1]) == ("Gave out", "Not checked")
 
 
 def test_a_warning_code_found_is_not_the_second_agents_objection(
@@ -189,7 +227,7 @@ def test_a_warning_code_found_is_not_the_second_agents_objection(
     check = cards(drawn(audit, session)[0])["check"]
     assert check["body"] == "no objections"
     assert dict(check["texts"]) == {
-        "Objections": "",
+        "Objections": "None",
         "Warnings found by code": "CAR-01: do not drive",
     }
 
@@ -264,5 +302,7 @@ def test_the_command_writes_a_page_no_text_can_break_out_of(
     assert trail.main([log, session, str(page), "--warehouse", str(build.database)]) == 0
     written = page.read_text()
     assert "</script><b>" not in written and "\\u003c/script>\\u003cb>Which?" in written
-    with pytest.raises(SystemExit, match="no conversation unknown"):
+    with pytest.raises(
+        SystemExit, match=f"no conversation unknown, only:\n{session}  .*{WORDS[:9]}"
+    ):
         trail.main([log, "unknown", str(page), "--warehouse", str(build.database)])

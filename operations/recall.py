@@ -29,6 +29,7 @@ from tests.models.dbt_build import data_beside, git_out, results_beside
 
 CHANGED, SAME, OPEN = "changed", "not affected", "undecided"
 MOVED = "its result changed"
+BOOKINGS = ("dealer_recall", "workshop")
 BOOKS, MAY = "books a changed recall", "may book a changed recall"
 SHIFTING = (
     exp.CurrentDate,
@@ -117,11 +118,82 @@ def stands(records: list[dict[str, Any]], plan: Mapping[str, Any]) -> str:
         if decision["kind"] != "approval" or decision["proposal"]["seq"] != plan["seq"]:
             continue
         said = decision["decision"]
+        if said == "approved":
+            said = f"signed by {decision['approver']}, not carried out in full: part may be done"
         for posting in records:
             if posting["kind"] == "posting" and posting["approval"]["seq"] == decision["seq"]:
-                done = "undone" if "undone" in posting else "booked"
+                done = "undone" if "undone" in posting else "carried out"
                 said = f"signed by {decision['approver']} and {done}: {posting['entry'][:12]}"
     return said
+
+
+def draft_of(log: FileLog, plan: Mapping[str, Any]) -> dict[str, Any]:
+    return kept_of(log, plan["seq"]).get("draft", (None, {}))[1]
+
+
+def since(
+    log: FileLog, records: list[dict[str, Any]], plan: Mapping[str, Any]
+) -> list[tuple[str, str, str]]:
+    """The bookings `plan` made or moved that later plans changed: car, work and what they did, or
+    may have done where no posting is recorded."""
+    seqs = {r["seq"]: r for r in records}
+    posted = {r["approval"]["seq"]: "undone" not in r for r in records if r["kind"] == "posting"}
+    # In the order signed: a plan can only change a booking it read.
+    done = {
+        r["proposal"]["seq"]: r["seq"] in posted
+        for r in records
+        if r["kind"] == "approval" and r["decision"] == "approved" and posted.get(r["seq"], True)
+    }
+    order = list(done)
+    if plan["seq"] not in order:
+        return []
+    later = [(draft_of(log, seqs[s]), done[s]) for s in order[order.index(plan["seq"]) + 1 :]]
+    draft = draft_of(log, plan)
+    found = []
+    for made in draft.get("actions", ()):
+        if made["action"] not in (*BOOKINGS, "move_booking"):
+            continue
+        car, number, fate = made["car"], made.get("booking"), ""
+        held = open_on(draft, car)
+        if number and number not in held:
+            continue
+        about = job(held[number] if number else made)
+        for then, sure in later:
+            for step in then.get("actions", ()):
+                if step["car"] != car or "booking" not in step:
+                    continue
+                its = open_on(then, car).get(step["booking"])
+                # The first change to its work tells the number the ERP gave it.
+                if number is None and its and step["booking"] not in held and job(its) == about:
+                    number = step["booking"]
+                if number == step["booking"]:
+                    did = f"moved to {step['date']}" if "date" in step else "cancelled"
+                    may = f"{fate} and may have been {did}" if fate else f"may have been {did}"
+                    fate = f"was {did}" if sure else may
+            anew = (a for a in then.get("actions", ()) if a["action"] in BOOKINGS)
+            if number is None and any(a["car"] == car and job(a) == about for a in anew):
+                break  # From here on the same work is another booking.
+        if fate:
+            found.append((car, about[0], fate))
+    return found
+
+
+def open_on(draft: Mapping[str, Any], car: str) -> dict[int, dict[str, Any]]:
+    """The car's open bookings by number, as `draft` read them."""
+    booked = draft.get("read", {}).get(car, {}).get("booked", ())
+    return {b["booking"]: b for b in booked}
+
+
+def became(change: tuple[str, str, str]) -> str:
+    car, work, fate = change
+    return f"{car}'s booking for {work!r} {fate}"
+
+
+def job(booking: Mapping[str, Any]) -> tuple[str, str | None]:
+    """The work and part that tell a car's bookings apart."""
+    recalled = booking.get("recall_id")
+    work = booking.get("work") or (f"Recall {recalled}" if recalled else "no description")
+    return work, booking.get("part")
 
 
 def plans_from(records: list[dict[str, Any]], answer: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -190,20 +262,25 @@ class Recall:
         about = named(moved)
         plans, asked = [], []
         for plan in plans_from(self.records, answer):
-            draft = kept_of(self.log, plan["seq"]).get("draft", (None, {}))[1]
+            draft = draft_of(self.log, plan)
+            changed = since(self.log, self.records, plan)
             booked = {a["recall_id"] for a in draft.get("actions", ()) if a.get("recall_id")}
             # An unsettled query, or a deleted draft, may hide what the plan books.
             hidden = state != SAME and (why != MOVED or not draft) and (booked or not draft)
             books = BOOKS if booked & about else MAY if hidden else ""
-            plans.append((stands(self.records, plan), books))
+            stand = [stands(self.records, plan), *map(became, changed)]
+            plans.append(("; since then ".join(stand), books))
             # A plan holds the whole request; one turn may only say "the blue one".
             asked += [draft["request"]] if "request" in draft else []
+        said = kept.get("question", (None, None))[1]
+        if asked and said and said != asked[0]:
+            asked[0] = f"{asked[0]} Then: {said}"
         was, now, _ = moved[0] if moved else (None, None, None)
         return Finding(
             answer["seq"],
             answer["at"],
             answer["asker"].get("persona", "no one"),
-            asked[0] if asked else kept.get("question", (None, None))[1],
+            asked[0] if asked else said,
             state,
             why,
             was,
@@ -255,7 +332,7 @@ class Recall:
         if not same_models(answer["data"]["build"]["commit"], self.commit):
             others.append("the models")
         if others:
-            return OPEN, f"{MOVED}, but so did {' and '.join(others)}", moved
+            return OPEN, f"{MOVED}, but {' and '.join(others)} changed too and may be why", moved
         return CHANGED, f"{MOVED}; also, {unsure}" if unsure else MOVED, moved
 
     def shut(self, persona: str) -> str:

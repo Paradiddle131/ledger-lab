@@ -23,16 +23,18 @@ const {source, findings} = JSON.parse(document.getElementById("data").textConten
 const el = (tag, text, name) => Object.assign(document.createElement(tag), {textContent: text ?? "", className: name ?? ""});
 const put = (parent, ...children) => { parent.append(...children); return parent; };
 const of = (state) => findings.filter((f) => f.state === state);
-const isBooked = ([stand]) => stand.includes("booked:");
+const isBooked = ([stand]) => stand.includes("carried out:");
 const booked = (f) => f.plans.some(isBooked);
 const hits = (f, how = "books") => f.plans.some((plan) => isBooked(plan) && plan[1].startsWith(how));
 const [changed, open] = [of("changed"), of("undecided")];
 document.querySelector("h1").textContent = `What the corrected ${source} file changes`;
 const [signed, hit] = [changed.filter(booked), changed.filter((f) => hits(f))];
 const may = changed.filter((f) => !hits(f) && hits(f, "may")).length;
-document.querySelector(".say").textContent = `${changed.length} of ${findings.length} recorded answers change. `
-  + (signed.length ? `${signed.length} led to a signed booking, ${hit.length} of them for a recall that changed${may ? `, ${may} perhaps` : ""}.` : "None led to a signed booking.")
-  + (open.some(booked) ? ` ${open.filter(booked).length} of the ${open.length} undecided did.` : "");
+const ended = "led to a plan that was signed and carried out";
+document.querySelector(".say").textContent = `${changed.length} of ${findings.length} recorded answers changed`
+  + (open.length ? `, ${open.length} undecided.` : ".")
+  + (signed.length ? ` ${signed.length} of these ${ended}, ${hit.length} of them with a booking for a recall that changed${may ? `, ${may} perhaps` : ""}.` : changed.length ? ` None of these ${ended}.` : "")
+  + (open.some(booked) ? ` ${open.filter(booked).length} of the undecided ${ended}.` : "");
 const read = findings.filter((f) => !["given on this same file", "read no table built from the file"].includes(f.why));
 for (const [name, count, look] of [["Answers on record", findings.length], ["Read a table built from it", read.length],
   ["Undecided", open.length], ["Result changed", changed.length, "red"]]) {
@@ -40,13 +42,17 @@ for (const [name, count, look] of [["Answers on record", findings.length], ["Rea
   fill.style.width = `${82 * count / (findings.length || 1)}%`;
   document.getElementById("bars").append(put(el("div", "", `bar ${look ?? ""}`), el("div", name), put(el("span"), fill, el("b", count))));
 }
-const figure = (text) => /^-?\d+(\.\d+)?$/.test(text) ? Number(text).toLocaleString("en", {maximumSignificantDigits: 9}) : text;
+const figure = (text) => /^-?\d+\.\d+$/.test(text) ? Number(text).toLocaleString("en", {maximumSignificantDigits: 9}) : text;
 const gap = (f) => {
   if (!f.was) return "";
-  const one = (r) => r.rows.length === 1 && r.rows[0].length === 1;
-  if (one(f.was) && one(f.now)) {
-    const [was, now] = [f.was.rows[0][0], f.now.rows[0][0]];
-    return figure(was) === figure(now) ? `${was}, now ${now}` : `${figure(was)}, now ${figure(now)}`;
+  if (f.was.rows.length === 1 && f.now.rows.length === 1 && `${f.was.columns}` === `${f.now.columns}`) {
+    const [then, now] = [f.was.rows[0], f.now.rows[0]];
+    return f.was.columns.flatMap((column, i) => {
+      if (then[i] === now[i]) return [];
+      const [a, b] = figure(then[i]) === figure(now[i]) ? [then[i], now[i]] : [figure(then[i]), figure(now[i])];
+      const said = Math.max(`${a}`.length, `${b}`.length) > 60 ? "text changed" : `${a}, now ${b}`;
+      return then.length === 1 ? said : `${column}: ${said}`;
+    }).join("; ");
   }
   const beyond = (a, b) => { const held = new Set(b.rows.map((r) => JSON.stringify(r))); return a.rows.filter((r) => !held.has(JSON.stringify(r))).length; };
   return `${beyond(f.was, f.now)} of ${f.was.rows.length} rows gone, ${beyond(f.now, f.was)} new`;

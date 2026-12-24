@@ -16,7 +16,7 @@ from sqlglot import exp
 
 from agent.audit import FileLog, verify_links
 from agent.feeds import files_behind
-from operations.recall import kept_of, tables
+from operations.recall import became, draft_of, kept_of, since, tables
 from tests.models.dbt_build import data_beside, results_beside
 from workflow.checker import recalls_query
 from workflow.repair_plan import Plan
@@ -51,6 +51,11 @@ Record = Mapping[str, Any]
 
 def words(name: str) -> str:
     return name.replace("_", " ").replace("-", " ").capitalize()
+
+
+def step_line(step: Mapping[str, Any]) -> str:
+    told = [f"{words(k)}: {v}" for k, v in step.items() if k not in ("action", "car") and v]
+    return " ".join(". ".join([f"{words(step['action'])}, {step['car']}", *told]).split())
 
 
 def counted(number: int, what: str) -> str:
@@ -113,6 +118,10 @@ def facts_of(answer: Record) -> list[tuple[str, str]]:
     return facts + ([("Reason", words(answer["reason"]))] if "reason" in answer else [])
 
 
+def asked(log: FileLog, answer: Record) -> str:
+    return " ".join(kept_of(log, answer["seq"]).get("question", ("", "text deleted"))[1].split())
+
+
 class Conversation:
     """The turns `session` left in `log`; `behind` names the landed files behind each table in the
     build with id `build`."""
@@ -127,7 +136,9 @@ class Conversation:
             r for r in self.records if r["kind"] == "answer" and r["asker"]["session"] == session
         ]
         if not self.answers:
-            raise ValueError(f"the log holds no conversation {session}")
+            first = {r["asker"]["session"]: r for r in reversed(self.records) if "asker" in r}
+            held = [f"{s}  {r['at'][:16]}  {asked(log, r)}" for s, r in reversed(first.items())]
+            raise ValueError("\n".join([f"the log holds no conversation {session}, only:", *held]))
 
     def turns(self) -> list[dict[str, Any]]:
         return [self.turn(answer) for answer in self.answers]
@@ -245,14 +256,21 @@ class Conversation:
             "Plan",
             facts_of(answer),
             body=steps and "; ".join(steps),
-            texts=[("Its own words, which the person was not shown", plan and plan["answer"])],
+            texts=[
+                ("Steps", plan and "\n".join(map(step_line, plan["actions"]))),
+                ("Its own words, which the person was not shown", plan and plan["answer"]),
+            ],
         )
         trail.edges.append(("answer", "check"))
         if not ran:
             why = [("Why", "its query of the open recalls did not run")]
             trail.add("Second agent", "check", "Gave out", why, look="bad")
             return
-        raised, warned = (plan and plan.get(key) for key in ("objections", "warnings"))
+        raised, warned = ((plan or {}).get(key) for key in ("objections", "warnings"))
+
+        def listed(found: list[str] | None) -> str:
+            return "Not checked" if found is None else "\n".join(found) or "None"
+
         gave_out = plan is not None and None in (raised, warned)
         trail.add(
             "Second agent",
@@ -261,8 +279,8 @@ class Conversation:
             [],
             body=plan and ("Gave out" if gave_out else counted(len(raised or ()), "objection")),
             texts=[
-                ("Objections", plan and "\n".join(raised or ())),
-                ("Warnings found by code", plan and "\n".join(warned or ())),
+                ("Objections", plan and listed(raised)),
+                ("Warnings found by code", plan and listed(warned)),
             ],
         )
 
@@ -288,17 +306,24 @@ class Conversation:
         if not approved:
             return
         trail.edges.append(("signature", "booking"))
-        if not posting:
-            trail.add("Booking", "booking", "Not booked", [], look="bad")
-            return
-        facts = [("Entry", posting["entry"]), ("At", posting["at"])]
-        undone = "undone" in posting
+        found = since(self.log, self.records, proposal)
+        kept = draft_of(self.log, proposal)
+        facts, name, look = [], "Not carried out in full", "bad"
+        body = "Part of it may be done"
+        if posting:
+            facts = [("Entry", posting["entry"]), ("At", posting["at"])]
+            name, look = ("Undone", "bad") if "undone" in posting else ("Carried out", "")
+            sure = any(fate.startswith("was") for *_, fate in found)
+            body = "Changed since" if sure else "May have changed since" if found else ""
+            look = look or ("ok" if kept and not found else "")
         trail.add(
             "Booking",
             "booking",
-            "Undone" if undone else "Booked",
+            name,
             facts,
-            look="bad" if undone else "ok",
+            texts=[("Since then", "\n".join(map(became, found)) if kept else None)],
+            look=look,
+            **{"body": body} if body else {},
         )
 
 
@@ -306,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     default = os.environ.get("LEDGER_LAB_DUCKDB_PATH", "models/target/ledger_lab.duckdb")
     parser = argparse.ArgumentParser(prog="python -m operations.trail")
     parser.add_argument("log", type=Path, help="the audit log; its kept values sit beside it")
-    parser.add_argument("session", help="the conversation's session, as the agent printed it")
+    parser.add_argument("session", help="the conversation's session; any other word lists them")
     parser.add_argument("page", type=Path, help="the HTML page to write")
     parser.add_argument(
         "--warehouse",
