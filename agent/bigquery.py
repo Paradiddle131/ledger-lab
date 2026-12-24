@@ -9,6 +9,7 @@ import os
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -201,6 +202,10 @@ def cell(kind: str, value: Any) -> Any:
         return float(value)
     if kind in ("BOOLEAN", "BOOL"):
         return value == "true"
+    if kind == "DATE":
+        return date.fromisoformat(value)
+    if kind == "DATETIME":
+        return datetime.fromisoformat(value)
     return value
 
 

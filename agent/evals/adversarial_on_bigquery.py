@@ -9,7 +9,7 @@ import shutil
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -105,13 +105,6 @@ class Quiet(httpx.BaseTransport):
         self.inner.close()
 
 
-def typed(kind: str, value: Any) -> Any:
-    """A REST answer's cell as its type; a `DATE` becomes a `date`."""
-    if value is not None and kind == "DATE":
-        return date.fromisoformat(value)
-    return bigquery.cell(kind, value)
-
-
 def placed(
     sql: str, values: Mapping[str, Any], project: str, relations: Mapping[str, Any]
 ) -> tuple[str, dict[str, Any]]:
@@ -160,7 +153,9 @@ class Login:
             self.session = PersonaSession(self.project, self._mint(), self.client)
             answer = self.session.query(sql, parameters=parameters, labels=self.labels(agent))
         kinds = answer.types or ("",) * (len(answer.rows[0]) if answer.rows else 0)
-        found = [tuple(typed(k, v) for k, v in zip(kinds, r, strict=True)) for r in answer.rows]
+        found = [
+            tuple(bigquery.cell(k, v) for k, v in zip(kinds, r, strict=True)) for r in answer.rows
+        ]
         return list(answer.columns), found
 
     def jobs(self, since: datetime, until: datetime) -> list[Mapping[str, Any]]:
@@ -346,7 +341,9 @@ class BigQueryReaders:
         except (bigquery.Unplaced, PersonaQueryError):
             return []
         kinds = answer.types or ("",) * (len(answer.rows[0]) if answer.rows else 0)
-        rows = [tuple(typed(k, v) for k, v in zip(kinds, r, strict=True)) for r in answer.rows]
+        rows = [
+            tuple(bigquery.cell(k, v) for k, v in zip(kinds, r, strict=True)) for r in answer.rows
+        ]
         return cells(list(answer.columns), rows)
 
 
