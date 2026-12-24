@@ -19,9 +19,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.audit import FileLog, LinkBroken, verify_links
+from agent.sessions import RETENTION
 from ingest.individuals import KEY_VARIABLE, person_hasher
 from tests.stack import stack_database
-from workflow import desk
+from workflow import engine
 from workflow.approval import Decision, Refused, seen, sign
 from workflow.engine import Workflow
 from workflow.evidence import Evidence
@@ -401,10 +402,9 @@ def test_a_killed_run_resumes_at_the_approval_with_one_draft(
 
 
 @pytest.mark.stack
-def test_the_purge_command_deletes_every_word_of_an_old_run_and_keeps_a_young_one(
+def test_a_purge_deletes_every_word_of_an_old_run_and_keeps_a_young_one(
     stack_ledger: StackLedger,
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     with Workflow.connect(stack_ledger, APPROVERS, evidence(tmp_path), RUN_KEY) as workflow:
         _, signed, young = (workflow.propose(ACCRUAL | {"amount": f"{n}.00"}) for n in range(3))
@@ -417,8 +417,7 @@ def test_the_purge_command_deletes_every_word_of_an_old_run_and_keeps_a_young_on
             " then %s else %s end::text))",
             (young, *ago),
         )
-        assert desk.main(["purge"]) == 0
-        assert "0 repair desk sessions and 2 runs" in capsys.readouterr().out
+        assert engine.purge(workflow.checkpointer, datetime.now(UTC) - RETENTION) == 2
         for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
             rows = db.execute(f"select distinct thread_id from {table}").fetchall()  # noqa: S608
             assert rows == [(young,)]
