@@ -1,7 +1,7 @@
 # Autopilot profile — ledger-lab
 
-Unattended cloud wakes follow the `cloud:autopilot` skill (if missing, read `cloud/skills/autopilot/SKILL.md` in the collection's clone, which `~/.claude/CLAUDE.md` names) with the slots below.
-A wake with no `~/.claude/cloud-target` first runs `bash <clone>/cloud/setup.sh ledger-lab`.
+Unattended cloud wakes follow the `cloud:autopilot` skill with the slots below.
+A wake with no `~/.claude/cloud-target` (setup did not run, so no skill or shared rule is loaded) first runs `bash ../loadout/cloud/setup.sh ledger-lab` and reads `../loadout/cloud/skills/autopilot/SKILL.md`.
 The routine prompt: "Follow `docs/agents/autopilot.md` in ledger-lab and do one wake." (optionally "on #n").
 Standing permission: push the item branches and a resumed agent PR's branch, open and edit their PRs, issues and labels, comment, and merge under the merge policy below.
 
@@ -31,11 +31,4 @@ A wake where it prints `own` and the mode is `full` gives such an item back to `
 
 ## Gates
 
-`cloud`: the review skill's `ci_wait.py` (CI runs `make check`); where `platform/gcp_project.py` prints `own`, also `make landed` beside it; where Docker runs (start `dockerd` if needed), also `make stack-test`, then `make stack-down`.
-
-## Never
-
-- Call GCP outside this lab's own environment (`AGENTS.md`, own project only); label the item `needs-gcp` instead.
-- Commit a download, a sample whose licence is unconfirmed, or a person's name.
-- Call a paid model other than those `AGENTS.md` allows.
-- Edit a guardrail in `AGENTS.md`; post a conflict packet on the issue.
+`cloud`: the review skill's `ci_wait.py` (CI runs `make check`); where `platform/gcp_project.py` prints `own`, also `make landed` beside it; where Docker runs (start `dockerd` if needed), then `make stack-test` and `make stack-down`, never beside `make landed` or a full pytest: together they run out of a session's 16 GB.
