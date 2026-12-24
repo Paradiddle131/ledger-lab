@@ -1,6 +1,6 @@
 # ledger-lab
 
-A finance data platform on real public books. [`README.md`](README.md) says how to run it; read the map, [`ARCHITECTURE.md`](ARCHITECTURE.md), before changing how its parts fit.
+A finance data platform on real public books. [`README.md`](README.md) says how to run it; read [`ARCHITECTURE.md`](ARCHITECTURE.md), before changing how parts fit.
 
 Ways of working: [ways](https://github.com/<owner>/<collection>/tree/main/ways) (on cloud, the loadout clone's `ways/`); this file wins where more specific.
 
@@ -33,4 +33,4 @@ The owner decides these; when evidence conflicts with one, post a conflict packe
 - The catalogues are data: change `access/*.yaml` or `controls/catalogue.yaml` with its schema and tests; mark a control implemented in the PR adding its proving test.
 
 ## Commands
-- `uv sync`, then `make check`: every fast gate. Before a push, run the one-minute ones: `make lint typecheck ids portable words scan contract metric-versions`.
+- `uv sync`, then `make check`: every fast gate. Before a push, the one-minute ones: `make lint typecheck ids portable words scan contract metric-versions`.
