@@ -111,7 +111,7 @@ def test_the_promised_metrics_map_to_headline_metrics(
 
 
 PLANTED = (
-    "      meta: {owner: payables-clerk, term: spend-against-award, role: headline, version: 2}\n"
+    "      meta: {owner: payables-clerk, term: spend-against-award, role: headline, version: 3}\n"
 )
 
 
