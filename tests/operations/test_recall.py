@@ -129,8 +129,8 @@ def test_a_file_the_build_does_not_read_is_refused(
 
 
 def planned(audit: Audit, recall_id: str, end: str, **more: Any) -> None:
-    """A plan of the newest answer, signed and booked, or `end`ed otherwise; `more` replaces its
-    fields."""
+    """A plan of the newest answer, signed and booked, or `end`ed otherwise ("stopped": signed, no
+    posting recorded); `more` replaces its fields."""
     assert isinstance(audit.log, FileLog)
     askers = [r["asker"] for r in audit.log.records() if r["kind"] == "answer"]
     booking = {"action": "dealer_recall", "car": "CAR-01", "recall_id": recall_id}
@@ -140,7 +140,12 @@ def planned(audit: Audit, recall_id: str, end: str, **more: Any) -> None:
     if end == "waiting":
         return
     signed = sign(KEY, "approver", plan, proposed["salt"])
-    log.decided(proposed, plan, signed if end == "booked" else Decision(MANAGER, False), "run-1")
+    log.decided(
+        proposed,
+        plan,
+        signed if end in ("booked", "stopped") else Decision(MANAGER, False),
+        "run-1",
+    )
     if end == "booked":
         log.posted(proposed, plan, "run-1")
 
@@ -249,7 +254,7 @@ def test_another_booking_of_the_same_work_is_not_taken_for_the_plans_own(
     assert isinstance(audit.log, FileLog)
     records = audit.log.records()
     first = next(r for r in records if r["kind"] == "proposal")
-    assert recall.since(audit.log, records, first) == [("CAR-01", "Oil", "cancelled")]
+    assert recall.since(audit.log, records, first) == [("CAR-01", "Oil", "was cancelled")]
 
 
 def test_a_change_the_erp_took_back_and_one_of_another_part_are_not_the_plans(
@@ -263,9 +268,29 @@ def test_a_change_the_erp_took_back_and_one_of_another_part_are_not_the_plans(
     planned(audit, "", "booked", requester=asker, **cancel)
     assert isinstance(audit.log, FileLog)
     records = audit.log.records()
-    assert recall.since(audit.log, records, records[0]) == [("CAR-01", "Pads", "cancelled")]
+    assert recall.since(audit.log, records, records[0]) == [("CAR-01", "Pads", "was cancelled")]
     records[-1]["undone"] = True
     assert recall.since(audit.log, records, records[0]) == []
+
+
+def test_a_plan_that_stopped_halfway_may_have_changed_a_booking(audit: Audit) -> None:
+    asker = {"persona": MANAGER, "session": "own", "turn": 1}
+    moves = changed("move_booking", 5, "Pads", date="2027-01-08")
+    cancels = changed("cancel_booking", 5, "Pads")
+    planned(audit, "", "booked", requester=asker, actions=[workshop("Pads")])
+    planned(audit, "", "booked", requester=asker, actions=[workshop("Pads") | {"car": "CAR-02"}])
+    assert isinstance(audit.log, FileLog)
+    for end, steps, fate in (
+        ("stopped", moves, "may have been moved to 2027-01-08"),
+        ("booked", moves, "was moved to 2027-01-08"),
+        ("stopped", cancels, "was moved to 2027-01-08 and may have been cancelled"),
+    ):
+        planned(audit, "", end, requester=asker, **steps)
+        records = audit.log.records()
+        assert recall.since(audit.log, records, records[0]) == [("CAR-01", "Pads", fate)]
+    stopped = [r for r in records if r["kind"] == "proposal"][-1]
+    said = "signed by approver, not carried out in full: part may be done"
+    assert recall.stands(records, stopped) == said
 
 
 @pytest.mark.parametrize(

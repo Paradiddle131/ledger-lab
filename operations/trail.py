@@ -55,7 +55,7 @@ def words(name: str) -> str:
 
 def step_line(step: Mapping[str, Any]) -> str:
     told = [f"{words(k)}: {v}" for k, v in step.items() if k not in ("action", "car") and v]
-    return ". ".join([f"{words(step['action'])}, {step['car']}", *told])
+    return " ".join(". ".join([f"{words(step['action'])}, {step['car']}", *told]).split())
 
 
 def counted(number: int, what: str) -> str:
@@ -306,21 +306,24 @@ class Conversation:
         if not approved:
             return
         trail.edges.append(("signature", "booking"))
-        if not posting:
-            trail.add("Booking", "booking", "Not carried out", [], look="bad")
-            return
-        facts = [("Entry", posting["entry"]), ("At", posting["at"])]
-        undone = "undone" in posting
-        changed = list(map(became, since(self.log, self.records, proposal)))
+        found = since(self.log, self.records, proposal)
         kept = draft_of(self.log, proposal)
+        facts, name, look = [], "Not carried out in full", "bad"
+        body = "Part of it may be done"
+        if posting:
+            facts = [("Entry", posting["entry"]), ("At", posting["at"])]
+            name, look = ("Undone", "bad") if "undone" in posting else ("Carried out", "")
+            sure = any(fate.startswith("was") for *_, fate in found)
+            body = "Changed since" if sure else "May have changed since" if found else ""
+            look = look or ("ok" if kept and not found else "")
         trail.add(
             "Booking",
             "booking",
-            "Undone" if undone else "Carried out",
+            name,
             facts,
-            texts=[("Since then", "\n".join(changed) if kept else None)],
-            look="bad" if undone else "" if changed or not kept else "ok",
-            **{"body": "Changed since"} if changed else {},
+            texts=[("Since then", "\n".join(map(became, found)) if kept else None)],
+            look=look,
+            **{"body": body} if body else {},
         )
 
 

@@ -118,6 +118,8 @@ def stands(records: list[dict[str, Any]], plan: Mapping[str, Any]) -> str:
         if decision["kind"] != "approval" or decision["proposal"]["seq"] != plan["seq"]:
             continue
         said = decision["decision"]
+        if said == "approved":
+            said = f"signed by {decision['approver']}, not carried out in full: part may be done"
         for posting in records:
             if posting["kind"] == "posting" and posting["approval"]["seq"] == decision["seq"]:
                 done = "undone" if "undone" in posting else "carried out"
@@ -132,17 +134,20 @@ def draft_of(log: FileLog, plan: Mapping[str, Any]) -> dict[str, Any]:
 def since(
     log: FileLog, records: list[dict[str, Any]], plan: Mapping[str, Any]
 ) -> list[tuple[str, str, str]]:
-    """The bookings `plan` made or moved that later plans changed: car, work and what they did."""
+    """The bookings `plan` made or moved that later plans changed: car, work and what they did, or
+    may have done where the plan was signed and its posting is not recorded."""
     seqs = {r["seq"]: r for r in records}
-    done = [
-        seqs[seqs[r["approval"]["seq"]]["proposal"]["seq"]]
+    posted = {r["approval"]["seq"]: "undone" not in r for r in records if r["kind"] == "posting"}
+    # In the order signed: a plan reads the booking it changes after the one that made it ran.
+    done = {
+        r["proposal"]["seq"]: r["seq"] in posted
         for r in records
-        if r["kind"] == "posting" and "undone" not in r
-    ]
-    order = [r["seq"] for r in done]
+        if r["kind"] == "approval" and r["decision"] == "approved" and posted.get(r["seq"], True)
+    }
+    order = list(done)
     if plan["seq"] not in order:
         return []
-    later = [draft_of(log, r) for r in done[order.index(plan["seq"]) + 1 :]]
+    later = [(draft_of(log, seqs[s]), done[s]) for s in order[order.index(plan["seq"]) + 1 :]]
     draft = draft_of(log, plan)
     found = []
     for made in draft.get("actions", ()):
@@ -153,7 +158,7 @@ def since(
         if number and number not in held:
             continue
         about = job(held[number] if number else made)
-        for then in later:
+        for then, sure in later:
             for step in then.get("actions", ()):
                 if step["car"] != car or "booking" not in step:
                     continue
@@ -162,7 +167,9 @@ def since(
                 if number is None and its and step["booking"] not in held and job(its) == about:
                     number = step["booking"]
                 if number == step["booking"]:
-                    fate = f"moved to {step['date']}" if "date" in step else "cancelled"
+                    did = f"moved to {step['date']}" if "date" in step else "cancelled"
+                    may = f"{fate} and may have been {did}" if fate else f"may have been {did}"
+                    fate = f"was {did}" if sure else may
             anew = (a for a in then.get("actions", ()) if a["action"] in BOOKINGS)
             if number is None and any(a["car"] == car and job(a) == about for a in anew):
                 break  # Its own was done: from here on the same work is another booking.
@@ -179,7 +186,7 @@ def open_on(draft: Mapping[str, Any], car: str) -> dict[int, dict[str, Any]]:
 
 def became(change: tuple[str, str, str]) -> str:
     car, work, fate = change
-    return f"{car}'s booking for {work!r} was {fate}"
+    return f"{car}'s booking for {work!r} {fate}"
 
 
 def job(booking: Mapping[str, Any]) -> tuple[str, str | None]:

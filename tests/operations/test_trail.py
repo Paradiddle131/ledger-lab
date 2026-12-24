@@ -14,7 +14,7 @@ from agent.ask import Audit, Run, record
 from agent.audit import FileLog
 from agent.limits import load_limits
 from operations import trail
-from operations.trail import WHY, Conversation
+from operations.trail import WHY, Conversation, step_line
 from tests.models.dbt_build import Build
 from tests.operations.test_recall import changed, planned
 from tests.workflow.test_desk import (
@@ -130,6 +130,24 @@ def test_a_booking_cancelled_since_is_no_green_card(
     assert isinstance(audit.log, FileLog)
     audit.log.purge(datetime.now(UTC))
     assert cards(drawn(audit, session)[0])["booking"]["look"] == ""
+
+
+def test_a_plan_that_stopped_halfway_leaves_neither_card_sure(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    booked = make(plan()).ask(MANAGER, WORDS).session
+    planned(audit, RECALL, "booked")
+    stopped = make(plan()).ask(MANAGER, "Cancel it").session
+    planned(audit, "", "stopped", **changed("cancel_booking", 7, f"Recall {RECALL}"))
+    first, second = (cards(drawn(audit, s)[0])["booking"] for s in (booked, stopped))
+    assert (first["look"], first["body"]) == ("", "May have changed since")
+    assert "may have been cancelled" in first["texts"][0][1]
+    assert (second["name"], second["look"]) == ("Not carried out in full", "bad")
+
+
+def test_a_steps_text_stays_on_its_line() -> None:
+    step = {"action": "message", "car": "CAR-01", "text": "Dear Ana,\nplease come."}
+    assert step_line(step) == "Message, CAR-01. Text: Dear Ana, please come."
 
 
 @pytest.mark.parametrize(
