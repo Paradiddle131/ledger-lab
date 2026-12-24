@@ -1,6 +1,6 @@
 # ledger-lab
 
-A finance data platform on real public books. [`README.md`](README.md) says how to run it; read [`ARCHITECTURE.md`](ARCHITECTURE.md), before changing how parts fit.
+A finance data platform on real public books. [`README.md`](README.md) says how to run it; read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing how parts fit.
 
 Ways of working: [ways](https://github.com/<owner>/<collection>/tree/main/ways) (on cloud, the loadout clone's `ways/`); this file wins where more specific.
 
