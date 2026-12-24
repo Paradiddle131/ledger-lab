@@ -106,7 +106,7 @@ def test_a_change_the_file_may_not_explain_is_undecided(
     found: Callable[..., list[Finding]], more: dict[str, str], why: str
 ) -> None:
     value, *_ = found(PAYMENTS, TENFOLD, **more)
-    assert value.state == OPEN and value.why.endswith(why)
+    assert value.state == OPEN and f"but {why} and may be why" in value.why
 
 
 @pytest.mark.usefixtures("asked")
