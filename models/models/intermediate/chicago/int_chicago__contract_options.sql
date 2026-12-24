@@ -33,7 +33,6 @@ select
         when contradicts_itself or options_end_on is null then 'terms_unclear'
         -- The City serves some ends a day or so off a whole number of months.
         when last_ends_on <= {{ dbt.dateadd('day', 3, 'options_end_on') }} then 'within_options'
-        when until_new_award or until_orders_finish then 'past_options_with_open_wording'
         else 'past_options'
     end as extension_outcome
 from dated

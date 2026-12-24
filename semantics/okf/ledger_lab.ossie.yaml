@@ -597,9 +597,9 @@ metrics:
     sql: SUM(case when chicago_contracts.extension_outcome is not null then 1 end)
   description: 'The City of Chicago''s consulting, engineering, goods and works contracts
     whose end date was moved to 30 October 2026 or later. Group by `contract__extension_outcome`.
-    Say "past its options", never "in breach": an amendment may allow it, and with
-    open wording it may run until a new award or started work finishes. Always state
-    how many are `not_read`.
+    Say "past its options", never "in breach", and that most may also run until a
+    new award or started work finishes, which the reader sometimes misses. Always
+    state how many are `not_read`.
 
     '
   nonportable_extensions:

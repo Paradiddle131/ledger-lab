@@ -93,7 +93,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: [within_options, past_options, past_options_with_open_wording, terms_unclear, not_read]
+                values: [within_options, past_options, terms_unclear, not_read]
 
   - name: int_chicago__payments
     description: >
@@ -152,14 +152,14 @@ unit_tests:
   - name: a_contract_is_past_its_options_only_beyond_every_option_and_the_bridge
     description: >
       Invented contracts that ended first on 31 January 2024, with 12 option months and 181 bridge
-      days, which reach 31 July 2025: the outcome turns on the end in force, the open wording and
-      what could be read.
+      days, which reach 31 July 2025: the outcome turns on the latest end and what could be
+      read.
     model: int_chicago__contract_options
     given:
       - input: ref('stg_chicago__contracts')
         format: sql
         rows: |
-          {%- for number, last in [('last-day', '2025-08-03'), ('past', '2025-08-04'), ('open', '2027-01-31'), ('orders', '2027-01-31'), ('unclear', '2027-01-31'), ('no-terms', '2027-01-31'), ('unread', '2027-01-31')] %}
+          {%- for number, last in [('last-day', '2025-08-03'), ('past', '2025-08-04'), ('unclear', '2027-01-31'), ('no-terms', '2027-01-31'), ('unread', '2027-01-31')] %}
           select '{{ number }}' as contract_number, '0' as revision_number, cast('2024-01-31' as date) as ends_on
           union all select '{{ number }}', '1', cast('{{ last }}' as date)
           {%- if not loop.last %} union all {% endif %}
@@ -168,8 +168,6 @@ unit_tests:
         rows:
           - {contract_number: last-day, option_months: 12, bridge_days: 181, until_new_award: false, until_orders_finish: false, contradicts_itself: false, pdf_sha256: a}
           - {contract_number: past, option_months: 12, bridge_days: 181, until_new_award: false, until_orders_finish: false, contradicts_itself: false, pdf_sha256: a}
-          - {contract_number: open, option_months: 12, bridge_days: 181, until_new_award: true, until_orders_finish: false, contradicts_itself: false, pdf_sha256: a}
-          - {contract_number: orders, option_months: 12, bridge_days: 0, until_new_award: false, until_orders_finish: true, contradicts_itself: false, pdf_sha256: a}
           - {contract_number: unclear, option_months: 12, bridge_days: 181, until_new_award: false, until_orders_finish: false, contradicts_itself: true, pdf_sha256: a}
           - {contract_number: no-terms, until_new_award: false, until_orders_finish: false, contradicts_itself: false, pdf_sha256: a}
           - {contract_number: unread}
@@ -177,8 +175,6 @@ unit_tests:
       rows:
         - {contract_number: last-day, extension_outcome: within_options}
         - {contract_number: past, extension_outcome: past_options}
-        - {contract_number: open, extension_outcome: past_options_with_open_wording}
-        - {contract_number: orders, extension_outcome: past_options_with_open_wording}
         - {contract_number: unclear, extension_outcome: terms_unclear}
         - {contract_number: no-terms, extension_outcome: terms_unclear}
         - {contract_number: unread, extension_outcome: not_read}

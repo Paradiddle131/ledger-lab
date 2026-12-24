@@ -2,7 +2,7 @@
 type: Metric
 title: Spend against award
 semantic_model: /ledger_lab.ossie.yaml
-semantic_model_version: sha256:70ee00f52f78157a0dffc875073e4c2c9c095297583c10ca6693af594520e16c
+semantic_model_version: sha256:d684ab24ade80e14d3def40652f85632534919716a3d847ef6e12105cffdd495
 metric: spend_against_award
 dimensions: [chicago_contracts.approval_cohort]
 default_time_dimension: chicago_contracts.approval_cohort

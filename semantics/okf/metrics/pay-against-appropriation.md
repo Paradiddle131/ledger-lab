@@ -2,7 +2,7 @@
 type: Metric
 title: Pay against appropriation
 semantic_model: /ledger_lab.ossie.yaml
-semantic_model_version: sha256:70ee00f52f78157a0dffc875073e4c2c9c095297583c10ca6693af594520e16c
+semantic_model_version: sha256:d684ab24ade80e14d3def40652f85632534919716a3d847ef6e12105cffdd495
 metric: pay_against_appropriation
 dimensions: [pay_against_appropriations.appropriation_code, pay_against_appropriations.fiscal_year, pay_against_appropriations.measure]
 ---

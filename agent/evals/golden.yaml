@@ -431,7 +431,7 @@ cases:
       may_skip_null_groups: true
       columns: [contract__extension_outcome, extended_contracts]
       rows:
-        - [past_options_with_open_wording, 1]
+        - [past_options, 1]
         - [null, null]
 
   - id: constant-currency-by-basis-as-the-group-controller
