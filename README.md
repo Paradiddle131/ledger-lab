@@ -7,7 +7,7 @@ It is a lab: don't use it for decisions on real payments or people.
 
 ## Where a figure comes from
 
-Ask how much of the money in Chicago's payment records sits on repeated lines, and the agent says 6.75%.
+With the full data loaded, ask how much of the money in Chicago's payment records sits on repeated lines, and the agent says 6.75%.
 Behind that:
 
 ```
@@ -18,10 +18,10 @@ chicago-payments                     the city's file, known by its SHA-256
          └─ 6.75%                    what code printed
 ```
 
-The model's only part was choosing the query and pointing at the cell. A number it types itself is never shown.
+The model's only part was choosing the query and pointing at the cell. A reply with digits it typed itself is withheld.
 
-The log keeps what it takes to walk that path again.
-When the city corrects its file, one command runs the logged queries again and lists the answers that no longer hold, with any booking a person signed because of them.
+Each answer is logged with its queries and source files.
+Once a corrected file is loaded and the models are rebuilt, one command runs those queries again and lists the answers that change.
 
 How the parts fit: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -85,6 +85,7 @@ Environment variables; `make check` needs none:
 | `LEDGER_LAB_AGENT_MODEL` | `scripted` (default), or a comma-separated chain of `:free` or `claude-` ids |
 | `OPENROUTER_API_KEY` | OpenRouter key (models, judge) |
 | `LEDGER_LAB_ANTHROPIC_KEY` | Claude key; Claude Code reads `ANTHROPIC_API_KEY` |
+| `LEDGER_LAB_BILLING_EXPORT` | `make cost-check`'s billing export view |
 | `LEDGER_LAB_AGENT_ACCOUNT` | the agent's service account, for `bigquery-*` |
 
 Targets that call GCP run only where `LEDGER_LAB_GCP_PROJECT` is set and `GCP_PROJECT` is not.
