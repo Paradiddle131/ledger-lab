@@ -101,9 +101,8 @@ bigquery-agent: sync ; $(call live,-m bigquery_persona -rA tests/agent/test_ask.
 bigquery-native: sync ; $(call live,-m bigquery_persona -rA tests/agent/test_native_mode.py::test_one_golden_question_is_answered_as_the_persona_with_the_verified_querys_rows)
 
 # The container stack: the database, plus the services of each PROFILE="<name> ...".
-# Each checkout is its own Compose project. The env file holds its secrets, generated when
-# missing, and the addresses a command reads through `uv run --env-file`. Beside it, each ERP
-# user's `.env.<user>` holds no other user's password.
+# Each checkout is its own Compose project. The env file holds its generated secrets and addresses,
+# for `uv run --env-file`; an ERP user's own, `.env.<user>`, holds no other user's password.
 STACK_ENV := $(CURDIR)/platform/stack/.env.generated
 STACK_SECRETS := DB_PASSWORD ERP_MASTER_PASSWORD ERP_ADMIN_PASSWORD
 desk stack-up stack-down stack-test: export COMPOSE_PROJECT_NAME := ledger-lab-$(shell printf '%s' '$(CURDIR)' | cksum | cut -d' ' -f1)
