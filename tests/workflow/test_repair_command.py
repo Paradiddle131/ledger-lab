@@ -36,7 +36,7 @@ from tests.workflow.test_repair import CARS, NOTHING, ORDER, PARTS, STARTER, TEL
 from tests.workflow.test_repair import plan as planned
 from workflow import repair
 from workflow.approval import Refused, sign
-from workflow.desk import AGENT, NAME, Desk, Handed
+from workflow.desk import AGENT, CAPPED, NAME, Desk, Handed
 from workflow.engine import Workflow
 from workflow.erp import odoo
 from workflow.proposals.repair import Repairs
@@ -190,6 +190,11 @@ def test_what_nobody_used_for_the_retention_is_forgotten(
     monkeypatch.setattr(repair, "RETENTION", timedelta(hours=-1))
     repair.forget(desk, workflow, log.log)
     assert left() == (0, 0, 0)
+
+
+def test_a_reply_at_the_daily_cap_names_no_session_to_answer_in() -> None:
+    capped = SimpleNamespace(ask=lambda *_: Handed("never kept", 1, "stopped", CAPPED))
+    assert repair.ask(cast(Desk, capped), cast(Workflow, None), "Fix it.") == CAPPED
 
 
 def test_a_plan_is_signed_with_the_prices_its_check_read() -> None:

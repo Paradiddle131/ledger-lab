@@ -45,7 +45,7 @@ from operations.evidence import approvers_from
 from tests.models.dbt_build import data_beside
 from workflow import engine
 from workflow.approval import Refused, sign
-from workflow.desk import AGENT, Desk, Lists, Name, Rows, purge
+from workflow.desk import AGENT, CAPPED, Desk, Lists, Name, Rows, purge
 from workflow.engine import Status, Workflow
 from workflow.erp import fleet, identities, odoo
 from workflow.evidence import Evidence
@@ -141,6 +141,8 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
     """The desk's question or answer; a plan within the house rules also starts its run, in place
     of the conversation's earlier one."""
     handed = desk.ask(ASKER, words, session)
+    if handed.text == CAPPED:  # not kept in a session
+        return CAPPED
     said = f"{handed.text}\n(to answer, add --session {handed.session})"
     if not handed.proposal or not handed.proposal["actions"]:
         return said
@@ -155,7 +157,8 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
 
 
 def forget(desk: Desk, workflow: Workflow, log: FileLog) -> None:
-    """Deletes the conversations and plans unused for `RETENTION`, and the log's words that old."""
+    """Deletes the conversations and plans unused for `RETENTION`, and the log's words that old.
+    An idle desk needs `python -m workflow.desk purge`, and `agent.sessions`' for the words."""
     before = datetime.now(UTC) - RETENTION
     asyncio.run(purge(desk.database, before))
     engine.purge(workflow.checkpointer, before)

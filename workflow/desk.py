@@ -2,12 +2,15 @@
 
 It runs on ADK, reads as the asker, writes its SELECTs, changes nothing.
 A plan with steps carries the checker's `objections`, or None unchecked.
-`Desk.ask` starts or answers a session, from any process."""
+`Desk.ask` starts or answers a session, from any process.
+`python -m workflow.desk purge` deletes old ones, and old runs."""
 
+import argparse
 import asyncio
 import json
 import logging
 import os
+import sys
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AsyncExitStack
@@ -50,8 +53,8 @@ from agent.integrity import addresses
 from agent.limits import TURN_CAP, Limits, load_limits, turns_today
 from agent.model import MODEL_VARIABLE, Citation, ModelNotConfigured, VerifiedQuery, current
 from agent.policy.tools import Entity, ToolPolicy
-from agent.sessions import ForeignSession
-from workflow import checker
+from agent.sessions import RETENTION, ForeignSession
+from workflow import checker, engine
 from workflow.approval import Refused
 from workflow.proposals.repair import LABOUR_RATE, LINK
 from workflow.repair_plan import DealerRecall, Plan, Recall, proposal
@@ -71,6 +74,7 @@ STOPPED = (
     'The desk stopped at its cap of model calls for one message; no plan was made. Reply "go on"'
     " and it carries on from there."
 )
+CAPPED = f"{own.TURN_CAPPED} Send it again once one of them is a day old."
 
 RULES = f"""\
 House rules:
@@ -415,8 +419,8 @@ class Desk:
                 raise PermissionError(f"the tool policy denied it: {why}")
             asked = turns_today(own._records(self.audit), persona, datetime.now(UTC))
             if asked >= self.limits.turns_per_person_per_day:
-                self._record(persona, name, number, words, ("stopped", TURN_CAP), own.TURN_CAPPED)
-                return Handed(name, number, "stopped", own.TURN_CAPPED)
+                self._record(persona, name, number, words, ("stopped", TURN_CAP), CAPPED)
+                return Handed(name, number, "stopped", CAPPED)
             if session is None:
                 session = await store.create_session(
                     app_name=NAME, user_id=persona, session_id=name
@@ -680,10 +684,28 @@ def said(session: Session) -> tuple[list[str], list[str]]:
 
 
 async def purge(database: str, before: datetime) -> int:
-    """Delete the sessions last used before then."""
+    """Delete the desk's sessions last used before `before`."""
     async with DatabaseSessionService(database) as store:
         kept = (await store.list_sessions(app_name=NAME)).sessions
         old = [s for s in kept if s.last_update_time < before.timestamp()]
         for each in old:
             await store.delete_session(app_name=NAME, user_id=each.user_id, session_id=each.id)
     return len(old)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m workflow.desk")
+    parser.add_subparsers(dest="command", required=True).add_parser(
+        "purge", help=f"remove the sessions and runs unused for {RETENTION.days} days"
+    )
+    parser.parse_args(argv)
+    before = datetime.now(UTC) - RETENTION
+    done = asyncio.run(purge(DATABASE, before))
+    with engine.runs() as saver:
+        plans = engine.purge(saver, before)
+    print(f"purged {done} repair desk sessions and {plans} runs unused for {RETENTION.days} days")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
