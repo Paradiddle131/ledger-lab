@@ -51,9 +51,6 @@ class Plans:
         return tuple(ToolCall(q) for q in self._script[turn.question])
 
     def step(self, turn: Turn) -> ToolCall | Reply:
-        planned = self._script[turn.question]
-        if len(turn.results) < len(planned):
-            return ToolCall(planned[len(turn.results)])
         cited = [
             f"{{{r.query}:1:{column}}}"
             for r in turn.results
