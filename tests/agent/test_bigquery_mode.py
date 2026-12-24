@@ -64,8 +64,13 @@ def account(persona: str) -> str:
 
 class Fake:
     def __init__(
-        self, bill: int | None = 10 * MIB, identity: str | None = None, ended: str | None = ENDED
+        self,
+        bill: int | None = 10 * MIB,
+        identity: str | None = None,
+        ended: str | None = ENDED,
+        total: tuple[str, str] = ("FLOAT", "0.25"),
     ) -> None:
+        self.total = total
         self.bill = bill
         self.identity = identity
         self.ended = ended
@@ -109,8 +114,8 @@ class Fake:
         answer: dict[str, Any] = {
             "jobComplete": True,
             "jobReference": reference,
-            "schema": {"fields": [{"name": "total", "type": "FLOAT"}]},
-            "rows": [{"f": [{"v": "0.25"}]}],
+            "schema": {"fields": [{"name": "total", "type": self.total[0]}]},
+            "rows": [{"f": [{"v": self.total[1]}]}],
         }
         if self.bill is not None:
             answer["totalBytesBilled"] = str(self.bill)
@@ -242,6 +247,23 @@ def test_on_bigquery_a_reference_is_rendered_with_the_jobs_end_time_as_its_fresh
     assert seal(salt, value) == record["answer"] and value == answer.text
     expected = (shown, "answered") if shown is not None else (WITHHELD, "abstained")
     assert (answer.text, record["outcome"]) == expected
+
+
+@pytest.mark.parametrize("total", [("DATETIME", "2026-03-01T00:00:00"), ("DATE", "2026-03-01")])
+def test_a_month_is_shown_as_a_date(audit: Audit, total: tuple[str, str]) -> None:
+    """BigQuery types a date cut to its month as `DATETIME`."""
+    fake = Fake(total=total)
+    model = Saying("The month is {total-1:1:total}.", "total-1")
+    answer = ask(
+        CHICAGO,
+        TOTALS["total-1"].question,
+        as_persona=fake.connect(),
+        audit=audit,
+        model=model,
+        queries=TOTALS,
+    )
+    fake.client.close()
+    assert answer.text.startswith("The month is 2026-03-01.")
 
 
 def test_a_job_refused_at_the_cap_stops_the_turn_and_is_sent_once(fake: Fake, audit: Audit) -> None:
