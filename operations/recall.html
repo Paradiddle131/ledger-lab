@@ -42,7 +42,7 @@ for (const [name, count, look] of [["Answers on record", findings.length], ["Rea
   fill.style.width = `${82 * count / (findings.length || 1)}%`;
   document.getElementById("bars").append(put(el("div", "", `bar ${look ?? ""}`), el("div", name), put(el("span"), fill, el("b", count))));
 }
-const figure = (text) => /^-?\d+(\.\d+)?$/.test(text) ? Number(text).toLocaleString("en", {maximumSignificantDigits: 9}) : text;
+const figure = (text) => /^-?\d+\.\d+$/.test(text) ? Number(text).toLocaleString("en", {maximumSignificantDigits: 9}) : text;
 const gap = (f) => {
   if (!f.was) return "";
   if (f.was.rows.length === 1 && f.now.rows.length === 1 && `${f.was.columns}` === `${f.now.columns}`) {
