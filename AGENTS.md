@@ -1,6 +1,6 @@
 # ledger-lab
 
-A finance data platform on real public books. Before any change, read [`README.md`](README.md), [`ARCHITECTURE.md`](ARCHITECTURE.md).
+A finance data platform on real public books. [`README.md`](README.md) says how to run it; read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing how parts fit.
 
 Ways of working: [ways](https://github.com/<owner>/<collection>/tree/main/ways) (on cloud, the loadout clone's `ways/`); this file wins where more specific.
 
@@ -17,10 +17,10 @@ The owner decides these; when evidence conflicts with one, post a conflict packe
 
 ## Decisions while the owner is away
 - A choice that costs money or changes a guardrail waits: post a decision packet on its issue, label it `needs-owner`, take the next item.
-- Any other choice is yours, reversible or not: put the options and your recommendation on its issue, take it, state the outcome in the PR.
+- Any other choice is yours, reversible or not: put the options on its issue, take one, state the outcome in the PR.
 
 ## Docs
-- `ARCHITECTURE.md` is the map: changed only with a component, data flow or design rule.
+- `ARCHITECTURE.md` changes only with a component, data flow or design rule.
 - No history or decision records in files: reasons, dates and measurements go on the issue and PR.
 - Point to the file that does or proves something; never restate it.
 - A module docstring says its purpose and use; docstrings and comments add only what code cannot show (contract, trap, reason), within `tests/test_code_prose.py`.
@@ -30,8 +30,7 @@ The owner decides these; when evidence conflicts with one, post a conflict packe
 - Unattended sessions follow [`docs/agents/autopilot.md`](docs/agents/autopilot.md).
 - Merge only by loadout's `review` skill, else leave the PR open.
 - Roadmap, progress and research live on the tracker as epics and sub-issues.
-- A new top-level folder ships real content and its `ARCHITECTURE.md` row together.
 - The catalogues are data: change `access/*.yaml` or `controls/catalogue.yaml` with its schema and tests; mark a control implemented in the PR adding its proving test.
 
 ## Commands
-- `uv sync`, then `make check`: every fast gate, each its own target.
+- `uv sync`, then `make check`: every fast gate. Before a push, the one-minute ones: `make lint typecheck ids portable words scan contract metric-versions`.
