@@ -16,7 +16,7 @@ from agent.limits import load_limits
 from operations import trail
 from operations.trail import WHY, Conversation
 from tests.models.dbt_build import Build
-from tests.operations.test_recall import planned
+from tests.operations.test_recall import changed, planned
 from tests.workflow.test_desk import (
     CARS,
     MANAGER,
@@ -97,10 +97,10 @@ def test_a_booking_is_followed_from_its_source_file_through_every_turn(
         "Plan",
         "Check",
         "Signed",
-        "Booked",
+        "Carried out",
     ]
     # What the person was never shown stays off the chat.
-    assert steps["answer"]["texts"][0][1] == "I booked it."
+    assert steps["answer"]["texts"][1][1] == "I booked it."
     # The recall's own words fed the plan; the last query and the lists are the second agent's.
     edges = second["trail"]["edges"]
     assert {start: end for start, end in edges if start.startswith(("run", "list"))} == {
@@ -110,7 +110,23 @@ def test_a_booking_is_followed_from_its_source_file_through_every_turn(
         "list-1": "check",
     }
     assert steps["answer"]["body"] == "Dealer recall, CAR-01; Message, CAR-01"
+    assert f"Dealer recall, CAR-01. Recall id: {RECALL}" in steps["answer"]["texts"][0][1]
     assert ("Entry", "run-1") in steps["booking"]["facts"]
+    assert steps["booking"]["look"] == "ok"
+
+
+def test_a_booking_cancelled_since_is_no_green_card(
+    make: Callable[..., Desk], audit: Audit
+) -> None:
+    session = make(plan()).ask(MANAGER, WORDS).session
+    planned(audit, RECALL, "booked")
+    make(plan()).ask(MANAGER, "Cancel it")
+    planned(audit, "", "booked", **changed("cancel_booking", 7, f"Recall {RECALL}"))
+    (turn,) = drawn(audit, session)
+    booking = cards(turn)["booking"]
+    gone = "CAR-01's booking was cancelled"
+    assert (booking["look"], booking["body"]) == ("", f"Since then {gone}")
+    assert booking["texts"] == [("Since then", gone)]
 
 
 @pytest.mark.parametrize(
@@ -189,7 +205,7 @@ def test_a_warning_code_found_is_not_the_second_agents_objection(
     check = cards(drawn(audit, session)[0])["check"]
     assert check["body"] == "no objections"
     assert dict(check["texts"]) == {
-        "Objections": "",
+        "Objections": "None",
         "Warnings found by code": "CAR-01: do not drive",
     }
 
@@ -264,5 +280,7 @@ def test_the_command_writes_a_page_no_text_can_break_out_of(
     assert trail.main([log, session, str(page), "--warehouse", str(build.database)]) == 0
     written = page.read_text()
     assert "</script><b>" not in written and "\\u003c/script>\\u003cb>Which?" in written
-    with pytest.raises(SystemExit, match="no conversation unknown"):
+    with pytest.raises(
+        SystemExit, match=f"no conversation unknown, only:\n{session}  .*{WORDS[:9]}"
+    ):
         trail.main([log, "unknown", str(page), "--warehouse", str(build.database)])

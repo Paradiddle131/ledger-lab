@@ -98,8 +98,8 @@ def test_an_answer_given_on_the_corrected_file_stays(
 @pytest.mark.parametrize(
     ("more", "why"),
     [
-        ({"also": "chicago-contracts"}, "so did chicago-contracts"),
-        ({"commit": "0" * 40}, "so did the models"),
+        ({"also": "chicago-contracts"}, "chicago-contracts changed too"),
+        ({"commit": "0" * 40}, "the models changed too"),
     ],
 )
 def test_a_change_the_file_may_not_explain_is_undecided(
@@ -128,12 +128,13 @@ def test_a_file_the_build_does_not_read_is_refused(
         Recall(audit.log, "chicago-payment", audit.data, manifest, as_persona)
 
 
-def planned(audit: Audit, recall_id: str, end: str) -> None:
-    """A plan of the newest answer, signed and booked, or `end`ed otherwise."""
+def planned(audit: Audit, recall_id: str, end: str, **more: Any) -> None:
+    """A plan of the newest answer, signed and booked, or `end`ed otherwise; `more` replaces its
+    fields."""
     assert isinstance(audit.log, FileLog)
     *_, answer = (r for r in audit.log.records() if r["kind"] == "answer")
     booking = {"action": "dealer_recall", "car": "CAR-01", "recall_id": recall_id}
-    plan = {"requester": answer["asker"], "actions": [booking]}
+    plan = {"requester": answer["asker"], "actions": [booking]} | more
     log = Evidence(audit.log, audit.release, "repair-desk")
     proposed = log.proposed(plan)
     if end == "waiting":
@@ -145,7 +146,7 @@ def planned(audit: Audit, recall_id: str, end: str) -> None:
 
 
 REWORDED = f"update vehicle_recalls set remedy = 'Stop' where recall_id = '{RECALL}'"  # noqa: S608
-BOOKED, WAITS = "signed by approver and booked: run-1", "waits for a signature"
+BOOKED, WAITS = "signed by approver and carried out: run-1", "waits for a signature"
 DONE = ("finish_task", {"answer": "Here.", "actions": [], "note": ""})
 
 
@@ -188,6 +189,35 @@ def test_a_plan_made_a_turn_after_the_query_still_belongs_to_it(
     first, second = found("nhtsa-complaints", "delete from vehicle_complaints")
     assert (first.state, first.plans) == (CHANGED, [(WAITS, "")])
     assert (second.state, second.plans) == (SAME, [(WAITS, "")])
+
+
+def changed(action: str, booking: int, work: str, **more: Any) -> dict[str, Any]:
+    """The fields of a plan that changes CAR-01's booking of `work`."""
+    held = {"CAR-01": {"booked": [{"booking": booking, "work": work}]}}
+    step = {"action": action, "car": "CAR-01", "booking": booking, **more}
+    return {"request": WORDS, "actions": [step], "read": held}
+
+
+def test_a_booking_changed_since_says_what_became_of_it(
+    found: Callable[..., list[Finding]], make: Callable[..., Desk], audit: Audit
+) -> None:
+    desk = make(sql("select recall_id, remedy from vehicle_recalls"), question(), plan())
+    session = desk.ask(MANAGER, WORDS).session
+    planned(audit, RECALL, "booked")
+    desk.ask(MANAGER, "On the 8th", session=session)
+    planned(
+        audit, "", "booked", **changed("move_booking", 7, f"Recall {RECALL}", date="2027-01-08")
+    )
+    planned(audit, "", "booked", **changed("cancel_booking", 8, "Recall 99V999999"))
+    first, second = found(RECALLS, REWORDED)
+    moved = f"{BOOKED}; since then CAR-01's booking was moved to 2027-01-08"
+    assert first.plans == [(moved, BOOKS), (BOOKED, ""), (BOOKED, "")]
+    assert (first.question, second.question) == (WORDS, f"{WORDS} Then: On the 8th")
+    planned(audit, "", "withdrawn", **changed("cancel_booking", 7, f"Recall {RECALL}"))
+    assert found(RECALLS, REWORDED)[0].plans[0] == (moved, BOOKS)
+    planned(audit, "", "booked", **changed("cancel_booking", 7, f"Recall {RECALL}"))
+    gone = f"{BOOKED}; since then CAR-01's booking was cancelled"
+    assert [stand for stand, _ in found(RECALLS, REWORDED)[0].plans[:2]] == [gone, gone]
 
 
 @pytest.mark.parametrize(

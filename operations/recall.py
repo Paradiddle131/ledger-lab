@@ -119,9 +119,48 @@ def stands(records: list[dict[str, Any]], plan: Mapping[str, Any]) -> str:
         said = decision["decision"]
         for posting in records:
             if posting["kind"] == "posting" and posting["approval"]["seq"] == decision["seq"]:
-                done = "undone" if "undone" in posting else "booked"
+                done = "undone" if "undone" in posting else "carried out"
                 said = f"signed by {decision['approver']} and {done}: {posting['entry'][:12]}"
     return said
+
+
+def draft_of(log: FileLog, plan: Mapping[str, Any]) -> dict[str, Any]:
+    return kept_of(log, plan["seq"]).get("draft", (None, {}))[1]
+
+
+def since(log: FileLog, records: list[dict[str, Any]], plan: Mapping[str, Any]) -> list[str]:
+    """What later plans did in the ERP to the bookings `plan` made or moved, one line each."""
+    seqs = {r["seq"]: r for r in records}
+    done = [
+        seqs[seqs[r["approval"]["seq"]]["proposal"]["seq"]]
+        for r in records
+        if r["kind"] == "posting" and "undone" not in r
+    ]
+    order = [r["seq"] for r in done]
+    if plan["seq"] not in order:
+        return []
+    later = [draft_of(log, r) for r in done[order.index(plan["seq"]) + 1 :]]
+    found = []
+    for made in draft_of(log, plan).get("actions", ()):
+        if made["action"] not in ("dealer_recall", "workshop", "move_booking"):
+            continue
+        # The ERP numbers a new booking, so the first later plan that names its work tells which.
+        number, fate = made.get("booking"), ""
+        work = made.get("work") or f"Recall {made.get('recall_id')}"
+        for draft in later:
+            for step in draft.get("actions", ()):
+                if step["car"] != made["car"] or "booking" not in step:
+                    continue
+                booked = draft["read"][step["car"]]["booked"]
+                if number is None and work in (
+                    b["work"] for b in booked if b["booking"] == step["booking"]
+                ):
+                    number = step["booking"]
+                if number == step["booking"]:
+                    fate = f"moved to {step['date']}" if "date" in step else "cancelled"
+        if fate:
+            found.append(f"{made['car']}'s booking was {fate}")
+    return found
 
 
 def plans_from(records: list[dict[str, Any]], answer: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -190,20 +229,25 @@ class Recall:
         about = named(moved)
         plans, asked = [], []
         for plan in plans_from(self.records, answer):
-            draft = kept_of(self.log, plan["seq"]).get("draft", (None, {}))[1]
+            draft = draft_of(self.log, plan)
             booked = {a["recall_id"] for a in draft.get("actions", ()) if a.get("recall_id")}
             # An unsettled query, or a deleted draft, may hide what the plan books.
             hidden = state != SAME and (why != MOVED or not draft) and (booked or not draft)
             books = BOOKS if booked & about else MAY if hidden else ""
-            plans.append((stands(self.records, plan), books))
+            changed = since(self.log, self.records, plan)
+            stand = stands(self.records, plan)
+            plans.append(("; since then ".join([stand, *changed]), books))
             # A plan holds the whole request; one turn may only say "the blue one".
             asked += [draft["request"]] if "request" in draft else []
+        said = kept.get("question", (None, None))[1]
+        if asked and said and said != asked[0]:
+            asked[0] = f"{asked[0]} Then: {said}"
         was, now, _ = moved[0] if moved else (None, None, None)
         return Finding(
             answer["seq"],
             answer["at"],
             answer["asker"].get("persona", "no one"),
-            asked[0] if asked else kept.get("question", (None, None))[1],
+            asked[0] if asked else said,
             state,
             why,
             was,
@@ -255,7 +299,7 @@ class Recall:
         if not same_models(answer["data"]["build"]["commit"], self.commit):
             others.append("the models")
         if others:
-            return OPEN, f"{MOVED}, but so did {' and '.join(others)}", moved
+            return OPEN, f"{MOVED}, but {' and '.join(others)} changed too and may be why", moved
         return CHANGED, f"{MOVED}; also, {unsure}" if unsure else MOVED, moved
 
     def shut(self, persona: str) -> str:
