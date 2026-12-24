@@ -628,7 +628,7 @@ metrics:
         owner: payables-clerk
         term: award
         role: input
-        version: 1
+        version: 2
 - name: paid_against_fixed_award
   expression:
     sql: SUM(case when chicago_contracts.award_held_to > 0 then chicago_contracts.paid
@@ -645,7 +645,7 @@ metrics:
         owner: payables-clerk
         term: spend-against-award
         role: input
-        version: 1
+        version: 2
 - name: paid_over_award
   expression:
     sql: "SUM(case when chicago_contracts.award_held_to > 0 then\n  case when chicago_contracts.difference\
@@ -663,7 +663,7 @@ metrics:
         owner: payables-clerk
         term: paid-over-award
         role: headline
-        version: 2
+        version: 3
 - name: pay_against_appropriation
   expression:
     sql: SUM(pay_against_appropriations.pay_against_appropriation)
@@ -766,7 +766,7 @@ metrics:
         owner: payables-clerk
         term: remaining-commitment
         role: headline
-        version: 2
+        version: 3
 - name: spend_against_award
   expression:
     sql: (SUM(case when chicago_contracts.award_held_to > 0 then chicago_contracts.paid
@@ -786,7 +786,7 @@ metrics:
         owner: payables-clerk
         term: spend-against-award
         role: headline
-        version: 2
+        version: 3
 - name: spend_bases_in_periods
   expression:
     sql: COUNT(DISTINCT case when group_totals.fiscal_period is not null then group_totals.basis

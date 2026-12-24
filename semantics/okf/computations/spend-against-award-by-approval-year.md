@@ -10,7 +10,7 @@ extra:
   resource:
     labels:
       metric: spend_against_award
-      version: "2"
+      version: "3"
       owner: payables-clerk
 ---
 

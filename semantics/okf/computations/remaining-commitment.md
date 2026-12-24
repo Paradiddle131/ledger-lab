@@ -9,7 +9,7 @@ extra:
   resource:
     labels:
       metric: remaining_commitment
-      version: "2"
+      version: "3"
       owner: payables-clerk
 ---
 

@@ -504,7 +504,7 @@
           "name": "fixed_award"
         }
       },
-      "version": 1
+      "version": 2
     },
     "paid_against_fixed_award": {
       "description": "Not for direct use: the numerator of `spend_against_award`. What was paid against the City of Chicago's contracts with a fixed award (above 0), every repeat left out, in US dollars, by approval cohort.",
@@ -520,7 +520,7 @@
           "name": "paid_against_fixed_award"
         }
       },
-      "version": 1
+      "version": 2
     },
     "paid_over_award": {
       "description": "What the City of Chicago paid beyond the award on contracts with a fixed award (above 0); `remaining_commitment` never nets it. `metric_time` groups contracts by the day of their first revision, not by when the excess was paid. Group by `contract__break_class` for the cause.",
@@ -546,7 +546,7 @@
           "sql": "select\n  break_class as contract__break_class,\n  sum(\n    case when award_held_to > 0 then\n      case when difference > 0 then difference else 0 end\n    end\n  ) as paid_over_award\nfrom chicago_contract_reconciliation\ngroup by break_class\n"
         }
       ],
-      "version": 2
+      "version": 3
     },
     "pay_against_appropriation": {
       "description": "What the ordinance appropriated to a payroll account and what the payroll paid from it, in dollars. Group by `pay_line__measure`, or filter it to one measure: over both it adds the appropriated to the paid. Group by `pay_line__appropriation_code` for an account (`0005` is salaries on payroll) and by `pay_line__fiscal_year` for a year.",
@@ -687,7 +687,7 @@
           "where": "{{ TimeDimension('contract__last_ends_on', 'day') }} >= '2026-10-31'"
         }
       ],
-      "version": 2
+      "version": 3
     },
     "spend_against_award": {
       "description": "The share of the City of Chicago's fixed contract awards (an award held to above 0) that has been paid, repeats left out. A contract paid over its award counts in full, so a group can pass 1. `metric_time` groups contracts by the day of their first revision, not of payment. Group by `contract__break_class` for the cause.",
@@ -720,7 +720,7 @@
           "sql": "select\n  date_trunc('year', first_approved_on) as metric_time__year,\n  cast(sum(case when award_held_to > 0 then paid end) as double)\n    / cast(nullif(sum(case when award_held_to > 0 then award_held_to end), 0) as double)\n    as spend_against_award\nfrom chicago_contract_reconciliation\ngroup by date_trunc('year', first_approved_on)\n"
         }
       ],
-      "version": 2
+      "version": 3
     },
     "spend_bases_in_periods": {
       "description": "Not for direct use: an input of `constant_currency_spend`. How many different bases the summed fiscal periods' rows hold.",
@@ -847,5 +847,5 @@
       "version": 1
     }
   },
-  "semantic_model_version": "sha256:d439c25f6e8c23dab35e41893419b15d47087fd045a3bef6f71f878a0ec63e9f"
+  "semantic_model_version": "sha256:24d5542f60bca1dc9a2b88d5a5cd0a4287fd5578dcd25c65bb623f9f95411148"
 }
