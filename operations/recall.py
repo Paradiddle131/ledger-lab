@@ -184,7 +184,9 @@ def became(change: tuple[str, str, str]) -> str:
 
 def job(booking: Mapping[str, Any]) -> tuple[str, str | None]:
     """The work and part that tell a car's bookings apart, of a plan's step or of the ERP's list."""
-    return booking.get("work") or f"Recall {booking['recall_id']}", booking.get("part")
+    recalled = booking.get("recall_id")
+    work = booking.get("work") or (f"Recall {recalled}" if recalled else "no description")
+    return work, booking.get("part")
 
 
 def plans_from(records: list[dict[str, Any]], answer: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -255,9 +257,7 @@ class Recall:
         for plan in plans_from(self.records, answer):
             draft = draft_of(self.log, plan)
             changed = since(self.log, self.records, plan)
-            gone = {work for _, work, fate in changed if fate == "cancelled"}
             booked = {a["recall_id"] for a in draft.get("actions", ()) if a.get("recall_id")}
-            booked = {recall for recall in booked if f"Recall {recall}" not in gone}
             # An unsettled query, or a deleted draft, may hide what the plan books.
             hidden = state != SAME and (why != MOVED or not draft) and (booked or not draft)
             books = BOOKS if booked & about else MAY if hidden else ""

@@ -219,8 +219,8 @@ def test_a_booking_changed_since_says_what_became_of_it(
     planned(audit, "", "withdrawn", **changed("cancel_booking", 7, recalled))
     assert found(RECALLS, REWORDED)[0].plans[0] == (f"{was} moved to 2027-01-08", BOOKS)
     planned(audit, "", "booked", **changed("cancel_booking", 7, recalled))
-    # Nobody has to look at a booking that is gone.
-    assert found(RECALLS, REWORDED)[0].plans[:2] == [(f"{was} cancelled", "")] * 2
+    plans = found(RECALLS, REWORDED)[0].plans
+    assert plans[:2] == [(f"{was} cancelled", BOOKS), (f"{was} cancelled", "")]
 
 
 @pytest.mark.parametrize(
@@ -229,6 +229,7 @@ def test_a_booking_changed_since_says_what_became_of_it(
         ("front pads", {"booking": 5, "work": "Pads", "part": "rear pads"}, []),
         (None, {"booking": 5, "work": "Pads", "part": None}, []),
         (None, None, [workshop("Pads")]),
+        (None, {"booking": 5, "work": False, "part": None}, []),
     ],
 )
 def test_another_booking_of_the_same_work_is_not_taken_for_the_plans_own(
@@ -241,13 +242,30 @@ def test_another_booking_of_the_same_work_is_not_taken_for_the_plans_own(
     for step in then:
         planned(audit, "", "booked", requester=asker, actions=[step], read=read)
     cancel = changed("cancel_booking", 5, "Pads")
-    cancel["read"]["CAR-01"]["booked"][0]["part"] = held and held["part"]
+    fifth = held or {"booking": 5, "work": "Pads", "part": None}
+    cancel["read"]["CAR-01"]["booked"] = [fifth]
     planned(audit, "", "booked", requester=asker, **cancel)
     planned(audit, "", "booked", requester=asker, **changed("cancel_booking", 6, "Oil"))
     assert isinstance(audit.log, FileLog)
     records = audit.log.records()
     first = next(r for r in records if r["kind"] == "proposal")
     assert recall.since(audit.log, records, first) == [("CAR-01", "Oil", "cancelled")]
+
+
+def test_a_change_the_erp_took_back_and_one_of_another_part_are_not_the_plans(
+    audit: Audit,
+) -> None:
+    asker = {"persona": MANAGER, "session": "own", "turn": 1}
+    pads = [workshop("Pads", "front pads"), workshop("Pads", "rear pads")]
+    planned(audit, "", "booked", requester=asker, actions=pads)
+    cancel = changed("cancel_booking", 5, "Pads")
+    cancel["read"]["CAR-01"]["booked"][0]["part"] = "rear pads"
+    planned(audit, "", "booked", requester=asker, **cancel)
+    assert isinstance(audit.log, FileLog)
+    records = audit.log.records()
+    assert recall.since(audit.log, records, records[0]) == [("CAR-01", "Pads", "cancelled")]
+    records[-1]["undone"] = True
+    assert recall.since(audit.log, records, records[0]) == []
 
 
 @pytest.mark.parametrize(
