@@ -1,8 +1,8 @@
 """The stack's ERP (Odoo) over its JSON-RPC API, and its setup as the City of Chicago's books.
 
 `python -m workflow.erp.odoo` creates the books, the car fleet in a database of its own
-(`fleet.py`) and the personas' users (`identities.py`); it is idempotent. The URL and passwords
-come from `LEDGER_LAB_ERP_*`."""
+(`fleet.py`) and the personas' users (`identities.py`), printing each user's password setting; it
+is idempotent. The URL and passwords come from `LEDGER_LAB_ERP_*`."""
 
 import os
 from typing import Any
@@ -33,7 +33,9 @@ def rpc(service: str, method: str, *args: Any) -> Any:
     params = {"service": service, "method": method, "args": list(args)}
     url = setting("LEDGER_LAB_ERP_URL").rstrip("/")
     payload = {"jsonrpc": "2.0", "method": "call", "params": params}
-    reply = httpx.post(f"{url}/jsonrpc", json=payload, timeout=600).json()
+    answered = httpx.post(f"{url}/jsonrpc", json=payload, timeout=600)
+    answered.raise_for_status()
+    reply = answered.json()
     if "error" in reply:
         raise RuntimeError(reply["error"]["data"]["message"])
     return reply.get("result")
@@ -81,6 +83,7 @@ if __name__ == "__main__":
     from workflow.erp import fleet, identities
 
     erp = setup()
-    identities.create(erp, "ledger", identities.rights(erp))
+    users = identities.create(erp, "ledger", identities.rights(erp))
     cars = installed(FLEET, ["fleet", "purchase", "stock"])
-    identities.create(cars, "fleet", fleet.create(cars))
+    users |= identities.create(cars, "fleet", fleet.create(cars))
+    print("\n".join(f"{name}={value}" for name, value in users.items()))

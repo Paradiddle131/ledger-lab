@@ -73,8 +73,17 @@ RIGHTS = {
 }
 
 
+def variable(login: str) -> str:
+    return f"LEDGER_LAB_ERP_PASSWORD_{login.upper().replace('-', '_')}"
+
+
 def password(login: str) -> str:
-    """Derived from the admin's: one secret for all users."""
+    """The user's own: it logs in as no other."""
+    return odoo.setting(variable(login))
+
+
+def derived(login: str) -> str:
+    """What `create` gives the user, each time."""
     key = odoo.setting("LEDGER_LAB_ERP_ADMIN_PASSWORD").encode()
     return hmac.new(key, login.encode(), hashlib.sha256).hexdigest()
 
@@ -162,19 +171,22 @@ def rights(erp: Odoo) -> dict[str, int]:
     return mapped
 
 
-def create(erp: Odoo, product: str, mapped: Mapping[str, int]) -> None:
+def create(erp: Odoo, product: str, mapped: Mapping[str, int]) -> dict[str, str]:
+    made = {}
     for persona, held in grants(product).items():
         if clash := conflicting(held):
             raise PermissionError(f"{persona} would hold conflicting duties: {clash}")
         user = {
             "name": persona,
-            "password": password(persona),
+            "password": derived(persona),
             "groups_id": [(6, 0, [mapped[g.access] for g in held])],
         }
         if found := erp.execute("res.users", "search", [("login", "=", persona)]):
             erp.execute("res.users", "write", found, user)
         else:
             erp.execute("res.users", "create", {"login": persona, **user})
+        made[variable(persona)] = user["password"]
+    return made
 
 
 def held(erp: Odoo) -> dict[str, tuple[Grant, ...]]:

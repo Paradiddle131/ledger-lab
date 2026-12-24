@@ -129,7 +129,8 @@ stack-up:
 		&& echo "stack-up: project $$COMPOSE_PROJECT_NAME, database at $$at"
 	$(if $(filter erp,$(PROFILE)),@at=http://$$(docker compose port erp 8069) \
 		&& $(call settings,LEDGER_LAB_ERP_URL=$$at) \
-		&& LEDGER_LAB_ERP_URL=$$at uv run --no-sync --env-file $(STACK_ENV) python -m workflow.erp.odoo \
+		&& users=$$(LEDGER_LAB_ERP_URL=$$at uv run --no-sync --env-file $(STACK_ENV) python -m workflow.erp.odoo) \
+		&& $(call settings,$$users) \
 		&& echo "stack-up: Odoo at $$at; log in as admin with LEDGER_LAB_ERP_ADMIN_PASSWORD from $(STACK_ENV)")
 
 # Readies the repair desk (workflow/repair.py) in logs/desk: the ERP, a signing key made once, and a

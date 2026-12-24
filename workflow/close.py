@@ -73,6 +73,14 @@ def drafts(erp: odoo.Odoo, warehouse: Path) -> dict[str, Ledger]:
     return {kind: ledgers[kind]() for kind in actions.bound("odoo") if kind in ledgers}
 
 
+def flagged(
+    books: Path, month: str
+) -> tuple[list[duplicates.Flag], list[over_award.Flag], list[missing_bill.Due]]:
+    held = [f for f in duplicates.flags(books) if f.paid_on.startswith(month)]
+    over = [f for f in over_award.flags(books) if f.paid_on.startswith(month)]
+    return held, over, missing_bill.due(books, month)
+
+
 def close(
     warehouse: Path,
     month: str,
@@ -85,17 +93,17 @@ def close(
     copy = folder / "planted.duckdb"
     shutil.copyfile(warehouse, copy)
     plants_by_rule = planted(copy, month, per_shape)
-    held = [f for f in duplicates.flags(copy) if f.paid_on.startswith(month)]
-    over = [f for f in over_award.flags(copy) if f.paid_on.startswith(month)]
-    due = missing_bill.due(copy, month)
-    proposals = [duplicates.proposal(f, REQUESTER) for f in held]
-    proposals += [over_award.proposal(f, REQUESTER) for f in over]
-    proposals += [missing_bill.proposal(d, REQUESTER) for d in due]
-    matches = vendor_merge.matches(copy, identities.ENTITY)
+    held, over, due = flagged(copy, month)
+    # What it proposes comes from the books themselves: a plant is no one's bill.
+    real_held, real_over, real_due = flagged(warehouse, month)
+    proposals = [duplicates.proposal(f, REQUESTER) for f in real_held]
+    proposals += [over_award.proposal(f, REQUESTER) for f in real_over]
+    proposals += [missing_bill.proposal(d, REQUESTER) for d in real_due]
+    matches = vendor_merge.matches(warehouse, identities.ENTITY)
     proposals += [vendor_merge.proposal(m, REQUESTER) for m in matches]
 
     if "accrual" in ledgers:
-        post.vendors(odoo.admin(), {d.vendor for d in due})
+        post.vendors(odoo.admin(), {d.vendor for d in real_due})
     log = folder / "audit.log"
     evidence = Evidence(FileLog(log, folder / "kept"), release())
     workflows = {k: Workflow(v, InMemorySaver(), {}, evidence, key) for k, v in ledgers.items()}

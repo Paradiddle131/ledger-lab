@@ -2,8 +2,10 @@
 
 import shutil
 import uuid
+from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pytest
@@ -38,6 +40,10 @@ def test_a_month_closes_into_one_row_counting_only_its_own_proposals_and_draftin
     warehouse: Path, tmp_path: Path
 ) -> None:
     books, _ = with_series(warehouse, tmp_path)
+    with duckdb.connect(str(books)) as db:
+        seed = db.execute(plants.SEEDS, ["2025-01", "0", 1]).fetchone()
+        assert seed is not None
+        plants.plant_duplicate(db, plants.DUPLICATE_SHAPES[0], seed)
     folder = tmp_path / "run"
     folder.mkdir()
     row = close.close(books, "2025-01", 1, {}, folder, RUN_KEY)
@@ -45,8 +51,45 @@ def test_a_month_closes_into_one_row_counting_only_its_own_proposals_and_draftin
     assert planted["duplicates"]["planted"] == len(plants.DUPLICATE_SHAPES)
     assert planted["duplicates"]["found"] == len(plants.DUPLICATE_SHAPES) - 1
     assert planted["over_award"] == {"planted": 1, "found": 1, "missed": 0}
-    assert row["proposals"]["hold_duplicate_payment"] >= planted["duplicates"]["found"]
+    assert row["proposals"]["hold_duplicate_payment"] == 1  # the books' own, none planted since
     assert row["refused_drafts"] == {f"{k}: LookupError": n for k, n in row["proposals"].items()}
+
+
+class Drafts:
+    """An accrual ledger that keeps the vendors it was asked to draft for."""
+
+    def __init__(self) -> None:
+        self.vendors: list[str] = []
+
+    def draft(self, run: str, proposal: Mapping[str, Any]) -> str:
+        self.vendors.append(proposal["vendor"])
+        return run
+
+    def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
+        return dict(asked)
+
+    def post(self, draft: str) -> None:
+        raise AssertionError("a close posts nothing")
+
+
+def test_a_bill_the_close_removes_to_test_itself_is_never_accrued(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    books, vendor = with_series(warehouse, tmp_path)
+    billed = f"{vendor} BILLED"
+    with duckdb.connect(str(books)) as db:
+        seed = db.execute(plants.SEEDS, ["%", "0", 1]).fetchall()[0][0]
+        for month in range(4, 11):
+            values = {"vendor_name": billed, "amount": 70, "payment_date": date(2026, month, 5)}
+            values |= {"contract_number": None, "document_number": f"{billed}-{month}"}
+            plants.plant_payment(db, seed, f"{billed}-{month}", **values)
+    monkeypatch.setattr(close.odoo, "admin", lambda: None)
+    monkeypatch.setattr(close.post, "vendors", lambda erp, names: None)
+    ledger, folder = Drafts(), tmp_path / "run"
+    folder.mkdir()
+    row = close.close(books, MONTH, 1, {"accrual": ledger}, folder, RUN_KEY)
+    assert row["plants"]["missing_bill"] == {"planted": 1, "found": 1, "missed": 0}
+    assert vendor in ledger.vendors and billed not in ledger.vendors
 
 
 @pytest.mark.stack

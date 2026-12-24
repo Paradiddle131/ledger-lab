@@ -214,7 +214,7 @@ def plainly() -> Iterator[None]:
     """Ends the command in one line on what its user can fix."""
     try:
         yield
-    except (httpx.ConnectError, psycopg.OperationalError) as why:
+    except (httpx.ConnectError, httpx.HTTPStatusError, psycopg.OperationalError) as why:
         first = str(why).splitlines()[0]
         raise SystemExit(f"the stack does not answer, run `make desk` again: {first}") from None
     except NoHashKeyError as why:

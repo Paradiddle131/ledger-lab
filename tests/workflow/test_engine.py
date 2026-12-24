@@ -1,13 +1,16 @@
 """The approval workflow (`workflow/engine.py`): nothing posts before an approval, and a run
 is keyed by its inputs. The kill tests run on the stack (`make stack-test`)."""
 
+import contextlib
 import hashlib
 import json
 import os
 import signal
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -78,6 +81,22 @@ def test_a_proposal_drafts_once_and_waits(workflow: Workflow, ledger: Ledger) ->
     assert workflow.propose(dict(reversed(ACCRUAL.items()))) == run
     assert workflow.status(run) == "waiting"
     assert (ledger.drafted, ledger.posted) == ([run], [])
+
+
+def test_one_proposal_made_twice_at_once_drafts_once(
+    workflow: Workflow, ledger: Ledger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both, drafted = threading.Barrier(2), ledger.draft
+
+    def slow(run: str, proposal: Mapping[str, Any]) -> str:
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both.wait(timeout=1)  # filled only when both draft
+        return drafted(run, proposal)
+
+    monkeypatch.setattr(ledger, "draft", slow)
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.map(workflow.propose, [ACCRUAL, ACCRUAL])
+    assert first == second and ledger.drafted == [first]
 
 
 def test_a_runs_names_hold_no_bare_hash_of_its_proposal(ledger: Ledger, tmp_path: Path) -> None:

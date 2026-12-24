@@ -15,6 +15,8 @@ from workflow.erp.odoo import Odoo
 
 # Debit expenses, credit bills to receive; the reversal swaps them.
 ACCOUNTS = ("600000", "211100")
+# A bill this close to the usual amount is that bill repriced.
+REPRICED = 0.1
 LOCKS = ["fiscalyear_lock_date", "hard_lock_date"]
 
 
@@ -142,8 +144,8 @@ class Accruals:
         return "/".join(map(str, ids))
 
     def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
-        """The proposal, refused once posted, in a closed month, or unlike what `draft` writes in
-        any journal, date, account, vendor, name, amount or analytic."""
+        """The proposal, refused once posted, accrued or billed, in a closed month, or unlike what
+        `draft` writes in any journal, date, account, vendor, name, amount or analytic."""
         erp = self.approver
         ids = [int(i) for i in draft.split("/")]
         fields = ["date", "state", "company_id", "journal_id"]
@@ -164,9 +166,31 @@ class Accruals:
             )
             for m in moves
         ]
-        if found != _entries(asked, *targets(erp), partner(erp, asked)):
+        journal, debit, credit = targets(erp)
+        vendor = partner(erp, asked)
+        if found != _entries(asked, journal, debit, credit, vendor):
             raise Refused("the drafted entries are not the accrual and reversal it drafts")
+        if vendor:
+            self._unsettled(asked, debit, vendor)
         return dict(asked)
+
+    def _unsettled(self, asked: Mapping[str, Any], debit: int, vendor: int) -> None:
+        amount, (last, _) = float(asked["amount"]), dates(asked["month"])
+        posted = [("move_id.state", "=", "posted"), ("partner_id", "=", vendor)]
+        accrued = [("move_id.move_type", "=", "entry"), ("move_id.reversal_move_ids", "=", False)]
+        accrued += [("date", "=", last.isoformat()), ("account_id", "=", debit)]
+        if self.approver.execute(
+            "account.move.line", "search", [*posted, *accrued, ("debit", "=", amount)], limit=1
+        ):
+            raise Refused(f"{asked['vendor']}'s bill of {asked['month']} is already accrued")
+        billed = [("state", "=", "posted"), ("partner_id", "=", vendor)]
+        billed += [("move_type", "=", "in_invoice")]
+        billed += [("invoice_date", ">=", f"{asked['month']}-01")]
+        billed += [("invoice_date", "<=", last.isoformat())]
+        billed += [("amount_total", ">=", amount * (1 - REPRICED))]
+        billed += [("amount_total", "<=", amount * (1 + REPRICED))]
+        if self.approver.execute("account.move", "search", billed, limit=1):
+            raise Refused(f"{asked['vendor']}'s bill of {asked['month']} arrived")
 
     def post(self, draft: str) -> None:
         identities.post(self.approver, self.posting, [int(i) for i in draft.split("/")])

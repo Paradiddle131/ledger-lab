@@ -143,19 +143,20 @@ class Workflow:
 
         A run that stopped after its approval waits: its post may have landed."""
         run = self._name(proposal)
-        snapshot = self.graph.get_state(self._config(run))
         session = proposal["requester"]["session"]
-        for last in self.proposed_in(session)[-1:]:  # one conversation, one log
-            self._holds(last)
         config = self._config(run) | {"metadata": {"session": session}}
-        if not snapshot.values:
-            self.graph.invoke(cast(Run, {"run": run, "proposal": dict(proposal)}), config)
-        elif not snapshot.interrupts and "decision" not in snapshot.values:
-            self.graph.invoke(None, config)
+        with self.evidence.log.turn(f"run {run}"):
+            snapshot = self.graph.get_state(self._config(run))
+            for last in self.proposed_in(session)[-1:]:  # one conversation, one log
+                self._holds(last)
+            if not snapshot.values:
+                self.graph.invoke(cast(Run, {"run": run, "proposal": dict(proposal)}), config)
+            elif not snapshot.interrupts and "decision" not in snapshot.values:
+                self.graph.invoke(None, config)
         return run
 
     def decide(self, run: str, decision: Decision) -> Status:
-        """One at a time per run: a second finds it decided. An approval of what no longer holds is
+        """A second finds the run decided. An approval of what no longer holds is
         refused, and the run waits on."""
         with self.evidence.log.turn(f"run {run}"):
             if self.status(run) != "waiting":

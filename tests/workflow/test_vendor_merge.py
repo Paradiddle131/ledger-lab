@@ -42,6 +42,13 @@ def test_names_with_two_legal_forms_are_never_a_match(warehouse: Path, tmp_path:
     assert [m.lei for m in matches(built, "chicago")] == ["B"]
 
 
+def test_a_match_gone_by_the_approval_is_refused() -> None:
+    gone = Merges(cast(odoo.Odoo, None), cast(odoo.Odoo, None), 0, lambda: [])
+    asked = {"entity": "chicago", "lei": LEI, "names": [], "requester": {}}
+    with pytest.raises(Refused, match="any more"):
+        gone.rebuild(asked, "")
+
+
 def vendors(admin: odoo.Odoo, names: list[str]) -> list[int]:
     created = []
     for name in names:

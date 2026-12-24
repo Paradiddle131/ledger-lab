@@ -35,8 +35,8 @@ HOURS, TAKES, PART = "x_labour_hours", "x_takes_part", "x_part"
 # back, `undone`. No line is dropped, so a stopped plan sees that another one was here.
 CHANGES = "x_changes"
 OPEN = ("state", "in", ["new", "running"])
-# The bookings whose part is still on the shelf.
-WAITING = [(TAKES, "!=", False), OPEN]
+# Each holds one of its part: a waiting one takes what is delivered, and fitting moves no stock.
+HOLDING = [(PART, "!=", False), ("state", "!=", "cancelled")]
 # Every action runs this first. A step's key names the record it made, so a repeat returns that
 # one. The write makes an overlapping run fail to serialize, and Odoo then repeats it.
 STEP_CODE = """\
@@ -75,8 +75,10 @@ if not booking:
         raise UserError('This car is already booked for that, or it is done.')
     if step['takes']:
         part = env['product.product'].sudo().browse(step['takes'])
-        taken = [('x_takes_part', '=', part.id), ('state', 'in', ['new', 'running'])]
-        if part.qty_available <= bookings.search_count(taken):
+        held = [('x_part', '=', part.id), ('state', '!=', 'cancelled')]
+        # Not this plan's own that wait for its order.
+        held += ['|', ('x_takes_part', '!=', False), ('notes', 'not like', run)]
+        if part.qty_available <= bookings.search_count(held):
             raise UserError('Another repair takes the last of this part.')
     kind = 'ledger_lab.service_recall' if step['recall'] else 'ledger_lab.service_workshop'
     booking = bookings.create({
@@ -280,9 +282,9 @@ def cars(reader: Odoo) -> list[dict[str, Any]]:
             "make": c["brand_id"][1].upper(),
             "model": names[c["model_id"][0]],
             "model_year": int(c["model_year"]),
-            "driver": c["driver_id"][1],
+            "driver": c["driver_id"][1] if c["driver_id"] else None,
             "colour": c["color"],
-            "notes": f"{c['fuel_type']}, {re.sub('<[^>]+>', '', c['description'])}",
+            "notes": f"{c['fuel_type']}, {re.sub('<[^>]+>', '', c['description'] or '')}",
             "recalls_done": sorted(done.get(c["id"], [])),
             "booked": booked.get(c["id"], []),
         }
@@ -307,8 +309,8 @@ def parts(reader: Odoo) -> list[dict[str, Any]]:
     for quant in reader.execute("stock.quant", "search_read", shelf, ["product_id", "quantity"]):
         held = quant["product_id"][0]
         stock[held] = stock.get(held, 0) + int(quant["quantity"])
-    for booking in reader.execute(SERVICES, "search_read", WAITING, [TAKES]):
-        stock[booking[TAKES][0]] = stock.get(booking[TAKES][0], 0) - 1
+    for booking in reader.execute(SERVICES, "search_read", HOLDING, [PART]):
+        stock[booking[PART][0]] = stock.get(booking[PART][0], 0) - 1
     return [
         {
             "part": p["name"],
@@ -323,7 +325,7 @@ def parts(reader: Odoo) -> list[dict[str, Any]]:
 
 def ids(reader: Odoo) -> dict[str, int]:
     vehicles = reader.execute(VEHICLES, "search_read", [], ["license_plate"])
-    products = reader.execute("product.product", "search_read", [(HOURS, ">", 0)], ["name"])
+    products = reader.execute("product.product", "search_read", [], ["name"])
     found = {v["license_plate"]: v["id"] for v in vehicles}
     return found | {p["name"]: p["id"] for p in products}
 

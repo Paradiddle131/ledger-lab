@@ -373,13 +373,67 @@ def test_a_recall_already_done_and_a_car_or_driver_no_longer_there_are_refused(
 
 
 @pytest.mark.stack
+def test_a_car_without_a_driver_or_notes_is_read_with_the_others(erp: odoo.Odoo) -> None:
+    vehicle = car(erp)
+    [was] = erp.execute(fleet.VEHICLES, "read", [vehicle], ["driver_id", "description"])
+    erp.execute(fleet.VEHICLES, "write", [vehicle], {"driver_id": False, "description": False})
+    try:
+        cars = {c["car"]: c for c in fleet.cars(identities.as_persona("fleet-manager"))}
+    finally:
+        back = {"driver_id": was["driver_id"][0], "description": was["description"]}
+        erp.execute(fleet.VEHICLES, "write", [vehicle], back)
+    assert len(cars) == 10
+    assert (cars["CAR-02"]["driver"], cars["CAR-02"]["notes"]) == (None, "gasoline, ")
+
+
+@pytest.mark.stack
+def test_every_part_offered_can_be_ordered(erp: odoo.Odoo, approver: odoo.Odoo) -> None:
+    part = identities.action(erp, "part_starter_motor")
+    [was] = erp.execute("product.product", "read", [part], [fleet.HOURS])
+    erp.execute("product.product", "write", [part], {fleet.HOURS: 0})
+    try:
+        assert {p["part"] for p in fleet.parts(approver)} <= set(fleet.ids(approver))
+    finally:
+        erp.execute("product.product", "write", [part], {fleet.HOURS: was[fleet.HOURS]})
+
+
+@pytest.mark.stack
+def test_a_delivered_part_is_kept_for_the_car_that_waits_for_it_and_a_fitted_one_is_gone(
+    erp: odoo.Odoo, approver: odoo.Odoo
+) -> None:
+    def left() -> int:
+        return {p["part"]: p["in_stock"] for p in fleet.parts(approver)}["front door mirror"]
+
+    part = identities.action(erp, "part_door_mirror")
+    run = uuid.uuid4().hex
+    waits = booking(erp, key=f"{run}:0", recall=False, part=part)
+    shelf = booking(erp, key=f"{run}:1", recall=False, part=part, takes=part)
+    shelf |= {"vehicle": car(erp, "car_01")}
+    made = [fleet.run(approver, erp, "book_repair", waits)]
+    try:
+        # The plan's own waiting repair leaves the one on the shelf to its other repair.
+        made.append(fleet.run(approver, erp, "book_repair", shelf))
+        fleet.run(approver, erp, "undo_step", {"key": shelf["key"]})
+        assert left() == 0
+        other = shelf | {"key": uuid.uuid4().hex}
+        with pytest.raises(RuntimeError, match="takes the last"):
+            fleet.run(approver, erp, "book_repair", other)
+        erp.execute(fleet.SERVICES, "write", made[:1], {"state": "done"})
+        assert left() == 0
+    finally:
+        erp.execute(fleet.SERVICES, "write", made, {"state": "cancelled"})
+    assert left() == 1
+
+
+@pytest.mark.stack
 def test_a_repair_takes_its_part_off_the_shelf_until_it_is_undone(
     erp: odoo.Odoo, approver: odoo.Odoo
 ) -> None:
     def left() -> int:
         return {p["part"]: p["in_stock"] for p in fleet.parts(approver)}["cabin blower motor"]
 
-    takes = {"takes": identities.action(erp, "part_blower_motor")}
+    part = identities.action(erp, "part_blower_motor")
+    takes = {"recall": False, "part": part, "takes": part}
     first, second, third = (booking(erp, **takes) for _ in range(3))
     made = fleet.run(approver, erp, "book_repair", first)
     assert left() == 0 and fleet.run(approver, erp, "book_repair", first) == made
@@ -389,6 +443,7 @@ def test_a_repair_takes_its_part_off_the_shelf_until_it_is_undone(
     try:
         erp.execute(fleet.SERVICES, "write", [made], {"state": "running"})
         assert left() == 0
+        third |= {"vehicle": car(erp, "car_01")}
         with pytest.raises(RuntimeError, match="takes the last"):
             fleet.run(approver, erp, "book_repair", third)
     finally:

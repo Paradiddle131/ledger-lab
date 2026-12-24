@@ -216,6 +216,14 @@ def test_the_signer_reads_the_booking_a_plan_changes_and_signs_it_as_it_is() -> 
         assert "bookings changed since, so ask for a new plan" in changed
 
 
+def test_a_car_without_a_driver_needs_no_message_and_takes_none() -> None:
+    cars = [CARS[0], CARS[1] | {"driver": None}]
+    quiet, told = plan([STARTER, ORDER], cars=cars), plan([STARTER, ORDER, CALL], cars=cars)
+    assert broken(quiet, cars, PARTS, covers, TODAY) == []
+    assert "2019 TOYOTA CAMRY, no driver" in shown(quiet, cars)
+    assert broken(told, cars, PARTS, covers, TODAY) == ["CAR-10: it has no driver to tell"]
+
+
 def test_a_shelf_part_goes_to_the_first_repair_that_needs_it() -> None:
     second = MIRROR | {"car": "CAR-02", "date": "2026-12-27"}
     order = ORDER | {"part": "door mirror"}
