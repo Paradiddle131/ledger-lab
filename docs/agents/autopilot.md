@@ -32,3 +32,7 @@ A wake where it prints `own` and the mode is `full` gives such an item back to `
 ## Gates
 
 `cloud`: the review skill's `ci_wait.py` (CI runs `make check`); where `platform/gcp_project.py` prints `own`, also `make landed` beside it; where Docker runs (start `dockerd` if needed), then `make stack-test` and `make stack-down`, never beside `make landed` or a full pytest: together they run out of a session's 16 GB.
+
+## Never
+
+- Commit a person's name, even in a licensed sample, a fixture or a note.

@@ -3,7 +3,7 @@
 700 README.md
 630 AGENTS.md
 150 REVIEW.md
-345 docs/agents/autopilot.md
+360 docs/agents/autopilot.md
 1600 controls/catalogue.yaml
 # Comment and docstring words per 100 code lines; the lowest glob wins, so tests get theirs
 100/100 *.py

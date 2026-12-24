@@ -28,8 +28,9 @@ The owner decides these; when evidence conflicts with one, post a conflict packe
 
 ## Work
 - Unattended sessions follow [`docs/agents/autopilot.md`](docs/agents/autopilot.md).
+- Merge only by loadout's `review` skill, else leave the PR open.
 - Roadmap, progress and research live on the tracker as epics and sub-issues.
 - The catalogues are data: change `access/*.yaml` or `controls/catalogue.yaml` with its schema and tests; mark a control implemented in the PR adding its proving test.
 
 ## Commands
-- `uv sync`, then `make check`: every fast gate, each its own target. Before a push, run at least the one-minute ones: `make lint typecheck ids portable words scan contract metric-versions`.
+- `uv sync`, then `make check`: every fast gate. Before a push, run the one-minute ones: `make lint typecheck ids portable words scan contract metric-versions`.
