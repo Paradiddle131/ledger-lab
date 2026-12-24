@@ -120,7 +120,8 @@ class HostedModel:
                 planned.append(
                     ToolCall(entry["query"], tool if isinstance(tool, str) else READ_ONLY_TOOL)
                 )
-        return tuple(planned)
+        # Two runs of a query would leave its references ambiguous.
+        return tuple(dict.fromkeys(planned))
 
     def step(self, turn: Turn) -> ToolCall | Reply:
         text = self._complete(f"{STEP}\n\n{_shown(turn)}")

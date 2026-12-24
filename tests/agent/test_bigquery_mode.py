@@ -317,7 +317,7 @@ def test_the_runaway_proof_fails_when_no_job_is_sent(audit: Audit) -> None:
     answer, model = runaway_asked(fake, audit)
     assert (fake.queries, answer.citations) == ([], ())
     assert [r.query for r in answer.refusals] == [RUNAWAY_JOIN.id]
-    assert answer.text.startswith("A query reached a spending cap") and model.asked == 2
+    assert answer.text.startswith("A query reached a spending cap") and model.asked == 1
     (record,) = records(audit)
     assert (record["outcome"], record["reason"], record["runs"]) == ("stopped", BYTES_CAP, [])
     with pytest.raises(AssertionError):

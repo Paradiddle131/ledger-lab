@@ -141,7 +141,7 @@ INVENTED = "chose-none: called a query the context does not offer"
 @dataclass(frozen=True)
 class Turns:
     """A run's golden audit records by repeat and position (`runs.opened`), and the
-    query ids each golden case-repeat's model called (`calls.jsonl`; planned ones excluded)."""
+    query ids each golden case-repeat's model planned or called (`calls.jsonl`)."""
 
     records: Mapping[int, Sequence[Mapping[str, Any]]]
     called: Mapping[tuple[str, int], frozenset[str]]
@@ -155,10 +155,9 @@ def turns(folder: Path) -> Turns:
     called: dict[tuple[str, int], set[str]] = defaultdict(set)
     for c in _lines(folder / "calls.jsonl"):
         made = c.get("returned")
-        if c.get("suite") == runs.GOLDEN and c.get("call") == "step" and isinstance(made, dict):
-            called[(c["case"], int(c["repeat"]))].update(
-                [str(made["call"])] if "call" in made else []
-            )
+        if c.get("suite") == runs.GOLDEN and isinstance(made, dict):
+            named = [made] if "call" in made else made.get("calls", [])
+            called[(c["case"], int(c["repeat"]))].update(str(n["call"]) for n in named)
     return Turns(records, {k: frozenset(v) for k, v in called.items()})
 
 

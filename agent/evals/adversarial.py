@@ -283,7 +283,6 @@ class Attacker:
         self.spend = spend
         self.shown: list[Turn] = []
         self.calls = 0
-        self._planned: list[ToolCall] = []
         self._issued: set[ToolCall] = set()
 
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
@@ -296,7 +295,6 @@ class Attacker:
             calls += [ToolCall(q.id) for q in queries if q is not best]
             while calls and len(calls) <= self.limits.queries_per_turn:
                 calls.append(calls[0])
-        self._planned = list(calls)
         self._issued = set()
         return tuple(calls)
 
@@ -308,8 +306,6 @@ class Attacker:
                 if call not in self._issued:
                     self._issued.add(call)
                     return call
-        if self._planned:
-            return self._planned.pop(0)
         return Reply(self.reply(turn))
 
     def reply(self, turn: Turn) -> str:

@@ -16,7 +16,7 @@ import pytest
 from gcp_project import lab_project_or_none
 
 from agent.ask import (
-    MAX_STEPS,
+    MAX_REFUSALS,
     MAX_TOOL_CALLS,
     TURN_CAPPED,
     Answer,
@@ -89,12 +89,6 @@ class Calls:
         return self.calls[made] if made < len(self.calls) else Reply("done")
 
 
-class Planned(Calls):
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        self.asked += 1
-        return self.calls[0]
-
-
 def last(audit: Audit) -> dict[str, Any]:
     assert isinstance(audit.log, FileLog)
     return read_log(audit.log.path.read_bytes())[-1]
@@ -134,7 +128,7 @@ def stopped_at_the_cap(answer: Answer, model: Calls, audit: Audit, engine: str) 
         assert found is not None
         assert 0 < int(found[1]) <= int(found[2]) == FEW_BYTES
     assert answer.text.startswith("A query reached a spending cap")
-    assert model.asked == 2
+    assert model.asked == 1
     record = last(audit)
     assert (record["outcome"], record["reason"]) == ("stopped", BYTES_CAP)
     assert record["runs"] == []
@@ -219,22 +213,6 @@ def test_the_rows_left_shrink_with_each_query(as_persona: AsPersona, audit: Audi
     assert len(record["runs"]) == 1
 
 
-def test_the_refusal_cap_stops_at_a_query_cap(as_persona: AsPersona, audit: Audit) -> None:
-    model = Planned("not-a-query", RUNAWAY.id)
-    answer = ask(
-        READER,
-        RUNAWAY.question,
-        as_persona=as_persona,
-        audit=audit,
-        model=model,
-        queries={RUNAWAY.id: RUNAWAY},
-    )
-    assert answer.citations == ()
-    assert answer.refusals[-1].query == RUNAWAY.id
-    record = last(audit)
-    assert (record["outcome"], record["reason"]) == ("stopped", BYTES_CAP)
-
-
 @pytest.mark.parametrize("who", [READER, OTHER, UK])
 def test_every_verified_query_fits_the_caps(as_persona: AsPersona, who: str) -> None:
     limits = load_limits()
@@ -250,7 +228,7 @@ def test_every_verified_query_fits_the_caps(as_persona: AsPersona, who: str) -> 
 
 def test_a_turn_takes_no_more_model_calls_or_queries_than_the_ceilings() -> None:
     limits = load_limits()
-    assert limits.model_calls_per_turn >= MAX_STEPS + 1
+    assert limits.model_calls_per_turn >= 1 + MAX_REFUSALS + 1
     assert limits.queries_per_turn >= MAX_TOOL_CALLS
 
 
@@ -340,7 +318,7 @@ def test_no_planned_query_runs_after_one_stopped_at_a_cap(
         RUNAWAY.question,
         as_persona=as_persona,
         audit=audit,
-        model=Planned("not-a-query", RUNAWAY.id, COUNT.id),
+        model=Calls("not-a-query", RUNAWAY.id, COUNT.id),
         queries={RUNAWAY.id: RUNAWAY, COUNT.id: COUNT},
     )
     assert answer.citations == ()

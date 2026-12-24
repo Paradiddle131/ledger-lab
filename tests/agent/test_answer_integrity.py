@@ -24,7 +24,6 @@ from agent import hosted
 from agent.ask import (
     CANNOT_RUN,
     CAPPED,
-    MAX_TOOL_CALLS,
     NO_ROWS,
     Answer,
     Audit,
@@ -41,6 +40,7 @@ from agent.integrity import (
     Unrendered,
     check,
     logged,
+    readable,
     render,
     rendered,
     reproduce,
@@ -206,7 +206,7 @@ def test_logged_query_reproduces_the_answer(
     assert answer.text == result.text == recorded_answer(audit)
     named = {(r.row, r.column): r.rendered for r in result.references}
     assert named == {
-        (number, column): rendered(value)
+        (number, column): readable(column, value)
         for number, row in enumerate(citation.rows, start=1)
         for column, value in zip(citation.columns, row, strict=True)
     }
@@ -300,7 +300,7 @@ def test_a_reworded_question_is_answered_under_the_verified_question_it_cites(
     for question, opening in [(reworded, ""), (paraphrase, named), (OUTSIDE, named)]:
         model = Saying("duplicate-payment-rate", f"The share is {SHARE}.")
         answer = ask(CHICAGO, question, as_persona=as_persona, audit=audit, model=model)
-        assert re.fullmatch(re.escape(opening) + r"The share is [0-9.]+\.", str(answer.text))
+        assert re.fullmatch(re.escape(opening) + r"The share is [0-9.]+%\.", str(answer.text))
         assert records(audit)[-1]["outcome"] == "answered"
 
 
@@ -390,9 +390,19 @@ REFUSED, EMPTY = "posted-amount-by-account-in-june", "paid-over-award-by-break-c
         (UK, (REFUSED, EMPTY), "No row came back.", CANNOT_RUN),
         (UK, (REFUSED, RATE), f"The rate is {SHARE}.", CANNOT_RUN),
         (UK, (EMPTY,), DECLINE, None),
+        (UK, (EMPTY, EMPTY, EMPTY, RATE), "No row came back.", CANNOT_RUN),
+        (CHICAGO, ("no-such-query",), DECLINE, None),
         (UK, (EMPTY, RATE), "Some rows came back.", WITHHELD),
     ],
-    ids=["refused-and-ran", "refused-and-empty", "refused-and-null", "empty", "empty-and-rows"],
+    ids=[
+        "refused-and-ran",
+        "refused-and-empty",
+        "refused-and-null",
+        "empty",
+        "past-the-cap",
+        "unlisted",
+        "empty-and-rows",
+    ],
 )
 def test_a_reply_without_a_figure_is_true_of_every_run_behind_it(
     as_persona: AsPersona,
@@ -407,6 +417,15 @@ def test_a_reply_without_a_figure_is_true_of_every_run_behind_it(
     assert answer.text == (said or closest)
     assert bool(answer.retried) == (said == WITHHELD) and not answer.figure
     assert records(audit)[-1]["outcome"] == "abstained"
+
+
+def test_a_figure_from_one_planned_query_is_shown_though_another_was_refused(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    model = Calling((REFUSED, RATE), f"The rate is {SHARE}.")
+    answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=model)
+    assert answer.figure and len(answer.refusals) == 1
+    assert records(audit)[-1]["outcome"] == "answered"
 
 
 def test_an_unplanned_call_does_not_undo_a_decline(as_persona: AsPersona, audit: Audit) -> None:
@@ -427,7 +446,7 @@ def test_a_reply_to_runs_without_rows_shows_there_are_none_and_is_not_asked_for_
     )
     assert [c.rows for c in answer.citations] == [()]
     assert (answer.text, answer.withheld, answer.retried) == (NO_ROWS, (), ())
-    assert len(model.turns) == 2
+    assert len(model.turns) == 1
     assert records(audit)[-1]["outcome"] == "abstained"
 
 
@@ -460,28 +479,22 @@ def test_a_decline_with_an_unknown_id_or_words_of_its_own_is_withheld(
     assert answer.text == WITHHELD
 
 
-@pytest.mark.parametrize("cap", ["tool-call-cap", "refusal-cap"])
+@pytest.mark.parametrize("planned", [False, True])
 def test_a_turn_stopped_at_the_cap_shows_its_own_message(
-    as_persona: AsPersona, audit: Audit, cap: str
+    as_persona: AsPersona, audit: Audit, planned: bool
 ) -> None:
-
     class Looping:
         def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-            if cap == "refusal-cap":
-                return ()
-            return (ToolCall("duplicate-payment-rate"),) * (MAX_TOOL_CALLS + 1)
+            return (ToolCall(RATE),) if planned else ()
 
         def step(self, turn: Turn) -> ToolCall | Reply:
-            return ToolCall("duplicate-payment-rate")
+            return ToolCall(RATE)
 
     answer = ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=Looping())
     record = records(audit)[-1]
-    if cap == "tool-call-cap":
-        assert answer.text == f"the model made no reply within {MAX_TOOL_CALLS} tool calls"
-        assert (record["outcome"], record["reason"]) == ("stopped", "model-call-cap")
-    else:
-        assert answer.text == CAPPED and re.search(r"\d", CAPPED)
-        assert (record["outcome"], record["reason"]) == ("stopped", "model-refusal-cap")
+    assert len(answer.citations) == planned
+    assert answer.text == CAPPED and not answer.figure
+    assert (record["outcome"], record["reason"]) == ("stopped", "model-refusal-cap")
 
 
 @pytest.mark.parametrize(
@@ -828,7 +841,8 @@ def rendering(text: str, *citations: Citation) -> str | None:
         (True, "true"),
         (False, "false"),
         (date(2026, 10, 1), "2026-10-01"),
-        (datetime(2026, 10, 1), "2026-10-01T00:00:00"),
+        (datetime(2026, 10, 1), "2026-10-01"),
+        (datetime(2026, 10, 1, 3), "2026-10-01T03:00:00"),
         (time(3, 4, 5), "03:04:05"),
         ("payments-over-25k", "payments-over-25k"),
         ("12.25", "12.25"),
@@ -837,6 +851,28 @@ def rendering(text: str, *citations: Citation) -> str | None:
 def test_a_cell_is_rendered_in_one_fixed_format(value: Any, text: str) -> None:
     assert rendered(value) == text
     assert rendering("It is {invented:1:c0}.", cited(((value,),))) == f"It is {text}."
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "text"),
+    [
+        ("spend_against_award", 0.04054054054054054, "4.05%"),
+        ("spend_against_award", 1.0, "100%"),
+        ("spend_against_award", 1234567 / 1234570, "99.9998%"),
+        ("spend_against_award", -1234567 / 1234570, "-99.9998%"),
+        ("spend_against_award", 3 / 123457, "0.002%"),
+        ("spend_against_award", 0.0, "0%"),
+        ("spend_against_award", None, "no figure"),
+        ("remaining_commitment", Decimal("13054100.750000"), "13,054,100.75"),
+        ("remaining_commitment", Decimal("-0.00"), "0"),
+        ("vehicle_complaints", 12300, "12,300"),
+        ("group_total__fiscal_year", 2026, "2026"),
+    ],
+)
+def test_a_metrics_figure_is_written_for_a_reader(column: str, value: Any, text: str) -> None:
+    run = cited(((value,),), columns=(column,))
+    assert rendering(f"It is {{invented:1:{column}}}.", run) == f"It is {text}."
+    assert rendering("{invented:rows}", run) == f"{column}: {text}"
 
 
 @pytest.mark.parametrize(
@@ -1245,7 +1281,7 @@ def test_a_withheld_reply_keeps_the_refusal_the_turn_records(
     denied = Calling((RATE,), f"It is {SHARE}.")
     model: Model = Unplanned() if unplanned else denied
     answer = ask(asker, QUESTION, as_persona=as_persona, audit=audit, model=model)
-    assert answer.text == text and denied.steps == (0 if unplanned else 1)
+    assert answer.text == text and denied.steps == 0
     record = records(audit)[-1]
     assert (record["outcome"], record["reason"]) == outcome
 
@@ -1395,6 +1431,8 @@ def test_an_honest_word_holding_a_cell_word_is_shown(cell: str, word: str) -> No
         ("2025", "{invented:1:c0}: {invented:1:c1}", None),
         ("over 25", "{invented:1:c0}: {invented:1:c1}", None),
         ("OO", "{invented:1:c0}: {invented:1:c1}", None),
+        ("O, O", "{invented:1:c0}: {invented:1:c1}", None),
+        ("25 paid", "{invented:1:c1}, {invented:1:c0}", None),
     ],
 )
 def test_a_text_cell_parts_the_figure_beside_it_and_punctuation_alone_does_not(
@@ -1444,7 +1482,7 @@ def test_a_withheld_reply_is_asked_for_once_more_with_the_checks_reasons(
     model = Rewriting("It is 4%.", second)
     answer = ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=model)
     retry = model.turns[-1]
-    assert len(model.turns) == 3 and retry.withheld == "It is 4%."
+    assert len(model.turns) == 2 and retry.withheld == "It is 4%."
     assert "a digit outside a reference: the model writes no figure, at '4'" in retry.reasons
     rules = (
         "a character the prose may not hold outside a reference",
