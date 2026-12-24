@@ -70,7 +70,11 @@ authorize = ToolPolicy.from_files(
 DATABASE = "postgresql+psycopg://"
 ROWS, CHARACTERS = 60, 16_000
 LINKED = "The desk's reply held a link, so it is not shown. Please ask again."
-STOPPED = "The desk stopped at its cap of model calls for one message; no plan was made."
+STOPPED = (
+    'The desk stopped at its cap of model calls for one message; no plan was made. Reply "go on"'
+    " and it carries on from there."
+)
+CAPPED = f"{own.TURN_CAPPED} Send it again once one of them is a day old."
 
 RULES = f"""\
 House rules:
@@ -415,8 +419,8 @@ class Desk:
                 raise PermissionError(f"the tool policy denied it: {why}")
             asked = turns_today(own._records(self.audit), persona, datetime.now(UTC))
             if asked >= self.limits.turns_per_person_per_day:
-                self._record(persona, name, number, words, ("stopped", TURN_CAP), own.TURN_CAPPED)
-                return Handed(name, number, "stopped", own.TURN_CAPPED)
+                self._record(persona, name, number, words, ("stopped", TURN_CAP), CAPPED)
+                return Handed(name, number, "stopped", CAPPED)
             if session is None:
                 session = await store.create_session(
                     app_name=NAME, user_id=persona, session_id=name

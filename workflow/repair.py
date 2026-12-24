@@ -6,12 +6,14 @@
 makes once. `make desk` readies them and the settings."""
 
 import argparse
+import asyncio
 import json
 import logging
 import os
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -36,12 +38,14 @@ from agent.evals.score import personas_over
 from agent.hosted import ModelUnavailable
 from agent.limits import load_limits
 from agent.model import Citation, ModelNotConfigured, VerifiedQuery
+from agent.sessions import RETENTION
 from ingest import load
 from ingest.individuals import NoHashKeyError, hash_key
 from operations.evidence import approvers_from
 from tests.models.dbt_build import data_beside
+from workflow import engine
 from workflow.approval import Refused, sign
-from workflow.desk import AGENT, Desk, Lists, Name, Rows
+from workflow.desk import AGENT, CAPPED, Desk, Lists, Name, Rows, purge
 from workflow.engine import Status, Workflow
 from workflow.erp import fleet, identities, odoo
 from workflow.evidence import Evidence
@@ -137,7 +141,9 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
     """The desk's question or answer; a plan within the house rules also starts its run, in place
     of the conversation's earlier one."""
     handed = desk.ask(ASKER, words, session)
-    said = f"{handed.text}\n(session {handed.session})"
+    if handed.text == CAPPED:  # not kept in a session
+        return CAPPED
+    said = f"{handed.text}\n(to answer, add --session {handed.session})"
     if not handed.proposal or not handed.proposal["actions"]:
         return said
     try:
@@ -147,7 +153,17 @@ def ask(desk: Desk, workflow: Workflow, words: str, session: str | None = None) 
     runs = workflow.proposed_in(handed.session)
     for earlier in runs[: runs.index(run)]:
         workflow.withdraw(earlier)
-    return f"{handed.text}\nrun {run} waits for a signature\n{show(workflow, run)}"
+    return f"{said}\nrun {run} waits for a signature\n{show(workflow, run)}"
+
+
+def forget(desk: Desk, workflow: Workflow, log: FileLog) -> None:
+    """Deletes the conversations and plans unused for `RETENTION`, and the log's words that old.
+    An idle desk needs `python -m workflow.desk purge`, and `agent.sessions`' for the words."""
+    before = datetime.now(UTC) - RETENTION
+    asyncio.run(purge(desk.database, before))
+    engine.purge(workflow.checkpointer, before)
+    if log.path.exists():
+        log.purge(before)
 
 
 def ended(workflow: Workflow, run: str, status: Status) -> str:
@@ -259,6 +275,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 audit = Audit(log, release(), data_beside(given.warehouse))
                 plans = Kept(workflow, ledger)
                 desk = Desk(as_persona=as_persona, audit=audit, lists=LISTS, plans=plans)
+                forget(desk, workflow, log)
                 print(ask(desk, workflow, given.words, given.session))
             elif given.do == "show":
                 print(show(workflow, given.run))

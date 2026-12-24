@@ -549,12 +549,19 @@ def test_a_tool_the_policy_does_not_name_is_refused(
     assert records(audit)[0]["refused"] == [{"tool": "run_own_query", "reason": "policy"}]
 
 
+def test_a_request_stopped_at_its_cap_carries_on_when_told_to(make: Callable[..., Desk]) -> None:
+    stopped = make(*[sql("select count(*) from vehicle_recalls")] * 20).ask(MANAGER, WORDS)
+    handed = make(plan()).ask(MANAGER, "Go on.", stopped.session)
+    assert handed.proposal is not None and handed.proposal["request"] == WORDS
+
+
 def test_the_turns_caps_hold(make: Callable[..., Desk], audit: Audit) -> None:
     limits = load_limits()
     count = sql("select count(*) from vehicle_recalls")
     stopped = make(*[count] * 20).ask(MANAGER, WORDS)
     assert stopped.outcome == "stopped" and stopped.proposal is None
     assert len(records(audit)[0]["runs"]) == limits.model_calls_per_turn - 1
+    assert 'Reply "go on"' in stopped.text
     few = make(count, count, question(), limits=replace(limits, queries_per_turn=1))
     few.ask(MANAGER, WORDS)
     assert "no more than 1 queries run" in answers(few)[1]
