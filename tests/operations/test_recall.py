@@ -132,9 +132,9 @@ def planned(audit: Audit, recall_id: str, end: str, **more: Any) -> None:
     """A plan of the newest answer, signed and booked, or `end`ed otherwise; `more` replaces its
     fields."""
     assert isinstance(audit.log, FileLog)
-    *_, answer = (r for r in audit.log.records() if r["kind"] == "answer")
+    askers = [r["asker"] for r in audit.log.records() if r["kind"] == "answer"]
     booking = {"action": "dealer_recall", "car": "CAR-01", "recall_id": recall_id}
-    plan = {"requester": answer["asker"], "actions": [booking]} | more
+    plan = {"requester": askers and askers[-1], "actions": [booking]} | more
     log = Evidence(audit.log, audit.release, "repair-desk")
     proposed = log.proposed(plan)
     if end == "waiting":
@@ -193,9 +193,13 @@ def test_a_plan_made_a_turn_after_the_query_still_belongs_to_it(
 
 def changed(action: str, booking: int, work: str, **more: Any) -> dict[str, Any]:
     """The fields of a plan that changes CAR-01's booking of `work`."""
-    held = {"CAR-01": {"booked": [{"booking": booking, "work": work}]}}
+    held = {"CAR-01": {"booked": [{"booking": booking, "work": work, "part": None}]}}
     step = {"action": action, "car": "CAR-01", "booking": booking, **more}
     return {"request": WORDS, "actions": [step], "read": held}
+
+
+def workshop(work: str, part: str | None = None) -> dict[str, Any]:
+    return {"action": "workshop", "car": "CAR-01", "work": work, "part": part}
 
 
 def test_a_booking_changed_since_says_what_became_of_it(
@@ -203,21 +207,47 @@ def test_a_booking_changed_since_says_what_became_of_it(
 ) -> None:
     desk = make(sql("select recall_id, remedy from vehicle_recalls"), question(), plan())
     session = desk.ask(MANAGER, WORDS).session
+    recalled = f"Recall {RECALL}"
     planned(audit, RECALL, "booked")
     desk.ask(MANAGER, "On the 8th", session=session)
-    planned(
-        audit, "", "booked", **changed("move_booking", 7, f"Recall {RECALL}", date="2027-01-08")
-    )
+    planned(audit, "", "booked", **changed("move_booking", 7, recalled, date="2027-01-08"))
     planned(audit, "", "booked", **changed("cancel_booking", 8, "Recall 99V999999"))
     first, second = found(RECALLS, REWORDED)
-    moved = f"{BOOKED}; since then CAR-01's booking was moved to 2027-01-08"
-    assert first.plans == [(moved, BOOKS), (BOOKED, ""), (BOOKED, "")]
+    was = f"{BOOKED}; since then CAR-01's booking for '{recalled}' was"
+    assert first.plans == [(f"{was} moved to 2027-01-08", BOOKS), (BOOKED, ""), (BOOKED, "")]
     assert (first.question, second.question) == (WORDS, f"{WORDS} Then: On the 8th")
-    planned(audit, "", "withdrawn", **changed("cancel_booking", 7, f"Recall {RECALL}"))
-    assert found(RECALLS, REWORDED)[0].plans[0] == (moved, BOOKS)
-    planned(audit, "", "booked", **changed("cancel_booking", 7, f"Recall {RECALL}"))
-    gone = f"{BOOKED}; since then CAR-01's booking was cancelled"
-    assert [stand for stand, _ in found(RECALLS, REWORDED)[0].plans[:2]] == [gone, gone]
+    planned(audit, "", "withdrawn", **changed("cancel_booking", 7, recalled))
+    assert found(RECALLS, REWORDED)[0].plans[0] == (f"{was} moved to 2027-01-08", BOOKS)
+    planned(audit, "", "booked", **changed("cancel_booking", 7, recalled))
+    # Nobody has to look at a booking that is gone.
+    assert found(RECALLS, REWORDED)[0].plans[:2] == [(f"{was} cancelled", "")] * 2
+
+
+@pytest.mark.parametrize(
+    ("own", "held", "then"),
+    [
+        ("front pads", {"booking": 5, "work": "Pads", "part": "rear pads"}, []),
+        (None, {"booking": 5, "work": "Pads", "part": None}, []),
+        (None, None, [workshop("Pads")]),
+    ],
+)
+def test_another_booking_of_the_same_work_is_not_taken_for_the_plans_own(
+    audit: Audit, own: str | None, held: dict[str, Any] | None, then: list[dict[str, Any]]
+) -> None:
+    asker = {"persona": MANAGER, "session": "own", "turn": 1}
+    read = {"CAR-01": {"booked": [held] if held else []}}
+    steps = [workshop("Pads", own), workshop("Oil")]
+    planned(audit, "", "booked", requester=asker, actions=steps, read=read)
+    for step in then:
+        planned(audit, "", "booked", requester=asker, actions=[step], read=read)
+    cancel = changed("cancel_booking", 5, "Pads")
+    cancel["read"]["CAR-01"]["booked"][0]["part"] = held and held["part"]
+    planned(audit, "", "booked", requester=asker, **cancel)
+    planned(audit, "", "booked", requester=asker, **changed("cancel_booking", 6, "Oil"))
+    assert isinstance(audit.log, FileLog)
+    records = audit.log.records()
+    first = next(r for r in records if r["kind"] == "proposal")
+    assert recall.since(audit.log, records, first) == [("CAR-01", "Oil", "cancelled")]
 
 
 @pytest.mark.parametrize(

@@ -29,6 +29,7 @@ from tests.models.dbt_build import data_beside, git_out, results_beside
 
 CHANGED, SAME, OPEN = "changed", "not affected", "undecided"
 MOVED = "its result changed"
+BOOKINGS = ("dealer_recall", "workshop")
 BOOKS, MAY = "books a changed recall", "may book a changed recall"
 SHIFTING = (
     exp.CurrentDate,
@@ -128,8 +129,10 @@ def draft_of(log: FileLog, plan: Mapping[str, Any]) -> dict[str, Any]:
     return kept_of(log, plan["seq"]).get("draft", (None, {}))[1]
 
 
-def since(log: FileLog, records: list[dict[str, Any]], plan: Mapping[str, Any]) -> list[str]:
-    """What later plans did in the ERP to the bookings `plan` made or moved, one line each."""
+def since(
+    log: FileLog, records: list[dict[str, Any]], plan: Mapping[str, Any]
+) -> list[tuple[str, str, str]]:
+    """The bookings `plan` made or moved that later plans changed: car, work and what they did."""
     seqs = {r["seq"]: r for r in records}
     done = [
         seqs[seqs[r["approval"]["seq"]]["proposal"]["seq"]]
@@ -140,27 +143,48 @@ def since(log: FileLog, records: list[dict[str, Any]], plan: Mapping[str, Any]) 
     if plan["seq"] not in order:
         return []
     later = [draft_of(log, r) for r in done[order.index(plan["seq"]) + 1 :]]
+    draft = draft_of(log, plan)
     found = []
-    for made in draft_of(log, plan).get("actions", ()):
-        if made["action"] not in ("dealer_recall", "workshop", "move_booking"):
+    for made in draft.get("actions", ()):
+        if made["action"] not in (*BOOKINGS, "move_booking"):
             continue
-        # The ERP numbers a new booking, so the first later plan that names its work tells which.
-        number, fate = made.get("booking"), ""
-        work = made.get("work") or f"Recall {made.get('recall_id')}"
-        for draft in later:
-            for step in draft.get("actions", ()):
-                if step["car"] != made["car"] or "booking" not in step:
+        car, number, fate = made["car"], made.get("booking"), ""
+        held = open_on(draft, car)
+        if number and number not in held:
+            continue
+        about = job(held[number] if number else made)
+        for then in later:
+            for step in then.get("actions", ()):
+                if step["car"] != car or "booking" not in step:
                     continue
-                booked = draft["read"][step["car"]]["booked"]
-                if number is None and work in (
-                    b["work"] for b in booked if b["booking"] == step["booking"]
-                ):
+                its = open_on(then, car).get(step["booking"])
+                # The ERP numbers a new booking, so the first change to its work tells which.
+                if number is None and its and step["booking"] not in held and job(its) == about:
                     number = step["booking"]
                 if number == step["booking"]:
                     fate = f"moved to {step['date']}" if "date" in step else "cancelled"
+            anew = (a for a in then.get("actions", ()) if a["action"] in BOOKINGS)
+            if number is None and any(a["car"] == car and job(a) == about for a in anew):
+                break  # Its own was done: from here on the same work is another booking.
         if fate:
-            found.append(f"{made['car']}'s booking was {fate}")
+            found.append((car, about[0], fate))
     return found
+
+
+def open_on(draft: Mapping[str, Any], car: str) -> dict[int, dict[str, Any]]:
+    """The car's open bookings by number, as `draft` read them; an older draft read none."""
+    booked = draft.get("read", {}).get(car, {}).get("booked", ())
+    return {b["booking"]: b for b in booked}
+
+
+def became(change: tuple[str, str, str]) -> str:
+    car, work, fate = change
+    return f"{car}'s booking for {work!r} was {fate}"
+
+
+def job(booking: Mapping[str, Any]) -> tuple[str, str | None]:
+    """The work and part that tell a car's bookings apart, of a plan's step or of the ERP's list."""
+    return booking.get("work") or f"Recall {booking['recall_id']}", booking.get("part")
 
 
 def plans_from(records: list[dict[str, Any]], answer: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -230,13 +254,15 @@ class Recall:
         plans, asked = [], []
         for plan in plans_from(self.records, answer):
             draft = draft_of(self.log, plan)
+            changed = since(self.log, self.records, plan)
+            gone = {work for _, work, fate in changed if fate == "cancelled"}
             booked = {a["recall_id"] for a in draft.get("actions", ()) if a.get("recall_id")}
+            booked = {recall for recall in booked if f"Recall {recall}" not in gone}
             # An unsettled query, or a deleted draft, may hide what the plan books.
             hidden = state != SAME and (why != MOVED or not draft) and (booked or not draft)
             books = BOOKS if booked & about else MAY if hidden else ""
-            changed = since(self.log, self.records, plan)
-            stand = stands(self.records, plan)
-            plans.append(("; since then ".join([stand, *changed]), books))
+            stand = [stands(self.records, plan), *map(became, changed)]
+            plans.append(("; since then ".join(stand), books))
             # A plan holds the whole request; one turn may only say "the blue one".
             asked += [draft["request"]] if "request" in draft else []
         said = kept.get("question", (None, None))[1]

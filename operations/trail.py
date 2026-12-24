@@ -16,7 +16,7 @@ from sqlglot import exp
 
 from agent.audit import FileLog, verify_links
 from agent.feeds import files_behind
-from operations.recall import draft_of, kept_of, since, tables
+from operations.recall import became, draft_of, kept_of, since, tables
 from tests.models.dbt_build import data_beside, results_beside
 from workflow.checker import recalls_query
 from workflow.repair_plan import Plan
@@ -311,7 +311,7 @@ class Conversation:
             return
         facts = [("Entry", posting["entry"]), ("At", posting["at"])]
         undone = "undone" in posting
-        changed = since(self.log, self.records, proposal)
+        changed = list(map(became, since(self.log, self.records, proposal)))
         kept = draft_of(self.log, proposal)
         trail.add(
             "Booking",
@@ -319,8 +319,8 @@ class Conversation:
             "Undone" if undone else "Carried out",
             facts,
             texts=[("Since then", "\n".join(changed) if kept else None)],
-            look="bad" if undone else "" if changed else "ok",
-            **{"body": "Since then " + "; ".join(changed)} if changed else {},
+            look="bad" if undone else "" if changed or not kept else "ok",
+            **{"body": "Changed since"} if changed else {},
         )
 
 

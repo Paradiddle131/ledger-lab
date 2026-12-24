@@ -124,9 +124,12 @@ def test_a_booking_cancelled_since_is_no_green_card(
     planned(audit, "", "booked", **changed("cancel_booking", 7, f"Recall {RECALL}"))
     (turn,) = drawn(audit, session)
     booking = cards(turn)["booking"]
-    gone = "CAR-01's booking was cancelled"
-    assert (booking["look"], booking["body"]) == ("", f"Since then {gone}")
+    gone = f"CAR-01's booking for 'Recall {RECALL}' was cancelled"
+    assert (booking["look"], booking["body"]) == ("", "Changed since")
     assert booking["texts"] == [("Since then", gone)]
+    assert isinstance(audit.log, FileLog)
+    audit.log.purge(datetime.now(UTC))
+    assert cards(drawn(audit, session)[0])["booking"]["look"] == ""
 
 
 @pytest.mark.parametrize(
@@ -193,7 +196,7 @@ def test_what_the_second_agent_said_is_shown_and_so_is_its_absence(
         "1 objection",
         "CAR-01: The recall is another car's.",
     )
-    assert silent["body"] == "Gave out"
+    assert (silent["body"], silent["texts"][0][1]) == ("Gave out", "Not checked")
 
 
 def test_a_warning_code_found_is_not_the_second_agents_objection(
