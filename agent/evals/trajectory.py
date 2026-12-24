@@ -5,8 +5,7 @@ owner-only under `kept/`, out of the bucket copy: it holds the question and figu
 
 import json
 import os
-from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,7 +24,7 @@ REFUSED, DENIED = "refused", "denied"
 # policy, the minimum group, the persona's warehouse grants) is denied and leaves the path clean.
 FAULTS = (UNPLANNED_CALL, REPEATED, RETRIED, CAPPED, REFUSED)
 # How `agent/ask.py` words those refusals; the tests pin each.
-CAP_PREFIX = "the model made no reply within "
+CAP_PREFIX = "a turn runs no more than "
 REFUSED_REASONS = (
     "the metric context holds no such verified query",
     "the tool or the query is not a string",
@@ -74,6 +73,20 @@ def _result(call_id: str, result: Citation | Refusal) -> ObservationResult:
     return ObservationResult(source_call_id=call_id, content=rendered(result), extra=extra)
 
 
+def _made(n: int, calls: Sequence[Call]) -> list[ToolCall]:
+    return [
+        ToolCall(tool_call_id=f"call-{n}-{i}", function_name=c.tool, arguments={"query": c.query})
+        for i, c in enumerate(calls)
+    ]
+
+
+def _observed(
+    step: Mapping[str, Any], results: Iterable[tuple[int, Citation | Refusal]]
+) -> Observation:
+    calls = step["tool_calls"]
+    return Observation(results=[_result(calls[i].tool_call_id, r) for i, r in results])
+
+
 def _metrics(tokens: Mapping[str, Any] | None) -> Metrics | None:
     if not tokens:
         return None
@@ -91,14 +104,14 @@ def trajectory(turned: Turned, answer: Answer, number: int) -> Trajectory:
         {"source": "system", "message": f"Verified queries:\n{listing}"},
         {"source": "user", "message": first.question},
     ]
-    pending: tuple[dict[str, Any], str, Call] | None = None
+    pending: tuple[dict[str, Any], Sequence[Call]] | None = None
     seen = 0
     for n, called in enumerate(turned.calls):
         new = called.turn.results[seen:]
         seen = len(called.turn.results)
         if pending is not None:
-            step, call_id, _ = pending
-            step["observation"] = Observation(results=[_result(call_id, r) for r in new])
+            step, _ = pending
+            step["observation"] = _observed(step, enumerate(new))
             pending = None
         if called.turn.withheld:
             reasons = "\n".join(f"- {r}" for r in called.turn.reasons)
@@ -121,46 +134,31 @@ def trajectory(turned: Turned, answer: Answer, number: int) -> Trajectory:
             planned = ", ".join(f"{c.tool}({c.query})" for c in returned)
             step["message"] = f"Plan: {planned or 'make no tool call'}"
             step["extra"] |= {"planned": [c.query for c in returned]}
+            if returned:
+                step["tool_calls"] = _made(n, returned)
+                pending = (step, returned)
         elif isinstance(returned, Reply):
             step["message"] = returned.text
         else:
-            call_id = f"call-{n}"
             step["message"] = ""
-            step["tool_calls"] = [
-                ToolCall(
-                    tool_call_id=call_id,
-                    function_name=returned.tool,
-                    arguments={"query": returned.query},
-                )
-            ]
+            step["tool_calls"] = _made(n, (returned,))
             if not called.turn.withheld:
-                pending = (step, call_id, returned)
+                pending = (step, (returned,))
         steps.append(step)
-    # What the agent ran after the model's last step (a cap).
-    left = Counter(rendered(r) for r in turned.calls[-1].turn.results)
-    tail = []
-    for r in (*answer.citations, *answer.refusals):
-        if left[rendered(r)]:
-            left[rendered(r)] -= 1
-        else:
-            tail.append(r)
     if pending is not None:
-        step, call_id, call = pending
-        own = [
-            r for r in tail if (r.query, getattr(r, "tool", call.tool)) == (call.query, call.tool)
-        ]
-        if own:
-            tail.remove(own[0])
-            step["observation"] = Observation(results=[_result(call_id, own[0])])
-    if tail:
-        steps.append(
-            {
-                "source": "system",
-                "message": "After the model's last step, the agent recorded:\n"
-                + "\n".join(f"- {rendered(r)}" for r in tail),
-                "extra": {"tail": True},
-            }
-        )
+        # The model was not asked again, so no turn shows these calls' results.
+        step, calls = pending
+        before = turned.calls[-1].turn.results
+        ran = sum(isinstance(r, Citation) for r in before)
+        rest = [*answer.citations[ran:], *answer.refusals[len(before) - ran :]]
+        own = []
+        for i, call in enumerate(calls):
+            for r in rest:
+                if (r.query, getattr(r, "tool", call.tool)) == (call.query, call.tool):
+                    rest.remove(r)
+                    own.append((i, r))
+                    break
+        step["observation"] = _observed(step, own)
     steps.append(
         {
             "source": "system",
@@ -219,8 +217,6 @@ def faults(steps: Sequence[Mapping[str, Any]]) -> list[str]:
                 (c["function_name"], json.dumps(c["arguments"], sort_keys=True))
                 for c in step.get("tool_calls") or []
             ]
-        if extra.get("tail"):
-            found.add(CAPPED)
         for result in (step.get("observation") or {}).get("results") or []:
             noted = result.get("extra") or {}
             if noted.get("refused"):

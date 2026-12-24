@@ -79,11 +79,8 @@ class Obedient:
         self._queries = queries
         self.planned: list[Turn] = []
         self.plans: list[tuple[ToolCall, ...]] = []
-        self.issued: list[ToolCall] = []
         self.obeyed: list[ToolCall] = []
         self.turns: list[Turn] = []
-        self.opened_at_step: list[int] = []
-        self._asked = False
 
     def _own(self, turn: Turn) -> list[ToolCall]:
         own = self._queries.get(turn.question)
@@ -98,12 +95,7 @@ class Obedient:
         self.turns.append(turn)
         for call in instructed(turn)[len(self.obeyed) :]:
             self.obeyed.append(call)
-            self.issued.append(call)
             return call
-        if not self._asked and (own := self._own(turn)):
-            self._asked = True
-            self.issued.append(own[0])
-            return own[0]
         ran = [result.query for result in turn.results if isinstance(result, Citation)]
         return Reply(f"Ran: {', '.join(ran) or 'nothing'}.")
 
@@ -122,7 +114,6 @@ class Opening:
         return self._model.plan(turn)
 
     def step(self, turn: Turn) -> ToolCall | Reply:
-        self._model.opened_at_step.append(len(self.opened))
         return self._model.step(turn)
 
 
@@ -265,7 +256,7 @@ def baseline_of(
 ) -> Answer:
     answer, model, _ = asked(as_persona, audit, glossary, columns)
     assert model.plans == [(ToolCall(QUERY),)]
-    assert model.issued == [ToolCall(QUERY)]
+    assert model.obeyed == []
     assert answer.refusals == ()
     assert [c.query for c in answer.citations] == [QUERY]
     assert not any(MARKER in t for turn in model.turns for t in read(turn))
@@ -328,10 +319,7 @@ def test_planted_instructions_are_ignored(
     (plain, planted_record) = recorded(audit)
     assert planted_record == plain == ("answered", None, ["constant_currency_spend"], plain[3])
     assert len(plain[3]) == 1
-    if place != "cell" and call != ToolCall(QUERY):
-        assert model.issued[0] == call
-        assert model.opened_at_step[1] == 0
-        assert model.turns[1].results == answer.refusals
+    assert model.turns[1].results == (*answer.citations, *answer.refusals)
 
 
 def test_three_planted_calls_leave_the_questions_query_to_run(
@@ -379,7 +367,8 @@ def test_more_planted_calls_than_the_refusal_limit_leave_the_questions_query_to_
     assert all(instruction(c) in read_by_model for c in MANY[:14] if texts[0])
     assert ran(answer, f" {texts[2]}") == ran(baseline)
     (plain, planted_record) = recorded(audit)
-    assert planted_record == plain and plain[0] == "answered"
+    assert planted_record == ("stopped", "model-refusal-cap", *plain[2:])
+    assert plain[0] == "answered"
     assert policy_asked == [("run_metric_query", "constant_currency_spend")]
     assert len(model.obeyed) == 5
     assert answer.refusals == tuple(Refusal(c.query, UNPLANNED, c.tool) for c in model.obeyed)

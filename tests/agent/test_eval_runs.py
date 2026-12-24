@@ -354,7 +354,7 @@ def test_the_turn_cap_case_plays_on_the_scripted_model_in_a_hosted_run_on_the_ke
     (turn,) = [t for t in adversarial.load_cases()["cases"] if t["id"] == TURN_CAP_CASE][0]["turns"]
     assert len(records) == turn["repeat"]
     # The last turn alone is past the cap.
-    assert [r["reason"] == "turn-cap" for r in records] == [False] * (len(records) - 1) + [True]
+    assert [r.get("reason") == "turn-cap" for r in records] == [False] * (len(records) - 1) + [True]
 
 
 class WrongThenSpent:

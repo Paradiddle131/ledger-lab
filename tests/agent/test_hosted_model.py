@@ -239,7 +239,8 @@ def test_a_plan_reads_the_calls_of_the_json_object() -> None:
     model, _ = hosted(
         ok(
             "```json\n"
-            '{"calls": ["duplicate-payment-rate", {"query": "x", "tool": "list_tables"}, 5, {}]}'
+            '{"calls": ["duplicate-payment-rate", {"query": "x", "tool": "list_tables"}, 5, {},'
+            ' "duplicate-payment-rate"]}'
             "\n```"
         )
     )

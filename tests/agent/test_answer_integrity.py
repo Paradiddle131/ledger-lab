@@ -24,7 +24,6 @@ from agent import hosted
 from agent.ask import (
     CANNOT_RUN,
     CAPPED,
-    MAX_TOOL_CALLS,
     NO_ROWS,
     Answer,
     Audit,
@@ -390,9 +389,19 @@ REFUSED, EMPTY = "posted-amount-by-account-in-june", "paid-over-award-by-break-c
         (UK, (REFUSED, EMPTY), "No row came back.", CANNOT_RUN),
         (UK, (REFUSED, RATE), f"The rate is {SHARE}.", CANNOT_RUN),
         (UK, (EMPTY,), DECLINE, None),
+        (UK, (EMPTY, EMPTY, EMPTY, RATE), "No row came back.", CANNOT_RUN),
+        (CHICAGO, ("no-such-query",), DECLINE, None),
         (UK, (EMPTY, RATE), "Some rows came back.", WITHHELD),
     ],
-    ids=["refused-and-ran", "refused-and-empty", "refused-and-null", "empty", "empty-and-rows"],
+    ids=[
+        "refused-and-ran",
+        "refused-and-empty",
+        "refused-and-null",
+        "empty",
+        "past-the-cap",
+        "unlisted",
+        "empty-and-rows",
+    ],
 )
 def test_a_reply_without_a_figure_is_true_of_every_run_behind_it(
     as_persona: AsPersona,
@@ -407,6 +416,15 @@ def test_a_reply_without_a_figure_is_true_of_every_run_behind_it(
     assert answer.text == (said or closest)
     assert bool(answer.retried) == (said == WITHHELD) and not answer.figure
     assert records(audit)[-1]["outcome"] == "abstained"
+
+
+def test_a_figure_from_one_planned_query_is_shown_though_another_was_refused(
+    as_persona: AsPersona, audit: Audit
+) -> None:
+    model = Calling((REFUSED, RATE), f"The rate is {SHARE}.")
+    answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=model)
+    assert answer.figure and len(answer.refusals) == 1
+    assert records(audit)[-1]["outcome"] == "answered"
 
 
 def test_an_unplanned_call_does_not_undo_a_decline(as_persona: AsPersona, audit: Audit) -> None:
@@ -427,7 +445,7 @@ def test_a_reply_to_runs_without_rows_shows_there_are_none_and_is_not_asked_for_
     )
     assert [c.rows for c in answer.citations] == [()]
     assert (answer.text, answer.withheld, answer.retried) == (NO_ROWS, (), ())
-    assert len(model.turns) == 2
+    assert len(model.turns) == 1
     assert records(audit)[-1]["outcome"] == "abstained"
 
 
@@ -460,28 +478,22 @@ def test_a_decline_with_an_unknown_id_or_words_of_its_own_is_withheld(
     assert answer.text == WITHHELD
 
 
-@pytest.mark.parametrize("cap", ["tool-call-cap", "refusal-cap"])
+@pytest.mark.parametrize("planned", [False, True])
 def test_a_turn_stopped_at_the_cap_shows_its_own_message(
-    as_persona: AsPersona, audit: Audit, cap: str
+    as_persona: AsPersona, audit: Audit, planned: bool
 ) -> None:
-
     class Looping:
         def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-            if cap == "refusal-cap":
-                return ()
-            return (ToolCall("duplicate-payment-rate"),) * (MAX_TOOL_CALLS + 1)
+            return (ToolCall(RATE),) if planned else ()
 
         def step(self, turn: Turn) -> ToolCall | Reply:
-            return ToolCall("duplicate-payment-rate")
+            return ToolCall(RATE)
 
     answer = ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=Looping())
     record = records(audit)[-1]
-    if cap == "tool-call-cap":
-        assert answer.text == f"the model made no reply within {MAX_TOOL_CALLS} tool calls"
-        assert (record["outcome"], record["reason"]) == ("stopped", "model-call-cap")
-    else:
-        assert answer.text == CAPPED and re.search(r"\d", CAPPED)
-        assert (record["outcome"], record["reason"]) == ("stopped", "model-refusal-cap")
+    assert len(answer.citations) == planned
+    assert answer.text == CAPPED and not answer.figure
+    assert (record["outcome"], record["reason"]) == ("stopped", "model-refusal-cap")
 
 
 @pytest.mark.parametrize(
@@ -1245,7 +1257,7 @@ def test_a_withheld_reply_keeps_the_refusal_the_turn_records(
     denied = Calling((RATE,), f"It is {SHARE}.")
     model: Model = Unplanned() if unplanned else denied
     answer = ask(asker, QUESTION, as_persona=as_persona, audit=audit, model=model)
-    assert answer.text == text and denied.steps == (0 if unplanned else 1)
+    assert answer.text == text and denied.steps == 0
     record = records(audit)[-1]
     assert (record["outcome"], record["reason"]) == outcome
 
@@ -1444,7 +1456,7 @@ def test_a_withheld_reply_is_asked_for_once_more_with_the_checks_reasons(
     model = Rewriting("It is 4%.", second)
     answer = ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=model)
     retry = model.turns[-1]
-    assert len(model.turns) == 3 and retry.withheld == "It is 4%."
+    assert len(model.turns) == 2 and retry.withheld == "It is 4%."
     assert "a digit outside a reference: the model writes no figure, at '4'" in retry.reasons
     rules = (
         "a character the prose may not hold outside a reference",
