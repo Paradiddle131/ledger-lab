@@ -37,7 +37,8 @@ from agent.limits import (
     rows_held,
     turns_today,
 )
-from agent.model import Refusal, Reply, ToolCall, Turn, VerifiedQuery, model_from_config
+from agent.model import Refusal, ToolCall, Turn, VerifiedQuery, model_from_config
+from tests.agent.saying import Saying
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 READER = "group-controller"
@@ -74,21 +75,6 @@ COUNT = VerifiedQuery(
 AGAIN = dataclasses.replace(COUNT, id="payment-total-again", question="And what again?")
 
 
-class Calls:
-    def __init__(self, *calls: str) -> None:
-        self.calls = [ToolCall(call) for call in calls]
-        self.asked = 0
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        self.asked += 1
-        return tuple(self.calls)
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        self.asked += 1
-        made = len(turn.results)
-        return self.calls[made] if made < len(self.calls) else Reply("done")
-
-
 def last(audit: Audit) -> dict[str, Any]:
     assert isinstance(audit.log, FileLog)
     return read_log(audit.log.path.read_bytes())[-1]
@@ -117,7 +103,7 @@ REFUSED_BY_BIGQUERY = re.compile(
 )
 
 
-def stopped_at_the_cap(answer: Answer, model: Calls, audit: Audit, engine: str) -> None:
+def stopped_at_the_cap(answer: Answer, model: Saying, audit: Audit, engine: str) -> None:
     assert answer.citations == ()
     (refusal,) = answer.refusals
     assert refusal.query == RUNAWAY.id
@@ -149,7 +135,7 @@ def test_runaway_join_stops_at_the_cap(
     else:
         limits = dataclasses.replace(limits, bytes_billed_per_turn=FEW_BYTES)
         connect = request.getfixturevalue("agent_on_bigquery")
-    model = Calls(RUNAWAY.id)
+    model = Saying("done", RUNAWAY.id)
     started = time.monotonic()
     answer = ask(
         READER,
@@ -174,7 +160,7 @@ def test_a_query_past_the_time_cap_is_interrupted(as_persona: AsPersona, audit: 
         LONG.question,
         as_persona=as_persona,
         audit=audit,
-        model=Calls(LONG.id),
+        model=Saying("done", LONG.id),
         queries={LONG.id: LONG},
         limits=limits,
     )
@@ -202,7 +188,7 @@ def test_the_rows_left_shrink_with_each_query(as_persona: AsPersona, audit: Audi
         COUNT.question,
         as_persona=lambda _: connection,
         audit=audit,
-        model=Calls(COUNT.id, AGAIN.id),
+        model=Saying("done", COUNT.id, AGAIN.id),
         queries={COUNT.id: COUNT, AGAIN.id: AGAIN},
         limits=limits,
     )
@@ -246,7 +232,7 @@ def test_a_persons_turns_stop_at_the_daily_cap(as_persona: AsPersona, audit: Aud
             OTHER, QUESTION, as_persona=connect, audit=audit, model=scripted, limits=limits
         )
         assert answer.citations
-    model = Calls("duplicate-payment-rate")
+    model = Saying("done", "duplicate-payment-rate")
     for _ in range(2):
         answer = ask(OTHER, QUESTION, as_persona=connect, audit=audit, model=model, limits=limits)
         assert answer.text == TURN_CAPPED
@@ -260,7 +246,7 @@ def test_a_persons_turns_stop_at_the_daily_cap(as_persona: AsPersona, audit: Aud
     assert other.citations
 
 
-class Slow(Calls):
+class Slow(Saying):
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
         time.sleep(0.3)
         return super().plan(turn)
@@ -274,7 +260,7 @@ def test_turns_asked_at_once_are_held_to_the_daily_cap(as_persona: AsPersona, au
         with lock:
             return as_persona(persona)
 
-    model = Slow("duplicate-payment-rate")
+    model = Slow("done", "duplicate-payment-rate")
     raised: list[BaseException] = []
 
     def turn() -> None:
@@ -297,7 +283,7 @@ def test_turns_asked_at_once_are_held_to_the_daily_cap(as_persona: AsPersona, au
 def test_a_log_that_cannot_be_read_takes_no_turn(as_persona: AsPersona, audit: Audit) -> None:
     assert isinstance(audit.log, FileLog)
     audit.log.path.write_bytes(b'{"seq":0')
-    model = Calls("duplicate-payment-rate")
+    model = Saying("done", "duplicate-payment-rate")
     opened: list[str] = []
 
     def connect(persona: str) -> duckdb.DuckDBPyConnection:
@@ -318,7 +304,7 @@ def test_no_planned_query_runs_after_one_stopped_at_a_cap(
         RUNAWAY.question,
         as_persona=as_persona,
         audit=audit,
-        model=Calls("not-a-query", RUNAWAY.id, COUNT.id),
+        model=Saying("done", "not-a-query", RUNAWAY.id, COUNT.id),
         queries={RUNAWAY.id: RUNAWAY, COUNT.id: COUNT},
     )
     assert answer.citations == ()

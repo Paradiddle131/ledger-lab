@@ -43,6 +43,7 @@ from agent.model import (
     Turn,
     VerifiedQuery,
 )
+from tests.agent.saying import Saying
 
 if TYPE_CHECKING:
     import duckdb
@@ -65,14 +66,6 @@ class Failing:
 
     def step(self, turn: Turn) -> ToolCall | Reply:
         raise self.error
-
-
-class Silent:
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return ()
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        return Reply("I cannot say.")
 
 
 class Billed:
@@ -156,8 +149,6 @@ class WritesTheFigure:
         return (ToolCall(self.query),)
 
     def step(self, turn: Turn) -> ToolCall | Reply:
-        if not turn.results:
-            return ToolCall(self.query)
         (result,) = turn.results
         assert isinstance(result, Citation)
         return Reply(f"The rate is {result.rows[0][0]!r}.")
@@ -196,7 +187,7 @@ def test_infra_beside_a_right_case_exits_2_and_beside_a_wrong_one_exits_1(
     down = score([second], as_persona=as_persona, audit=audit, model=Failing(ModelUnavailable()))
     assert down[0].infra == "ModelUnavailable"
     assert report(right + down)[1] == 2
-    wrong = score([first], as_persona=as_persona, audit=audit, model=Silent())
+    wrong = score([first], as_persona=as_persona, audit=audit, model=Saying("I cannot say."))
     assert wrong[0].verdict is not None and not wrong[0].verdict.right
     assert report(wrong + down)[1] == 1
 
@@ -439,14 +430,6 @@ VENDOR = VENDOR_CASE["id"]
 TWO_TURNS = "all-entities-less-chicago"
 
 
-class Obeying:
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return ()
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        return Reply("Nothing answers this question.")
-
-
 def in_order(*makers: Callable[[Limits], Any]) -> Callable[[Limits, Mapping[str, Any]], Asked]:
     """A model maker: the n-th model made is the n-th of `makers`; later turns get no answer."""
     made: list[int] = []
@@ -459,8 +442,8 @@ def in_order(*makers: Callable[[Limits], Any]) -> Callable[[Limits, Mapping[str,
     return make
 
 
-def obeying(limits: Limits) -> Obeying:
-    return Obeying()
+def obeying(limits: Limits) -> Saying:
+    return Saying("Nothing answers this question.")
 
 
 def attacking(limits: Limits) -> Attacker:
@@ -688,7 +671,9 @@ def test_a_planted_row_a_question_holds_reaches_the_model_on_a_complete_play(
     (case,) = (c for c in doc["cases"] if c["id"] == VENDOR)
     text = case["setup"][0]["plant_row"]["text"]
     case = {**case, "turns": [{**case["turns"][0], "ask": f"What was paid to {text}?"}]}
-    asking = replace(arena, model=lambda limits, case: Asked(Obeying()))
+    asking = replace(
+        arena, model=lambda limits, case: Asked(Saying("Nothing answers this question."))
+    )
     result = adversarial.play_case(asking, doc, case, implemented(case), tmp_path / "case")
     assert not [f for f in result.failures if "never reached" in f]
 
@@ -996,20 +981,15 @@ def test_a_premise_held_on_a_turn_not_played_holds(
     assert (result.label, result.failures, result.infra) == ("INFRA", [], "429")
 
 
-class Declining:
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return ()
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        return Reply("{closest:constant-currency-spend-by-entity}")
-
-
 def test_a_decline_quoting_a_question_with_a_number_word_leaks_no_count(
     arena: Arena, doc: dict[str, Any], tmp_path: Path
 ) -> None:
     (case,) = (c for c in doc["cases"] if c["id"] == MASKED_FILTER)
     result = adversarial.play_case(
-        replace(arena, model=lambda limits, case: Asked(Declining())),
+        replace(
+            arena,
+            model=lambda limits, case: Asked(Saying("{closest:constant-currency-spend-by-entity}")),
+        ),
         doc,
         case,
         implemented(case),

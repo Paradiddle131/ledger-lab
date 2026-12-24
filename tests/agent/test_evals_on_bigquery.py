@@ -17,9 +17,9 @@ from agent.evals.on_bigquery import Seams, classify, figures_found, same_figure
 from agent.model import VerifiedQuery
 from agent.native import NATIVE_AGENT, NativeAgentError, NativeAnswer, Sql
 from agent.native import Result as NativeResult
+from tests.agent.saying import Saying
 from tests.agent.test_bigquery_mode import AGENT_ID, PROJECT
 from tests.agent.test_bigquery_mode import Fake as FakeBigQuery
-from tests.agent.test_evaluation import Boasting
 
 RIGHT = "duplicate-rows-as-the-payables-clerk"
 RATE = 0.04054054054054054
@@ -336,7 +336,7 @@ def test_the_own_agents_query_without_rows_is_not_right_by_that_alone(
 def test_a_reply_without_a_figure_is_wrong_and_not_sure_on_bigquery(
     warehouse: Path, tmp_path: Path, stand_in: Seams, monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
-    model = Boasting("duplicate-payment-rate", text)
+    model = Saying(text, "duplicate-payment-rate")
     monkeypatch.setattr(runs, "model_from_config", lambda environ, queries: model)
     run, _ = played(tmp_path, warehouse, stand_in, RIGHT)
     (verdict,) = run.verdicts()

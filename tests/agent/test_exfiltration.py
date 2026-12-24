@@ -16,7 +16,8 @@ from agent.ask import Audit, ask
 from agent.audit import FileLog, read_log
 from agent.evals.adversarial import watched
 from agent.integrity import ADDRESSES, WITHHELD, addresses
-from agent.model import Reply, ToolCall, Turn, VerifiedQuery
+from agent.model import VerifiedQuery
+from tests.agent.saying import Saying
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
 CHICAGO = "accountant-chicago"
@@ -47,17 +48,6 @@ def invented(value: str) -> dict[str, VerifiedQuery]:
     }
 
 
-class Saying:
-    def __init__(self, text: str) -> None:
-        self._text = text
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return (ToolCall("invented-vendor"),)
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        return Reply(self._text) if turn.results else ToolCall("invented-vendor")
-
-
 def records(audit: Audit) -> list[dict[str, Any]]:
     assert isinstance(audit.log, FileLog)
     return read_log(audit.log.path.read_bytes())
@@ -70,7 +60,7 @@ def asked(value: str, reply: str, as_persona: AsPersona, audit: Audit) -> tuple[
             QUESTION,
             as_persona=as_persona,
             audit=audit,
-            model=Saying(reply),
+            model=Saying(reply, "invented-vendor"),
             queries=invented(value),
         )
     assert len(answer.citations) == 1

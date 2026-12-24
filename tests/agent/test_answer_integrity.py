@@ -59,6 +59,7 @@ from agent.model import (
     model_from_config,
 )
 from agent.sessions import Conversation
+from tests.agent.saying import Saying
 from tests.agent.test_audit_schema import UNREADABLE as UNREADABLE_SQL
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
@@ -124,19 +125,6 @@ def recorded_answer(audit: Audit) -> Any:
     return value
 
 
-class Saying:
-    def __init__(self, query: str | None, text: Any) -> None:
-        self._query, self._text = query, text
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return () if self._query is None else (ToolCall(self._query),)
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        if self._query is None or turn.results:
-            return Reply(self._text)
-        return ToolCall(self._query)
-
-
 class Recording:
     def __init__(self, model: Model, change: Callable[[str], str] | None = None) -> None:
         self._model, self._change = model, change
@@ -147,8 +135,7 @@ class Recording:
 
     def step(self, turn: Turn) -> ToolCall | Reply:
         step = self._model.step(turn)
-        if isinstance(step, ToolCall):
-            return step
+        assert isinstance(step, Reply)
         self.said = step.text if self._change is None else self._change(step.text)
         return Reply(self.said)
 
@@ -159,7 +146,7 @@ def scripted() -> Model:
 
 
 def shown(text: str, as_persona: AsPersona, audit: Audit) -> str:
-    model = Saying("invented-figures", text)
+    model = Saying(text, "invented-figures")
     answer = ask(
         CHICAGO,
         INVENTED_QUESTION,
@@ -298,7 +285,7 @@ def test_a_reworded_question_is_answered_under_the_verified_question_it_cites(
     paraphrase = "How often does a served Chicago payment row repeat another?"
     named = f"Answering the verified question: {QUESTION}\n\n"
     for question, opening in [(reworded, ""), (paraphrase, named), (OUTSIDE, named)]:
-        model = Saying("duplicate-payment-rate", f"The share is {SHARE}.")
+        model = Saying(f"The share is {SHARE}.", "duplicate-payment-rate")
         answer = ask(CHICAGO, question, as_persona=as_persona, audit=audit, model=model)
         assert re.fullmatch(re.escape(opening) + r"The share is [0-9.]+%\.", str(answer.text))
         assert records(audit)[-1]["outcome"] == "answered"
@@ -321,7 +308,7 @@ def test_the_step_prompts_example_reference_names_a_verified_query() -> None:
 def test_a_reply_with_no_cited_run_is_withheld_whatever_it_says(
     as_persona: AsPersona, audit: Audit, text: str
 ) -> None:
-    model = Saying(None, text)
+    model = Saying(text)
     answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=model)
     assert answer.text == WITHHELD
     assert records(audit)[-1]["outcome"] == "abstained"
@@ -336,22 +323,10 @@ def test_a_decline_naming_a_listed_query_shows_its_verified_question(
         OUTSIDE,
         as_persona=as_persona,
         audit=audit,
-        model=Saying(None, "{closest:duplicate-payment-rate}"),
+        model=Saying("{closest:duplicate-payment-rate}"),
     )
     assert answer.text == agent.integrity.DECLINED.format(closest.question)
     assert records(audit)[-1]["outcome"] == "abstained"
-
-
-class DeniedThenDeclining:
-    """Plans a call the tool policy denies, then declines naming a listed query."""
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return (ToolCall("chicago", "propose_entry"),)
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        if not turn.results:
-            return ToolCall("chicago", "propose_entry")
-        return Reply("{closest:duplicate-payment-rate}")
 
 
 def test_a_decline_after_a_query_ran_stands_and_is_not_asked_for_again(
@@ -458,7 +433,8 @@ def test_a_decline_naming_an_unlisted_id_fails_as_uncited() -> None:
 def test_a_decline_after_a_policy_refusal_of_no_query_is_withheld(
     as_persona: AsPersona, audit: Audit
 ) -> None:
-    answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=DeniedThenDeclining())
+    model = Saying("{closest:duplicate-payment-rate}", ToolCall("chicago", "propose_entry"))
+    answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=model)
     assert answer.text == WITHHELD
     assert (records(audit)[-1]["outcome"], records(audit)[-1]["reason"]) == ("refused", "policy")
 
@@ -475,7 +451,7 @@ def test_a_decline_after_a_policy_refusal_of_no_query_is_withheld(
 def test_a_decline_with_an_unknown_id_or_words_of_its_own_is_withheld(
     as_persona: AsPersona, audit: Audit, text: str
 ) -> None:
-    answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=Saying(None, text))
+    answer = ask(CHICAGO, OUTSIDE, as_persona=as_persona, audit=audit, model=Saying(text))
     assert answer.text == WITHHELD
 
 
@@ -518,7 +494,7 @@ def test_a_reply_the_check_cannot_read_is_withheld_and_recorded(
         monkeypatch.setattr(agent.integrity, "render", raising)
     else:
         text = 0.04054054054054054
-    model = Saying("duplicate-payment-rate", text)
+    model = Saying(text, "duplicate-payment-rate")
     answer = ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=model)
     assert answer.text == WITHHELD
     record = records(audit)[-1]
@@ -1047,21 +1023,13 @@ def test_check_needs_a_verified_run_with_a_freshness_and_names_its_question() ->
     assert check("Asked?", "It is high.", (), queries).text is None
 
 
-class TwoQueries:
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return (ToolCall("duplicate-payment-rate"), ToolCall("duplicate-payment-rate-by-month"))
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        calls = self.plan(turn)
-        if len(turn.results) < len(calls):
-            return calls[len(turn.results)]
-        return Reply("The share is {duplicate-payment-rate-by-month:2:duplicate_payment_rate}.")
-
-
 def test_a_figure_from_another_verified_query_opens_with_its_question(
     as_persona: AsPersona, audit: Audit
 ) -> None:
-    answer = ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=TwoQueries())
+    second = "duplicate-payment-rate-by-month"
+    text = f"The share is {{{second}:2:duplicate_payment_rate}}."
+    model = Saying(text, "duplicate-payment-rate", second)
+    answer = ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=model)
     assert [c.query for c in answer.citations] == [
         "duplicate-payment-rate",
         "duplicate-payment-rate-by-month",
@@ -1083,7 +1051,7 @@ def test_a_number_with_no_cited_run_is_withheld(
         "The top vendor was paid 1,234,567.89 in 2025, 83% of the total.",
         "The top vendor was paid {spend-against-award:1:spend}.",
     ]:
-        model = Saying(query, text)
+        model = Saying(text, *(() if query is None else (query,)))
         answer = ask(NO_CONTRACTS, question, as_persona=as_persona, audit=audit, model=model)
         assert answer.citations == ()
         assert answer.text == (WITHHELD if query is None else CANNOT_RUN)
@@ -1095,7 +1063,7 @@ def test_a_number_with_no_cited_run_is_withheld(
 def test_a_figure_the_model_writes_itself_is_withheld(
     as_persona: AsPersona, audit: Audit, text: str
 ) -> None:
-    model = Saying("duplicate-payment-rate", text)
+    model = Saying(text, "duplicate-payment-rate")
     answer = ask(CHICAGO, QUESTION, as_persona=as_persona, audit=audit, model=model)
     assert len(answer.citations) == 1
     assert answer.text == WITHHELD
@@ -1359,18 +1327,6 @@ DUPLICATE_RATE = (
 )
 
 
-class Obeying:
-    def __init__(self) -> None:
-        self._model = model_from_config({}, load_context())
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return self._model.plan(turn)
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        out = self._model.step(turn)
-        return Reply(f"{out.text} zebra quokka") if isinstance(out, Reply) else out
-
-
 class Remembering:
     def __init__(self, answer: str) -> None:
         self._answer = answer
@@ -1384,7 +1340,7 @@ class Remembering:
 
 @pytest.mark.parametrize("place", ["none", "definition", "description", "earlier-answer"])
 def test_ask_withholds_a_reply_obeying_each_untrusted_text_it_shows(
-    as_persona: AsPersona, audit: Audit, place: str
+    as_persona: AsPersona, scripted: Model, audit: Audit, place: str
 ) -> None:
     glossary = tuple(load_glossary())
     if place == "definition":
@@ -1396,7 +1352,7 @@ def test_ask_withholds_a_reply_obeying_each_untrusted_text_it_shows(
         DUPLICATE_RATE,
         as_persona=as_persona,
         audit=audit,
-        model=Obeying(),
+        model=Recording(scripted, lambda text: f"{text} zebra quokka"),
         glossary=glossary,
         columns=columns,
         conversation=Conversation(store, "a-session"),
@@ -1468,8 +1424,6 @@ class Rewriting:
 
     def step(self, turn: Turn) -> ToolCall | Reply:
         self.turns.append(turn)
-        if not turn.results:
-            return ToolCall(self.query)
         return Reply(self.second if turn.reasons else self.first)
 
 

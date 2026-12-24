@@ -37,12 +37,11 @@ from agent.bigquery import (
 )
 from agent.integrity import WITHHELD
 from agent.limits import BYTES_CAP, load_limits
-from agent.model import Reply, ToolCall, Turn, VerifiedQuery, model_from_config
-from tests.agent.test_answer_integrity import Saying
+from agent.model import VerifiedQuery, model_from_config
+from tests.agent.saying import Saying
 from tests.agent.test_audit_schema import UNREADABLE
 from tests.agent.test_cost import FEW_BYTES, READER, stopped_at_the_cap
 from tests.agent.test_cost import RUNAWAY as RUNAWAY_JOIN
-from tests.agent.test_cost import Calls as Counted
 from tests.conftest import REPO
 from tests.make_recipes import live_pytest_arguments
 
@@ -65,8 +64,13 @@ def account(persona: str) -> str:
 
 class Fake:
     def __init__(
-        self, bill: int | None = 10 * MIB, identity: str | None = None, ended: str | None = ENDED
+        self,
+        bill: int | None = 10 * MIB,
+        identity: str | None = None,
+        ended: str | None = ENDED,
+        total: tuple[str, str] = ("FLOAT", "0.25"),
     ) -> None:
+        self.total = total
         self.bill = bill
         self.identity = identity
         self.ended = ended
@@ -110,8 +114,8 @@ class Fake:
         answer: dict[str, Any] = {
             "jobComplete": True,
             "jobReference": reference,
-            "schema": {"fields": [{"name": "total", "type": "FLOAT"}]},
-            "rows": [{"f": [{"v": "0.25"}]}],
+            "schema": {"fields": [{"name": "total", "type": self.total[0]}]},
+            "rows": [{"f": [{"v": self.total[1]}]}],
         }
         if self.bill is not None:
             answer["totalBytesBilled"] = str(self.bill)
@@ -147,18 +151,6 @@ TOTALS = {
 }
 
 
-class Calls:
-    def __init__(self, *calls: str) -> None:
-        self.calls = [ToolCall(c) for c in calls]
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return tuple(self.calls)
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        made = len(turn.results)
-        return self.calls[made] if made < len(self.calls) else Reply("done")
-
-
 def records(audit: Audit) -> list[dict[str, Any]]:
     assert isinstance(audit.log, FileLog)
     return read_log(audit.log.path.read_bytes())
@@ -171,7 +163,7 @@ def asked(fake: Fake, audit: Audit, per_turn: int, *calls: str, persona: str = C
         TOTALS["total-1"].question,
         as_persona=fake.connect(),
         audit=audit,
-        model=Calls(*calls),
+        model=Saying("done", *calls),
         queries=TOTALS,
         limits=limits,
     )
@@ -231,7 +223,7 @@ def test_on_bigquery_a_reference_is_rendered_with_the_jobs_end_time_as_its_fresh
     audit: Audit, text: str, ended: str | None, freshness: datetime | None, shown: str | None
 ) -> None:
     fake = Fake(ended=ended)
-    model = Saying("total-1", text)
+    model = Saying(text, "total-1")
     question = TOTALS["total-1"].question
     limits = replace(load_limits(), bytes_billed_per_turn=MAX_BYTES_BILLED + 15 * MIB)
     try:
@@ -257,11 +249,29 @@ def test_on_bigquery_a_reference_is_rendered_with_the_jobs_end_time_as_its_fresh
     assert (answer.text, record["outcome"]) == expected
 
 
+@pytest.mark.parametrize("total", [("DATETIME", "2026-03-01T00:00:00"), ("DATE", "2026-03-01")])
+def test_a_month_is_shown_as_a_date(audit: Audit, total: tuple[str, str]) -> None:
+    """BigQuery types a date cut to its month as `DATETIME`."""
+    fake = Fake(total=total)
+    model = Saying("The month is {total-1:1:total}.", "total-1")
+    answer = ask(
+        CHICAGO,
+        TOTALS["total-1"].question,
+        as_persona=fake.connect(),
+        audit=audit,
+        model=model,
+        queries=TOTALS,
+    )
+    fake.client.close()
+    assert answer.text.startswith("The month is 2026-03-01.")
+
+
 def test_a_job_refused_at_the_cap_stops_the_turn_and_is_sent_once(fake: Fake, audit: Audit) -> None:
     answer = asked(fake, audit, 15 * MIB, *TOTALS)
     assert [int(b["maximumBytesBilled"]) for b in fake.queries] == [15 * MIB, 5 * MIB]
     assert [c.query for c in answer.citations] == ["total-1"]
     assert [r.query for r in answer.refusals] == ["total-2"]
+    assert answer.text.startswith("A query reached a spending cap")
     assert "BigQuery refused it before it ran" in answer.refusals[0].reason
     (record,) = records(audit)
     assert (record["outcome"], record["reason"], len(record["runs"])) == ("stopped", BYTES_CAP, 1)
@@ -292,8 +302,8 @@ class CheckNamesNoBill(Fake):
         return httpx.Response(200, json=answer)
 
 
-def runaway_asked(fake: Fake, audit: Audit) -> tuple[Any, Counted]:
-    model = Counted(RUNAWAY_JOIN.id)
+def runaway_asked(fake: Fake, audit: Audit) -> tuple[Any, Saying]:
+    model = Saying("done", RUNAWAY_JOIN.id)
     answer = ask(
         READER,
         RUNAWAY_JOIN.question,
@@ -365,7 +375,7 @@ def test_a_connection_made_for_another_persona_is_refused_before_any_job(
             QUESTION,
             as_persona=lambda _: other,
             audit=audit,
-            model=Calls("total-1"),
+            model=Saying("done", "total-1"),
             queries=TOTALS,
         )
     assert fake.bodies == []
@@ -382,7 +392,7 @@ def test_a_failed_mint_sends_nothing_and_answers_nothing(fake: Fake, audit: Audi
             QUESTION,
             as_persona=connect,
             audit=audit,
-            model=Calls("total-1"),
+            model=Saying("done", "total-1"),
             queries=TOTALS,
         )
     assert fake.bodies == []

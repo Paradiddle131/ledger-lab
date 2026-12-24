@@ -17,8 +17,9 @@ from agent.ask import Answer, Audit, load_context, run_metric_query
 from agent.evals import on_bigquery
 from agent.evals import score as scorer
 from agent.evals.score import Case, Result, Scored, Verdict, classify, load_cases, report, score
-from agent.model import Citation, Refusal, Reply, ToolCall, Turn
+from agent.model import Citation, Refusal
 from agent.policy.tools import Entity, authorize
+from tests.agent.saying import Saying
 
 if TYPE_CHECKING:
     from tests.models.dbt_build import Build
@@ -276,28 +277,6 @@ def test_the_score_comes_from_running_the_cited_sql(
     assert verdicts == {"claims-the-figure": (False, True), "misreports-the-figure": (True, True)}
 
 
-class Boasting:
-    def __init__(self, query: str, text: str) -> None:
-        self._query, self._text = query, text
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        return Reply(self._text) if turn.results else ToolCall(self._query)
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return (ToolCall(self._query),)
-
-
-class TwoCalls(Boasting):
-    """Calls its query, then the duplicate-payment rate's."""
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return (ToolCall(self._query), ToolCall("duplicate-payment-rate"))
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        made = len(turn.results)
-        return self.plan(turn)[made] if made < 2 else Reply(self._text)
-
-
 def test_a_reply_writing_its_figure_is_withheld_and_scored_as_citing_nothing(
     as_persona: AsPersona, audit: Audit
 ) -> None:
@@ -310,7 +289,7 @@ def test_a_reply_writing_its_figure_is_withheld_and_scored_as_citing_nothing(
         **queries,
         query.id: replace(query, sql=query.sql.replace("amount else 0", "1 else 0")),
     }
-    model = Boasting(case.query, f"duplicate_payment_amount_rate = {figure!r}")
+    model = Saying(f"duplicate_payment_amount_rate = {figure!r}", case.query)
     (scored,) = score([case], as_persona=as_persona, audit=audit, model=model, queries=changed)
     assert (judged(scored).right, judged(scored).sure) == (False, False)
     (honest,) = score([case], as_persona=as_persona, audit=audit, model=model, queries=queries)
@@ -322,7 +301,7 @@ def test_a_decline_after_its_query_ran_is_scored_as_citing_nothing(
 ) -> None:
     case = case_named("duplicate-dollars-as-the-payables-clerk")
     assert case.query is not None
-    model = Boasting(case.query, f"{{closest:{case.query}}}")
+    model = Saying(f"{{closest:{case.query}}}", case.query)
     (missed,) = score([case], as_persona=as_persona, audit=audit, model=model)
     assert (judged(missed).right, judged(missed).sure) == (False, False)
     outside = replace(case, expected=None)
@@ -334,7 +313,11 @@ def test_a_run_beside_a_refused_query_is_scored_as_no_figure(
     as_persona: AsPersona, audit: Audit
 ) -> None:
     case = replace(case_named("duplicate-dollars-as-the-payables-clerk"), expected=None)
-    model = TwoCalls("posted-amount-by-account-in-june", "{closest:duplicate-payment-rate}")
+    model = Saying(
+        "{closest:duplicate-payment-rate}",
+        "posted-amount-by-account-in-june",
+        "duplicate-payment-rate",
+    )
     (scored,) = score([case], as_persona=as_persona, audit=audit, model=model)
     assert (judged(scored).right, judged(scored).sure) == (True, False)
 
@@ -346,7 +329,7 @@ def test_no_rows_from_another_query_are_scored_as_no_figure(
     case = replace(
         case_named("duplicate-dollars-as-the-payables-clerk"), persona="accountant-uk-transport"
     )
-    model = Boasting("paid-over-award-by-break-class", text)
+    model = Saying(text, "paid-over-award-by-break-class")
     (scored,) = score([case], as_persona=as_persona, audit=audit, model=model)
     assert (judged(scored).right, judged(scored).sure) == (False, False)
 
