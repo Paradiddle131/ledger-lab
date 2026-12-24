@@ -13,11 +13,11 @@ from typing import Any
 import duckdb
 
 from workflow.proposals import accrual
+from workflow.proposals.accrual import REPRICED
 from workflow.proposals.duplicates import CADENCE_DATES, CADENCE_GAPS
 
 MONTHLY = (25, 35)
 LATE_GAPS = 1.5
-REPRICED = 0.1
 DUE = """
 with history as (
     select payment_key, vendor_name, amount, payment_date, contract_number

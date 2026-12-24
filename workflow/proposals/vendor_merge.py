@@ -79,9 +79,11 @@ class Merges:
 
     def rebuild(self, asked: Mapping[str, Any], draft: str) -> dict[str, Any]:
         """Today's match for the LEI, refused when its names no longer name the drafted vendors with
-        the entries they had, as when one absorbed another vendor. A match gone raises."""
+        the entries they had, as when one absorbed another vendor, or when the match is gone."""
         key = (asked["entity"], asked["lei"])
         today = [m for m in self.found() if (m.entity, m.lei) == key]
+        if not today:
+            raise Refused(f"no vendors match {asked['lei']} any more")
         if self.draft("", asked) != draft:
             raise Refused(f"the vendors matched to {asked['lei']} changed")
         return proposal(today[0], asked["requester"])

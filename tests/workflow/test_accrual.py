@@ -249,6 +249,44 @@ def test_a_rule_accrual_posts_to_the_named_accounts_and_vendor_unless_either_mov
 
 
 @pytest.mark.stack
+@pytest.mark.parametrize(
+    "since", ["accrued", "arrived at a new price", "still a draft bill", "billed next month"]
+)
+def test_an_accrual_settled_since_its_proposal_is_refused(
+    erp: odoo.Odoo,  # noqa: F811
+    tmp_path: Path,
+    since: str,
+) -> None:
+    vendor = f"Settled {uuid.uuid4().hex}"
+    [partner] = erp.execute("res.partner", "create", [{"name": vendor}])
+    workflow = Workflow(accruals(erp), InMemorySaver(), APPROVERS, evidence(tmp_path), RUN_KEY)
+    requester = ACCRUAL["requester"] | {"session": uuid.uuid4().hex}
+
+    def approve(run: str) -> str:
+        return workflow.decide(run, sign(KEY, "approver", *workflow.asked(run)))
+
+    first, second = (
+        workflow.propose(proposal(requester, "2024-11", Decimal("40.10"), words, vendor))
+        for words in ("usual bills a, b", "usual bills b, c")
+    )
+    if since == "accrued":
+        assert approve(first) == "posted"
+    else:
+        day, price = ("2024-12-01", 40.1) if "next month" in since else ("2024-11-30", 43)
+        bill = {"move_type": "in_invoice", "partner_id": partner, "invoice_date": day}
+        line = {"name": "services", "quantity": 1, "price_unit": price, "tax_ids": [(6, 0, [])]}
+        made = erp.execute("account.move", "create", bill | {"invoice_line_ids": [(0, 0, line)]})
+        if since != "still a draft bill":
+            erp.execute("account.move", "action_post", [made])
+    if since == "billed next month":
+        assert approve(second) == "posted"
+        return
+    with pytest.raises(Refused, match="already accrued" if since == "accrued" else "arrived"):
+        approve(second)
+    assert {state for _, state, _ in entries(erp, second)} == {"draft"}
+
+
+@pytest.mark.stack
 def test_a_model_drafted_accrual_never_posts_without_a_valid_signature(
     erp: odoo.Odoo,  # noqa: F811
     tmp_path: Path,

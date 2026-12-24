@@ -173,7 +173,7 @@ def ended(workflow: Workflow, run: str, status: Status) -> str:
 def signed(workflow: Workflow, run: str, key: Ed25519PrivateKey) -> str:
     """Prints the plan, then signs that same read of it."""
     plan, salt = workflow.asked(run)
-    print(shown(plan, LISTS["cars"](ASKER)))
+    print(shown(plan, LISTS["cars"](SIGNER)))
     return ended(workflow, run, workflow.decide(run, sign(key, SIGNER, plan, salt)))
 
 
@@ -214,7 +214,7 @@ def plainly() -> Iterator[None]:
     """Ends the command in one line on what its user can fix."""
     try:
         yield
-    except (httpx.ConnectError, psycopg.OperationalError) as why:
+    except (httpx.ConnectError, httpx.HTTPStatusError, psycopg.OperationalError) as why:
         first = str(why).splitlines()[0]
         raise SystemExit(f"the stack does not answer, run `make desk` again: {first}") from None
     except NoHashKeyError as why:
@@ -264,8 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         as_persona: AsPersona = local
         if given.bigquery:
             as_persona = bigquery.connector(load.lab(os.environ)[0], client)
-        erp = odoo.admin(odoo.FLEET) if signs else approver
-        ledger = Repairs(erp, approver, covering(as_persona))
+        ledger = Repairs(approver, covering(as_persona))
         approvers = approvers_from(given.folder / "approvers.json")
         evidence = Evidence(log, release(), AGENT)
         with Workflow.connect(ledger, approvers, evidence, key) as workflow:

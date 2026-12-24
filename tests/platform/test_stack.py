@@ -1,5 +1,7 @@
 """The container stack: its compose file checked offline, and its database checked live."""
 
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -7,13 +9,14 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
 
-from workflow.erp import odoo
+from workflow.erp import identities, odoo
 
 COMPOSE = Path(__file__).resolve().parents[2] / "platform/stack/compose.yaml"
 DOCKER = shutil.which("docker")
@@ -131,3 +134,23 @@ def test_the_env_file_alone_reaches_the_database_and_the_erp() -> None:
     with psycopg.connect() as db:
         assert db.info.dbname == "workflow_checkpoints"
     assert odoo.admin(odoo.FLEET).uid
+
+
+LOGIN = "import sys; from workflow.erp import identities; identities.as_persona(sys.argv[1])"
+
+
+@pytest.mark.stack
+@pytest.mark.parametrize(
+    "login", sorted({p for d in identities.DATABASES for p in identities.grants(d)})
+)
+def test_a_users_env_file_logs_in_as_that_user_and_tells_no_other_password(login: str) -> None:
+    text = COMPOSE.with_name(f".env.{login}").read_text()
+    env = dict(line.split("=", 1) for line in text.splitlines())
+    secret = {name for name in env if "PASSWORD" in name}
+    assert secret == {identities.variable(login), "PGPASSWORD"}
+    admins = odoo.setting("LEDGER_LAB_ERP_ADMIN_PASSWORD")
+    guess = hmac.new(admins.encode(), login.encode(), hashlib.sha256).hexdigest()
+    assert identities.password(login) not in {guess, admins}
+    command = [sys.executable, "-c", LOGIN, login]
+    only = {"PATH": os.environ["PATH"], "PYTHONPATH": str(COMPOSE.parents[2])}
+    subprocess.run(command, env=only | env, check=True)  # noqa: S603

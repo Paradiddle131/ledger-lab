@@ -38,7 +38,7 @@ from workflow import repair
 from workflow.approval import Refused, sign
 from workflow.desk import AGENT, CAPPED, NAME, Desk, Handed
 from workflow.engine import Workflow
-from workflow.erp import odoo
+from workflow.erp import identities, odoo
 from workflow.proposals.repair import Repairs
 from workflow.repair_plan import DRAFTED
 
@@ -250,6 +250,9 @@ def landed(build: Build, folder: Path) -> Build:
     return built(folder, "landed", landing, *UNTESTED)
 
 
+MANAGER = "LEDGER_LAB_ERP_PASSWORD_FLEET_MANAGER"
+
+
 def test_a_missing_setting_or_stack_ends_the_command_in_one_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -258,12 +261,17 @@ def test_a_missing_setting_or_stack_ends_the_command_in_one_line(
             repair.main([str(tmp_path), str(tmp_path / "lab.duckdb"), "show", "abc"])
         return str(ended.value)
 
-    for name in ("LEDGER_LAB_HASH_KEY", "LEDGER_LAB_ERP_ADMIN_PASSWORD", "LEDGER_LAB_ERP_URL"):
+    for name in (
+        "LEDGER_LAB_HASH_KEY",
+        MANAGER,
+        "LEDGER_LAB_ERP_ADMIN_PASSWORD",
+        "LEDGER_LAB_ERP_URL",
+    ):
         monkeypatch.delenv(name, raising=False)
     assert said().startswith("LEDGER_LAB_HASH_KEY is unset") and "make desk" in said()
     monkeypatch.setenv("LEDGER_LAB_HASH_KEY", RUN_KEY.decode())
-    assert said().startswith("LEDGER_LAB_ERP_ADMIN_PASSWORD is unset")
-    monkeypatch.setenv("LEDGER_LAB_ERP_ADMIN_PASSWORD", "example")
+    assert said().startswith(f"{MANAGER} is unset")
+    monkeypatch.setenv(MANAGER, "example")
     monkeypatch.setenv("LEDGER_LAB_ERP_URL", "http://127.0.0.1:9")
 
     def down(*_: Any, **__: Any) -> None:
@@ -271,6 +279,9 @@ def test_a_missing_setting_or_stack_ends_the_command_in_one_line(
 
     monkeypatch.setattr(odoo.httpx, "post", down)
     assert said() == "the stack does not answer, run `make desk` again: connection refused"
+    page = httpx.Response(502, text="<html>", request=httpx.Request("POST", "http://127.0.0.1:9"))
+    monkeypatch.setattr(odoo.httpx, "post", lambda *_, **__: page)
+    assert "502 Bad Gateway" in said()
 
 
 def test_a_failed_model_call_ends_in_one_line_without_the_key() -> None:
@@ -338,7 +349,13 @@ def test_a_request_is_asked_back_planned_signed_and_carried_out(
     monkeypatch.setattr(odoo.Odoo, "__init__", login)
 
     def command(*words: str) -> str:
-        repair.main([str(folder), str(target / "ledger_lab.duckdb"), *words])
+        """With no ERP password but its own user's."""
+        user = repair.SIGNER if words[0] == "sign" else repair.ASKER
+        with monkeypatch.context() as own:
+            for name in [n for n in os.environ if n.startswith("LEDGER_LAB_ERP_")]:
+                if "PASSWORD" in name and name != identities.variable(user):
+                    own.delenv(name)
+            repair.main([str(folder), str(target / "ledger_lab.duckdb"), *words])
         return capsys.readouterr().out
 
     made_once = command("keys"), (folder / "key.pem").read_bytes()

@@ -4,8 +4,8 @@
 conflict; `held` reads the rights as grants for the conflict check. `draft` is the
 proposer's only way to change the books; `post` and `merge` are the approver's."""
 
-import hashlib
-import hmac
+import os
+import secrets
 from collections.abc import Mapping
 from typing import Any
 
@@ -73,10 +73,13 @@ RIGHTS = {
 }
 
 
+def variable(login: str) -> str:
+    return f"LEDGER_LAB_ERP_PASSWORD_{login.upper().replace('-', '_')}"
+
+
 def password(login: str) -> str:
-    """Derived from the admin's: one secret for all users."""
-    key = odoo.setting("LEDGER_LAB_ERP_ADMIN_PASSWORD").encode()
-    return hmac.new(key, login.encode(), hashlib.sha256).hexdigest()
+    """The user's own: it logs in as no other."""
+    return odoo.setting(variable(login))
 
 
 def as_persona(persona: str) -> Odoo:
@@ -88,9 +91,9 @@ def ref(erp: Odoo, xmlid: str) -> int:
     return erp.execute("ir.model.data", "check_object_reference", *xmlid.split("."))[1]
 
 
-def action(admin: Odoo, xmlid: str) -> int:
-    """The id of an action, which its own users cannot read."""
-    return ref(admin, f"{MODULE}.{xmlid}")
+def action(reader: Odoo, xmlid: str) -> int:
+    """The id of an action; the ledger's own users cannot read it."""
+    return ref(reader, f"{MODULE}.{xmlid}")
 
 
 def draft(proposer: Odoo, action: int, entry: Mapping[str, Any]) -> int:
@@ -162,19 +165,22 @@ def rights(erp: Odoo) -> dict[str, int]:
     return mapped
 
 
-def create(erp: Odoo, product: str, mapped: Mapping[str, int]) -> None:
+def create(erp: Odoo, product: str, mapped: Mapping[str, int]) -> dict[str, str]:
+    made = {}
     for persona, held in grants(product).items():
         if clash := conflicting(held):
             raise PermissionError(f"{persona} would hold conflicting duties: {clash}")
         user = {
             "name": persona,
-            "password": password(persona),
+            "password": os.environ.get(variable(persona)) or secrets.token_hex(32),
             "groups_id": [(6, 0, [mapped[g.access] for g in held])],
         }
         if found := erp.execute("res.users", "search", [("login", "=", persona)]):
             erp.execute("res.users", "write", found, user)
         else:
             erp.execute("res.users", "create", {"login": persona, **user})
+        made[variable(persona)] = user["password"]
+    return made
 
 
 def held(erp: Odoo) -> dict[str, tuple[Grant, ...]]:

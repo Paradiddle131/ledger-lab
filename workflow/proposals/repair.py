@@ -169,10 +169,13 @@ def unfit_messages(plan: Doc, cars: Mapping[str, Doc], today: date) -> list[str]
     told = {a["car"] for a in of(plan, "message")}
     planned = ("book_repair", "change_booking")
     booked = {a["car"] for a in plan["actions"] if STEPS[a["action"]] in planned}
-    found += [f"{car}: its driver is not told" for car in sorted(booked - told)]
-    drivers = {c["driver"] for c in cars.values()}
+    untold = [car for car in sorted(booked - told) if cars[car]["driver"]]
+    found += [f"{car}: its driver is not told" for car in untold]
+    drivers = {c["driver"] for c in cars.values()} - {None}
     for step in of(plan, "message"):
         car, text = step["car"], step["text"]
+        if not cars[car]["driver"]:
+            found.append(f"{car}: it has no driver to tell")
         for other in sorted(drivers - {cars[car]["driver"]}):
             if re.search(rf"\b{re.escape(other)}\b", text, re.I):
                 found.append(f"{car}: the message names another driver")
@@ -204,7 +207,8 @@ def shown(plan: Doc, cars: Sequence[Doc]) -> str:
     recalls = {r["recall_id"]: r for r in plan["recalls"]}
     for step in plan["actions"]:
         car = driver[step["car"]]
-        what = f"{car['car']} ({car['model_year']} {car['make']} {car['model']}, {car['driver']})"
+        who = car["driver"] or "no driver"
+        what = f"{car['car']} ({car['model_year']} {car['make']} {car['model']}, {who})"
         rest = {k: v for k, v in step.items() if k not in ("action", "car")}
         lines.append(f"{step['action']} for {what}: {json.dumps(rest)}")
         if step["action"] == "dealer_recall":
@@ -285,12 +289,10 @@ def steps(run: str, plan: Doc, ids: Mapping[str, int]) -> list[tuple[str, dict[s
 
 
 class Repairs:
-    """`erp` only finds the actions' ids; the rest is the `approver`'s."""
-
     def __init__(
-        self, erp: Odoo, approver: Odoo, covers: Covers, today: Callable[[], date] = date.today
+        self, approver: Odoo, covers: Covers, today: Callable[[], date] = date.today
     ) -> None:
-        self.erp, self.approver = erp, approver
+        self.approver = approver
         self.covers, self.today = covers, today
         self.signed: dict[str, Doc] = {}
 
@@ -317,8 +319,8 @@ class Repairs:
         planned = steps(draft, plan, fleet.ids(self.approver))
         for name, step in planned:
             try:
-                fleet.run(self.approver, self.erp, name, step)
+                fleet.run(self.approver, name, step)
             except RuntimeError as refused:
                 for _, made in reversed(planned):
-                    fleet.run(self.approver, self.erp, "undo_step", {"key": made["key"]})
+                    fleet.run(self.approver, "undo_step", {"key": made["key"]})
                 raise Undone(f"the ERP refused {name}: {refused}") from refused

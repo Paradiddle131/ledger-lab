@@ -86,10 +86,22 @@ target-version = "py313"
 extend-exclude = [".claude"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "S"]
+select = ["C901", "E", "F", "W", "I", "B", "UP", "SIM", "S"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 20
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S603"]
+# Over the limit when it was set.
+"access/compile.py" = ["C901"]
+"access/review.py" = ["C901"]
+"agent/ask.py" = ["C901"]
+"agent/evals/runs.py" = ["C901"]
+"agent/integrity.py" = ["C901"]
+"tests/access/test_compile.py" = ["C901"]
+"tests/access/test_visibility.py" = ["C901"]
+"workflow/proposals/repair.py" = ["C901"]
 
 [tool.pyright]
 include = ["tests", "platform", "access", "agent", "ingest", "models/contracts", "models/dry_run.py", "operations", "semantics", "workflow"]

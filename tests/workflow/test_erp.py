@@ -138,11 +138,11 @@ def test_one_user_holding_both_rights_is_reported_and_cannot_post_its_own_entry(
     assert [login for login, grants in held.items() if identities.conflicting(grants)] == []
     rights = [identities.ref(erp, identities.RIGHTS[a][0]) for a in ("draft", "post")]
     login = f"both-{uuid.uuid4().hex[:8]}"
-    user = {"name": login, "login": login, "password": identities.password(login)}
+    user = {"name": login, "login": login, "password": uuid.uuid4().hex}
     both = erp.execute("res.users", "create", user | {"groups_id": [(6, 0, rights)]})
     try:
         assert identities.conflicting(identities.held(erp)[login]) == ["enter-and-approve-entry"]
-        alone = identities.as_persona(login)
+        alone = odoo.Odoo(login, user["password"])
         entry = identities.draft(alone, identities.action(erp, "draft_entry"), accrual(alone))
         with pytest.raises(RuntimeError, match="someone else entered"):
             identities.post(alone, identities.action(erp, "post_entries_action"), [entry])
