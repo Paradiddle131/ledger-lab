@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -27,7 +28,13 @@ SHA256 = (
 
 
 def test_the_bundle_passes_okfs_validator_with_no_warning(tmp_path: Path) -> None:
-    script = httpx.get(VALIDATOR, timeout=60, follow_redirects=True).raise_for_status().content
+    served = httpx.get(VALIDATOR, timeout=60, follow_redirects=True)
+    for wait in (2, 5, 15):
+        if not served.is_server_error:
+            break
+        time.sleep(wait)
+        served = httpx.get(VALIDATOR, timeout=60, follow_redirects=True)
+    script = served.raise_for_status().content
     assert hashlib.sha256(script).hexdigest() == SHA256
     (tmp_path / "validate.py").write_bytes(script)
     run = subprocess.run(  # noqa: S603
