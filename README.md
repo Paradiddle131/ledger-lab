@@ -1,17 +1,31 @@
 # ledger-lab
 
-A finance data platform on real public books.
-It lands three governments' spending records and US vehicle recalls, models them into governed data products and metrics, gives each persona only the access a test can prove, and puts an AI data agent in front that cites every figure.
+An AI agent that answers questions about public money, on the real books of Chicago, the UK and the Netherlands.
+It is a lab: don't use it for decisions on real payments or people.
+
+<img width="1200" alt="A money question and a car repair, step by step" src="docs/overview.svg">
+
+## Where a figure comes from
+
+With the full data loaded, ask how much of the money in Chicago's payment records sits on repeated lines, and the agent says 6.75%.
+Behind that:
+
+```
+chicago-payments                     the city's file, known by its SHA-256
+└─ payments                          474,939 lines, 14,831 of them repeats
+   └─ duplicate-payment-amount-rate  a query checked in advance, run as the asker
+      └─ 0.06753366261250895         the cell the model pointed at
+         └─ 6.75%                    what code printed
+```
+
+The model's only part was choosing the query and pointing at the cell. A reply with digits it typed itself is withheld.
+
+Each answer is logged with its queries and source files.
+Once a corrected file is loaded and the models are rebuilt, one command runs those queries again and lists the answers that change.
+
+How the parts fit: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 <img width="1600" alt="ledger-lab architecture" src="docs/architecture.svg">
-
-Architecture: [`ARCHITECTURE.md`](ARCHITECTURE.md).
-
-## What it is for
-
-A lab for finance data agents on public books, not for decisions on real payments or people.
-The agent changes no data; a proposed ledger change posts only on a named person's signed approval.
-A payee who may be a person is hashed before anything is written.
 
 ## Quick start
 
@@ -31,7 +45,10 @@ uv run python -m agent.ask auditor "What share of the City of Chicago's fixed co
 
 The default model lists the questions it knows.
 
-## Repair desk
+<details>
+<summary>Repair desk, commands and configuration</summary>
+
+### Repair desk
 
 An agent plans repairs for an invented car fleet; the ERP (Odoo) books only what a person signs. Needs Docker and a Claude key.
 
@@ -44,22 +61,17 @@ desk ask "The heating controls on Omar's Transit do nothing, and the windscreen 
 desk sign <run> logs/desk/key.pem
 ```
 
-## Common commands
+### Common commands
 
 | Command | What it does |
 |---|---|
-| `make contract`, `make metric-versions` | fail on a breaking contract or unversioned metric change |
-| `make scan`, `make fresh-clone` | find committed secrets, identifiers or data |
 | `uv run python -m ingest.fetch <source>` | land a source of `ingest/sources.yaml`; `nhtsa-*` change daily: use samples |
-| `make evals` | run the evals on a real model; `make eval-report RUN=<id>` shows a run |
+| `make evals` | run the evals; `make eval-report RUN=<id>` shows one |
 | `make stack-up [PROFILE="erp orchestrator"]`, `make stack-down` | the Docker stack |
-| `uv run --env-file platform/stack/.env.generated python -m workflow.erp.post --entity chicago --year <y>` | post a year's Chicago payments |
-| `uv run --env-file platform/stack/.env.auditor python -m ingest.erp.extract --year <y>` | land a year's ERP lines |
 | `uv run python -m operations.recall <source> <audit log>` | recorded answers a corrected file changes |
-| `uv run python -m operations.trail <audit log> <session> <page>` | one conversation, source file to booking |
-| `make cost-check` | this month's GCP cost |
+| `uv run python -m operations.trail <audit log> <session> <page>` | one conversation, source file to booking; samples show no file |
 
-## Configuration
+### Configuration
 
 Environment variables; `make check` needs none:
 
@@ -75,9 +87,10 @@ Environment variables; `make check` needs none:
 | `LEDGER_LAB_ANTHROPIC_KEY` | Claude key; Claude Code reads `ANTHROPIC_API_KEY` |
 | `LEDGER_LAB_BILLING_EXPORT` | `make cost-check`'s billing export view |
 | `LEDGER_LAB_AGENT_ACCOUNT` | the agent's service account, for `bigquery-*` |
-| `OPENLINEAGE_URL` or `OPENLINEAGE__TRANSPORT__*` | where loads and `dbt-ol build` send lineage |
 
 Targets that call GCP run only where `LEDGER_LAB_GCP_PROJECT` is set and `GCP_PROJECT` is not.
+
+</details>
 
 ## Contributing
 
