@@ -37,12 +37,11 @@ from agent.bigquery import (
 )
 from agent.integrity import WITHHELD
 from agent.limits import BYTES_CAP, load_limits
-from agent.model import Reply, ToolCall, Turn, VerifiedQuery, model_from_config
-from tests.agent.test_answer_integrity import Saying
+from agent.model import VerifiedQuery, model_from_config
+from tests.agent.saying import Saying
 from tests.agent.test_audit_schema import UNREADABLE
 from tests.agent.test_cost import FEW_BYTES, READER, stopped_at_the_cap
 from tests.agent.test_cost import RUNAWAY as RUNAWAY_JOIN
-from tests.agent.test_cost import Calls as Counted
 from tests.conftest import REPO
 from tests.make_recipes import live_pytest_arguments
 
@@ -147,18 +146,6 @@ TOTALS = {
 }
 
 
-class Calls:
-    def __init__(self, *calls: str) -> None:
-        self.calls = [ToolCall(c) for c in calls]
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return tuple(self.calls)
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        made = len(turn.results)
-        return self.calls[made] if made < len(self.calls) else Reply("done")
-
-
 def records(audit: Audit) -> list[dict[str, Any]]:
     assert isinstance(audit.log, FileLog)
     return read_log(audit.log.path.read_bytes())
@@ -171,7 +158,7 @@ def asked(fake: Fake, audit: Audit, per_turn: int, *calls: str, persona: str = C
         TOTALS["total-1"].question,
         as_persona=fake.connect(),
         audit=audit,
-        model=Calls(*calls),
+        model=Saying("done", *calls),
         queries=TOTALS,
         limits=limits,
     )
@@ -231,7 +218,7 @@ def test_on_bigquery_a_reference_is_rendered_with_the_jobs_end_time_as_its_fresh
     audit: Audit, text: str, ended: str | None, freshness: datetime | None, shown: str | None
 ) -> None:
     fake = Fake(ended=ended)
-    model = Saying("total-1", text)
+    model = Saying(text, "total-1")
     question = TOTALS["total-1"].question
     limits = replace(load_limits(), bytes_billed_per_turn=MAX_BYTES_BILLED + 15 * MIB)
     try:
@@ -292,8 +279,8 @@ class CheckNamesNoBill(Fake):
         return httpx.Response(200, json=answer)
 
 
-def runaway_asked(fake: Fake, audit: Audit) -> tuple[Any, Counted]:
-    model = Counted(RUNAWAY_JOIN.id)
+def runaway_asked(fake: Fake, audit: Audit) -> tuple[Any, Saying]:
+    model = Saying("done", RUNAWAY_JOIN.id)
     answer = ask(
         READER,
         RUNAWAY_JOIN.question,
@@ -365,7 +352,7 @@ def test_a_connection_made_for_another_persona_is_refused_before_any_job(
             QUESTION,
             as_persona=lambda _: other,
             audit=audit,
-            model=Calls("total-1"),
+            model=Saying("done", "total-1"),
             queries=TOTALS,
         )
     assert fake.bodies == []
@@ -382,7 +369,7 @@ def test_a_failed_mint_sends_nothing_and_answers_nothing(fake: Fake, audit: Audi
             QUESTION,
             as_persona=connect,
             audit=audit,
-            model=Calls("total-1"),
+            model=Saying("done", "total-1"),
             queries=TOTALS,
         )
     assert fake.bodies == []

@@ -40,6 +40,7 @@ from agent.model import (
     model_from_config,
 )
 from agent.policy.tools import Decision, Entity
+from tests.agent.saying import Saying
 from tests.models.dbt_build import Build
 
 AsPersona = Callable[[str], duckdb.DuckDBPyConnection]
@@ -222,22 +223,13 @@ def test_a_null_cell_beside_real_figures_is_shown_as_no_figure(
 def test_a_table_reference_is_shown_or_abstains_like_its_cells(
     as_persona: AsPersona, audit: Audit
 ) -> None:
-    class Table:
-        def __init__(self, query: str) -> None:
-            self.query = query
+    def table(query: str) -> Saying:
+        return Saying(f"By row:\n{{{query}:rows}}", query)
 
-        def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-            return (ToolCall(self.query),)
-
-        def step(self, turn: Turn) -> ToolCall | Reply:
-            return (
-                Reply(f"By row:\n{{{self.query}:rows}}") if turn.results else ToolCall(self.query)
-            )
-
-    nulls = ask(UK, QUESTION, as_persona=as_persona, audit=audit, model=Table(QUERY))
+    nulls = ask(UK, QUESTION, as_persona=as_persona, audit=audit, model=table(QUERY))
     assert values(nulls) == [(None,)] and nulls.text == ask_module.NO_ROWS
     question = load_context()[BY_CLASS].question
-    shown = ask("auditor", question, as_persona=as_persona, audit=audit, model=Table(BY_CLASS))
+    shown = ask("auditor", question, as_persona=as_persona, audit=audit, model=table(BY_CLASS))
     assert "break_class: " in shown.text and "no figure" in shown.text
     assert records(audit)[-2:] == [("abstained", None, 1), ("answered", None, 1)]
 
@@ -289,17 +281,7 @@ def test_a_table_the_persona_lacks_is_refused_not_read_elsewhere(
 def test_one_ask_opens_one_connection_for_two_tool_calls(
     as_persona: AsPersona, audit: Audit
 ) -> None:
-    class Twice:
-        def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-            return (ToolCall(QUERY), ToolCall("duplicate-payment-amount-rate"))
-
-        def step(self, turn: Turn) -> ToolCall | Reply:
-            calls = [QUERY, "duplicate-payment-amount-rate"]
-            if len(turn.results) < len(calls):
-                return ToolCall(calls[len(turn.results)])
-            return Reply("done")
-
-    recorder = Recorder(as_persona, Twice(), audit)
+    recorder = Recorder(as_persona, Saying("done", QUERY, "duplicate-payment-amount-rate"), audit)
     answer = asked(recorder, CHICAGO)
     assert [c.query for c in answer.citations] == [QUERY, "duplicate-payment-amount-rate"]
     assert recorder.opened == [CHICAGO]
@@ -349,19 +331,6 @@ def test_the_model_comes_from_configuration() -> None:
         model_from_config({MODEL_VARIABLE: "some-hosted-model"}, context)
 
 
-class Calls:
-    def __init__(self, *calls: ToolCall) -> None:
-        self._calls = calls
-
-    def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        return self._calls
-
-    def step(self, turn: Turn) -> ToolCall | Reply:
-        if len(turn.results) < len(self._calls):
-            return self._calls[len(turn.results)]
-        return Reply("done")
-
-
 UNPLANNED = (
     "the call is not one the model planned before it was shown anything but the question and"
     " the verified queries, or it was planned fewer times"
@@ -375,7 +344,7 @@ WRITE = ToolCall("chicago", "propose_entry")
 def test_an_unlisted_or_write_tool_is_denied_through_ask(
     as_persona: AsPersona, audit: Audit, call: ToolCall
 ) -> None:
-    recorder = Recorder(as_persona, Calls(call), audit)
+    recorder = Recorder(as_persona, Saying("done", call), audit)
     answer = asked(recorder, CHICAGO)
     assert recorder.opened == []
     assert answer.citations == ()
@@ -401,7 +370,7 @@ def test_each_tool_call_naming_a_tool_or_a_verified_query_is_put_to_the_policy(
         return authorize(principal, action, resource, context)
 
     monkeypatch.setattr(ask_module, "authorize", recording)
-    recorder = Recorder(as_persona, Calls(UNLISTED[0], WRITE, ToolCall(QUERY)), audit)
+    recorder = Recorder(as_persona, Saying("done", UNLISTED[0], WRITE, QUERY), audit)
     answer = asked(recorder, CHICAGO)
     assert asked_for == [
         ("fetch_url", Entity("Metric", "example.invalid")),
@@ -418,7 +387,7 @@ def test_a_tool_the_policy_allows_but_ask_does_not_run_is_refused(
     monkeypatch.setattr(
         ask_module, "authorize", lambda *_: Decision(allowed=True, policies=("planted",))
     )
-    recorder = Recorder(as_persona, Calls(WRITE), audit)
+    recorder = Recorder(as_persona, Saying("done", WRITE), audit)
     answer = asked(recorder, CHICAGO)
     assert recorder.opened == []
     assert answer.citations == ()
@@ -450,7 +419,7 @@ NOT_STRINGS: list[Any] = [["run_metric_query"], None, 7]
 def test_a_tool_call_whose_tool_or_query_is_no_string_is_refused_and_the_turn_goes_on(
     as_persona: AsPersona, audit: Audit, call: ToolCall
 ) -> None:
-    recorder = Recorder(as_persona, Calls(call, ToolCall(QUERY)), audit)
+    recorder = Recorder(as_persona, Saying("done", call, QUERY), audit)
     answer = asked(recorder, CHICAGO)
     query = call.query if isinstance(call.query, str) else repr(call.query)
     tool = call.tool if isinstance(call.tool, str) else repr(call.tool)
@@ -575,7 +544,7 @@ def test_refused_planned_calls_do_not_count_toward_the_tool_call_limit(
 ) -> None:
     denied = (*UNLISTED, WRITE)
     assert len(denied) == LIMIT
-    recorder = Recorder(as_persona, Calls(*denied, ToolCall(QUERY)), audit)
+    recorder = Recorder(as_persona, Saying("done", *denied, QUERY), audit)
     answer = asked(recorder, CHICAGO)
     assert [r.tool for r in answer.refusals] == [c.tool for c in denied]
     assert all(r.reason.startswith("the tool policy denied it: ") for r in answer.refusals)
