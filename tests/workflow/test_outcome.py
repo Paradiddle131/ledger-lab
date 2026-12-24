@@ -43,7 +43,7 @@ def test_the_samples_accrual_moves_only_what_it_declares(build: Build, before: P
         "posted_amount:month": {"211100": "-1250.00", "600000": "1250.00"},
         "posted_amount:next_month": {"211100": "1250.00", "600000": "-1250.00"},
     }
-    assert len(found.checks) == 25
+    assert len(found.checks) == 26
 
 
 CENT_OFF = """

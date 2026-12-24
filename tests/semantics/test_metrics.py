@@ -49,6 +49,7 @@ ROLES = {"headline", "input"}
 PROMISED = {
     "spend-against-award",
     "remaining-commitment",
+    "extended-contracts",
     "days-to-pay",
     "duplicate-payment-rate",
     "constant-currency-spend",
@@ -454,6 +455,8 @@ INVENTED = [
     ("NOTFOUND", None, None, 99, "contract_not_found", None),
 ]
 
+EXTENDED = {"UNDER": "past_options", "OVER": "past_options", "NETZERO": "not_read"}
+
 
 def invented_contracts(build: Build, tmp_path: Path) -> Build:
     (tmp_path / "target").mkdir()
@@ -465,12 +468,12 @@ def invented_contracts(build: Build, tmp_path: Path) -> Build:
             " award_held_to decimal(18, 2), award_after_revisions decimal(18, 2),"
             " paid decimal(18, 2), difference decimal(18, 2), break_class varchar,"
             " is_break boolean, is_term_agreement boolean, in_contracts_table boolean,"
-            " first_approved_on date, last_ends_on date)"
+            " first_approved_on date, last_ends_on date, extension_outcome varchar)"
         )
         db.executemany(
             "insert into chicago_contract_reconciliation values"
-            " (?, ?, ?, ?, ? - ?, ?, false, false, ? is not null, date '2020-01-02', ?::date)",
-            [(c, h, a, p, p, h, k, h, e) for c, h, a, p, k, e in INVENTED],
+            " (?, ?, ?, ?, ? - ?, ?, false, false, ? is not null, date '2020-01-02', ?::date, ?)",
+            [(c, h, a, p, p, h, k, h, e, EXTENDED.get(c)) for c, h, a, p, k, e in INVENTED],
         )
     return Build("", database, {}, build.env | {"LEDGER_LAB_DUCKDB_PATH": str(database)}, tmp_path)
 

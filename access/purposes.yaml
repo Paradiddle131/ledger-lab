@@ -55,6 +55,7 @@ purposes:
         - break_class
         - is_break
         - excess_in_2002_row
+        - extension_outcome
   - id: group-close
     for: >-
       Summing and translating every entity's payments into the group's figures by period, and
@@ -253,6 +254,7 @@ purposes:
         - break_class
         - is_break
         - excess_in_2002_row
+        - extension_outcome
       group_totals:
         - group_total_key
         - entity_id

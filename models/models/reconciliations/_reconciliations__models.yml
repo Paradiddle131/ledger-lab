@@ -150,6 +150,9 @@ models:
           2002 in one amount. A tag: where the excess sits, not why.
         data_tests:
           - not_null
+      - name: extension_outcome
+        data_type: string
+        description: "{{ doc('extension_outcome') }}"
 
   - name: listed_company_revenue_tieout
     description: >
@@ -267,6 +270,8 @@ unit_tests:
           - {payment_key: over, contract_number: OVER, document_number: V10, amount: 1200.0, payment_date: 2025-05-01, vendor_name: EXAMPLE A LLC, award_after_revisions: 1000.0, is_repeat: false}
           - {payment_key: missing, contract_number: MISSING, document_number: V11, amount: 250.0, payment_date: 2025-05-01, vendor_name: EXAMPLE A LLC, is_repeat: false}
           - {payment_key: direct, document_number: V12, amount: 99.0, payment_date: 2025-05-01, vendor_name: EXAMPLE A LLC, is_repeat: false}
+      - input: ref('int_chicago__contract_options')
+        rows: []
     expect:
       rows:
         - {contract_number: FULL, paid: 1000.04, repeat_rows: 0, break_class: paid_in_full, is_break: false, is_term_agreement: false, excess_in_2002_row: false}

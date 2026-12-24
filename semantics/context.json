@@ -70,6 +70,15 @@
       ],
       "term": "Duplicate-payment rate"
     },
+    "extension-option": {
+      "definition": "A right, written in the original contract, to extend its term by a stated length; an end date past every option needed a new agreement and is not by itself a breach.",
+      "owner": "payables-clerk",
+      "see_also": [
+        "award",
+        "commitment"
+      ],
+      "term": "Extension option"
+    },
     "fiscal-calendar": {
       "definition": "How an entity splits its financial year into periods and when that year starts, such as January to December or April to March.",
       "owner": "group-controller",
@@ -455,6 +464,32 @@
       ],
       "version": 1
     },
+    "extended_contracts": {
+      "description": "How many of the City of Chicago's consulting, engineering, goods and works contracts still running on 31 October 2026 had their end date moved. Group by `contract__extension_outcome` for how many are past their own extension options. Say \"past its options\", never \"in breach\": both sides may agree a new amendment, and with open wording a contract may also run until a new one is awarded or started work finishes. State `not_read`, which the lab leaves out.",
+      "label": "Extended contracts",
+      "owner": "payables-clerk",
+      "role": "headline",
+      "term": "extension-option",
+      "type": "simple",
+      "type_params": {
+        "join_to_timespine": false,
+        "measure": {
+          "join_to_timespine": false,
+          "name": "extended_contracts"
+        }
+      },
+      "verified_queries": [
+        {
+          "group_by": [
+            "contract__extension_outcome"
+          ],
+          "id": "extended-contracts-past-their-options",
+          "question": "How many of Chicago's extended contracts still running are past their own extension options, and how many could not be read?",
+          "sql": "select\n  extension_outcome as contract__extension_outcome,\n  sum(case when extension_outcome is not null then 1 end) as extended_contracts\nfrom chicago_contract_reconciliation\ngroup by extension_outcome\n"
+        }
+      ],
+      "version": 1
+    },
     "fixed_award": {
       "description": "Not for direct use: the denominator of `spend_against_award`. The awards held to of the City of Chicago's contracts with a fixed award (above 0), in US dollars, by approval cohort.",
       "label": "Fixed award",
@@ -812,5 +847,5 @@
       "version": 1
     }
   },
-  "semantic_model_version": "sha256:d726c381578fbe39f5adea774e4dd739d6881de6f2392e2a6cf0fa4580f1508f"
+  "semantic_model_version": "sha256:d439c25f6e8c23dab35e41893419b15d47087fd045a3bef6f71f878a0ec63e9f"
 }

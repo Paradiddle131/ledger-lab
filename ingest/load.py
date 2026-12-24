@@ -60,12 +60,13 @@ def location(env: Mapping[str, str]) -> str:
 
 def landed_names() -> frozenset[str]:
     """The names a landing step writes a file under: sources with a step, sets returning one file,
-    members of sets returning files by name, and the ERP's extract."""
+    members of sets returning files by name, the ERP's extract and the contracts' options."""
+    from ingest.chicago.options import NAME as OPTIONS
     from ingest.erp.extract import NAME as ERP_LINES
     from ingest.fetch import SET_STEPS, SOURCES, STEPS, load_sources
 
     sources = load_sources(SOURCES)
-    names = set(STEPS) | {ERP_LINES}
+    names = set(STEPS) | {ERP_LINES, OPTIONS}
     for name, step in SET_STEPS.items():
         returns = get_type_hints(step).get("return")
         if returns is bytes:

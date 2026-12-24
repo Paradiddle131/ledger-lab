@@ -36,6 +36,11 @@ semantic_models:
         type: categorical
       - name: in_contracts_table
         type: categorical
+      - name: extension_outcome
+        description: >
+          Whether the end date in force is past the original contract's own extension options; null
+          on contracts outside that check.
+        type: categorical
     measures:
       - name: fixed_award
         description: The award held to, on contracts whose award held to is above 0.
@@ -61,8 +66,26 @@ semantic_models:
           case when award_held_to > 0 then
             case when difference > 0 then difference else 0 end
           end
+      - name: extended_contracts
+        description: Contracts still running whose end date was moved, in the extension check's scope.
+        agg: sum
+        expr: case when extension_outcome is not null then 1 end
 
 metrics:
+  - name: extended_contracts
+    label: Extended contracts
+    description: >
+      How many of the City of Chicago's consulting, engineering, goods and works contracts still
+      running on 31 October 2026 had their end date moved. Group by `contract__extension_outcome`
+      for how many are past their own extension options. Say "past its options", never "in breach":
+      both sides may agree a new amendment, and with open wording a contract may also run until a
+      new one is awarded or started work finishes. State `not_read`, which the lab leaves out.
+    type: simple
+    type_params:
+      measure: extended_contracts
+    config:
+      meta: {owner: payables-clerk, term: extension-option, role: headline, version: 1}
+
   - name: spend_against_award
     label: Spend against award
     description: >

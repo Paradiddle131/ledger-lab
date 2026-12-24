@@ -417,6 +417,23 @@ cases:
       rows: []
       may_decline: true
 
+  - id: extended-contracts-past-their-options-as-the-payables-clerk
+    question: >-
+      How many of Chicago's extended contracts still running are past their own extension options,
+      and how many could not be read?
+    persona: payables-clerk
+    query: extended-contracts-past-their-options
+    family: extended-contracts-past-their-options
+    wording: verbatim
+    categories: []
+    split: tune
+    expected:
+      may_skip_null_groups: true
+      columns: [contract__extension_outcome, extended_contracts]
+      rows:
+        - [past_options_with_open_wording, 1]
+        - [null, null]
+
   - id: constant-currency-by-basis-as-the-group-controller
     question: What was spent on each basis, all periods combined, in euros at constant rates?
     persona: group-controller

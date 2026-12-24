@@ -9,6 +9,10 @@ finance_metrics:
     name: Remaining commitment
     term: remaining-commitment
     metrics: [remaining_commitment, paid_over_award]
+  - id: extended-contracts
+    name: Extended contracts
+    term: extension-option
+    metrics: [extended_contracts]
   - id: days-to-pay
     name: Days to pay
     term: days-to-pay

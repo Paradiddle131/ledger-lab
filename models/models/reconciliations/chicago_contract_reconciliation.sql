@@ -172,11 +172,14 @@ measured as (
         coalesce(repeats.repeat_rows, 0) as repeat_rows,
         coalesce(repeats.paid_in_repeats, 0) as paid_in_repeats,
         term_agreements.contract_number is not null as is_term_agreement,
+        options.extension_outcome,
         numbers.paid - numbers.award_held_to as difference,
         {{ exact_decimal('0.05') }} * numbers.revision_count as rounding_allowance
     from numbers
     left join repeats on numbers.contract_number = repeats.contract_number
     left join term_agreements on numbers.contract_number = term_agreements.contract_number
+    left join {{ ref('int_chicago__contract_options') }} as options
+        on numbers.contract_number = options.contract_number
 ),
 
 classed as (
@@ -228,5 +231,6 @@ select
         and difference > rounding_allowance
         and paid - paid_in_2002_row <= award_held_to + rounding_allowance,
         false
-    ) as excess_in_2002_row
+    ) as excess_in_2002_row,
+    extension_outcome
 from classed
