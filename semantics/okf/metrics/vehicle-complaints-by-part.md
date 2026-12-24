@@ -2,7 +2,7 @@
 type: Metric
 title: Vehicle complaints by part
 semantic_model: /ledger_lab.ossie.yaml
-semantic_model_version: sha256:d726c381578fbe39f5adea774e4dd739d6881de6f2392e2a6cf0fa4580f1508f
+semantic_model_version: sha256:d684ab24ade80e14d3def40652f85632534919716a3d847ef6e12105cffdd495
 metric: vehicle_complaints_by_part
 dimensions: [complaint_parts.part_group]
 ---

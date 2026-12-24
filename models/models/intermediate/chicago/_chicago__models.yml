@@ -55,6 +55,46 @@ models:
           The latest end date any row of the contract serves, as served (some lie centuries
           ahead); null when no row serves one.
 
+  - name: int_chicago__contract_options
+    description: >
+      One row per City contract (consulting, engineering, goods, works) whose end date was moved to
+      the data's cut-off or later, and whether it is past what the original's own extension options
+      allow. Being past them is no breach: an amendment may allow it. A language model read the
+      terms from each published original.
+    columns:
+      - name: contract_number
+        description: The contract number, as served.
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_chicago__contracts')
+                field: contract_number
+      - name: last_ends_on
+        description: The latest end date any row of the contract serves; a few contracts ended before it.
+      - name: options_end_on
+        description: >
+          The original award's end date, plus its options and its short bridge while a new
+          contract is procured; null where unread or unstated.
+      - name: until_new_award
+        description: >
+          True where that bridge may instead run until a new contract is awarded. The reader
+          misses a few of these.
+      - name: until_orders_finish
+        description: >
+          True where the contract may be extended so that started work can finish. The reader
+          misses a few of these.
+      - name: page
+        description: The page of the published original that states the options.
+      - name: extension_outcome
+        description: "{{ doc('extension_outcome') }}"
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [within_options, past_options, terms_unclear, not_read]
+
   - name: int_chicago__payments
     description: >
       One row per payment of the City of Chicago, in the payments mart's columns and order
@@ -109,6 +149,36 @@ models:
         description: The City department that paid, where served.
 
 unit_tests:
+  - name: a_contract_is_past_its_options_only_beyond_every_option_and_the_bridge
+    description: >
+      Invented contracts that ended first on 31 January 2024, with 12 option months and 181 bridge
+      days, which reach 31 July 2025: the outcome turns on the latest end and what could be
+      read.
+    model: int_chicago__contract_options
+    given:
+      - input: ref('stg_chicago__contracts')
+        format: sql
+        rows: |
+          {%- for number, last in [('last-day', '2025-08-03'), ('past', '2025-08-04'), ('unclear', '2027-01-31'), ('no-terms', '2027-01-31'), ('unread', '2027-01-31')] %}
+          select '{{ number }}' as contract_number, '0' as revision_number, cast('2024-01-31' as date) as ends_on
+          union all select '{{ number }}', '1', cast('{{ last }}' as date)
+          {%- if not loop.last %} union all {% endif %}
+          {%- endfor %}
+      - input: ref('stg_chicago__contract_options')
+        rows:
+          - {contract_number: last-day, option_months: 12, bridge_days: 181, until_new_award: false, until_orders_finish: false, contradicts_itself: false, pdf_sha256: a}
+          - {contract_number: past, option_months: 12, bridge_days: 181, until_new_award: false, until_orders_finish: false, contradicts_itself: false, pdf_sha256: a}
+          - {contract_number: unclear, option_months: 12, bridge_days: 181, until_new_award: false, until_orders_finish: false, contradicts_itself: true, pdf_sha256: a}
+          - {contract_number: no-terms, until_new_award: false, until_orders_finish: false, contradicts_itself: false, pdf_sha256: a}
+          - {contract_number: unread}
+    expect:
+      rows:
+        - {contract_number: last-day, extension_outcome: within_options}
+        - {contract_number: past, extension_outcome: past_options}
+        - {contract_number: unclear, extension_outcome: terms_unclear}
+        - {contract_number: no-terms, extension_outcome: terms_unclear}
+        - {contract_number: unread, extension_outcome: not_read}
+
   - name: the_2002_row_takes_no_fiscal_year_whatever_the_calendars_cover
     description: >
       Real rolled-up rows of 2002 (which holds 1996 to 2002) and 2003, against calendars that cover

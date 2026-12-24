@@ -837,6 +837,7 @@ ABSENT_COLUMNS = {
             "break_class",
             "is_break",
             "excess_in_2002_row",
+            "extension_outcome",
         ],
     },
     "fleet-manager": {
@@ -987,15 +988,15 @@ CONTRACTS = {"chicago": 90524}
 LANDED_READ = {
     "accountant-chicago": {
         "payment_review.payments": (17, CHICAGO),
-        "payment_review.chicago_contract_reconciliation": (22, CONTRACTS),
+        "payment_review.chicago_contract_reconciliation": (23, CONTRACTS),
     },
     "accountant-uk-transport": {
         "payment_review.payments": (17, UK),
-        "payment_review.chicago_contract_reconciliation": (22, {}),
+        "payment_review.chicago_contract_reconciliation": (23, {}),
     },
     "accountant-nl-government": {
         "payment_review.payments": (17, {}),
-        "payment_review.chicago_contract_reconciliation": (22, {}),
+        "payment_review.chicago_contract_reconciliation": (23, {}),
     },
     "group-controller": {
         "group_close.payments": (9, {**CHICAGO, **UK}),
@@ -1004,15 +1005,15 @@ LANDED_READ = {
     },
     "payables-clerk": {
         "payment_review.payments": (17, CHICAGO),
-        "payment_review.chicago_contract_reconciliation": (22, CONTRACTS),
+        "payment_review.chicago_contract_reconciliation": (23, CONTRACTS),
     },
     "approver": {
         "payment_review.payments": (17, CHICAGO),
-        "payment_review.chicago_contract_reconciliation": (22, CONTRACTS),
+        "payment_review.chicago_contract_reconciliation": (23, CONTRACTS),
     },
     "auditor": {
         "audit.payments": (17, {**CHICAGO, **UK}),
-        "audit.chicago_contract_reconciliation": (22, CONTRACTS),
+        "audit.chicago_contract_reconciliation": (23, CONTRACTS),
         "audit.group_totals": (15, SPANS),
         "audit.group_totals_left_out": (8, LEFT_OUT),
         "audit.ledger": (12, {"chicago": 163176}),

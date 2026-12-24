@@ -168,6 +168,13 @@ def counted(sql: str, column: str, name: str) -> Callable[[duckdb.DuckDBPyConnec
     return count
 
 
+def extended(connection: duckdb.DuckDBPyConnection) -> Result:
+    found = fetch(connection, "select extension_outcome from chicago_contract_reconciliation")
+    counts = Counter(v for (v,) in found)
+    rows = tuple((k, None if k is None else n) for k, n in counts.items())
+    return Result(("contract__extension_outcome", "extended_contracts"), rows)
+
+
 def recalls_preceded(connection: duckdb.DuckDBPyConnection) -> Result:
     before = [
         n
@@ -186,6 +193,7 @@ DERIVED: dict[str, Callable[[duckdb.DuckDBPyConnection], Result]] = {
     "remaining-commitment": remaining_commitment,
     "remaining-commitment-on-running-contracts": remaining_on_running,
     "paid-over-award-by-break-class": paid_over_award,
+    "extended-contracts-past-their-options": extended,
     "constant-currency-spend-by-basis": by_basis,
     "constant-currency-spend-by-entity": by_entity,
     "constant-currency-spend-by-basis-and-fiscal-year": by_basis_and_year,

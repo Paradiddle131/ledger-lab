@@ -11,7 +11,7 @@ publishers ──fetch + verify──> landing ──load──> warehouse ─�
                                                  access/ decides who sees which rows and columns
 ```
 
-1. **Ingest.** `ingest/fetch.py` downloads each `ingest/sources.yaml` source, checks its pinned SHA-256, runs its step (reshape, hash people's names, remove personal data from free text) and lands a file.
+1. **Ingest.** `ingest/fetch.py` downloads each `ingest/sources.yaml` source, checks its pinned SHA-256, runs its step (reshape, hash people's names, scrub free text) and lands a file.
 2. **Load.** `ingest/load.py` loads the landing bucket's files into BigQuery's `landed` dataset.
 3. **Model.** dbt in `models/` builds staging, intermediate, reference and mart layers. Marts are data products: `payments`, `payroll`, `ledger`, `group_totals`, `budget_against_outturn`, `vehicle_safety`.
 4. **Govern.** `semantics/` defines finance metrics (MetricFlow), glossary and verified queries. `access/` compiles who may read what.
@@ -25,7 +25,7 @@ Three public bodies, three currencies and fiscal calendars:
 
 | Entity | Data | Currency |
 |---|---|---|
-| City of Chicago | contracts, payments, payroll, appropriations | USD |
+| City of Chicago | contracts, extension options, payments, payroll, appropriations | USD |
 | UK Department for Transport | monthly spending over £25,000 | GBP |
 | Dutch central government | budget against outturn | EUR |
 

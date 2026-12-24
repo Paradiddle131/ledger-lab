@@ -19,6 +19,7 @@ import yaml
 from sqlglot import exp
 from sqlglot.lineage import lineage
 
+from ingest.chicago import options
 from ingest.erp import extract
 from semantics import bundle
 from tests.models.dbt_build import Build, git_out
@@ -102,7 +103,7 @@ def stand_ins(build: Build) -> dict[str, str]:
 
 
 def posted_from() -> dict[str, list[str]]:
-    """The landed tables the ERP posts from other sources (`posted_from` in their meta)."""
+    """The landed tables made from other sources' rows (`posted_from` in their meta)."""
     found = yaml.safe_load(
         (
             REPO / "models" / "models" / "intermediate" / "vendors" / "_vendors__sources.yml"
@@ -118,6 +119,8 @@ def posted_from() -> dict[str, list[str]]:
 
 def pinned(source: str, sources: Mapping[str, Any], posted: Mapping[str, list[str]]) -> bool:
     """A source, or every member of its set, has a SHA-256; a posted one's origins do."""
+    if source == options.NAME and not re.fullmatch("[0-9a-f]{64}", options.SHA256):
+        return False
     if source in posted:
         return all(pinned(s, sources, posted) for s in posted[source])
     members = [v for k, v in sources.items() if k == source or k.startswith(f"{source}-")]
@@ -152,10 +155,13 @@ def test_every_verified_query_column_traces_to_pinned_sources(build: Build) -> N
         for q in bundle.verified(REPO)["verified_queries"]
         for c, found in trace(q["sql"]).items()
     ]
-    assert len(pairs) == 31
+    assert len(pairs) == 33
     assert [f"{q}.{c}" for q, c, found in pairs if not found] == []
     assert unpinned(build, sources_yaml(), posted_from()) == []
-    assert posted_from() == {extract.NAME: list(extract.POSTED_FROM)}
+    assert posted_from() == {
+        extract.NAME: list(extract.POSTED_FROM),
+        options.NAME: [options.SOURCE],
+    }
 
 
 @pytest.mark.parametrize("change", ["no-checksum", "no-declared-hop"])

@@ -24,6 +24,12 @@ sources:
         config:
           meta:
             posted_from: [chicago-payments]
+      - name: contract-options
+        identifier: contract_options
+        # Read from the originals these rows link to.
+        config:
+          meta:
+            posted_from: [chicago-contracts]
       - name: sec-annual-filings
         identifier: sec_annual_filings
       - name: sec-revenue-frames

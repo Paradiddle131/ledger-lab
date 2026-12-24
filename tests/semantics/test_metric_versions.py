@@ -198,6 +198,7 @@ PAYMENT_METRICS = [
 ALL_METRICS = sorted(
     [
         "constant_currency_spend",
+        "extended_contracts",
         "fixed_award",
         "paid_against_fixed_award",
         "paid_over_award",
@@ -683,6 +684,7 @@ def probe_dimension_changed(parsed: Block) -> None:
 
 
 CONTRACT_METRICS = [
+    "extended_contracts",
     "fixed_award",
     "paid_against_fixed_award",
     "paid_over_award",
@@ -692,7 +694,8 @@ CONTRACT_METRICS = [
 INPUT_FAILS: dict[str, tuple[Change, Change | None, list[str]]] = {
     "a measure changed, only the metric over it bumped": (
         changes(
-            on_measure("fixed_award", "expr", "award_held_to"), on_meta("fixed_award", version=2)
+            on_measure("fixed_award", "expr", "award_held_to"),
+            on_meta("fixed_award", version=VERSIONS["fixed_award"] + 1),
         ),
         None,
         still("spend_against_award"),
@@ -786,7 +789,7 @@ def test_the_command_exits_non_zero_on_a_break_and_zero_without(
     done = subprocess.run(command(same), cwd=same, capture_output=True, text=True, env=GATE_ENV)
     assert done.returncode == 0, done.stderr
     assert (
-        done.stdout == "metric-versions: 23 metrics compared with origin/main keep their versions\n"
+        done.stdout == "metric-versions: 24 metrics compared with origin/main keep their versions\n"
     )
 
     def cannot() -> tuple[bool, str]:

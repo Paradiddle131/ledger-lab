@@ -70,6 +70,15 @@
       ],
       "term": "Duplicate-payment rate"
     },
+    "extension-option": {
+      "definition": "A right, written in the original contract, to extend its term by a stated length; an end date past every option needed a new agreement and is not by itself a breach.",
+      "owner": "payables-clerk",
+      "see_also": [
+        "award",
+        "commitment"
+      ],
+      "term": "Extension option"
+    },
     "fiscal-calendar": {
       "definition": "How an entity splits its financial year into periods and when that year starts, such as January to December or April to March.",
       "owner": "group-controller",
@@ -455,6 +464,32 @@
       ],
       "version": 1
     },
+    "extended_contracts": {
+      "description": "The City of Chicago's consulting, engineering, goods and works contracts whose end date was moved to 30 October 2026 or later. Group by `contract__extension_outcome`. Say \"past its options\", never \"in breach\", and that most may also run until a new award or started work finishes, which the reader sometimes misses. Always state how many are `not_read`.",
+      "label": "Extended contracts",
+      "owner": "payables-clerk",
+      "role": "headline",
+      "term": "extension-option",
+      "type": "simple",
+      "type_params": {
+        "join_to_timespine": false,
+        "measure": {
+          "join_to_timespine": false,
+          "name": "extended_contracts"
+        }
+      },
+      "verified_queries": [
+        {
+          "group_by": [
+            "contract__extension_outcome"
+          ],
+          "id": "extended-contracts-past-their-options",
+          "question": "How many of Chicago's extended contracts are past their own extension options, and how many could not be read?",
+          "sql": "select\n  extension_outcome as contract__extension_outcome,\n  sum(case when extension_outcome is not null then 1 end) as extended_contracts\nfrom chicago_contract_reconciliation\ngroup by extension_outcome\n"
+        }
+      ],
+      "version": 1
+    },
     "fixed_award": {
       "description": "Not for direct use: the denominator of `spend_against_award`. The awards held to of the City of Chicago's contracts with a fixed award (above 0), in US dollars, by approval cohort.",
       "label": "Fixed award",
@@ -469,7 +504,7 @@
           "name": "fixed_award"
         }
       },
-      "version": 1
+      "version": 2
     },
     "paid_against_fixed_award": {
       "description": "Not for direct use: the numerator of `spend_against_award`. What was paid against the City of Chicago's contracts with a fixed award (above 0), every repeat left out, in US dollars, by approval cohort.",
@@ -485,7 +520,7 @@
           "name": "paid_against_fixed_award"
         }
       },
-      "version": 1
+      "version": 2
     },
     "paid_over_award": {
       "description": "What the City of Chicago paid beyond the award on contracts with a fixed award (above 0); `remaining_commitment` never nets it. `metric_time` groups contracts by the day of their first revision, not by when the excess was paid. Group by `contract__break_class` for the cause.",
@@ -511,7 +546,7 @@
           "sql": "select\n  break_class as contract__break_class,\n  sum(\n    case when award_held_to > 0 then\n      case when difference > 0 then difference else 0 end\n    end\n  ) as paid_over_award\nfrom chicago_contract_reconciliation\ngroup by break_class\n"
         }
       ],
-      "version": 2
+      "version": 3
     },
     "pay_against_appropriation": {
       "description": "What the ordinance appropriated to a payroll account and what the payroll paid from it, in dollars. Group by `pay_line__measure`, or filter it to one measure: over both it adds the appropriated to the paid. Group by `pay_line__appropriation_code` for an account (`0005` is salaries on payroll) and by `pay_line__fiscal_year` for a year.",
@@ -652,7 +687,7 @@
           "where": "{{ TimeDimension('contract__last_ends_on', 'day') }} >= '2026-10-31'"
         }
       ],
-      "version": 2
+      "version": 3
     },
     "spend_against_award": {
       "description": "The share of the City of Chicago's fixed contract awards (an award held to above 0) that has been paid, repeats left out. A contract paid over its award counts in full, so a group can pass 1. `metric_time` groups contracts by the day of their first revision, not of payment. Group by `contract__break_class` for the cause.",
@@ -685,7 +720,7 @@
           "sql": "select\n  date_trunc('year', first_approved_on) as metric_time__year,\n  cast(sum(case when award_held_to > 0 then paid end) as double)\n    / cast(nullif(sum(case when award_held_to > 0 then award_held_to end), 0) as double)\n    as spend_against_award\nfrom chicago_contract_reconciliation\ngroup by date_trunc('year', first_approved_on)\n"
         }
       ],
-      "version": 2
+      "version": 3
     },
     "spend_bases_in_periods": {
       "description": "Not for direct use: an input of `constant_currency_spend`. How many different bases the summed fiscal periods' rows hold.",
@@ -812,5 +847,5 @@
       "version": 1
     }
   },
-  "semantic_model_version": "sha256:d726c381578fbe39f5adea774e4dd739d6881de6f2392e2a6cf0fa4580f1508f"
+  "semantic_model_version": "sha256:d684ab24ade80e14d3def40652f85632534919716a3d847ef6e12105cffdd495"
 }

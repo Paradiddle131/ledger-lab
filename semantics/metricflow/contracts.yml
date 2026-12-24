@@ -36,6 +36,11 @@ semantic_models:
         type: categorical
       - name: in_contracts_table
         type: categorical
+      - name: extension_outcome
+        description: >
+          Whether the latest end date is past the original contract's own extension options; null
+          on contracts outside that check.
+        type: categorical
     measures:
       - name: fixed_award
         description: The award held to, on contracts whose award held to is above 0.
@@ -61,8 +66,25 @@ semantic_models:
           case when award_held_to > 0 then
             case when difference > 0 then difference else 0 end
           end
+      - name: extended_contracts
+        description: Contracts whose end date was moved, in the extension check's scope.
+        agg: sum
+        expr: case when extension_outcome is not null then 1 end
 
 metrics:
+  - name: extended_contracts
+    label: Extended contracts
+    description: >
+      The City of Chicago's consulting, engineering, goods and works contracts whose end date was
+      moved to 30 October 2026 or later. Group by `contract__extension_outcome`. Say "past its
+      options", never "in breach", and that most may also run until a new award or started work
+      finishes, which the reader sometimes misses. Always state how many are `not_read`.
+    type: simple
+    type_params:
+      measure: extended_contracts
+    config:
+      meta: {owner: payables-clerk, term: extension-option, role: headline, version: 1}
+
   - name: spend_against_award
     label: Spend against award
     description: >
@@ -75,7 +97,7 @@ metrics:
       numerator: paid_against_fixed_award
       denominator: fixed_award
     config:
-      meta: {owner: payables-clerk, term: spend-against-award, role: headline, version: 2}
+      meta: {owner: payables-clerk, term: spend-against-award, role: headline, version: 3}
 
   - name: remaining_commitment
     label: Remaining commitment
@@ -88,7 +110,7 @@ metrics:
     type_params:
       measure: unpaid_award
     config:
-      meta: {owner: payables-clerk, term: remaining-commitment, role: headline, version: 2}
+      meta: {owner: payables-clerk, term: remaining-commitment, role: headline, version: 3}
 
   - name: paid_over_award
     label: Paid over award
@@ -100,7 +122,7 @@ metrics:
     type_params:
       measure: paid_over_award
     config:
-      meta: {owner: payables-clerk, term: paid-over-award, role: headline, version: 2}
+      meta: {owner: payables-clerk, term: paid-over-award, role: headline, version: 3}
 
   - name: fixed_award
     label: Fixed award
@@ -111,7 +133,7 @@ metrics:
     type_params:
       measure: fixed_award
     config:
-      meta: {owner: payables-clerk, term: award, role: input, version: 1}
+      meta: {owner: payables-clerk, term: award, role: input, version: 2}
 
   - name: paid_against_fixed_award
     label: Paid against fixed award
@@ -123,4 +145,4 @@ metrics:
     type_params:
       measure: paid_against_fixed_award
     config:
-      meta: {owner: payables-clerk, term: spend-against-award, role: input, version: 1}
+      meta: {owner: payables-clerk, term: spend-against-award, role: input, version: 2}

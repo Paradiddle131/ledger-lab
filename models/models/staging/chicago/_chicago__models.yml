@@ -45,6 +45,18 @@ models:
         data_tests:
           - not_null
 
+  - name: stg_chicago__contract_options
+    description: >
+      One row per extended contract in the options reader's scope: how long its original lets the
+      City extend it, as a language model read it; all null where it read none.
+    columns:
+      - name: contract_number
+        data_tests:
+          - unique
+          - not_null
+      - name: pdf_sha256
+        description: The checksum of the published original that was read.
+
   - name: stg_chicago__payments
     description: >
       One row per landed row of the City of Chicago's payments, typed. Payments older than two
@@ -113,6 +125,20 @@ seeds:
         award_amount: string
         procurement_type: string
         contract_pdf: string
+  - name: contract_options_sample
+    description: >
+      The row `python -m ingest.chicago.options` lands for the one contract of the sample in its
+      scope: facts read from the published original, no text of it.
+    config:
+      column_types:
+        contract_number: string
+        option_months: "{{ 'int64' if target.type == 'bigquery' else 'integer' }}"
+        bridge_days: "{{ 'int64' if target.type == 'bigquery' else 'integer' }}"
+        page: "{{ 'int64' if target.type == 'bigquery' else 'integer' }}"
+        until_new_award: boolean
+        until_orders_finish: boolean
+        contradicts_itself: boolean
+        pdf_sha256: string
   - name: chicago_payments_sample
     description: >
       Real rows of the City's payments for the builds inside `make check`, read when the

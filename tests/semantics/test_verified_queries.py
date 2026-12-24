@@ -188,7 +188,7 @@ def changed(**edits: Any) -> Callable[[list[Query]], list[Query]]:
             ],
         ),
         (
-            changed(metric="fixed_award", version=1),
+            changed(metric="fixed_award", version=2),
             ["spend-against-award: metric fixed_award is of role input, not headline"],
         ),
         (

@@ -19,6 +19,7 @@ landing/
 # Real rows of Chicago's contracts and payments, companies only, landed with a test key (the owner accepted the City's terms).
 !/models/seeds/staging/chicago/chicago_contracts_sample.csv
 !/models/seeds/staging/chicago/chicago_payments_sample.csv
+!/models/seeds/staging/chicago/contract_options_sample.csv
 # Real Chicago ordinance lines, and payroll rows in its codes with invented employees (same terms).
 !/models/seeds/staging/payroll/chicago_appropriations_sample.csv
 !/models/seeds/staging/payroll/chicago_payroll_sample.csv
