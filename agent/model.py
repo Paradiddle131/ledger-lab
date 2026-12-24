@@ -1,6 +1,6 @@
-"""The model behind the own agent: one protocol, one factory, one scripted implementation.
+"""The model behind the own agent.
 
-The model names queries by id only. `model_from_config` picks the first model not spent of
+It names queries by id only. `model_from_config` picks the first model not spent of
 `LEDGER_LAB_AGENT_MODEL`'s chain; the glossary and cell text it reads are not vouched for."""
 
 from collections.abc import Mapping
@@ -97,7 +97,7 @@ class Turn:
 
 class Model(Protocol):
     def plan(self, turn: Turn) -> tuple[ToolCall, ...]:
-        """Planned on the question and verified queries alone, before any result is seen."""
+        """Planned on the question and verified queries alone, before any result."""
         ...
 
     def step(self, turn: Turn) -> ToolCall | Reply: ...
@@ -119,10 +119,7 @@ class ScriptedModel:
 
     def step(self, turn: Turn) -> ToolCall | Reply:
         if not turn.results:
-            query = self._script.get(turn.question)
-            if query is None:
-                return Reply("No verified query answers this question.")
-            return ToolCall(query)
+            return Reply("No verified query answers this question.")
         return Reply("\n".join(_said(result) for result in turn.results))
 
 
