@@ -2,7 +2,7 @@
 type: Metric
 title: Duplicate-payment rate
 semantic_model: /ledger_lab.ossie.yaml
-semantic_model_version: sha256:24d5542f60bca1dc9a2b88d5a5cd0a4287fd5578dcd25c65bb623f9f95411148
+semantic_model_version: sha256:6d0b22110ca7fb24c73571ad8f98b74491c4d567488f160780169f538a899b63
 metric: duplicate_payment_rate
 dimensions: [payments.payment_date]
 default_time_dimension: payments.payment_date

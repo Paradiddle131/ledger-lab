@@ -684,6 +684,7 @@ def probe_dimension_changed(parsed: Block) -> None:
 
 
 CONTRACT_METRICS = [
+    "extended_contracts",
     "fixed_award",
     "paid_against_fixed_award",
     "paid_over_award",
@@ -693,7 +694,8 @@ CONTRACT_METRICS = [
 INPUT_FAILS: dict[str, tuple[Change, Change | None, list[str]]] = {
     "a measure changed, only the metric over it bumped": (
         changes(
-            on_measure("fixed_award", "expr", "award_held_to"), on_meta("fixed_award", version=2)
+            on_measure("fixed_award", "expr", "award_held_to"),
+            on_meta("fixed_award", version=VERSIONS["fixed_award"] + 1),
         ),
         None,
         still("spend_against_award"),

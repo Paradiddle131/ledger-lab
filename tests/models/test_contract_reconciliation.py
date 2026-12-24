@@ -10,8 +10,10 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import duckdb
 import pytest
 
+from ingest.chicago import options
 from ingest.fetch import landing_path
 from tests.models.dbt_build import Build, built, dbt, query
 from tests.models.reconciliation_state import (
@@ -33,6 +35,8 @@ BREAKS = {
 }
 NOT_BREAKS = {"no_fixed_award", "unpaid", "paid_in_full", "unspent"}
 DIME = Decimal("0.05")
+OPTIONS_SAMPLE = "models/seeds/staging/chicago/contract_options_sample.csv"
+OPTIONS_TYPES = dict(column.split() for column in options.COLUMNS.split(","))
 CUT_BASELINE = {
     "unpaid": (30, Decimal(0)),
     "unspent": (7, Decimal(0)),
@@ -220,6 +224,7 @@ def test_the_reconciliation_control_fails_on_a_planted_break(build: Build, tmp_p
     landing = tmp_path / "landing"
     landing.mkdir()
     land({"contracts": CUT["contracts"], "payments": [*CUT["payments"], invented]}, landing)
+    duckdb.read_csv(OPTIONS_SAMPLE, dtype=OPTIONS_TYPES).write_parquet(str(landing / options.NAME))
     env = build.env | {
         "LEDGER_LAB_LANDING": str(landing),
         "LEDGER_LAB_DUCKDB_PATH": str(tmp_path / "planted.duckdb"),
@@ -255,6 +260,7 @@ def test_the_real_landing_reconciles_every_contract(tmp_path: Path) -> None:
         "chicago-payments",
         "gleif-legal-entities",
         "uk-transport-spend",
+        options.NAME,
     ):
         if not (landing / name).exists():
             pytest.skip(f"{name} is not landed")

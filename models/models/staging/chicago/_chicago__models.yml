@@ -45,6 +45,18 @@ models:
         data_tests:
           - not_null
 
+  - name: stg_chicago__contract_options
+    description: >
+      One row per extended contract in the options reader's scope: how long its original lets the
+      City extend it, as a language model read it; all null where it read none.
+    columns:
+      - name: contract_number
+        data_tests:
+          - unique
+          - not_null
+      - name: pdf_sha256
+        description: The checksum of the published original that was read.
+
   - name: stg_chicago__payments
     description: >
       One row per landed row of the City of Chicago's payments, typed. Payments older than two

@@ -17,7 +17,7 @@ dated as (
             {{ dbt.dateadd('day', 'options.bridge_days', dbt.dateadd('month', 'options.option_months', 'ends.first_ends_on')) }}
             as date
         ) as options_end_on
-    from {{ landed_or_sample('landing', 'contract-options', 'contract_options_sample') }} as options
+    from {{ ref('stg_chicago__contract_options') }} as options
     left join ends on options.contract_number = ends.contract_number
 )
 

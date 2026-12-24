@@ -1,9 +1,9 @@
 """Reads how long the City's contracts may be extended from their published originals, and lands it
 as `contract-options`: months, days, a page, the PDF's SHA-256 and flags, never contract text.
 
-`python -m ingest.chicago.options` is run by hand, outside the fetch: it spends model credits
-(about a dollar per 1,000 originals) and needs `pdftotext`, `pdftoppm` and `tesseract`. A contract
-whose link the landing blanked, because its vendor may be a person, is never looked up elsewhere.
+Run by hand (`python -m ingest.chicago.options`): it spends model credits and needs `pdftotext`,
+`pdftoppm` and `tesseract`. A link the landing blanked, as the vendor may be a person, is never
+looked up elsewhere.
 """
 
 import hashlib

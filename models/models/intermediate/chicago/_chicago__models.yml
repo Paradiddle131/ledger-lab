@@ -75,8 +75,8 @@ models:
         description: The end date in force.
       - name: options_end_on
         description: >
-          The end date of the original award, plus every option it grants, plus its one short
-          bridge while a new contract is procured; null where the terms are unread or unclear.
+          The original award's end date, plus its options and its short bridge while a new
+          contract is procured; null where unread or unstated.
       - name: until_new_award
         description: >
           True where that bridge may instead run until a new contract is awarded. The reader
@@ -164,7 +164,7 @@ unit_tests:
           union all select '{{ number }}', '1', cast('{{ last }}' as date)
           {%- if not loop.last %} union all {% endif %}
           {%- endfor %}
-      - input: ref('contract_options_sample')
+      - input: ref('stg_chicago__contract_options')
         rows:
           - {contract_number: last-day, option_months: 12, bridge_days: 181, until_new_award: false, until_orders_finish: false, contradicts_itself: false, pdf_sha256: a}
           - {contract_number: past, option_months: 12, bridge_days: 181, until_new_award: false, until_orders_finish: false, contradicts_itself: false, pdf_sha256: a}

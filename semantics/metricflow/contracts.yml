@@ -75,11 +75,10 @@ metrics:
   - name: extended_contracts
     label: Extended contracts
     description: >
-      How many of the City of Chicago's consulting, engineering, goods and works contracts still
-      running on 31 October 2026 had their end date moved. Group by `contract__extension_outcome`
-      for how many are past their own extension options. Say "past its options", never "in breach":
-      both sides may agree a new amendment, and with open wording a contract may also run until a
-      new one is awarded or started work finishes. State `not_read`, which the lab leaves out.
+      The City of Chicago's running consulting, engineering, goods and works contracts whose end date
+      was moved. Group by `contract__extension_outcome`. Say "past its options", never "in breach":
+      an amendment may allow it, and with open wording it may run until a new award or started work
+      finishes. Always state how many are `not_read`.
     type: simple
     type_params:
       measure: extended_contracts
