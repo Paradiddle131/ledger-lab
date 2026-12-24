@@ -3,7 +3,7 @@
 An AI agent that answers questions about public money, on the real books of Chicago, the UK and the Netherlands.
 It is a lab: don't use it for decisions on real payments or people.
 
-<img width="1200" alt="From public file to signed booking" src="docs/overview.svg">
+<img width="1200" alt="A money question and a car repair, step by step" src="docs/overview.svg">
 
 ## Where a figure comes from
 
