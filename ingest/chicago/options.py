@@ -129,7 +129,9 @@ def download(link: str, client: httpx.Client) -> bytes:
 
 
 def _tool(*command: str) -> str:
-    done = subprocess.run(command, capture_output=True, text=True, errors="replace")  # noqa: S603
+    # Parallel `tesseract` runs that each take every core stall one another for minutes a page.
+    env = os.environ | {"OMP_THREAD_LIMIT": "1"}
+    done = subprocess.run(command, capture_output=True, text=True, errors="replace", env=env)  # noqa: S603
     if done.returncode:
         raise OptionsError(f"{command[0]} exit {done.returncode}")
     return done.stdout

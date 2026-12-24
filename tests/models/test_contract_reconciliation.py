@@ -36,7 +36,7 @@ BREAKS = {
 NOT_BREAKS = {"no_fixed_award", "unpaid", "paid_in_full", "unspent"}
 DIME = Decimal("0.05")
 OPTIONS_SAMPLE = "models/seeds/staging/chicago/contract_options_sample.csv"
-OPTIONS_TYPES = dict(column.split() for column in options.COLUMNS.split(","))
+OPTIONS_TYPES = {name: kind for name, kind in map(str.split, options.COLUMNS.split(","))}
 CUT_BASELINE = {
     "unpaid": (30, Decimal(0)),
     "unspent": (7, Decimal(0)),
