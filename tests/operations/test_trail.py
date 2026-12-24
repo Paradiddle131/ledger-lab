@@ -143,6 +143,7 @@ def test_a_plan_that_stopped_halfway_leaves_neither_card_sure(
     assert (first["look"], first["body"]) == ("", "May have changed since")
     assert "may have been cancelled" in first["texts"][0][1]
     assert (second["name"], second["look"]) == ("Not carried out in full", "bad")
+    assert second["body"] == "Part of it may be done"
 
 
 def test_a_steps_text_stays_on_its_line() -> None:

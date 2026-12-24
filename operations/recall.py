@@ -135,10 +135,10 @@ def since(
     log: FileLog, records: list[dict[str, Any]], plan: Mapping[str, Any]
 ) -> list[tuple[str, str, str]]:
     """The bookings `plan` made or moved that later plans changed: car, work and what they did, or
-    may have done where the plan was signed and its posting is not recorded."""
+    may have done where no posting is recorded."""
     seqs = {r["seq"]: r for r in records}
     posted = {r["approval"]["seq"]: "undone" not in r for r in records if r["kind"] == "posting"}
-    # In the order signed: a plan reads the booking it changes after the one that made it ran.
+    # In the order signed: a plan can only change a booking it read.
     done = {
         r["proposal"]["seq"]: r["seq"] in posted
         for r in records
@@ -163,7 +163,7 @@ def since(
                 if step["car"] != car or "booking" not in step:
                     continue
                 its = open_on(then, car).get(step["booking"])
-                # The ERP numbers a new booking, so the first change to its work tells which.
+                # The first change to its work tells the number the ERP gave it.
                 if number is None and its and step["booking"] not in held and job(its) == about:
                     number = step["booking"]
                 if number == step["booking"]:
@@ -172,14 +172,14 @@ def since(
                     fate = f"was {did}" if sure else may
             anew = (a for a in then.get("actions", ()) if a["action"] in BOOKINGS)
             if number is None and any(a["car"] == car and job(a) == about for a in anew):
-                break  # Its own was done: from here on the same work is another booking.
+                break  # From here on the same work is another booking.
         if fate:
             found.append((car, about[0], fate))
     return found
 
 
 def open_on(draft: Mapping[str, Any], car: str) -> dict[int, dict[str, Any]]:
-    """The car's open bookings by number, as `draft` read them; an older draft read none."""
+    """The car's open bookings by number, as `draft` read them."""
     booked = draft.get("read", {}).get(car, {}).get("booked", ())
     return {b["booking"]: b for b in booked}
 
@@ -190,7 +190,7 @@ def became(change: tuple[str, str, str]) -> str:
 
 
 def job(booking: Mapping[str, Any]) -> tuple[str, str | None]:
-    """The work and part that tell a car's bookings apart, of a plan's step or of the ERP's list."""
+    """The work and part that tell a car's bookings apart."""
     recalled = booking.get("recall_id")
     work = booking.get("work") or (f"Recall {recalled}" if recalled else "no description")
     return work, booking.get("part")
