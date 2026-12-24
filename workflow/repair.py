@@ -173,7 +173,7 @@ def ended(workflow: Workflow, run: str, status: Status) -> str:
 def signed(workflow: Workflow, run: str, key: Ed25519PrivateKey) -> str:
     """Prints the plan, then signs that same read of it."""
     plan, salt = workflow.asked(run)
-    print(shown(plan, LISTS["cars"](ASKER)))
+    print(shown(plan, LISTS["cars"](SIGNER)))
     return ended(workflow, run, workflow.decide(run, sign(key, SIGNER, plan, salt)))
 
 
