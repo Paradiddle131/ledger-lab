@@ -419,8 +419,8 @@ cases:
 
   - id: extended-contracts-past-their-options-as-the-payables-clerk
     question: >-
-      How many of Chicago's extended contracts still running are past their own extension options,
-      and how many could not be read?
+      How many of Chicago's extended contracts are past their own extension options, and how many
+      could not be read?
     persona: payables-clerk
     query: extended-contracts-past-their-options
     family: extended-contracts-past-their-options

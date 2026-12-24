@@ -7,9 +7,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import duckdb
-import httpx
+import fsspec
 import pytest
 
+from ingest.bucket import Bucket
 from ingest.chicago import options
 
 CLAUSE = "5.4. Contract Extension Option The City may extend this Contract for two 12-month terms."
@@ -64,11 +65,17 @@ def test_only_extended_running_contracts_are_read_and_a_hashed_vendors_link_neve
         tmp_path / "contracts",
         *contract("clear", "EXAMPLE INC", "2027-01-31"),
         *contract("hashed", "person:ab12", "2027-01-31"),
+        contract("mixed", "EXAMPLE INC", "2027-01-31")[0],
+        contract("mixed", "person:ab12", "2027-01-31")[1],
         *contract("ended", "EXAMPLE INC", "2026-01-31"),
         *contract("unmoved", "EXAMPLE INC", "2025-01-31"),
         *contract("grant", "EXAMPLE INC", "2027-01-31", "DELEGATE AGENCY"),
     )
-    assert options.in_scope(path) == [("clear", "http://city/v?a&id={1}"), ("hashed", None)]
+    assert options.in_scope(path) == [
+        ("clear", "http://city/v?a&id={1}"),
+        ("hashed", None),
+        ("mixed", None),
+    ]
 
 
 def test_the_model_sees_the_pages_that_speak_of_an_extension_and_no_table_of_contents() -> None:
@@ -95,19 +102,20 @@ def test_code_multiplies_the_lengths_and_flags_those_that_disagree(
     assert (found["option_months"], found["bridge_days"], found["contradicts_itself"]) == expected
 
 
-def served(body: bytes) -> httpx.Client:
-    return httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=body)))
+def serve(monkeypatch: pytest.MonkeyPatch, body: bytes) -> None:
+    monkeypatch.setattr(options, "fetched", lambda entry, out, cap: out.write(body))
 
 
 def test_a_read_contract_lands_facts_and_no_words_of_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(options, "page_texts", lambda _: ["Cover", CLAUSE])
+    serve(monkeypatch, b"%PDF-1")
     claude = Claude(SAID)
-    row = options.read("1", "http://city/v?a&id={1}", served(b"%PDF-1"), claude)
+    row = options.read("1", "http://city/v?a&id={1}", claude)
     assert CLAUSE in claude.asked[0] and "Cover" not in claude.asked[0]
     landed = tmp_path / options.NAME
-    landed.write_bytes(options.parquet([row, options.read("2", None, served(b""), claude)]))
+    landed.write_bytes(options.parquet([row, options.read("2", None, claude)]))
     with duckdb.connect() as db:
         got = db.read_parquet(str(landed)).fetchall()
     sha = hashlib.sha256(b"%PDF-1").hexdigest()
@@ -116,8 +124,47 @@ def test_a_read_contract_lands_facts_and_no_words_of_it(
     assert b"12-month" not in landed.read_bytes()
 
 
-def test_a_page_that_is_no_pdf_or_a_cut_off_answer_is_refused() -> None:
-    with pytest.raises(options.OptionsError, match="no PDF"):
-        options.download("http://city/v?a&id={1}", served(b"<html>"))
+def test_a_page_that_is_no_pdf_is_not_read_and_a_cut_off_answer_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    serve(monkeypatch, b"<html>")
+    assert options.read("1", "http://city/v?a&id={1}", None) == ("1", *[None] * 7)
     with pytest.raises(options.OptionsError, match="max_tokens"):
         options.ask(Claude(SAID, "max_tokens"), {1: CLAUSE})
+
+
+def test_a_pdf_tool_sees_no_key_and_its_failure_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LEDGER_LAB_HASH_KEY", "invented")
+    assert b"LEDGER_LAB" not in options._tool(b"", "env")
+    with pytest.raises(options.OptionsError, match="false exit 1"):
+        options._tool(b"", "false")
+
+
+def test_a_rerun_reads_only_what_failed_and_lands_only_the_recorded_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bucket = Bucket(fsspec.filesystem("memory"), "options-landing")
+    rows = [*contract("1", "A INC", "2027-01-31"), *contract("2", "B INC", "2027-01-31")]
+    bucket.land_all({options.SOURCE: contracts(tmp_path / "c", *rows).read_bytes()})
+    asked: list[str] = []
+
+    def read(number: str, link: str | None, client: Any) -> tuple[Any, ...]:
+        asked.append(number)
+        if number == "2" and asked.count("2") == 1:
+            raise options.FetchError("dropped")
+        return (number, 24, 181, 2, True, False, False, "a" * 64)
+
+    monkeypatch.setattr(options, "landing", lambda: bucket)
+    monkeypatch.setattr(options, "client_from_config", lambda _: None)
+    monkeypatch.setattr(options, "read", read)
+    monkeypatch.setattr(options, "KEPT", tmp_path / "logs" / "kept.jsonl")
+    with pytest.raises(SystemExit, match="contract 2: FetchError"):
+        options.main()
+    with pytest.raises(SystemExit, match="record this SHA-256"):
+        options.main()
+    assert sorted(asked) == ["1", "2", "2"]
+    assert not bucket.exists(options.NAME)
+    whole = options.parquet([read("1", None, None), read("2", None, None)])
+    monkeypatch.setattr(options, "SHA256", hashlib.sha256(whole).hexdigest())
+    options.main()
+    assert bucket.read(options.NAME) == whole

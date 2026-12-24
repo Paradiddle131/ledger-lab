@@ -15,14 +15,14 @@ A payee who may be a person is replaced by a keyed hash before anything is writt
 
 ## Quick start
 
-Needs Linux, [uv](https://docs.astral.sh/uv/), GNU make and git. `make check` also needs a clone of the shared agent rules collection beside this one, or its path as `LOADOUT=<path>`.
+Needs Linux, [uv](https://docs.astral.sh/uv/), GNU make and git. `make check` also needs the shared agent rules collection beside this clone, or `LOADOUT=<path>`.
 
 ```bash
 uv sync
 make check
 ```
 
-Build the models from the samples, then ask the agent as the auditor:
+Build from the samples, then ask as the auditor:
 
 ```bash
 uv run dbt build --project-dir models --profiles-dir models --vars '{source_rows: sample}'
@@ -47,15 +47,16 @@ desk sign <run> logs/desk/key.pem
 
 | Command | What it does |
 |---|---|
-| `make contract`, `make metric-versions` | fail on a breaking contract change, or a metric change without a new version |
+| `make contract`, `make metric-versions` | fail on a breaking contract or unversioned metric change |
 | `make scan`, `make fresh-clone` | prove no secret, identifier or data is committed |
 | `uv run python -m ingest.fetch <source>` | fetch, verify and land a source of `ingest/sources.yaml`; `nhtsa-*` files change daily: use samples |
+| `uv run python -m ingest.chicago.options` | read how long Chicago's contracts may be extended (paid) |
 | `make evals` | play the eval suites on a real model; `make eval-report RUN=<id>` shows a run |
-| `make stack-up [PROFILE="erp orchestrator"]`, `make stack-down` | start or stop the Docker stack |
+| `make stack-up [PROFILE="erp orchestrator"]`, `make stack-down` | start, stop the stack |
 | `uv run --env-file platform/stack/.env.generated python -m workflow.erp.post --entity chicago --year <y>` | post a built year's Chicago payments to the ERP |
 | `uv run --env-file platform/stack/.env.generated python -m ingest.erp.extract --year <y>` | land a year's ERP lines for the `ledger` mart |
 | `uv run python -m operations.recall <source> <audit log>` | recorded answers a corrected file changes |
-| `uv run python -m operations.trail <audit log> <session> <page>` | one conversation drawn from source file to booking |
+| `uv run python -m operations.trail <audit log> <session> <page>` | a conversation drawn from source to booking |
 | `make cost-check` | this month's GCP cost |
 
 Targets that call GCP (`bigquery-*`, `*-live`, `warehouse-parity`, `catalog-publish`) run only in the lab's own environment (below).

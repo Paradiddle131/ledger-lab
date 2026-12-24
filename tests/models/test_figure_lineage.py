@@ -119,6 +119,8 @@ def posted_from() -> dict[str, list[str]]:
 
 def pinned(source: str, sources: Mapping[str, Any], posted: Mapping[str, list[str]]) -> bool:
     """A source, or every member of its set, has a SHA-256; a posted one's origins do."""
+    if source == options.NAME and not re.fullmatch("[0-9a-f]{64}", options.SHA256):
+        return False
     if source in posted:
         return all(pinned(s, sources, posted) for s in posted[source])
     members = [v for k, v in sources.items() if k == source or k.startswith(f"{source}-")]

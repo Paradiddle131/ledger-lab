@@ -57,10 +57,10 @@ models:
 
   - name: int_chicago__contract_options
     description: >
-      One row per City contract still running at the data's cut-off whose end date was moved
-      (consulting, engineering, goods and works), and whether that end is past what the original
-      contract's own extension options allow. Being past them is no breach: both sides may agree a
-      new amendment. The terms were read from each published original by a language model.
+      One row per City contract (consulting, engineering, goods, works) whose end date was moved to
+      the data's cut-off or later, and whether it is past what the original's own extension options
+      allow. Being past them is no breach: an amendment may allow it. A language model read the
+      terms from each published original.
     columns:
       - name: contract_number
         description: The contract number, as served.
@@ -72,7 +72,7 @@ models:
                 to: ref('int_chicago__contracts')
                 field: contract_number
       - name: last_ends_on
-        description: The end date in force.
+        description: The latest end date any row of the contract serves; a few contracts ended before it.
       - name: options_end_on
         description: >
           The original award's end date, plus its options and its short bridge while a new

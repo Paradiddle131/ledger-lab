@@ -1,6 +1,6 @@
 ---
 type: Attested Computation
-title: How many of Chicago's extended contracts still running are past their own extension options, and how many could not be read?
+title: How many of Chicago's extended contracts are past their own extension options, and how many could not be read?
 runtime: duckdb
 attester:
   resource: /references/attester.md

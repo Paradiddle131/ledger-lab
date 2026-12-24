@@ -1,11 +1,12 @@
 """Reads how long the City's contracts may be extended from their published originals, and lands it
 as `contract-options`: months, days, a page, the PDF's SHA-256 and flags, never contract text.
 
-Run by hand (`python -m ingest.chicago.options`): it spends model credits and needs `pdftotext`,
-`pdftoppm` and `tesseract`. A link the landing blanked is never looked up elsewhere.
+Run by hand: it spends model credits and needs `pdftotext`, `pdftoppm` and `tesseract`. A rerun
+reads only what `KEPT` lacks. A link the landing blanked is never looked up elsewhere.
 """
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import anthropic
@@ -22,10 +24,16 @@ import httpx
 
 from agent.claude import client_from_config
 from ingest import lineage
-from ingest.fetch import CLIENT_NAME, TIMEOUT, land_files, landing, landing_path, location
+from ingest.bucket import Bucket
+from ingest.fetch import MAX_IN_MEMORY, FetchError, land_files, landing, location
+from ingest.fetch import download as fetched
+from ingest.personal import PASSED_ON
 
 NAME, SOURCE = "contract-options", "chicago-contracts"
 MODEL = "claude-haiku-5-5"
+# The only file that lands.
+SHA256 = "0"
+KEPT = Path("logs/contract-options.jsonl")
 VIEWER = "https://ecm.chicago.gov/eSMARTContracts/service/DPSWebDocumentViewer"
 # Few at once: the City asks for no disproportionate load.
 AT_ONCE = 3
@@ -35,7 +43,7 @@ COLUMNS = (
     " pdf_sha256 varchar"
 )
 FIELDS = tuple(column.split()[0] for column in COLUMNS.split(",")[1:-1])
-# Running at the data's cut-off, with an end date that moved: only those can be past an option.
+# A latest end date at or after the data's cut-off, and moved: only those can be past an option.
 # The link is null where the landing blanked it: any row of the contract names a hashed vendor.
 IN_SCOPE = """
 select purchase_order_contract_number as contract,
@@ -119,19 +127,19 @@ def in_scope(contracts: Path) -> list[tuple[str, str | None]]:
         return db.execute(IN_SCOPE, [str(contracts)] * 2).fetchall()
 
 
-def download(link: str, client: httpx.Client) -> bytes:
+def download(link: str) -> bytes | None:
+    """The original, never on disk as it may name people; None where no PDF is served."""
     params = {"id": link.rsplit("&id=", 1)[-1], "osName": "eContentContracts"}
-    answered = client.get(VIEWER, params=params | {"el": "0", "image": "image"})
-    answered.raise_for_status()
-    if not answered.content.startswith(b"%PDF"):
-        raise OptionsError("the City served no PDF")
-    return answered.content
+    url = httpx.URL(VIEWER, params=params | {"el": "0", "image": "image"})
+    out = io.BytesIO()
+    fetched({"url": url}, out, MAX_IN_MEMORY)
+    return out.getvalue() if out.getvalue().startswith(b"%PDF") else None
 
 
-def _tool(*command: str) -> str:
-    # Parallel `tesseract` runs that each take every core stall one another for minutes a page.
-    env = os.environ | {"OMP_THREAD_LIMIT": "1"}
-    done = subprocess.run(command, capture_output=True, text=True, errors="replace", env=env)  # noqa: S603
+def _tool(given: bytes, *command: str) -> bytes:
+    # Parallel `tesseract` runs that each take every core stall one another.
+    env = {n: os.environ[n] for n in PASSED_ON if n in os.environ} | {"OMP_THREAD_LIMIT": "1"}
+    done = subprocess.run(command, input=given, capture_output=True, env=env, timeout=600)  # noqa: S603
     if done.returncode:
         raise OptionsError(f"{command[0]} exit {done.returncode}")
     return done.stdout
@@ -139,19 +147,14 @@ def _tool(*command: str) -> str:
 
 def page_texts(pdf: bytes) -> list[str]:
     """Each page's text, read from its image where the page holds next to none."""
-    with tempfile.TemporaryDirectory() as folder:
-        file = Path(folder) / "original.pdf"
-        file.write_bytes(pdf)
-        pages = _tool("pdftotext", "-layout", str(file), "-").split("\f")[:-1]
-        for n, text in enumerate(pages, 1):
-            if len(text.split()) < 25:
-                at, image = str(n), Path(folder) / "page"
-                _tool(
-                    *("pdftoppm", "-r", "150", "-gray", "-singlefile"),
-                    *("-f", at, "-l", at, str(file), str(image)),
-                )
-                pages[n - 1] = _tool("tesseract", f"{image}.pgm", "-", "--psm", "6")
-        return pages
+    text = _tool(pdf, "pdftotext", "-layout", "-", "-").decode(errors="replace")
+    pages = text.split("\f")[:-1]
+    for n, page in enumerate(pages, 1):
+        if len(page.split()) < 25:
+            image = _tool(pdf, "pdftoppm", "-r", "150", "-gray", "-f", str(n), "-l", str(n), "-")
+            seen = _tool(image, "tesseract", "-", "-", "--psm", "6")
+            pages[n - 1] = seen.decode(errors="replace")
+    return pages
 
 
 def telling_pages(pages: Sequence[str]) -> dict[int, str]:
@@ -170,7 +173,7 @@ def ask(client: Any, shown: Mapping[int, str]) -> dict[str, Any]:
     prompt = "\n\n".join(f"=== page {n} ===\n{text}" for n, text in shown.items())
     answered = client.messages.create(
         model=MODEL,
-        max_tokens=4000,
+        max_tokens=16000,
         system=RULES,
         messages=[{"role": "user", "content": prompt}],
         thinking={"type": "adaptive"},
@@ -196,11 +199,10 @@ def reading(said: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def read(contract: str, link: str | None, web: httpx.Client, client: Any) -> tuple[Any, ...]:
-    """All null where no link is shown."""
-    if link is None:
+def read(contract: str, link: str | None, client: Any) -> tuple[Any, ...]:
+    """All null where no original is shown or served."""
+    if link is None or (pdf := download(link)) is None:
         return (contract, *[None] * 7)
-    pdf = download(link, web)
     shown = telling_pages(page_texts(pdf))
     said: dict[str, Any] = reading(ask(client, shown)) if shown else {}
     sha = hashlib.sha256(pdf).hexdigest()
@@ -216,30 +218,48 @@ def parquet(rows: Sequence[tuple[Any, ...]]) -> bytes:
         return out.read_bytes()
 
 
+def scope(place: Path | Bucket) -> list[tuple[str, str | None]]:
+    if isinstance(place, Path):
+        return in_scope(place / SOURCE)
+    with tempfile.NamedTemporaryFile() as held:
+        held.write(place.read(SOURCE))
+        held.flush()
+        return in_scope(Path(held.name))
+
+
 def main() -> None:
-    client, contracts = client_from_config(os.environ), in_scope(landing_path() / SOURCE)
-    headers = {"User-Agent": CLIENT_NAME}
+    client, place = client_from_config(os.environ), landing()
+    contracts, writing = scope(place), Lock()
+    KEPT.parent.mkdir(exist_ok=True)
+    lines = KEPT.read_text().splitlines() if KEPT.exists() else []
+    kept = {row[0]: tuple(row) for row in map(json.loads, lines)}
 
     def one(contract: str, link: str | None) -> tuple[Any, ...] | str:
+        if link is not None and contract in kept:
+            return kept[contract]
         try:
-            return read(contract, link, web, client)
-        except (OptionsError, httpx.HTTPError, anthropic.APIError) as error:
+            row = read(contract, link, client)
+        except (OptionsError, FetchError, anthropic.APIError, subprocess.TimeoutExpired) as error:
             why = str(error) if isinstance(error, OptionsError) else type(error).__name__
             return f"contract {contract}: {why}"
+        if row[-1] is not None:
+            with writing, KEPT.open("a") as out:
+                out.write(json.dumps(row) + "\n")
+        return row
 
-    with (
-        httpx.Client(headers=headers, follow_redirects=True, timeout=TIMEOUT) as web,
-        ThreadPoolExecutor(AT_ONCE) as pool,
-    ):
+    with ThreadPoolExecutor(AT_ONCE) as pool:
         done = list(pool.map(lambda contract: one(*contract), contracts))
     if failed := [row for row in done if isinstance(row, str)]:
-        raise SystemExit("options: nothing landed; " + "; ".join(failed))
+        raise SystemExit("options: nothing landed, run again; " + "; ".join(failed))
     rows = [row for row in done if not isinstance(row, str)]
-    data, place = parquet(rows), landing()
+    data, linked = parquet(rows), sum(link is not None for _, link in contracts)
+    sha, read_ = hashlib.sha256(data).hexdigest(), sum(row[-1] is not None for row in rows)
+    print(f"options: {read_} of {linked} originals read, {len(rows)} contracts in scope, {sha}")
+    if sha != SHA256:
+        raise SystemExit("options: nothing landed; review `KEPT`, then record this SHA-256")
     [landed] = land_files(NAME, place, {NAME: data})
-    lineage.posted(NAME, (SOURCE,), location(place), hashlib.sha256(data).hexdigest())
-    read_ = sum(row[-1] is not None for row in rows)
-    print(f"options: {read_} originals read of {len(rows)} contracts in scope, landed at {landed}")
+    lineage.posted(NAME, (SOURCE,), location(place), sha)
+    print(f"options: landed at {landed}")
 
 
 if __name__ == "__main__":

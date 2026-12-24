@@ -4,6 +4,7 @@ the two files.
 Run with `pytest -m landed` and `LEDGER_LAB_HASH_KEY` set to the key they were landed with. The
 check cannot see a hashed name written in another order; the step blanks those."""
 
+import hashlib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -11,7 +12,7 @@ import duckdb
 import pytest
 from conftest import landed_file
 
-from ingest.chicago import contracts, payments
+from ingest.chicago import contracts, options, payments
 from ingest.entities import Register, person_shaped
 from ingest.individuals import is_organisation, person_hasher
 
@@ -88,6 +89,11 @@ def test_no_hashed_vendor_is_named_in_a_contract_description_or_code() -> None:
     assert found["vendor_name"] > 0, "a clear company holds a hashed name: the key matches"
     unchecked = ("vendor_name", "department", "city")
     assert {c: n for c, n in found.items() if c not in unchecked and n} == {}
+
+
+def test_the_landed_contract_options_are_the_recorded_file() -> None:
+    data = landed_file(options.NAME).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == options.SHA256
 
 
 def test_no_hashed_payee_is_named_in_a_payment_code() -> None:

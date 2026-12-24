@@ -38,7 +38,7 @@ semantic_models:
         type: categorical
       - name: extension_outcome
         description: >
-          Whether the end date in force is past the original contract's own extension options; null
+          Whether the latest end date is past the original contract's own extension options; null
           on contracts outside that check.
         type: categorical
     measures:
@@ -67,7 +67,7 @@ semantic_models:
             case when difference > 0 then difference else 0 end
           end
       - name: extended_contracts
-        description: Contracts still running whose end date was moved, in the extension check's scope.
+        description: Contracts whose end date was moved, in the extension check's scope.
         agg: sum
         expr: case when extension_outcome is not null then 1 end
 
@@ -75,10 +75,10 @@ metrics:
   - name: extended_contracts
     label: Extended contracts
     description: >
-      The City of Chicago's running consulting, engineering, goods and works contracts whose end date
-      was moved. Group by `contract__extension_outcome`. Say "past its options", never "in breach":
-      an amendment may allow it, and with open wording it may run until a new award or started work
-      finishes. Always state how many are `not_read`.
+      The City of Chicago's consulting, engineering, goods and works contracts whose end date was
+      moved to 30 October 2026 or later. Group by `contract__extension_outcome`. Say "past its
+      options", never "in breach": an amendment may allow it, and with open wording it may run until
+      a new award or started work finishes. Always state how many are `not_read`.
     type: simple
     type_params:
       measure: extended_contracts

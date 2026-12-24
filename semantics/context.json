@@ -465,7 +465,7 @@
       "version": 1
     },
     "extended_contracts": {
-      "description": "The City of Chicago's running consulting, engineering, goods and works contracts whose end date was moved. Group by `contract__extension_outcome`. Say \"past its options\", never \"in breach\": an amendment may allow it, and with open wording it may run until a new award or started work finishes. Always state how many are `not_read`.",
+      "description": "The City of Chicago's consulting, engineering, goods and works contracts whose end date was moved to 30 October 2026 or later. Group by `contract__extension_outcome`. Say \"past its options\", never \"in breach\": an amendment may allow it, and with open wording it may run until a new award or started work finishes. Always state how many are `not_read`.",
       "label": "Extended contracts",
       "owner": "payables-clerk",
       "role": "headline",
@@ -484,7 +484,7 @@
             "contract__extension_outcome"
           ],
           "id": "extended-contracts-past-their-options",
-          "question": "How many of Chicago's extended contracts still running are past their own extension options, and how many could not be read?",
+          "question": "How many of Chicago's extended contracts are past their own extension options, and how many could not be read?",
           "sql": "select\n  extension_outcome as contract__extension_outcome,\n  sum(case when extension_outcome is not null then 1 end) as extended_contracts\nfrom chicago_contract_reconciliation\ngroup by extension_outcome\n"
         }
       ],
@@ -847,5 +847,5 @@
       "version": 1
     }
   },
-  "semantic_model_version": "sha256:6d0b22110ca7fb24c73571ad8f98b74491c4d567488f160780169f538a899b63"
+  "semantic_model_version": "sha256:70ee00f52f78157a0dffc875073e4c2c9c095297583c10ca6693af594520e16c"
 }
