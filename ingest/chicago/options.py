@@ -32,7 +32,9 @@ from ingest.personal import PASSED_ON
 NAME, SOURCE = "contract-options", "chicago-contracts"
 MODEL = "claude-haiku-5-5"
 # The only file that lands.
-SHA256 = "0"
+SHA256 = (
+    "069e5fbd682e556d015beee63fdb3295bc1e3b980110c34e369d5ab97692dadf"  # pragma: allowlist secret
+)
 KEPT = Path("logs/contract-options.jsonl")
 VIEWER = "https://ecm.chicago.gov/eSMARTContracts/service/DPSWebDocumentViewer"
 # Few at once: the City asks for no disproportionate load.
@@ -200,7 +202,6 @@ def reading(said: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def read(contract: str, link: str | None, client: Any) -> tuple[Any, ...]:
-    """All null where no original is shown or served."""
     if link is None or (pdf := download(link)) is None:
         return (contract, *[None] * 7)
     shown = telling_pages(page_texts(pdf))
