@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +27,8 @@ DEFAULT_MODEL = "liquid/d1.3"
 MAX_PRICE = {"prompt": 0.02, "completion": 0, "request": 0}
 CALL_LIMIT = MAX_PRICE["prompt"] * 65536 / 1e6
 ENDPOINT = f"{hosted.BASE}/decisions"
+# Seconds before each new ask when the provider is busy: its 429 names no reset time.
+BUSY_PAUSES = (2.0, 5.0, 15.0, 30.0)
 PLAN = "Plan:"
 REFERENCE = re.compile(r"\{[^{}]*\}")
 RIGHT_CHOICE = {
@@ -117,16 +120,17 @@ def right_choice(
 ) -> tuple[bool, float]:
     """Raises `PaidReply` on a decision costing past its model's cap or made by another model."""
     paid = model == DEFAULT_MODEL
-    response = client.post(
-        ENDPOINT,
-        json={
-            "model": model,
-            "state": messages(steps),
-            "questions": {"right_choice": RIGHT_CHOICE},
-            "provider": {"max_price": MAX_PRICE if paid else hosted.ZERO_PRICE},
-        },
-        timeout=hosted.CALL_TIMEOUT_S,
-    )
+    body = {
+        "model": model,
+        "state": messages(steps),
+        "questions": {"right_choice": RIGHT_CHOICE},
+        "provider": {"max_price": MAX_PRICE if paid else hosted.ZERO_PRICE},
+    }
+    pauses = iter(BUSY_PAUSES)
+    while (
+        response := client.post(ENDPOINT, json=body, timeout=hosted.CALL_TIMEOUT_S)
+    ).status_code == 429 and (pause := next(pauses, None)):
+        time.sleep(pause)
     response.raise_for_status()
     answered = response.json()
     if not isinstance(answered, dict):

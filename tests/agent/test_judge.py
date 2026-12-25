@@ -223,10 +223,28 @@ def test_only_d1_3_may_cost_anything(
     )
 
 
+def test_a_busy_provider_is_asked_again_after_growing_pauses_and_then_stops_the_pass(
+    warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = turn(tmp_path, warehouse, monkeypatch, QUERY, REPLY)
+    waited: list[float] = []
+    monkeypatch.setattr(judge.time, "sleep", waited.append)
+    busy = httpx.Response(429, json={})
+    client, asked = decisions(busy, busy, decision(0.9))
+    (row,), stopped = judge.judge(run, client, judge.DEFAULT_MODEL)
+    assert (row.said_right, stopped, len(asked)) == (True, None, 3)
+    assert waited == list(judge.BUSY_PAUSES[:2])
+    waited.clear()
+    client, asked = decisions(*[busy] * (len(judge.BUSY_PAUSES) + 1))
+    rows, stopped = judge.judge(run, client, judge.DEFAULT_MODEL)
+    assert rows == [] and stopped and "429" in stopped
+    assert waited == list(judge.BUSY_PAUSES)
+
+
 @pytest.mark.parametrize(
     "answer",
-    [httpx.Response(429, json={}), decision(None), decision(0.9, answers={})],
-    ids=["429", "null", "none"],
+    [httpx.Response(500, json={}), decision(None), decision(0.9, answers={})],
+    ids=["500", "null", "none"],
 )
 def test_a_failed_decision_stops_the_pass_with_its_reason(
     warehouse: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: httpx.Response
@@ -239,7 +257,7 @@ def test_a_failed_decision_stops_the_pass_with_its_reason(
 
 @pytest.mark.parametrize(
     ("answer", "why"),
-    [(decision(0.9, usage={"cost": 0.0014}), "PaidReply"), (httpx.Response(429), "HTTPStatus")],
+    [(decision(0.9, usage={"cost": 0.0014}), "PaidReply"), (httpx.Response(500), "HTTPStatus")],
     ids=["paid", "failed"],
 )
 def test_a_stopped_pass_exits_1_and_says_why_in_both_outputs(
